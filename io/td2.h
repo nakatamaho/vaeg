@@ -29,7 +29,7 @@
  * available: what the driver does not look at is a guess, marked so in
  * docs/modernization/2td.md.
  *
- * Eight ports at an even base + 0, 2, ..., 14 (1F0h internal, 1E0h
+ * Eight ports at an even base + 0, 2, ..., 14 (1E0h internal, 1F0h
  * external), indexed 0-7 here:
  *   0 presence: reads 00h
  *   1 control latch (bits 7-6 mode: 00h = 2TD)

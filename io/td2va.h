@@ -26,11 +26,13 @@
 
 /* M174: 2TD drives in the VA2/VA3 machine.
  *
- * Slot 0 is the VA3's internal drive (controller at 1F0h, IR3, DMA
- * channel 3); slot 1 is the external drive (1E0h, IR5, DMA channel 1).
+ * Slot 0 is the VA3's internal drive (controller at 1E0h, IR5, DMA
+ * channel 1); slot 1 is the external drive (1F0h, IR3, DMA channel 3).
  * TD2_Drives = 1 attaches slot 0 only (the VA3), 2 attaches both; with
- * both, the ROM makes the external drive BD0 (and the boot drive) and the
- * internal one BD1. Only the VA2/VA3 ROM has the driver (INT B9h). */
+ * both, the ROM makes the 1E0h unit BD0 (its only 2TD boot drive) and the
+ * 1F0h unit BD1, so the internal drive stays BD0 when an external one is
+ * added. Which unit is internal is a guess (docs/modernization/2td.md).
+ * Only the VA2/VA3 ROM has the driver (INT B9h). */
 
 #include "compiler.h"
 #include "td2.h"

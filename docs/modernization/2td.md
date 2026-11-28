@@ -40,8 +40,8 @@ ports, interrupts and DMA channels:
 
 | Controller | Ports | Interrupt | DMA |
 |---|---|---|---|
-| 1F0H unit (taken as the VA3 internal drive) | 1F0H-1FEH (even) | IR3 (vector 0BH) | channel 3 |
-| 1E0H unit (taken as the external drive) | 1E0H-1EEH (even) | IR5 (vector 0DH) | channel 1 |
+| 1E0H unit (taken as the VA3 internal drive) | 1E0H-1EEH (even) | IR5 (vector 0DH) | channel 1 |
+| 1F0H unit (taken as the external drive) | 1F0H-1FEH (even) | IR3 (vector 0BH) | channel 3 |
 
 A unit is present when its first port reads 00H. With both present the ROM
 makes the 1E0H unit BD0 (the boot candidate) and the 1F0H unit BD1; with one,
@@ -67,7 +67,7 @@ open.
 - `io/td2img.c`: images in an extended D88 layout (maintainer decision),
   described below.
 - `io/td2va.c`: the units on VA2-ROM sessions. `TD2_Drives` 1 attaches
-  the 1F0H unit with one drive, as on a VA3; 2 (the default) adds the 1E0H
+  the 1E0H unit with one drive, as on a VA3; 2 (the default) adds the 1F0H
   unit with one drive (VA3 plus one external drive). Memory switch B1FC7H bits
   2-1, the setup screen's drive count, follow it at every reset while
   `TD2_Auto` ("BIOS 設定へ強制反映", default on) is set, as the RAM size
@@ -82,6 +82,14 @@ open.
 - 2DD/2HD media in the 2TD drive (the uPD765 mode) is left for a later
   milestone: in that mode the controller does not answer and the ROM times
   out.
+- Guessed: which unit is the VA3's internal drive. The ROM boots only from
+  BD0, and with both units present BD0 is the 1E0H unit; its descriptor
+  also comes first with flag 00H (the 1F0H one has FFH). Taking 1E0H as
+  internal keeps the internal drive BD0, the boot drive and the first
+  2TD drive letter when an external drive is added. A published VA2/VA3
+  expansion table agrees on the interrupts (INT0, IR3, external; INT1,
+  IR5, internal) but lists DMA channel 3 as the 2TD's, which would point
+  the other way (maintainer decision, 2026-11-29).
 - Guessed: command timings (200us; seek 2ms + 100us per cylinder; no
   rotational latency), the meaning of the 20H parameters, READ ID returning
   the first ID of the current track, result bits the ROM ignores, a reset on

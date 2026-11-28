@@ -43,8 +43,8 @@ typedef struct {
 } TD2VASLOTDEF;
 
 static const TD2VASLOTDEF slotdef[TD2VA_SLOTS] = {
-    {0x1f0, 3, 3, DMADEV_TD2INT, NEVENT_TD2INT},
-    {0x1e0, 5, 1, DMADEV_TD2EXT, NEVENT_TD2EXT},
+    {0x1e0, 5, 1, DMADEV_TD2INT, NEVENT_TD2INT},
+    {0x1f0, 3, 3, DMADEV_TD2EXT, NEVENT_TD2EXT},
 };
 
 typedef struct {
@@ -144,7 +144,7 @@ static int trace_on(void) {
 }
 
 static REG8 IOINPCALL td2va_inp(UINT port) {
-	UINT slot = ((port & 0xfff0) == 0x1e0) ? 1 : 0;
+	UINT slot = ((port & 0xfff0) == 0x1e0) ? 0 : 1;
 	REG8 v = td2_read(&td2va_ctl[slot], (port >> 1) & 7);
 	if (trace_on() && (((port & 0x0f) != 0x06) || (v != 0x80))) {
 		fprintf(stderr, "td2 in  %03x = %02x\n", port, v);
@@ -153,7 +153,7 @@ static REG8 IOINPCALL td2va_inp(UINT port) {
 }
 
 static void IOOUTCALL td2va_out(UINT port, REG8 dat) {
-	UINT slot = ((port & 0xfff0) == 0x1e0) ? 1 : 0;
+	UINT slot = ((port & 0xfff0) == 0x1e0) ? 0 : 1;
 	if (trace_on()) {
 		fprintf(stderr, "td2 out %03x <- %02x\n", port, dat);
 	}
