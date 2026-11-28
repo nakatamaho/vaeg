@@ -25,8 +25,88 @@ POSSIBILITY OF SUCH DAMAGE.
 # PC-88VA 2TD Floppy Research
 
 This note records the available evidence for the PC-88VA 9.3MB 2TD floppy
-system and the changes that would be required to emulate it in vaeg. It is a
-research note. The active vaeg tree does not currently emulate a 2TD drive.
+system and how vaeg emulates it. M33 wrote it as a research note; M174 added
+the emulation described in [M174 implementation](#m174-implementation). The
+ROM driver that the emulation follows is analysed in
+[INT B9H](../bios/bios_intb9h.md).
+
+## M174 implementation
+
+### What the ROM showed
+
+The VA2 and VA3 share one ROM, and it already contains the 2TD BIOS
+(INT B9H, drives BD0/BD1). It drives two controller slots with their own
+ports, interrupts and DMA channels:
+
+| Controller | Ports | Interrupt | DMA |
+|---|---|---|---|
+| 1F0H unit (taken as the VA3 internal drive) | 1F0H-1FEH (even) | IR3 (vector 0BH) | channel 3 |
+| 1E0H unit (taken as the external drive) | 1E0H-1EEH (even) | IR5 (vector 0DH) | channel 1 |
+
+A unit is present when its first port reads 00H. With both present the ROM
+makes the 1E0H unit BD0 (the boot candidate) and the 1F0H unit BD1; with one,
+its drives 0 and 1 are BD0 and BD1. In 2TD mode the controller takes command
+packets (parameters on the third port, the command on the fourth) and
+reports through status and result bytes; 2DD/2HD mode uses a uPD765
+protocol on the same two ports. The ROM's FORMAT does no physical format: it
+writes the boot sector, tests every track by writing and reading it back,
+and writes the FAT and root directory. Its parameter table fixes the DOS
+layout: media byte E9H, 512-byte sectors, FAT12 with two 7-sector FATs,
+976 root entries, 4KB clusters, data from logical sector 76, 2270 clusters
+(9,297,920 bytes, the figure the PC-88VA2/3 user's guide shows).
+
+Which controller is internal is inferred from the DMA assignment in the VA3
+report cited below; its INT0/INT1 naming is the other way round and remains
+open.
+
+### What vaeg does
+
+- `io/td2.c`: the controller in 2TD mode as the ROM uses it (commands 20H,
+  30H, 40H, 58H, 68H, 90H, B0H/C0H, F0H/E0H; seek attention; DMA with the
+  VA engine's early terminal count; write protect; media-change latch).
+- `io/td2img.c`: images in an extended D88 layout (maintainer decision),
+  described below.
+- `io/td2va.c`: the units on VA2-ROM sessions. `TD2_Drives` 1 (default)
+  attaches the 1F0H unit with one drive, as on a VA3; 2 adds the 1E0H unit
+  with one drive (VA3 plus one external drive). Memory switch B1FC7H bits
+  2-1, the setup screen's drive count, follow it at every reset.
+  `TD2FILE0`/`TD2FILE1` or `--2td1`/`--2td2` select the images. The GUI has a
+  2TD menu and 2TD1/2TD2 lamps on the front panel's second row.
+- The VA (VA1) ROM has no INT B9H, so VA sessions attach nothing. The
+  PC-88VA-22 path for VA/VA2 (two drives on one controller) is not modelled.
+- 2DD/2HD media in the 2TD drive (the uPD765 mode) is left for a later
+  milestone: in that mode the controller does not answer and the ROM times
+  out.
+- Guessed: command timings (200us; seek 2ms + 100us per cylinder; no
+  rotational latency), the meaning of the 20H parameters, READ ID returning
+  the first ID of the current track, result bits the ROM ignores, a reset on
+  the rising edge of bit 1 of the second port.
+- `VAEG_TD2_TRACE` prints the port traffic to standard error.
+
+### Image format
+
+Standard D88 holds 164 tracks. vaeg's 2TD images keep the D88 header and
+sector records but carry 480 track offsets:
+
+| Offset | Size | Content |
+|---|---|---|
+| 00H | 17 | disk name |
+| 11H | 9 | reserved |
+| 1AH | 1 | write protect (bit 4) |
+| 1BH | 1 | media type 50H (2TD; no D88 media uses it) |
+| 1CH | 4 | file size |
+| 20H | 480 x 4 | track offsets, logical track = cylinder * 2 + head, 0 = unformatted |
+| 7A0H | | tracks of ordinary D88 sector records |
+
+A new image is in the factory state: every sector ID present (N = 2), data
+00H, 9,632,672 bytes. As in the user's guide, `FORMAT C:` under PC-Engine
+makes it a data disk and `SYS C:` a system disk.
+
+### Verification
+
+- `vaeg_td2` (`tests/td2/model.c`): image indexing with single-mutation
+  negatives, every command, the result positions the ROM checks, write
+  protect, terminal count.
 
 ## Hardware Summary
 
@@ -185,11 +265,9 @@ entries, and in `fdd/fdd_d88.c`, where track indexes of 164 or greater are
 rejected. Reusing standard D88 would either truncate the disk or require a
 private incompatible extension and should not be done silently.
 
-The initial sector-image candidate should therefore be a dedicated fixed-size
-raw format containing exactly 9,338,880 bytes in cylinder/head/sector order.
-An explicit extension such as `.2td` is preferable to guessing from every
-generic `.img` file. The final ordering and sector numbering must be confirmed
-against an actual disk image before the format is frozen.
+M33 proposed a fixed-size raw format. M174 uses the extended D88 layout
+above instead (maintainer decision), which keeps sector IDs and per-sector
+status and makes the format explicit through its media type.
 
 A raw image cannot preserve weak bits, unusual address marks, per-sector CRC
 errors, duplicated IDs, exact gap layout, or servo information. Preservation
@@ -292,5 +370,6 @@ The human gate should include:
 - Is a distinct `PCMODEL_VA3` required, or should 2TD presence remain an
   independently configurable peripheral for VA/VA2 external-drive support?
 
-Until these are answered, 2TD should remain a documented future device rather
-than an approximate extension of the existing D88/FDC path.
+M174 answered the I/O ports, commands and status bits the ROM uses, the
+interrupt and DMA resources per controller, and the FAT12 layout from the
+ROM's FORMAT; the rest stays open.
