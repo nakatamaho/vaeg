@@ -109,6 +109,11 @@ makes it a data disk and `SYS C:` a system disk.
 - `vaeg_td2` (`tests/td2/model.c`): image indexing with single-mutation
   negatives, every command, the result positions the ROM checks, write
   protect, terminal count.
+- With the VA2 ROM and PC-Engine 1.1: the setup screen shows the configured
+  drive count; `FORMAT C:` reports 9,297,920 bytes total and usable; after
+  `SYS C:` the machine boots from the 2TD drive with no floppy and the 2TD
+  drive is A:. With two drives the internal drive is D: and lists the system
+  disk made on it.
 
 ## Hardware Summary
 

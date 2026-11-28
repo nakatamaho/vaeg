@@ -23,7 +23,14 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M174 — PC-88VA3 の 2TD（9.3M バイト）ドライブ
 
-Status: **IN PROGRESS（ROM 解析済み、実装前）.**
+Status: **IN PROGRESS（実装済み、G174 待ち）.** 確認結果:
+
+- With the VA2 ROM and PC-Engine 1.1: the setup screen shows the configured
+  drive count; `FORMAT C:` reports 9,297,920 bytes total and usable; after
+  `SYS C:` the machine boots from the 2TD drive with no floppy and the 2TD
+  drive is A:. With two drives the internal drive is D: and lists the system
+  disk made on it.
+
 Branch: `milestone/m174-2td`（origin/main
 [d0ef1ea1](https://github.com/nakatamaho/vaeg/commit/d0ef1ea11c9987d50eef775808d5ebd2642bd362) から）;
 commit prefix `M174:`.
