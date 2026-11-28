@@ -66,9 +66,9 @@ open.
   VA engine's early terminal count; write protect; media-change latch).
 - `io/td2img.c`: images in an extended D88 layout (maintainer decision),
   described below.
-- `io/td2va.c`: the units on VA2-ROM sessions. `TD2_Drives` 1 (default)
-  attaches the 1F0H unit with one drive, as on a VA3; 2 adds the 1E0H unit
-  with one drive (VA3 plus one external drive). Memory switch B1FC7H bits
+- `io/td2va.c`: the units on VA2-ROM sessions. `TD2_Drives` 1 attaches
+  the 1F0H unit with one drive, as on a VA3; 2 (the default) adds the 1E0H
+  unit with one drive (VA3 plus one external drive). Memory switch B1FC7H bits
   2-1, the setup screen's drive count, follow it at every reset while
   `TD2_Auto` ("BIOS 設定へ強制反映", default on) is set, as the RAM size
   does; with it off they keep what the setup screen stored. Both settings
@@ -76,7 +76,7 @@ open.
   `TD2FILE0`/`TD2FILE1` or `--2td1`/`--2td2` select the images. In the GUI,
   2TD1 and 2TD2 follow FDD1 and FDD2 in the FDD menu with the same items
   (open, history, eject, the inserted image), its 新しい FDD/2TD イメージ
-  submenu has 2TD…, and the front panel's second row has 2TD1/2TD2 lamps.
+  submenu has 2TD…, and the front panel's second row has 2TD1/2TD2 lamps before SASI1/SASI2.
 - The VA (VA1) ROM has no INT B9H, so VA sessions attach nothing. The
   PC-88VA-22 path for VA/VA2 (two drives on one controller) is not modelled.
 - 2DD/2HD media in the 2TD drive (the uPD765 mode) is left for a later
