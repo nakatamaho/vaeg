@@ -86,14 +86,14 @@ static void host_drq(void *user, int on) {
 	dmac_check();
 }
 
-
 static void host_schedule(void *user, unsigned us) {
 	UINT slot = (UINT)(uintptr_t)user;
 	SINT32 clocks = (SINT32)(((UINT64)pccore.realclock * us) / 1000000u);
 	if (clocks < 1) {
 		clocks = 1;
 	}
-	nevent_set(slotdef[slot].event, clocks, (slot == 0) ? td2va_event_int : td2va_event_ext, NEVENT_ABSOLUTE);
+	nevent_set(slotdef[slot].event, clocks, (slot == 0) ? td2va_event_int : td2va_event_ext,
+	           NEVENT_ABSOLUTE);
 }
 
 static TD2IMG *host_image(void *user, unsigned drive) {
