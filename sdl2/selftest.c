@@ -7222,6 +7222,13 @@ static int test_front_panel(void) {
 	                          frontpanel_sasi_lit(2, now))) {
 		problem = "SASI lamp timing";
 	}
+	/* M174: the 2TD lamps light per slot and go out after the access time */
+	frontpanel_td2_access(1);
+	now = SDL_GetTicks();
+	if ((problem == NULL) && (!frontpanel_td2_lit(1, now) || frontpanel_td2_lit(1, now + 1000) ||
+	                          frontpanel_td2_lit(2, now))) {
+		problem = "2TD lamp timing";
+	}
 	if ((problem == NULL) &&
 	    (frontpanel_mode_lit(0) || !frontpanel_mode_lit(1) || frontpanel_mode_lit(2))) {
 		problem = "mode lamp state";

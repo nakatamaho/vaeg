@@ -50,3 +50,8 @@ void sysmng_fddaccess(REG8 drv) {
 void sysmng_hddaccess(REG8 drv) {
 	frontpanel_hdd_access(drv);
 }
+
+/* M174: each 2TD sector access (io/td2va.c); slot 0 internal, 1 external. */
+void sysmng_td2access(REG8 slot) {
+	frontpanel_td2_access(slot);
+}

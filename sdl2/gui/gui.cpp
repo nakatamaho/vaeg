@@ -53,6 +53,7 @@
 #include "codecnv.h"
 #include "memoryva.h"
 #include "io/hfplus.h"
+#include "io/td2va.h"
 #include "io/vab.h"
 #include "maketextva.h"
 #include "bkupmemva.h"
@@ -273,6 +274,15 @@ struct GuiState {
 	char tape_path[MAX_PATH] = {};
 	std::string tape_loaded;
 	std::string tape_recording;
+	// M174: 2TD drives.
+	bool td2_browser_open = false;
+	bool td2_browser_refresh = false;
+	std::string td2_browser_dir;
+	std::vector<BrowserEntry> td2_entries;
+	bool td2_all_files = false;
+	char td2_path[MAX_PATH] = {};
+	int td2_slot = 0;
+	std::string td2_status;
 	std::string tape_status;
 	bool hdd_browser_refresh = false;
 	std::string hdd_browser_dir;
@@ -939,7 +949,7 @@ static float recording_controls_width(void) {
 
 static bool recording_controls_leading(void) {
 	float preceding = ImGui::GetStyle().WindowPadding.x * 2.0f;
-	for (const char *label : {"模擬", "FDD", "HDD", "Tape", "編集", "画面"}) {
+	for (const char *label : {"模擬", "FDD", "HDD", "2TD", "Tape", "編集", "画面"}) {
 		preceding += ImGui::CalcTextSize(label).x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
 	}
 	return preceding + recording_controls_width() > ImGui::GetWindowWidth();
@@ -2197,6 +2207,9 @@ static const char *const kTapeFileTypes[] = {".cmt", ".t88", ".zip", ".7z", ".lz
 static const char kFddFileTypeLabel[] =
     "Disk images (*.d88;*.88d;*.d88.xz;*.88d.xz;*.zip;*.7z;*.lzh)";
 static const char kTapeFileTypeLabel[] = "Tape images (*.cmt;*.t88;*.zip;*.7z;*.lzh)";
+/* M174: 2TD images (extended D88). */
+static const char *const kTd2FileTypes[] = {".2td", ".d88"};
+static const char kTd2FileTypeLabel[] = "2TD images (*.2td;*.d88)";
 /* The SASI browser lists .hdi images by default (maintainer request); the
  * SCSI browser keeps listing every file. */
 static const char *const kSasiFileTypes[] = {".hdi"};
@@ -4949,6 +4962,213 @@ static void draw_tape_browser(void) {
 	ImGui::End();
 }
 
+// ---- 2TD drives (M174)
+
+static const char *td2_slot_name(int slot) {
+	return (slot == TD2VA_SLOT_INTERNAL) ? "2TD-1 (内蔵)" : "2TD-2 (外付け)";
+}
+
+static void refresh_td2_browser(void) {
+	std::error_code ec;
+
+	g_gui.td2_entries.clear();
+	if (!is_directory(g_gui.td2_browser_dir)) {
+		g_gui.td2_browser_dir = home_dir();
+	}
+	for (const auto &entry : fs::directory_iterator(fs::u8path(g_gui.td2_browser_dir), ec)) {
+		BrowserEntry item;
+		std::error_code st_ec;
+
+		if (ec) {
+			break;
+		}
+		item.is_dir = entry.is_directory(st_ec);
+		if ((!item.is_dir) && (!entry.is_regular_file(st_ec))) {
+			continue;
+		}
+		item.name = entry.path().filename().u8string();
+		item.path = entry.path().u8string();
+		if (item.name.empty() || (item.name[0] == '.')) {
+			continue;
+		}
+		if (!item.is_dir && !g_gui.td2_all_files &&
+		    !file_type_listed(item.name, kTd2FileTypes, std::size(kTd2FileTypes))) {
+			continue;
+		}
+		g_gui.td2_entries.push_back(item);
+	}
+	std::sort(g_gui.td2_entries.begin(), g_gui.td2_entries.end(), browser_entry_less);
+	g_gui.td2_browser_refresh = false;
+}
+
+static void open_td2_dialog(int slot) {
+	std::string start_dir;
+
+	g_gui.td2_slot = std::clamp(slot, 0, TD2VA_SLOTS - 1);
+	if (np2cfg.td2img[g_gui.td2_slot][0] != '\0') {
+		start_dir = parent_dir(np2cfg.td2img[g_gui.td2_slot]);
+		copy_path(g_gui.td2_path, sizeof(g_gui.td2_path), np2cfg.td2img[g_gui.td2_slot]);
+	}
+	g_gui.td2_browser_dir = absolute_path(start_dir);
+	g_gui.td2_status.clear();
+	g_gui.td2_browser_open = true;
+	g_gui.td2_browser_refresh = true;
+}
+
+/* The path is kept in the configuration; the drive takes it at once when
+ * attached in this session, otherwise at the next reset. */
+static bool insert_td2_path(int slot, const std::string &path) {
+	if (path.empty()) {
+		g_gui.td2_status = "Enter an image path.";
+		return false;
+	}
+	if ((UINT)slot < td2va_drives()) {
+		if (!td2va_insert(static_cast<UINT>(slot), path.c_str())) {
+			g_gui.td2_status = "Not a usable 2TD image.";
+			return false;
+		}
+		g_gui.td2_status = "Inserted.";
+	} else {
+		g_gui.td2_status = "Configured; attach the drive and reset to use it.";
+	}
+	milstr_ncpy(np2cfg.td2img[slot], path.c_str(), sizeof(np2cfg.td2img[slot]));
+	sysmng_update(SYS_UPDATECFG);
+	return true;
+}
+
+static void create_td2_image(int slot, const std::string &path_in) {
+	std::string path = path_in;
+
+	if (path.empty()) {
+		g_gui.td2_status = "Enter a file name for the new image.";
+		return;
+	}
+	fs::path p = fs::u8path(path);
+	if (p.extension().empty()) {
+		p += ".2td";
+		path = p.u8string();
+	}
+	if (!td2va_create_blank(path.c_str())) {
+		g_gui.td2_status = "New 2TD image failed (exists or cannot be written): " + path;
+		return;
+	}
+	g_gui.td2_status = "New 2TD image created (format it with FORMAT): " + path;
+	copy_path(g_gui.td2_path, sizeof(g_gui.td2_path), path);
+	g_gui.td2_browser_refresh = true;
+	(void)slot;
+}
+
+static void draw_td2_browser(void) {
+	if (!g_gui.td2_browser_open) {
+		return;
+	}
+	if (g_gui.td2_browser_refresh) {
+		refresh_td2_browser();
+	}
+	prepare_dialog(38.75f, 26.25f, ImGuiCond_FirstUseEver);
+	if (ImGui::Begin("2TD image", &g_gui.td2_browser_open)) {
+		ImGui::Text("%s", td2_slot_name(g_gui.td2_slot));
+		draw_host_drive_selector(g_gui.td2_browser_dir, g_gui.td2_browser_refresh, "td2-open");
+		ImGui::TextWrapped("%s", g_gui.td2_browser_dir.c_str());
+		if (ImGui::Button("Home")) {
+			g_gui.td2_browser_dir = home_dir();
+			g_gui.td2_browser_refresh = true;
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Up")) {
+			g_gui.td2_browser_dir = parent_dir(g_gui.td2_browser_dir);
+			g_gui.td2_browser_refresh = true;
+		}
+		ImGui::Separator();
+		const float list_height = (std::max)(ImGui::GetFrameHeight() * 3.0f,
+		                                     ImGui::GetContentRegionAvail().y -
+		                                         4.0f * ImGui::GetFrameHeightWithSpacing());
+		if (ImGui::BeginChild("td2-browser-list", ImVec2(0, list_height), ImGuiChildFlags_Borders)) {
+			for (const auto &entry : g_gui.td2_entries) {
+				std::string label = entry.is_dir ? "[D] " : "    ";
+				label += entry.name;
+				if (ImGui::Selectable(label.c_str())) {
+					if (entry.is_dir) {
+						g_gui.td2_browser_dir = entry.path;
+						g_gui.td2_browser_refresh = true;
+					} else {
+						copy_path(g_gui.td2_path, sizeof(g_gui.td2_path), entry.path);
+					}
+				}
+			}
+		}
+		ImGui::EndChild();
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputText("##td2-path", g_gui.td2_path, sizeof(g_gui.td2_path));
+		if (draw_file_type_combo("##td2-file-type", kTd2FileTypeLabel, &g_gui.td2_all_files)) {
+			g_gui.td2_browser_refresh = true;
+		}
+		if (ImGui::Button("Insert") && insert_td2_path(g_gui.td2_slot, g_gui.td2_path)) {
+			g_gui.td2_browser_open = false;
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Create new image")) {
+			std::string path = g_gui.td2_path;
+			if (!path.empty() && fs::u8path(path).is_relative()) {
+				path = (fs::u8path(g_gui.td2_browser_dir) / fs::u8path(path)).u8string();
+			}
+			create_td2_image(g_gui.td2_slot, path);
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel")) {
+			g_gui.td2_browser_open = false;
+		}
+		if (!g_gui.td2_status.empty()) {
+			ImGui::TextWrapped("%s", g_gui.td2_status.c_str());
+		}
+	}
+	ImGui::End();
+}
+
+static void draw_td2_menu(void) {
+	if (!ImGui::BeginMenu("2TD")) {
+		return;
+	}
+	ImGui::TextDisabled("ドライブ数（リセット後に有効）");
+	static const char *const kCounts[] = {"なし", "1 台（内蔵）", "2 台（内蔵＋外付け）"};
+	for (int n = 0; n < 3; n++) {
+		if (ImGui::MenuItem(kCounts[n], nullptr, np2cfg.td2_drives == n)) {
+			np2cfg.td2_drives = static_cast<UINT8>(n);
+			sysmng_update(SYS_UPDATECFG);
+		}
+	}
+	ImGui::Separator();
+	for (int slot = 0; slot < TD2VA_SLOTS; slot++) {
+		const std::string name = td2_slot_name(slot);
+		if (ImGui::MenuItem((name + " 開く…").c_str())) {
+			open_td2_dialog(slot);
+		}
+		if (ImGui::MenuItem((name + " 外す").c_str(), nullptr, false,
+		                    td2va_path(static_cast<UINT>(slot)) != nullptr)) {
+			td2va_eject(static_cast<UINT>(slot));
+			np2cfg.td2img[slot][0] = '\0';
+			sysmng_update(SYS_UPDATECFG);
+		}
+		const OEMCHAR *path = td2va_path(static_cast<UINT>(slot));
+		if (path != nullptr) {
+			const std::string file = display_file_name(path);
+			ImGui::TextDisabled("  %s%s", file.c_str(),
+			                    td2va_protected(static_cast<UINT>(slot)) ? " (書込禁止)" : "");
+		} else if (np2cfg.td2img[slot][0] != '\0') {
+			const std::string file = display_file_name(np2cfg.td2img[slot]);
+			ImGui::TextDisabled("  %s (リセット後)", file.c_str());
+		} else {
+			ImGui::TextDisabled("  ディスクなし");
+		}
+		ImGui::Separator();
+	}
+	if (ImGui::MenuItem("新しい 2TD イメージ…")) {
+		open_td2_dialog(0);
+	}
+	ImGui::TextDisabled("VA2/VA3 のみ (ROM の INT B9h)");
+	ImGui::EndMenu();
+}
+
 static void draw_tape_menu(void) {
 	if (ImGui::BeginMenu("Tape")) {
 		if (ImGui::MenuItem("読み込み・録音…")) {
@@ -7424,7 +7644,7 @@ BOOL gui_guest_keyboard_blocked(void) {
 		return TRUE;
 	}
 	return (g_gui.fdd_browser_open || g_gui.hdd_browser_open || g_gui.hostfat_browser_open ||
-	        g_gui.tape_browser_open || g_gui.new_fdd_open || g_gui.new_sasi_open ||
+	        g_gui.tape_browser_open || g_gui.td2_browser_open || g_gui.new_fdd_open || g_gui.new_sasi_open ||
 	        g_gui.new_scsi_open || g_gui.keyboard_config_open || g_gui.configure_open ||
 	        g_gui.bms_config_open || g_gui.custom_size_open || g_gui.recording_open || g_gui.state_error_open ||
 	        g_gui.hostfat_error_open || g_gui.about_open)
@@ -7441,7 +7661,7 @@ BOOL gui_guest_mouse_blocked(void) {
 		return TRUE;
 	}
 	return (g_gui.fdd_browser_open || g_gui.hdd_browser_open || g_gui.hostfat_browser_open ||
-	        g_gui.tape_browser_open || g_gui.new_fdd_open || g_gui.new_sasi_open ||
+	        g_gui.tape_browser_open || g_gui.td2_browser_open || g_gui.new_fdd_open || g_gui.new_sasi_open ||
 	        g_gui.new_scsi_open || g_gui.keyboard_config_open || g_gui.configure_open ||
 	        g_gui.bms_config_open || g_gui.custom_size_open || g_gui.recording_open || g_gui.state_error_open ||
 	        g_gui.hostfat_error_open || g_gui.about_open)
@@ -7561,6 +7781,7 @@ void gui_draw(void) {
 		draw_emulate_menu();
 		draw_fdd_menu();
 		draw_harddisk_menu();
+		draw_td2_menu();
 		draw_tape_menu();
 		draw_edit_menu();
 		draw_screen_menu();
@@ -7595,6 +7816,7 @@ void gui_draw(void) {
 	draw_fdd_browser();
 	draw_hdd_browser();
 	draw_tape_browser();
+	draw_td2_browser();
 	draw_new_fdd_dialog();
 	draw_new_sasi_dialog();
 	draw_new_scsi_dialog();
@@ -7824,7 +8046,7 @@ static BOOL recording_controls_selftest(void) {
 				if (ImGui::BeginMainMenuBar()) {
 					const bool leading = recording_controls_leading();
 					if (!leading) {
-						for (const char *label : {"模擬", "FDD", "HDD", "Tape", "編集", "画面"}) {
+						for (const char *label : {"模擬", "FDD", "HDD", "2TD", "Tape", "編集", "画面"}) {
 							if (ImGui::BeginMenu(label))
 								ImGui::EndMenu();
 						}

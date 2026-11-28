@@ -49,6 +49,7 @@ extern UINT sys_updates;
 #define sysmng_update(a) sys_updates |= (a)
 void sysmng_fddaccess(REG8 drv);
 void sysmng_hddaccess(REG8 drv);
+void sysmng_td2access(REG8 slot);
 void sysmng_cpureset(void);
 void sysmng_modeled(BYTE num, BYTE sw);
 

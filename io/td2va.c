@@ -26,6 +26,7 @@
 #include "machine/pccore.h"
 #include "iocore.h"
 #include "bkupmemva.h"
+#include "sysmng.h"
 #include "td2.h"
 #include "td2va.h"
 
@@ -118,6 +119,7 @@ static void host_written(void *user, unsigned drive, uint32_t offset, uint32_t l
 static void host_access(void *user, unsigned drive) {
 	(void)drive;
 	slots[(UINT)(uintptr_t)user].lamp = TD2VA_LAMP_FRAMES;
+	sysmng_td2access((REG8)(uintptr_t)user);
 }
 
 void td2va_event_int(NEVENTITEM item) {

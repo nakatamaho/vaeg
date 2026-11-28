@@ -49,6 +49,7 @@
 #include "recording/recording_runtime.h"
 #include "recording/recording_osd_snapshot.h"
 #include "frontpanel.h"
+#include "io/td2va.h"
 #include "machine_status.h"
 #include "winutf.h"
 
@@ -2404,6 +2405,24 @@ static void scrnmng_draw_simple_panel_state(const SDL_Rect *bar, BOOL recording,
 		r.w = 12 * s;
 		r.h = 6 * s;
 		if (frontpanel_sasi_lit((UINT)i, now)) {
+			scrnmng_panel_fill(&r, 120, 255, 130);
+		} else {
+			scrnmng_panel_fill(&r, 52, 60, 52);
+		}
+		x += r.w + 12 * s;
+	}
+	/* M174: the attached 2TD drives, after SASI2. */
+	for (i = 0; i < (int)td2va_drives(); i++) {
+		const int row = FRONTPANEL_SIMPLE_ROW_HEIGHT * s;
+		const char *const td2_labels[2] = {"2TD1", "2TD2"};
+
+		scrnmng_draw_text_glyphs(x, bar->y + row + 4 * s, s, td2_labels[i], label);
+		x += 4 * 8 * s + 4 * s;
+		r.x = x;
+		r.y = bar->y + row + 5 * s;
+		r.w = 12 * s;
+		r.h = 6 * s;
+		if (frontpanel_td2_lit((UINT)i, now)) {
 			scrnmng_panel_fill(&r, 120, 255, 130);
 		} else {
 			scrnmng_panel_fill(&r, 52, 60, 52);
