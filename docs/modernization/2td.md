@@ -70,10 +70,13 @@ open.
   attaches the 1F0H unit with one drive, as on a VA3; 2 adds the 1E0H unit
   with one drive (VA3 plus one external drive). Memory switch B1FC7H bits
   2-1, the setup screen's drive count, follow it at every reset while
-  `TD2_Auto` (the 2TD menu's "BIOS 設定へ強制反映", default on) is set, as the
-  RAM size does; with it off they keep what the setup screen stored.
+  `TD2_Auto` ("BIOS 設定へ強制反映", default on) is set, as the RAM size
+  does; with it off they keep what the setup screen stored. Both settings
+  are under 模擬 > 機種の構成 > 2TD ドライブ数.
   `TD2FILE0`/`TD2FILE1` or `--2td1`/`--2td2` select the images. The GUI has a
-  2TD menu and 2TD1/2TD2 lamps on the front panel's second row.
+  2TD menu next to FDD, laid out like it (open, history, eject and the
+  inserted image for 2TD1 and 2TD2, new image), and 2TD1/2TD2 lamps on the
+  front panel's second row.
 - The VA (VA1) ROM has no INT B9H, so VA sessions attach nothing. The
   PC-88VA-22 path for VA/VA2 (two drives on one controller) is not modelled.
 - 2DD/2HD media in the 2TD drive (the uPD765 mode) is left for a later

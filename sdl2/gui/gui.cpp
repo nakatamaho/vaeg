@@ -949,7 +949,7 @@ static float recording_controls_width(void) {
 
 static bool recording_controls_leading(void) {
 	float preceding = ImGui::GetStyle().WindowPadding.x * 2.0f;
-	for (const char *label : {"模擬", "FDD", "HDD", "2TD", "Tape", "編集", "画面"}) {
+	for (const char *label : {"模擬", "FDD", "2TD", "HDD", "Tape", "編集", "画面"}) {
 		preceding += ImGui::CalcTextSize(label).x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
 	}
 	return preceding + recording_controls_width() > ImGui::GetWindowWidth();
@@ -2497,6 +2497,10 @@ enum HistoryKind {
 	HIST_DIR_FDD,
 	HIST_DIR_HDD,
 	HIST_DIR_TAPE,
+	/* M174: the two 2TD drives and the 2TD file window's folders */
+	HIST_TD2_1,
+	HIST_TD2_2,
+	HIST_DIR_TD2,
 	HIST_COUNT
 };
 
@@ -2545,7 +2549,8 @@ static bool g_history_loaded = false;
 static std::string g_fdd_origin[2];
 
 static std::size_t history_limit(int kind) {
-	if ((kind == HIST_FDD1) || (kind == HIST_FDD2) || (kind == HIST_TAPE)) {
+	if ((kind == HIST_FDD1) || (kind == HIST_FDD2) || (kind == HIST_TAPE) ||
+	    (kind == HIST_TD2_1) || (kind == HIST_TD2_2)) {
 		return 10;
 	}
 	return 5;
@@ -2569,6 +2574,12 @@ static std::string history_key(int kind) {
 	}
 	if (kind == HIST_DIR_FDD) {
 		return "dirfdd";
+	}
+	if ((kind == HIST_TD2_1) || (kind == HIST_TD2_2)) {
+		return "2td" + std::to_string(kind - HIST_TD2_1 + 1);
+	}
+	if (kind == HIST_DIR_TD2) {
+		return "dir2td";
 	}
 	return (kind == HIST_DIR_HDD) ? "dirhdd" : "dirtape";
 }
@@ -2773,10 +2784,10 @@ static void history_add_dir(int dir_kind, const std::string &path) {
 /*
  * M122: the folder a file window opens in: the folder of the medium in use
  * (`current`), else the newest existing folder of its own list, else of the
- * FDD, HDD and tape lists in that order, else the home directory.
+ * FDD, HDD, tape and 2TD lists in that order, else the home directory.
  */
 static std::string history_start_dir(int dir_kind, const std::string &current) {
-	static const int order[] = {HIST_DIR_FDD, HIST_DIR_HDD, HIST_DIR_TAPE};
+	static const int order[] = {HIST_DIR_FDD, HIST_DIR_HDD, HIST_DIR_TAPE, HIST_DIR_TD2};
 
 	if (!current.empty() && is_directory(current)) {
 		return current;
@@ -4460,6 +4471,8 @@ static void draw_recent_boots_menu(void) {
 	ImGui::EndMenu();
 }
 
+static void draw_td2_drive_count_menu(void);
+
 static void draw_machine_config_menu(void) {
 	if (!ImGui::BeginMenu("機種の構成")) {
 		return;
@@ -4483,6 +4496,7 @@ static void draw_machine_config_menu(void) {
 	if (ImGui::MenuItem("HDD から起動", nullptr, np2cfg.boot_fixed_disk != 0)) {
 		save_boot_fixed_disk(np2cfg.boot_fixed_disk == 0);
 	}
+	draw_td2_drive_count_menu();
 	// M115: PCG-8100/8800 (character generator and three tones) in V1/V2
 	// mode; ports 00h-03h and 0Ch-0Fh, no reset needed.
 	if (ImGui::MenuItem("PCG-8100/8800 (V1/V2)", nullptr, np2cfg.pcg_enable != 0)) {
@@ -4965,7 +4979,7 @@ static void draw_tape_browser(void) {
 // ---- 2TD drives (M174)
 
 static const char *td2_slot_name(int slot) {
-	return (slot == TD2VA_SLOT_INTERNAL) ? "2TD-1 (内蔵)" : "2TD-2 (外付け)";
+	return (slot == TD2VA_SLOT_INTERNAL) ? "2TD1 (内蔵)" : "2TD2 (外付け)";
 }
 
 static void refresh_td2_browser(void) {
@@ -5009,7 +5023,7 @@ static void open_td2_dialog(int slot) {
 		start_dir = parent_dir(np2cfg.td2img[g_gui.td2_slot]);
 		copy_path(g_gui.td2_path, sizeof(g_gui.td2_path), np2cfg.td2img[g_gui.td2_slot]);
 	}
-	g_gui.td2_browser_dir = absolute_path(start_dir);
+	g_gui.td2_browser_dir = absolute_path(history_start_dir(HIST_DIR_TD2, start_dir));
 	g_gui.td2_status.clear();
 	g_gui.td2_browser_open = true;
 	g_gui.td2_browser_refresh = true;
@@ -5033,7 +5047,15 @@ static bool insert_td2_path(int slot, const std::string &path) {
 	}
 	milstr_ncpy(np2cfg.td2img[slot], path.c_str(), sizeof(np2cfg.td2img[slot]));
 	sysmng_update(SYS_UPDATECFG);
+	history_add(HIST_TD2_1 + slot, path);
+	history_add_dir(HIST_DIR_TD2, path);
 	return true;
+}
+
+static void eject_td2(int slot) {
+	td2va_eject(static_cast<UINT>(slot));
+	np2cfg.td2img[slot][0] = '\0';
+	sysmng_update(SYS_UPDATECFG);
 }
 
 static void create_td2_image(int slot, const std::string &path_in) {
@@ -5077,6 +5099,9 @@ static void draw_td2_browser(void) {
 		ImGui::SameLine();
 		if (ImGui::Button("Up")) {
 			g_gui.td2_browser_dir = parent_dir(g_gui.td2_browser_dir);
+			g_gui.td2_browser_refresh = true;
+		}
+		if (draw_recent_dirs(HIST_DIR_TD2, g_gui.td2_browser_dir)) {
 			g_gui.td2_browser_refresh = true;
 		}
 		ImGui::Separator();
@@ -5125,11 +5150,74 @@ static void draw_td2_browser(void) {
 	ImGui::End();
 }
 
+/* The drive's line under its items, as FDD1/FDD2 have. */
+static void draw_td2_mount_state(int slot) {
+	char label[8];
+	std::snprintf(label, sizeof(label), "2TD%d", slot + 1);
+	if ((UINT)slot >= td2va_drives()) {
+		if (np2cfg.td2img[slot][0] != '\0') {
+			const std::string file = display_file_name(np2cfg.td2img[slot]);
+			ImGui::TextDisabled("%s: %s (ドライブなし)", label, file.c_str());
+		} else {
+			ImGui::TextDisabled("%s: ドライブなし", label);
+		}
+		return;
+	}
+	const OEMCHAR *path = td2va_path(static_cast<UINT>(slot));
+	if (path == nullptr) {
+		ImGui::TextDisabled("%s: なし", label);
+		return;
+	}
+	const std::string file = display_file_name(path);
+	ImGui::Text("%s: %s%s", label, file.c_str(),
+	            td2va_protected(static_cast<UINT>(slot)) ? " (書込禁止)" : "");
+	if (ImGui::IsItemHovered()) {
+		ImGui::SetTooltip("%s", path);
+	}
+}
+
+/* Laid out like the FDD menu; the drive count is under 模擬 > 機種の構成. */
 static void draw_td2_menu(void) {
 	if (!ImGui::BeginMenu("2TD")) {
 		return;
 	}
-	ImGui::TextDisabled("ドライブ数（リセット後に有効）");
+	for (int slot = 0; slot < TD2VA_SLOTS; slot++) {
+		char item[32];
+		if (slot > 0) {
+			ImGui::Separator();
+		}
+		std::snprintf(item, sizeof(item), "2TD%d 開く…", slot + 1);
+		if (ImGui::MenuItem(item)) {
+			open_td2_dialog(slot);
+		}
+		std::snprintf(item, sizeof(item), "2TD%d 履歴", slot + 1);
+		draw_history_menu(item, HIST_TD2_1 + slot, [slot](const std::string &path) {
+			(void)insert_td2_path(slot, path);
+		});
+		std::snprintf(item, sizeof(item), "2TD%d 取り出し", slot + 1);
+		if (ImGui::MenuItem(item, nullptr, false,
+		                    (td2va_path(static_cast<UINT>(slot)) != nullptr) ||
+		                        (np2cfg.td2img[slot][0] != '\0'))) {
+			eject_td2(slot);
+		}
+		draw_td2_mount_state(slot);
+	}
+	if (!g_gui.td2_status.empty() && !g_gui.td2_browser_open) {
+		ImGui::Separator();
+		ImGui::TextWrapped("%s", g_gui.td2_status.c_str());
+	}
+	ImGui::Separator();
+	if (ImGui::MenuItem("新しい 2TD イメージ…")) {
+		open_td2_dialog(0);
+	}
+	ImGui::EndMenu();
+}
+
+/* 模擬 > 機種の構成 > 2TD ドライブ数 (M174). */
+static void draw_td2_drive_count_menu(void) {
+	if (!ImGui::BeginMenu("2TD ドライブ数")) {
+		return;
+	}
 	static const char *const kCounts[] = {"なし", "1 台（内蔵）", "2 台（内蔵＋外付け）"};
 	for (int n = 0; n < 3; n++) {
 		if (ImGui::MenuItem(kCounts[n], nullptr, np2cfg.td2_drives == n)) {
@@ -5137,6 +5225,9 @@ static void draw_td2_menu(void) {
 			sysmng_update(SYS_UPDATECFG);
 		}
 	}
+	ImGui::TextDisabled("変更は次のリセットで反映");
+	ImGui::TextDisabled("現在の実装台数: %u", td2va_drives());
+	ImGui::Separator();
 	// Like the RAM size: on, the BIOS setup's 大容量FDのドライブ数 is set to
 	// the drive count at every reset; off, it keeps what the PC-key setup
 	// menu stored.
@@ -5144,42 +5235,12 @@ static void draw_td2_menu(void) {
 		np2cfg.td2_auto = (np2cfg.td2_auto != 0) ? 0 : 1;
 		sysmng_update(SYS_UPDATECFG);
 	}
-	{
-		static const char *const kBios[] = {"なし", "1 台", "2 台", "なし (3)"};
-		const int bios = bkupmemva_get_td2();
-		if (bios < 0) {
-			ImGui::TextDisabled("  BIOS 設定: 未初期化");
-		} else {
-			ImGui::TextDisabled("  BIOS 設定: %s", kBios[bios]);
-		}
-	}
-	ImGui::Separator();
-	for (int slot = 0; slot < TD2VA_SLOTS; slot++) {
-		const std::string name = td2_slot_name(slot);
-		if (ImGui::MenuItem((name + " 開く…").c_str())) {
-			open_td2_dialog(slot);
-		}
-		if (ImGui::MenuItem((name + " 外す").c_str(), nullptr, false,
-		                    td2va_path(static_cast<UINT>(slot)) != nullptr)) {
-			td2va_eject(static_cast<UINT>(slot));
-			np2cfg.td2img[slot][0] = '\0';
-			sysmng_update(SYS_UPDATECFG);
-		}
-		const OEMCHAR *path = td2va_path(static_cast<UINT>(slot));
-		if (path != nullptr) {
-			const std::string file = display_file_name(path);
-			ImGui::TextDisabled("  %s%s", file.c_str(),
-			                    td2va_protected(static_cast<UINT>(slot)) ? " (書込禁止)" : "");
-		} else if (np2cfg.td2img[slot][0] != '\0') {
-			const std::string file = display_file_name(np2cfg.td2img[slot]);
-			ImGui::TextDisabled("  %s (リセット後)", file.c_str());
-		} else {
-			ImGui::TextDisabled("  ディスクなし");
-		}
-		ImGui::Separator();
-	}
-	if (ImGui::MenuItem("新しい 2TD イメージ…")) {
-		open_td2_dialog(0);
+	static const char *const kBios[] = {"なし", "1 台", "2 台", "なし (3)"};
+	const int bios = bkupmemva_get_td2();
+	if (bios < 0) {
+		ImGui::TextDisabled("BIOS 設定: 未初期化");
+	} else {
+		ImGui::TextDisabled("BIOS 設定: %s", kBios[bios]);
 	}
 	ImGui::TextDisabled("VA2/VA3 のみ (ROM の INT B9h)");
 	ImGui::EndMenu();
@@ -7796,8 +7857,8 @@ void gui_draw(void) {
 			draw_recording_menu();
 		draw_emulate_menu();
 		draw_fdd_menu();
-		draw_harddisk_menu();
 		draw_td2_menu();
+		draw_harddisk_menu();
 		draw_tape_menu();
 		draw_edit_menu();
 		draw_screen_menu();
@@ -8062,7 +8123,7 @@ static BOOL recording_controls_selftest(void) {
 				if (ImGui::BeginMainMenuBar()) {
 					const bool leading = recording_controls_leading();
 					if (!leading) {
-						for (const char *label : {"模擬", "FDD", "HDD", "2TD", "Tape", "編集", "画面"}) {
+						for (const char *label : {"模擬", "FDD", "2TD", "HDD", "Tape", "編集", "画面"}) {
 							if (ImGui::BeginMenu(label))
 								ImGui::EndMenu();
 						}
