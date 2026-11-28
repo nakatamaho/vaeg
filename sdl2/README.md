@@ -465,9 +465,11 @@ starts in the directory that contained the source archive instead of exposing
 the managed extraction directory. This association is kept per drive and is
 restored with persistent managed mounts after an application restart.
 
-FDD -> 新しい FDD イメージ creates formatted MS-DOS 2HD and 2DD (640 KB) images, and
+FDD -> 新しい FDD/2TD イメージ creates formatted MS-DOS 2HD and 2DD (640 KB) images, and
 unformatted D88 images (all sectors present, filled with E5h) of 2DD
-720 KB, 2D 320 KB (N88-BASIC layout) and 2D 360 KB.
+720 KB, 2D 320 KB (N88-BASIC layout) and 2D 360 KB. Its 2TD… item creates a
+blank 2TD image for the guest's FORMAT (M174; see
+[../docs/modernization/2td.md](../docs/modernization/2td.md)).
 
 The FDD Open and New FDD dialogs provide a Windows host-drive selector
 above `Target Dir`; the HDD Open, New SASI, and New SCSI dialogs provide the

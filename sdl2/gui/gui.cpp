@@ -949,7 +949,7 @@ static float recording_controls_width(void) {
 
 static bool recording_controls_leading(void) {
 	float preceding = ImGui::GetStyle().WindowPadding.x * 2.0f;
-	for (const char *label : {"模擬", "FDD", "2TD", "HDD", "Tape", "編集", "画面"}) {
+	for (const char *label : {"模擬", "FDD", "HDD", "Tape", "編集", "画面"}) {
 		preceding += ImGui::CalcTextSize(label).x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
 	}
 	return preceding + recording_controls_width() > ImGui::GetWindowWidth();
@@ -4768,6 +4768,9 @@ static void draw_hdd_mount_state(int drive) {
 	}
 }
 
+static void draw_td2_drive_items(void);
+static void open_td2_dialog(int slot);
+
 static void draw_fdd_menu(void) {
 	if (ImGui::BeginMenu("FDD")) {
 		if (ImGui::MenuItem("FDD1 開く…")) {
@@ -4793,12 +4796,14 @@ static void draw_fdd_menu(void) {
 		}
 		draw_fdd_disk_menu(1);
 		draw_fdd_mount_state(1);
+		// M174: the 2TD drives follow FDD1/FDD2 with the same items.
+		draw_td2_drive_items();
 		if (dropmedia_status()[0] != '\0') {
 			ImGui::Separator();
 			ImGui::TextWrapped("%s", dropmedia_status());
 		}
 		ImGui::Separator();
-		if (ImGui::BeginMenu("新しい FDD イメージ")) {
+		if (ImGui::BeginMenu("新しい FDD/2TD イメージ")) {
 			// Every new disk is unformatted; the guest formats it with its
 			// own sector layout (a 2DD becomes 640 or 720 KB, a 2D 320 or
 			// 360 KB), so one entry per media type is enough.
@@ -4811,6 +4816,12 @@ static void draw_fdd_menu(void) {
 			}
 			if (ImGui::MenuItem("2D…")) {
 				open_new_fdd_dialog(NEWDISK_FDD_BLANK_2D_320);
+			}
+			ImGui::Separator();
+			// A new 2TD disk has every sector ID but no file system: the
+			// guest's FORMAT makes it a data disk (M174).
+			if (ImGui::MenuItem("2TD…")) {
+				open_td2_dialog(0);
 			}
 			ImGui::EndMenu();
 		}
@@ -5176,16 +5187,12 @@ static void draw_td2_mount_state(int slot) {
 	}
 }
 
-/* Laid out like the FDD menu; the drive count is under 模擬 > 機種の構成. */
-static void draw_td2_menu(void) {
-	if (!ImGui::BeginMenu("2TD")) {
-		return;
-	}
+/* 2TD1/2TD2 in the FDD menu, with FDD1/FDD2's items; the drive count is
+ * under 模擬 > 機種の構成. */
+static void draw_td2_drive_items(void) {
 	for (int slot = 0; slot < TD2VA_SLOTS; slot++) {
 		char item[32];
-		if (slot > 0) {
-			ImGui::Separator();
-		}
+		ImGui::Separator();
 		std::snprintf(item, sizeof(item), "2TD%d 開く…", slot + 1);
 		if (ImGui::MenuItem(item)) {
 			open_td2_dialog(slot);
@@ -5203,14 +5210,8 @@ static void draw_td2_menu(void) {
 		draw_td2_mount_state(slot);
 	}
 	if (!g_gui.td2_status.empty() && !g_gui.td2_browser_open) {
-		ImGui::Separator();
 		ImGui::TextWrapped("%s", g_gui.td2_status.c_str());
 	}
-	ImGui::Separator();
-	if (ImGui::MenuItem("新しい 2TD イメージ…")) {
-		open_td2_dialog(0);
-	}
-	ImGui::EndMenu();
 }
 
 /* 模擬 > 機種の構成 > 2TD ドライブ数 (M174). */
@@ -7857,7 +7858,6 @@ void gui_draw(void) {
 			draw_recording_menu();
 		draw_emulate_menu();
 		draw_fdd_menu();
-		draw_td2_menu();
 		draw_harddisk_menu();
 		draw_tape_menu();
 		draw_edit_menu();
@@ -8123,7 +8123,7 @@ static BOOL recording_controls_selftest(void) {
 				if (ImGui::BeginMainMenuBar()) {
 					const bool leading = recording_controls_leading();
 					if (!leading) {
-						for (const char *label : {"模擬", "FDD", "2TD", "HDD", "Tape", "編集", "画面"}) {
+						for (const char *label : {"模擬", "FDD", "HDD", "Tape", "編集", "画面"}) {
 							if (ImGui::BeginMenu(label))
 								ImGui::EndMenu();
 						}

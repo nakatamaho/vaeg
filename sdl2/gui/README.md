@@ -107,7 +107,7 @@ there rather than displaying managed extraction storage. A small metadata file
 inside each managed image directory preserves that browser location across an
 application restart and is pruned together with the extracted image.
 
-FDD -> 新しい FDD イメージ creates an empty FAT12 data disk as Japanese MS-DOS 2HD
+FDD -> 新しい FDD/2TD イメージ creates an empty FAT12 data disk as Japanese MS-DOS 2HD
 (1.232 MB) or 2DD (640 KB). D88 output retains track/sector metadata; IMG
 output is a headerless raw image suitable for mtools. The destination filename
 is editable, existing files are never replaced, and the new image can be
