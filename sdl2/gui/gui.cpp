@@ -5137,6 +5137,22 @@ static void draw_td2_menu(void) {
 			sysmng_update(SYS_UPDATECFG);
 		}
 	}
+	// Like the RAM size: on, the BIOS setup's 大容量FDのドライブ数 is set to
+	// the drive count at every reset; off, it keeps what the PC-key setup
+	// menu stored.
+	if (ImGui::MenuItem("BIOS 設定へ強制反映", nullptr, np2cfg.td2_auto != 0)) {
+		np2cfg.td2_auto = (np2cfg.td2_auto != 0) ? 0 : 1;
+		sysmng_update(SYS_UPDATECFG);
+	}
+	{
+		static const char *const kBios[] = {"なし", "1 台", "2 台", "なし (3)"};
+		const int bios = bkupmemva_get_td2();
+		if (bios < 0) {
+			ImGui::TextDisabled("  BIOS 設定: 未初期化");
+		} else {
+			ImGui::TextDisabled("  BIOS 設定: %s", kBios[bios]);
+		}
+	}
 	ImGui::Separator();
 	for (int slot = 0; slot < TD2VA_SLOTS; slot++) {
 		const std::string name = td2_slot_name(slot);

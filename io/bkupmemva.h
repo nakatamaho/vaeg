@@ -11,6 +11,7 @@ void bkupmemva_sync_mainram(void);
 void bkupmemva_sync_bootdisk(BOOL fixed_disk);
 void bkupmemva_sync_88speed(BOOL standard);
 void bkupmemva_sync_td2(UINT drives);
+int bkupmemva_get_td2(void);
 void bkupmemva_save(void);
 void bkupmemva_setpath(const char *path);
 void bkupmemva_setenabled(BOOL enabled);

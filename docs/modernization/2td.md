@@ -69,7 +69,9 @@ open.
 - `io/td2va.c`: the units on VA2-ROM sessions. `TD2_Drives` 1 (default)
   attaches the 1F0H unit with one drive, as on a VA3; 2 adds the 1E0H unit
   with one drive (VA3 plus one external drive). Memory switch B1FC7H bits
-  2-1, the setup screen's drive count, follow it at every reset.
+  2-1, the setup screen's drive count, follow it at every reset while
+  `TD2_Auto` (the 2TD menu's "BIOS 設定へ強制反映", default on) is set, as the
+  RAM size does; with it off they keep what the setup screen stored.
   `TD2FILE0`/`TD2FILE1` or `--2td1`/`--2td2` select the images. The GUI has a
   2TD menu and 2TD1/2TD2 lamps on the front panel's second row.
 - The VA (VA1) ROM has no INT B9H, so VA sessions attach nothing. The

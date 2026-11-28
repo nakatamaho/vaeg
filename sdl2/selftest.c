@@ -10659,6 +10659,68 @@ static int test_tsp_attribute_modes(void) {
 	return (SUCCESS);
 }
 
+/* M174: TD2_Auto forces the setup menu's 2TD drive count (B1FC7h bits
+ * 2-1) and the checksum; off, or without the BIOS signature, the record is
+ * left alone. */
+static int test_td2_bios_sync(void) {
+	const UINT8 saved_auto = np2cfg.td2_auto;
+	BYTE saved_record[16];
+	BYTE before[16];
+	const char *problem = NULL;
+	UINT automatic, valid, stored, drives, i;
+
+	memcpy(saved_record, backupmem + 0x1fc0, sizeof(saved_record));
+	for (automatic = 0; automatic < 2; automatic++) {
+		np2cfg.td2_auto = (UINT8)automatic;
+		for (valid = 0; valid < 2; valid++) {
+			for (stored = 0; stored < 3; stored++) {
+				for (drives = 0; drives < 4; drives++) {
+					BYTE sum = 0;
+					memset(backupmem + 0x1fc0, 0, sizeof(before));
+					backupmem[0x1fc6] = 0x79;
+					backupmem[0x1fc7] = (BYTE)(0xa1 | (stored << 1));
+					if (valid) {
+						backupmem[0x1fc8] = 0x4b;
+						backupmem[0x1fc9] = 0x5a;
+						backupmem[0x1fca] = 0x4d;
+					}
+					memcpy(before, backupmem + 0x1fc0, sizeof(before));
+					bkupmemva_sync_td2(drives);
+					if (!automatic || !valid) {
+						if (memcmp(before, backupmem + 0x1fc0, sizeof(before))) {
+							problem = automatic ? "changed a record without the BIOS signature"
+							                    : "changed the setup value with TD2_Auto off";
+							goto done;
+						}
+						if (bkupmemva_get_td2() != (valid ? (int)stored : -1)) {
+							problem = "getter disagrees with the stored drive count";
+							goto done;
+						}
+						continue;
+					}
+					for (i = 0; i < 8; i++) {
+						sum = (BYTE)(sum + backupmem[0x1fc0 + i]);
+					}
+					if ((bkupmemva_get_td2() != (int)((drives > 2) ? 2 : drives)) ||
+					    ((backupmem[0x1fc7] & ~0x06) != 0xa1) ||
+					    (backupmem[0x1fcd] != (BYTE)(sum + 0x80))) {
+						problem = "forced drive count, other bits or checksum wrong";
+						goto done;
+					}
+				}
+			}
+		}
+	}
+done:
+	memcpy(backupmem + 0x1fc0, saved_record, sizeof(saved_record));
+	np2cfg.td2_auto = saved_auto;
+	if (problem != NULL) {
+		return fail("2TD BIOS drive count", problem);
+	}
+	fprintf(stderr, "selftest: 2TD BIOS drive count ok\n");
+	return SUCCESS;
+}
+
 /* M103h/M131: the V1/V2 memory switch, checksum and VA H/S identification. */
 static int test_88speed_identification(void) {
 	const NP2CFG saved_cfg = np2cfg;
@@ -12599,6 +12661,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88speed_identification() != SUCCESS) {
+			return FAILURE;
+		}
+		if (test_td2_bios_sync() != SUCCESS) {
 			return FAILURE;
 		}
 		if (test_v1v2_memory_switch() != SUCCESS) {

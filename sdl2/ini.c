@@ -396,6 +396,7 @@ static const INITBL iniitem[] = {
     {"HDD1FILE", INITYPE_STR, np2cfg.sasihdd[0], MAX_PATH},
     {"HDD2FILE", INITYPE_STR, np2cfg.sasihdd[1], MAX_PATH},
     {"TD2_Drives", INITYPE_UINT8, &np2cfg.td2_drives, 0},
+    {"TD2_Auto", INITYPE_BOOL, &np2cfg.td2_auto, 0},
     {"TD2FILE0", INITYPE_STR, np2cfg.td2img[0], MAX_PATH},
     {"TD2FILE1", INITYPE_STR, np2cfg.td2img[1], MAX_PATH},
     {"SCSIHDD0", INITYPE_STR, np2cfg.scsihdd[0], MAX_PATH},

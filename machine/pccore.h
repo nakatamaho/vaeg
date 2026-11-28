@@ -147,8 +147,10 @@ typedef struct {
 	OEMCHAR biospath[MAX_PATH];
 
 	/* M174: 2TD drives (0-2; 1 = the VA3 internal drive) and their images
-	 * (slot 0 internal, slot 1 external). */
+	 * (slot 0 internal, slot 1 external). td2_auto forces the BIOS setup's
+	 * drive count (B1FC7h bits 2-1) to td2_drives at every reset. */
 	UINT8 td2_drives;
+	UINT8 td2_auto;
 	OEMCHAR td2img[2][MAX_PATH];
 } NP2CFG;
 
