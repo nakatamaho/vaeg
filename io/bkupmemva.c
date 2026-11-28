@@ -103,6 +103,20 @@ void bkupmemva_sync_bootdisk(BOOL fixed_disk) {
 }
 
 /*
+ * 2TD drives (M174): B1FC7h bits 2-1 are the setup menu's 大容量FDの
+ * ドライブ数, which INT B9h AH=00h reads (1 = one drive, 2 = two, else
+ * none). vaeg keeps them in step with TD2_Drives at every reset. Only a
+ * record carrying the BIOS signature is changed.
+ */
+void bkupmemva_sync_td2(UINT drives) {
+	if ((backupmem[0x1fc8] != 0x4b) || (backupmem[0x1fc9] != 0x5a) || (backupmem[0x1fca] != 0x4d)) {
+		return;
+	}
+	backupmem[0x1fc7] = (BYTE)((backupmem[0x1fc7] & (BYTE)~0x06) | ((drives > 2 ? 2 : drives) << 1));
+	bkupmemva_update_checksum();
+}
+
+/*
  * V1/V2 speed (H/S): B1FC5h bit 1, 1 = H (high speed). The VA2 ROM writes
  * B1FC5h to port 1C6h at reset (F000:12E4); bit 1 becomes port 1C9h bit 5,
  * which the ROM's IN 6Eh trap (F000:1BB5) reports as the PC-8801FH clock

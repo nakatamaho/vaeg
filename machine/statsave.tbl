@@ -33,6 +33,8 @@ static const PROCTBL evtproc[] = {
 			{PROCID('e','f','s','t'), fdc_statewatch},
 			{PROCID('e','g','t','2'), pic8214_timer2},
 			{PROCID('e','c','m','t'), cmt_event},
+			{PROCID('e','2','t','i'), td2va_event_int},
+			{PROCID('e','2','t','e'), td2va_event_ext},
 };
 
 static const ENUMTBL evtnum[] = {
@@ -55,6 +57,8 @@ static const ENUMTBL evtnum[] = {
 			{PROCID('f','s','t','w'), NEVENT_FDCSTATE},
 			{PROCID('g','t','m','2'), NEVENT_GENTIMER2},
 			{PROCID('c','m','t',' '), NEVENT_CMT},
+			{PROCID('2','t','d','i'), NEVENT_TD2INT},
+			{PROCID('2','t','d','e'), NEVENT_TD2EXT},
 			{PROCID('f','l','m','2'), NEVENT_FLAMES2},
 };
 
@@ -68,6 +72,12 @@ static const PROCTBL dmaproc[] = {
 			{PROCID('d','o','s','a'), sasi_dataread},
 			{PROCID('d','i','s','a'), sasi_datawrite},
 			{PROCID('d','e','s','a'), sasi_dmafunc},
+			{PROCID('d','o','2','i'), td2va_dmaout_int},
+			{PROCID('d','i','2','i'), td2va_dmain_int},
+			{PROCID('d','e','2','i'), td2va_dmafunc_int},
+			{PROCID('d','o','2','e'), td2va_dmaout_ext},
+			{PROCID('d','i','2','e'), td2va_dmain_ext},
+			{PROCID('d','e','2','e'), td2va_dmafunc_ext},
 	};
 
 static const SFENTRY np2tbl[] = {
@@ -92,6 +102,7 @@ static const SFENTRY np2tbl[] = {
     {"HFPLUSFB", 0, STATFLAG_BIN, hfplus_fb, sizeof(hfplus_fb)},
     {"VAB", 0, STATFLAG_BIN, &vab, sizeof(vab)},
     {"VABRAM", 0, STATFLAG_BIN, vab_ram, sizeof(vab_ram)},
+    {"TD2CTL", 0, STATFLAG_BIN, td2va_ctl, sizeof(td2va_ctl)},
     {"PIT", 0, STATFLAG_BIN, &pit, sizeof(pit)},
     {"MOUSE", 0, STATFLAG_BIN, &mouseif, sizeof(mouseif)},
     {"NP2SYSPORT", 0, STATFLAG_BIN, &np2sysp, sizeof(np2sysp)},
