@@ -28,43 +28,21 @@
 #include "iocore.h"
 #include "emjva.h"
 
-_EMJVACFG emjvacfg = {FALSE, EMJVA_DEFAULT_SW1, EMJVA_DEFAULT_SW2};
-BOOL emjva_enabled;
+_EMJVACFG emjvacfg = {EMSVA_IO_NEC, EMJVA_DEFAULT_SW1};
+UINT8 emsva_io;
 EMJ emjva;
 
-/* 00ECh is also the VA's second-level kanji ROM address port (io/cgromva.c):
- * the board sees the write as well, so the earlier handler is chained. */
-static IOOUT chained_00ec;
-
-BOOL emjva_valid_sw2(UINT8 sw2) {
-	switch (sw2) {
-	case 0x4: /* EMS only */
-	case 0x5: /* bank + EMS, 512 KB of main memory */
-	case 0x6: /* bank + EMS, 384 KB */
-	case 0x7: /* bank + EMS, 128 KB */
-	case 0xc: /* EMS only, lever on */
-	case 0xd:
-		return TRUE;
-	default:
-		return FALSE;
-	}
+/* The EMS memory may be reallocated (reset, state load): follow it. */
+static void follow_memory(void) {
+	emjva.mem = CPU_EXTMEM;
+	emjva.pages = (CPU_EXTMEM != NULL) ? (CPU_EXTMEMSIZE / EMJ_PAGE_BYTES) : 0;
 }
 
-static void free_memory(void) {
-	if (emjva.mem != NULL) {
-		_MFREE(emjva.mem);
-		emjva.mem = NULL;
-	}
+BOOL emjva_active(void) {
+	return (emsva_io == EMSVA_IO_EMJ) && (pccore.extmem != 0) && (CPU_EXTMEM != NULL);
 }
 
 static void IOOUTCALL emjva_out(UINT port, REG8 dat) {
-	emj_out(&emjva, (uint16_t)port, (uint8_t)dat);
-}
-
-static void IOOUTCALL emjva_out_00ec(UINT port, REG8 dat) {
-	if (chained_00ec != NULL) {
-		chained_00ec(port, dat);
-	}
 	emj_out(&emjva, (uint16_t)port, (uint8_t)dat);
 }
 
@@ -76,33 +54,20 @@ static REG8 IOINPCALL emjva_inp(UINT port) {
 }
 
 void emjva_set(void) {
-	emjva_enabled = emjvacfg.enabled && emjva_valid_sw2(emjvacfg.sw2);
+	emsva_io = (emjvacfg.io == EMSVA_IO_EMJ) ? EMSVA_IO_EMJ : EMSVA_IO_NEC;
 	emjva.r.sw1 = emjvacfg.sw1 & 0x0f;
-	emjva.r.sw2 = emjvacfg.sw2 & 0x0f;
 }
 
 void emjva_reset(void) {
-	emj_reset(&emjva, emjva.r.sw1, emjva.r.sw2);
-	if (!emjva_enabled) {
-		free_memory();
-		return;
-	}
-	if (emjva.mem == NULL) {
-		emjva.mem = (BYTE *)_MALLOC(EMJ_BYTES, "EMJ-4000");
-		if (emjva.mem == NULL) {
-			emjva_enabled = FALSE;
-			return;
-		}
-		/* Power-on DRAM contents are undefined; start from zero. */
-		ZeroMemory(emjva.mem, EMJ_BYTES);
-	}
+	emj_reset(&emjva, emjva.r.sw1);
+	follow_memory();
 }
 
 void emjva_bind(void) {
 	UINT base;
 
-	chained_00ec = NULL;
-	if (!emjva_enabled) {
+	follow_memory();
+	if (!emjva_active()) {
 		return;
 	}
 	base = emj_port_base(&emjva);
@@ -114,47 +79,18 @@ void emjva_bind(void) {
 	iocore_attachinp(base + 1, emjva_inp);
 	iocore_attachinp(base + 0x1000, emjva_inp);
 	iocore_attachinp(base + 0x1001, emjva_inp);
-	if (emj_bank_mode(&emjva)) {
-		chained_00ec = iocore_getout(EMJ_PORT_BANK);
-		iocore_attachout(EMJ_PORT_BANK, emjva_out_00ec);
-		iocore_attachout(EMJ_PORT_BANKON, emjva_out);
-	}
 }
 
 BOOL emjva_sysm(UINT32 address, BYTE **ptr) {
 	uint8_t *p = NULL;
 
-	if (!emjva_enabled || !emj_window(&emjva, address, &p)) {
+	if (!emjva_active()) {
+		return FALSE;
+	}
+	follow_memory();
+	if (!emj_window(&emjva, address, &p)) {
 		return FALSE;
 	}
 	*ptr = p;
-	return TRUE;
-}
-
-BOOL emjva_bms(UINT32 address, BYTE **ptr) {
-	uint8_t *p = NULL;
-
-	if (!emjva_enabled) {
-		return FALSE;
-	}
-	if (emj_bank(&emjva, address, &p)) {
-		*ptr = p;
-		return TRUE;
-	}
-	if (address >= pccore_mainram_limit()) {
-		p = emj_fill(&emjva, address);
-		if (p != NULL) {
-			*ptr = p;
-			return TRUE;
-		}
-	}
-	return FALSE;
-}
-
-BOOL emjva_restore(BOOL enabled, const EMJREGS *regs, BYTE *memory) {
-	free_memory();
-	emjva_enabled = enabled;
-	emjva.r = *regs;
-	emjva.mem = memory;
 	return TRUE;
 }

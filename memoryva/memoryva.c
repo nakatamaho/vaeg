@@ -299,9 +299,10 @@ static BOOL ems_page_frame_active(UINT32 address) {
 	        (address < 0x0d0000) && (sysm_bank() == 0));
 }
 
-/* M176: the EMJ-4000's windows, also in the bus slot only. */
+/* M176: the EMS board's EMJ-compatible windows, also in the bus slot only;
+ * they take precedence over the NEC-style frame of the same board. */
 static BOOL emj_sysm(UINT32 address, BYTE **ptr) {
-	return (emjva_enabled && (sysm_bank() == 0) && emjva_sysm(address, ptr));
+	return ((sysm_bank() == 0) && emjva_sysm(address, ptr));
 }
 
 static void ems_page_frame_write(UINT32 address, REG8 value) {
@@ -374,8 +375,6 @@ BOOL memoryva_native_mainram_span(UINT32 address, UINT32 length) {
 	if (!length || address >= limit || length > limit - address)
 		return FALSE;
 	/* The native decoder uses the active selector even if the port is unbound. */
-	if (emjva_enabled && (address + length > CPUADDR_BMS))
-		return FALSE; /* M176: the EMJ bank or fill decides 80000h-9FFFFh */
 	return bmsio.bank == 0 || (address < CPUADDR_BMS && length <= CPUADDR_BMS - address);
 }
 
@@ -390,14 +389,6 @@ static void MEMCALL unmapped_wt(UINT32 address, REG8 value) {
 
 static void MEMCALL bms_wt_va(UINT32 address, REG8 value) {
 	UINT32 offset;
-	BYTE *emj;
-
-	if (emjva_enabled && emjva_bms(address, &emj)) {
-		if (emj != NULL) {
-			*emj = (BYTE)value;
-		}
-		return;
-	}
 
 	if (bmsio.bank == 0) {
 		mainram_wt(address, value);
@@ -496,13 +487,6 @@ static void MEMCALL unmappedw_wt(UINT32 address, REG16 value) {
 
 static void MEMCALL bmsw_wt_va(UINT32 address, REG16 value) {
 	UINT32 offset;
-	BYTE *emj;
-
-	if (emjva_enabled && (emjva_bms(address, &emj) || emjva_bms(address + 1, &emj))) {
-		bms_wt_va(address, (REG8)value);
-		bms_wt_va(address + 1, (REG8)(value >> 8));
-		return;
-	}
 
 	if (bmsio.bank == 0) {
 		mainramw_wt(address, value);
@@ -588,11 +572,6 @@ static REG8 MEMCALL unmapped_rd(UINT32 address) {
 
 static REG8 MEMCALL bms_rd_va(UINT32 address) {
 	UINT32 offset;
-	BYTE *emj;
-
-	if (emjva_enabled && emjva_bms(address, &emj)) {
-		return ((emj != NULL) ? *emj : 0xff);
-	}
 
 	if (bmsio.bank == 0) {
 		return (mainram_rd(address));
@@ -740,11 +719,6 @@ static REG16 MEMCALL unmappedw_rd(UINT32 address) {
 
 static REG16 MEMCALL bmsw_rd_va(UINT32 address) {
 	UINT32 offset;
-	BYTE *emj;
-
-	if (emjva_enabled && (emjva_bms(address, &emj) || emjva_bms(address + 1, &emj))) {
-		return ((REG16)(bms_rd_va(address) | (bms_rd_va(address + 1) << 8)));
-	}
 
 	if (bmsio.bank == 0) {
 		return (mainramw_rd(address));

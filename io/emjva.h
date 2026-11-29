@@ -24,39 +24,39 @@
 #ifndef VAEG_IO_EMJVA_H
 #define VAEG_IO_EMJVA_H
 
-/* M176: the EMJ-4000 (io/emj.c) in the PC-88VA I/O and memory maps. */
+/* M176: the EMS board's EMJ-compatible ports (io/emj.c) in the PC-88VA I/O
+ * and memory maps. vaeg has one EMS board: its memory is the EMS memory
+ * of the configured size (np2cfg.EXTMEM), and its I/O is either the
+ * NEC-style ports 08E1h-08E9h (io/emsio.c) or these EMJ-style ports. */
 
 #include "emj.h"
 
 enum {
-	EMJVA_DEFAULT_SW1 = 0x0,
-	EMJVA_DEFAULT_SW2 = 0x5 /* bank + EMS for 512 KB of main memory */
+	EMSVA_IO_NEC = 0, /* 08E1h-08E9h, frame C0000h-CFFFFh */
+	EMSVA_IO_EMJ = 1, /* 6nEEh-7nEFh, eight windows */
+	EMJVA_DEFAULT_SW1 = 0x0
 };
 
 typedef struct {
-	BOOL enabled;
-	UINT8 sw1;
-	UINT8 sw2;
+	UINT8 io;  /* EMSVA_IO_*, applied at reset */
+	UINT8 sw1; /* EMJ board number, applied at reset */
 } _EMJVACFG;
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-extern _EMJVACFG emjvacfg; /* the user's setting, applied at reset */
-extern BOOL emjva_enabled; /* the live board */
+extern _EMJVACFG emjvacfg;
+extern UINT8 emsva_io; /* the live board's I/O style */
 extern EMJ emjva;
 
-BOOL emjva_valid_sw2(UINT8 sw2);
 void emjva_set(void);
 void emjva_reset(void);
 void emjva_bind(void);
-/* Memory decoding. Each returns TRUE if the board answers the address;
+BOOL emjva_active(void);
+/* A0000h-DFFFFh in the bus slot: TRUE if a window answers the address;
  * *ptr is then the board byte or NULL (reads FFh, writes are lost). */
-BOOL emjva_sysm(UINT32 address, BYTE **ptr);  /* A0000h-DFFFFh, bus slot */
-BOOL emjva_bms(UINT32 address, BYTE **ptr);   /* 80000h-9FFFFh */
-/* State save: the memory is allocated by emjva_reset/emjva_restore. */
-BOOL emjva_restore(BOOL enabled, const EMJREGS *regs, BYTE *memory);
+BOOL emjva_sysm(UINT32 address, BYTE **ptr);
 
 #ifdef __cplusplus
 }

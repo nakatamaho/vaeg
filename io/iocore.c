@@ -137,10 +137,6 @@ BOOL iocore_attachinp(UINT port, IOINP func) {
 	return (FAILURE);
 }
 
-IOOUT iocore_getout(UINT port) {
-	return (iocore.map.base[(port >> 8) & 0xff]->ioout[port & 0xff]);
-}
-
 void iocore_create(void) {
 	ZeroMemory(&iocore, sizeof(iocore));
 	ZeroMemory(iova_unhandled_out, sizeof(iova_unhandled_out));

@@ -22,7 +22,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-/* M176: the EMJ-4000 register and decoding model (io/emj.c) against the
+/* M176: the EMJ-compatible EMS register and decoding model (io/emj.c) against the
  * values recorded in docs/modernization/emj.md. Synthetic data only. */
 
 #include "emj.h"
@@ -59,23 +59,23 @@ static void test_ports(EMJ *emj) {
 	                                0x4000};
 	static const uint8_t reads[] = {0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x48, 0x50,
 	                                0x40, 0x40, 0x40, 0x40, 0x78, 0x40, 0x40, 0x78, 0x40};
-	static const uint16_t power_on[8] = {0x0000, 0x00ff, 0x00ff, 0x00ff,
-	                                     0x0018, 0x00ff, 0x0018, 0x0018};
+	static const uint16_t arbitrary[8] = {0x0000, 0x00ff, 0x00ff, 0x00ff,
+	                                      0x0018, 0x00ff, 0x0018, 0x0018};
 	static const uint8_t select_reads[8] = {0x40, 0x79, 0x7a, 0x7b, 0x5c, 0x7d, 0x5e, 0x5f};
 	unsigned i;
 
-	emj_reset(emj, 0, 5);
+	emj_reset(emj, 0);
 	CHECK(emj_port_base(emj) == 0x60ee);
-	CHECK(inb(emj, 0x60ef) == 0x05);
+	CHECK(inb(emj, 0x60ef) == 0x04); /* EMS only */
 	CHECK(!emj_inp(emj, 0x61ef, &dat));
 	CHECK(!emj_inp(emj, 0x00ec, &dat));
-	emj_reset(emj, 3, 4);
+	emj_reset(emj, 3);
 	CHECK(emj_port_base(emj) == 0x63ee);
 	CHECK(inb(emj, 0x63ef) == 0x34);
 
 	/* 6nEEh after selecting each window, from arbitrary map contents. */
-	emj_reset(emj, 0, 5);
-	memcpy(emj->r.map, power_on, sizeof(power_on));
+	emj_reset(emj, 0);
+	memcpy(emj->r.map, arbitrary, sizeof(arbitrary));
 	for (i = 0; i < 8; i++) {
 		emj_out(emj, 0x60ee, (uint8_t)i);
 		CHECK(inb(emj, 0x60ee) == select_reads[i]);
@@ -98,7 +98,9 @@ static void test_ports(EMJ *emj) {
 static void test_windows(EMJ *emj) {
 	uint8_t *p = NULL;
 
-	emj_reset(emj, 0, 5);
+	emj_reset(emj, 0);
+	emj->pages = 256; /* 4 MB */
+	CHECK(emj_page_mask(emj) == 0x1ff);
 	emj_out(emj, 0x60ee, 0);
 	emj_out(emj, 0x60ef, 0xc0);
 	CHECK(!emj_window(emj, 0xc0000, &p)); /* unmapped */
@@ -107,7 +109,7 @@ static void test_windows(EMJ *emj) {
 	CHECK(emj_window(emj, 0xc3fff, &p) && p == emj->mem + 0x41 * EMJ_PAGE_BYTES - 1);
 	CHECK(!emj_window(emj, 0xc4000, &p));
 	CHECK(!emj_window(emj, 0xbffff, &p));
-	outw(emj, 0x70ee, 0x8240); /* page bit 9 not decoded */
+	outw(emj, 0x70ee, 0x8240); /* page bit 9 not decoded up to 8 MB */
 	CHECK(emj_window(emj, 0xc0000, &p) && p == emj->mem + 0x40 * EMJ_PAGE_BYTES);
 	outw(emj, 0x70ee, 0x8100); /* beyond 4 MB: no memory */
 	CHECK(emj_window(emj, 0xc0000, &p) && p == NULL);
@@ -131,54 +133,30 @@ static void test_windows(EMJ *emj) {
 	memcpy(p, "EMJb", 4);
 	outw(emj, 0x70ee, 0x8040);
 	CHECK(emj_window(emj, 0xc0000, &p) && p && !memcmp(p, "EMJa", 4));
-}
-
-static void test_banks(EMJ *emj) {
-	uint8_t *p = NULL;
-
-	emj_reset(emj, 0, 5);
-	CHECK(emj_bank_mode(emj));
-	CHECK(!emj_bank(emj, 0x80000, &p));
-	emj_out(emj, 0x10ec, 0xff);
-	emj_out(emj, 0x00ec, 0x08);
-	/* Bank 8: 8000:0000 is page 40h, 8400:0000 page 41h. */
-	CHECK(emj_bank(emj, 0x80000, &p) && p == emj->mem + 0x40 * EMJ_PAGE_BYTES);
-	CHECK(emj_bank(emj, 0x84000, &p) && p == emj->mem + 0x41 * EMJ_PAGE_BYTES);
-	CHECK(emj_bank(emj, 0x9ffff, &p) && p == emj->mem + 0x48 * EMJ_PAGE_BYTES - 1);
-	CHECK(!emj_bank(emj, 0x7ffff, &p));
-	CHECK(!emj_bank(emj, 0xa0000, &p));
-	emj_out(emj, 0x00ec, 0x48); /* bank 48h = page 240h = page 40h */
-	CHECK(emj_bank(emj, 0x80000, &p) && p == emj->mem + 0x40 * EMJ_PAGE_BYTES);
-	emj_out(emj, 0x00ec, 0x20); /* page 100h: no memory */
-	CHECK(emj_bank(emj, 0x80000, &p) && p == NULL);
-	emj_out(emj, 0x10ec, 0x00);
-	emj_out(emj, 0x00ec, 0x00);
-	CHECK(!emj_bank(emj, 0x80000, &p));
-	/* Fill: bank 0, the board's own address. */
-	CHECK(emj_fill(emj, 0x80000) == emj->mem + 0x80000);
-	CHECK(emj_fill(emj, 0x9ffff) == emj->mem + 0x9ffff);
-	CHECK(emj_fill(emj, 0x7ffff) == NULL);
-	CHECK(emj_fill(emj, 0xa0000) == NULL);
-	/* EMS only: no bank, no fill. */
-	emj_reset(emj, 1, 4);
-	CHECK(!emj_bank_mode(emj));
-	emj_out(emj, 0x10ec, 0xff);
-	emj_out(emj, 0x00ec, 0x08);
-	CHECK(!emj_bank(emj, 0x80000, &p));
-	CHECK(emj_fill(emj, 0x80000) == NULL);
+	/* 15 MB: ten page bits. */
+	emj->pages = 15 * 64;
+	CHECK(emj_page_mask(emj) == 0x3ff);
+	outw(emj, 0x70ee, 0x8240);
+	CHECK(emj_window(emj, 0xc0000, &p) && p == emj->mem + 0x240 * EMJ_PAGE_BYTES);
+	outw(emj, 0x70ee, 0x83c0); /* page 3C0h = 15 MB: no memory */
+	CHECK(emj_window(emj, 0xc0000, &p) && p == NULL);
+	/* No memory at all. */
+	emj->pages = 0;
+	outw(emj, 0x70ee, 0x8000);
+	CHECK(emj_window(emj, 0xc0000, &p) && p == NULL);
 }
 
 int main(void) {
 	EMJ emj;
+	const size_t bytes = (size_t)15 * 64 * EMJ_PAGE_BYTES;
 
 	memset(&emj, 0, sizeof(emj));
-	emj.mem = (uint8_t *)calloc(1, EMJ_BYTES);
+	emj.mem = (uint8_t *)calloc(1, bytes);
 	if (emj.mem == NULL) {
 		return 2;
 	}
 	test_ports(&emj);
 	test_windows(&emj);
-	test_banks(&emj);
 	free(emj.mem);
 	if (failures) {
 		fprintf(stderr, "vaeg_emj: %d failure(s)\n", failures);

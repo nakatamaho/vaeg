@@ -389,9 +389,8 @@ static const INITBL iniitem[] = {
     {"Use_BMS_", INITYPE_BOOL, &bmsiocfg.enabled, 0},
     {"BMS_Port", INITYPE_HEX16, &bmsiocfg.port, 0},
     {"BMS_Size", INITYPE_UINT8, &bmsiocfg.numbanks, 0},
-    {"EMJ_Use_", INITYPE_BOOL, &emjvacfg.enabled, 0},
+    {"EMS_IO__", INITYPE_UINT8, &emjvacfg.io, 0},
     {"EMJ_SW1_", INITYPE_HEX8, &emjvacfg.sw1, 0},
-    {"EMJ_SW2_", INITYPE_HEX8, &emjvacfg.sw2, 0},
 
     {"FDD1FILE", INITYPE_STR, np2oscfg.fdd_image[0], MAX_PATH},
     {"FDD2FILE", INITYPE_STR, np2oscfg.fdd_image[1], MAX_PATH},
@@ -562,16 +561,15 @@ void initload(void) {
 		bmsiocfg.numbanks = BMSIO_DEFAULT_BANKS;
 	}
 	bmsiocfg.portmask = BMSIO_PORT_MASK;
-	emjvacfg.enabled = emjvacfg.enabled ? TRUE : FALSE;
+	if (emjvacfg.io > EMSVA_IO_EMJ) {
+		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid EMS_IO__=%u; using %u", emjvacfg.io,
+		            EMSVA_IO_NEC);
+		emjvacfg.io = EMSVA_IO_NEC;
+	}
 	if (emjvacfg.sw1 > 0x0f) {
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid EMJ_SW1_=%02x; using %x", emjvacfg.sw1,
 		            EMJVA_DEFAULT_SW1);
 		emjvacfg.sw1 = EMJVA_DEFAULT_SW1;
-	}
-	if (!emjva_valid_sw2(emjvacfg.sw2)) {
-		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid EMJ_SW2_=%02x; using %x", emjvacfg.sw2,
-		            EMJVA_DEFAULT_SW2);
-		emjvacfg.sw2 = EMJVA_DEFAULT_SW2;
 	}
 	if (!vaeg_sound_rate_valid(np2cfg.samplingrate)) {
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid SampleHz=%u; using %u",

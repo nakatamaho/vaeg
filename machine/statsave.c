@@ -1448,37 +1448,35 @@ static int flagload_bms(STFLAGH sfh, const SFENTRY *tbl) {
 	return STATFLAG_SUCCESS;
 }
 
-// ---- M176: EMJ-4000 EMS board
+// ---- M176: the EMS board's I/O style and EMJ-compatible registers
+// (its memory is the EXTMEM section)
 
 enum {
-	EMJ_STATE_HEADER_SIZE = 40
+	EMJ_STATE_SIZE = 32
 };
 
-static BOOL emj_state_header_valid(const BYTE *wire, UINT32 size) {
-	const UINT32 bytes = wire[0] ? (UINT32)EMJ_BYTES : 0;
+static BOOL emj_state_valid(const BYTE *wire, UINT32 size) {
 	UINT i;
 
-	if (wire[0] > 1 || wire[1] > 0x0f || wire[2] > 0x0f || wire[3] >= EMJ_WINDOWS ||
-	    wire[6] || wire[7] || LOADINTELDWORD(wire + 32) != bytes ||
-	    LOADINTELDWORD(wire + 36) != 0 || size != EMJ_STATE_HEADER_SIZE + bytes)
+	if (size != EMJ_STATE_SIZE || wire[0] > EMSVA_IO_EMJ || wire[1] > 0x0f ||
+	    wire[2] >= EMJ_WINDOWS || wire[3])
 		return FALSE;
-	if (wire[0] && !emjva_valid_sw2(wire[2]))
-		return FALSE;
-	for (i = 0; i < 8 + 16; i++) {
-		if (!wire[0] && wire[8 + i])
+	for (i = 28; i < EMJ_STATE_SIZE; i++) {
+		if (wire[i])
 			return FALSE;
 	}
 	return TRUE;
 }
 
 static int flagcheck_emj(STFLAGH sfh, const SFENTRY *tbl) {
-	BYTE wire[EMJ_STATE_HEADER_SIZE];
+	BYTE wire[EMJ_STATE_SIZE];
 	if (sfh->hdr.ver != tbl->ver) {
 		statflag_seterr(sfh, "M176_EMJ_VERSION");
 		return STATFLAG_FAILURE;
 	}
-	if (statflag_read(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS ||
-	    !emj_state_header_valid(wire, sfh->hdr.size)) {
+	if (sfh->hdr.size != EMJ_STATE_SIZE ||
+	    statflag_read(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS ||
+	    !emj_state_valid(wire, sfh->hdr.size)) {
 		statflag_seterr(sfh, "M176_EMJ_PAYLOAD");
 		return STATFLAG_FAILURE;
 	}
@@ -1486,60 +1484,38 @@ static int flagcheck_emj(STFLAGH sfh, const SFENTRY *tbl) {
 }
 
 static int flagsave_emj(STFLAGH sfh, const SFENTRY *tbl) {
-	BYTE wire[EMJ_STATE_HEADER_SIZE] = {0};
-	const BOOL enabled = emjva_enabled && (emjva.mem != NULL);
+	BYTE wire[EMJ_STATE_SIZE] = {0};
 	UINT i;
 	(void)tbl;
-	wire[0] = enabled ? 1 : 0;
-	if (enabled) {
-		wire[1] = emjva.r.sw1;
-		wire[2] = emjva.r.sw2;
-		wire[3] = emjva.r.sel;
-		wire[4] = emjva.r.bankon;
-		wire[5] = emjva.r.bank;
-		for (i = 0; i < EMJ_WINDOWS; i++) {
-			wire[8 + i] = emjva.r.winseg[i];
-			STOREINTELWORD(wire + 16 + i * 2, emjva.r.map[i]);
-		}
-		STOREINTELDWORD(wire + 32, (UINT32)EMJ_BYTES);
+	wire[0] = emsva_io;
+	wire[1] = emjva.r.sw1;
+	wire[2] = emjva.r.sel;
+	for (i = 0; i < EMJ_WINDOWS; i++) {
+		wire[4 + i] = emjva.r.winseg[i];
+		STOREINTELWORD(wire + 12 + i * 2, emjva.r.map[i]);
 	}
-	if (!emj_state_header_valid(wire, sizeof(wire) + (enabled ? EMJ_BYTES : 0))) {
+	if (!emj_state_valid(wire, sizeof(wire))) {
 		statflag_seterr(sfh, "M176_EMJ_LIVE_STATE");
 		return STATFLAG_FAILURE;
 	}
-	if (statflag_write(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS)
-		return STATFLAG_FAILURE;
-	return enabled ? statflag_write(sfh, emjva.mem, EMJ_BYTES) : STATFLAG_SUCCESS;
+	return statflag_write(sfh, wire, sizeof(wire));
 }
 
 static int flagload_emj(STFLAGH sfh, const SFENTRY *tbl) {
-	BYTE wire[EMJ_STATE_HEADER_SIZE];
-	BYTE *memory = NULL;
-	EMJREGS regs;
+	BYTE wire[EMJ_STATE_SIZE];
 	UINT i;
-	if (sfh->hdr.ver != tbl->ver || statflag_read(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS ||
-	    !emj_state_header_valid(wire, sfh->hdr.size))
+	if (sfh->hdr.ver != tbl->ver || sfh->hdr.size != EMJ_STATE_SIZE ||
+	    statflag_read(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS ||
+	    !emj_state_valid(wire, sfh->hdr.size))
 		return STATFLAG_FAILURE;
-	if (wire[0]) {
-		memory = (BYTE *)_MALLOC(EMJ_BYTES, "EMJ state RAM");
-		if (!memory || statflag_read(sfh, memory, EMJ_BYTES) != STATFLAG_SUCCESS) {
-			if (memory)
-				_MFREE(memory);
-			return STATFLAG_FAILURE;
-		}
-	}
-	ZeroMemory(&regs, sizeof(regs));
-	regs.sw1 = wire[1];
-	regs.sw2 = wire[2];
-	regs.sel = wire[3];
-	regs.bankon = wire[4];
-	regs.bank = wire[5];
-	for (i = 0; i < EMJ_WINDOWS; i++) {
-		regs.winseg[i] = wire[8 + i];
-		regs.map[i] = LOADINTELWORD(wire + 16 + i * 2);
-	}
 	/* emjvacfg remains the user's next-reset preference. */
-	emjva_restore(wire[0] ? TRUE : FALSE, &regs, memory);
+	emsva_io = wire[0];
+	emjva.r.sw1 = wire[1];
+	emjva.r.sel = wire[2];
+	for (i = 0; i < EMJ_WINDOWS; i++) {
+		emjva.r.winseg[i] = wire[4 + i];
+		emjva.r.map[i] = LOADINTELWORD(wire + 12 + i * 2);
+	}
 	return STATFLAG_SUCCESS;
 }
 
@@ -2080,7 +2056,7 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 				break;
 
 			case STATFLAG_EMJ:
-				/* Optional: files from before M176 have no board. */
+				/* Optional: files from before M176 keep the current I/O setting. */
 				ret |= flagcheck_emj(&sffh->sfh, tbl);
 				break;
 
