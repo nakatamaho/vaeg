@@ -193,6 +193,8 @@ hd_fixture_entry:
     jne fixture_fail
     cmp byte [fixture_chains], 2
     jne fixture_fail
+    call fixture_check_mutations
+    call fixture_check_open_actions
     mov dx, fixture_pass
     mov ah, 9
     int 21h
@@ -270,6 +272,170 @@ fixture_check_xa:
     mov byte [hd_writable], 1
     ret
 
+fixture_check_mutations:
+    ; FCB write through an otherwise live and writable ordinary SFT:
+    ; adding only the FCB discriminator must fail before packet exchange.
+    mov byte [fixture_case], 20
+    mov di, fixture_sfts+HD_SFT_SIZE
+    or byte [di+3], 80h
+    mov ax, 1109h
+    xor cx, cx
+    call fixture_interrupt
+    jnc fixture_fail
+    cmp ax, 5
+    jne fixture_fail
+    cmp word [di+15h], 9
+    jne fixture_fail
+    and byte [di+3], 7fh
+
+    ; A disk reset chains its original frame even on a definite sync fault.
+    ; The first sweep must apply the marker before the session-wide flush.
+    mov byte [fixture_case], 21
+    mov byte [hd_writable], 6
+    or word [di+5], 4000h
+    mov word [di+0dh], 0842h
+    mov word [di+0fh], 28e1h
+    mov byte [fixture_sweep_status], 0
+    call fixture_sweep
+    cmp word [di+5], 8017h        ; marker consumed, not marked clean
+    jne fixture_fail
+    cmp byte [fixture_time_calls], 1
+    jne fixture_fail
+    mov byte [fixture_case], 22
+    mov byte [fixture_sweep_status], 31
+    call fixture_sweep
+    cmp byte [fixture_time_calls], 1 ; don't replay the applied time
+    jne fixture_fail
+    cmp byte [fixture_sweep_calls], 2
+    jne fixture_fail
+    cmp byte [fixture_chains], 4
+    jne fixture_fail
+    ret
+
+; The peer verifies the wire request and supplies the outcome for an
+; existing or missing path. The Linux test independently covers namespace
+; effects. Here DOS owns the reserved SFT and saved INT 21h frame.
+fixture_check_open_actions:
+    mov word [hd_cds], 1234h
+    mov word [hd_cds+2], cs
+    mov word [fixture_sda+282h], 1234h
+    mov word [fixture_sda+284h], cs
+    mov word [fixture_sda+292h], fixture_path
+    mov byte [hd_cds_image], 'X'
+    mov word [hd_file_case], fixture_case_table
+    mov word [hd_file_case+2], cs
+    mov word [hd_dbcs], fixture_dbcs_table
+    mov word [hd_dbcs+2], cs
+    mov word [hd_sft_head], fixture_open_block
+    mov word [hd_sft_head+2], cs
+    mov word [fixture_sda+27eh], fixture_open_sft
+    mov word [fixture_sda+280h], cs
+
+    mov byte [fixture_case], 23
+    mov word [fixture_sda+1ah], 1600h ; DOS FCB make, no wire request
+    mov ax, 1117h
+    call fixture_interrupt
+    jnc fixture_fail
+    cmp ax, 5
+    jne fixture_fail
+
+    mov byte [fixture_case], 24
+    mov ax, 110eh
+    mov dx, 0ff21h              ; AH is not part of the requested attributes
+    push dx
+    pushf
+    call far [fixture_entry]
+    pop dx
+    jc fixture_fail
+    cmp byte [fixture_attr_calls], 1
+    jne fixture_fail
+
+    mov word [fixture_action_row], fixture_actions
+.next:
+    inc byte [fixture_case]
+    mov si, [fixture_action_row]
+    mov ax, [si]
+    mov [fixture_sda+2d4h], ax
+    mov word [fixture_sda+1ah], 6c00h
+    mov word [fixture_user], 6c00h
+    mov word [fixture_user+4], 0abcdh
+    mov byte [fixture_sda+2d6h], 1
+    mov word [fixture_open_sft], -1
+    mov word [fixture_open_sft+2], 4042h ; auto-commit, deny-none read/write
+    mov ax, 112eh
+    mov dx, 0ff20h
+    push dx
+    pushf
+    call far [fixture_entry]
+    pop dx
+    mov si, [fixture_action_row]
+    jc .error
+    cmp byte [si+2], 0
+    jne fixture_fail
+    xor ax, ax
+    mov al, [si+3]
+    cmp [fixture_user+4], ax
+    jne fixture_fail
+    cmp word [fixture_open_sft], -1 ; the redirector does not finalize DOS refs
+    jne fixture_fail
+    mov word [fixture_open_sft], 1  ; DOS publishes the first handle
+    cmp word [fixture_open_sft+2], 4042h
+    jne fixture_fail
+    cmp word [fixture_open_sft+11h], 7
+    jne fixture_fail
+    cmp word [fixture_open_sft+15h], 0
+    jne fixture_fail
+    mov di, fixture_open_sft
+    and word [di+5], 0ffbfh
+    or word [di+5], 4000h
+    mov ax, 1109h
+    xor cx, cx                   ; truncate at position zero and auto-commit
+    call fixture_interrupt
+    jc fixture_fail
+    test cx, cx
+    jnz fixture_fail
+    cmp word [di+5], 8040h       ; no SET_TIME; clean after the flush
+    jne fixture_fail
+    cmp word [di+11h], 0
+    jne fixture_fail
+    cmp byte [fixture_tokens], 5 ; peer must have flushed the dirty token
+    jne fixture_fail
+    mov ax, 1106h
+    call fixture_interrupt
+    jc fixture_fail
+    cmp word [fixture_open_sft], 0
+    jne fixture_fail
+    jmp .advance
+.error:
+    cmp al, [si+2]
+    jne fixture_fail
+    cmp word [fixture_open_sft], -1
+    jne fixture_fail
+    cmp word [fixture_user+4], 0abcdh
+    jne fixture_fail
+.advance:
+    add word [fixture_action_row], 4
+    cmp word [fixture_action_row], fixture_actions_end
+    jb .next
+    cmp byte [fixture_action_calls], 10 ; invalid action never reached peer
+    jne fixture_fail
+    ret
+
+fixture_sweep:
+    mov ax, 1120h
+    mov bx, 2468h
+    mov cx, 1357h
+    stc
+    call fixture_interrupt
+    jnc fixture_fail
+    cmp ax, 1120h
+    jne fixture_fail
+    cmp bx, 2468h
+    jne fixture_fail
+    cmp cx, 1357h
+    jne fixture_fail
+    ret
+
 fixture_interrupt:
     pushf
     call far [fixture_entry]
@@ -308,6 +474,17 @@ hd_fixture_exchange:
     je .reap
     cmp al, 9
     je .release_search
+    cmp al, 13h
+    je .action
+    cmp al, 18h
+    je .attr
+    cmp al, 19h
+    je .time
+    cmp al, 12h
+    jne .file
+    cmp word [hd_packet+12], 0
+    je .sweep
+.file:
     cmp word [hd_packet+12], 1
     jne .unexpected
     test byte [fixture_tokens], 1
@@ -323,6 +500,54 @@ hd_fixture_exchange:
     jmp .reply
 .flush:
     call .sync
+    jmp .reply
+.attr:
+    cmp word [hd_packet+44], 21h
+    jne .unexpected
+    mov word [hd_packet+44], 0
+    inc byte [fixture_attr_calls]
+    jmp .reply
+.action:
+    cmp word [hd_packet+30], 42h
+    jne .unexpected
+    cmp word [hd_packet+44], 20h
+    jne .unexpected
+    mov word [hd_packet+44], 0
+    mov si, [fixture_action_row]
+    mov ax, [si]
+    cmp [hd_packet+64+5], al       ; X:\A.BIN, no drive prefix on wire
+    jne .unexpected
+    inc byte [fixture_action_calls]
+    xor ax, ax
+    mov al, [si+2]
+    mov [hd_packet+32], ax
+    test ax, ax
+    jnz .reply
+    mov al, [si+3]
+    mov [hd_packet+64], al
+    mov word [hd_packet+36], 1
+    mov word [hd_packet+40], 7
+    mov word [hd_packet+50], 13
+    mov word [hd_packet+12], 1
+    mov byte [fixture_tokens], 5
+    jmp .reply
+.time:
+    cmp word [hd_packet+12], 2
+    jne .unexpected
+    cmp word [hd_packet+46], 0842h
+    jne .unexpected
+    cmp word [hd_packet+48], 28e1h
+    jne .unexpected
+    mov word [hd_packet+46], 0
+    mov word [hd_packet+48], 0
+    inc byte [fixture_time_calls]
+    jmp .reply
+.sweep:
+    cmp byte [fixture_time_calls], 1
+    jne .unexpected
+    inc byte [fixture_sweep_calls]
+    mov al, [fixture_sweep_status]
+    mov [hd_packet+32], al
     jmp .reply
 .sync:
     test byte [fixture_tokens], 2
@@ -360,7 +585,44 @@ hd_fixture_exchange:
     jmp fixture_fail
 
 align 16, db 0
-fixture_sda times 268h db 0
+fixture_sda times 2d7h db 0
+fixture_case_table dw 128
+%assign fixture_byte 80h
+%rep 128
+    db fixture_byte
+%assign fixture_byte fixture_byte+1
+%endrep
+fixture_dbcs_table dw 6, 9f81h, 0fce0h, 0
+fixture_path db 'X:\A.BIN',0
+fixture_open_block dw -1, 0, 1
+fixture_open_sft times HD_SFT_SIZE db 0
+fixture_action_row dw 0
+fixture_attr_calls db 0
+fixture_action_calls db 0
+fixture_actions:
+    dw 1
+    db 2, 0                     ; missing
+    dw 1
+    db 0, 1                     ; present
+    dw 2
+    db 2, 0
+    dw 2
+    db 0, 3
+    dw 10h
+    db 0, 2
+    dw 10h
+    db 80, 0
+    dw 11h
+    db 0, 2
+    dw 11h
+    db 0, 1
+    dw 12h
+    db 0, 2
+    dw 12h
+    db 0, 3
+    dw 13h
+    db 1, 0
+fixture_actions_end:
 fixture_user times 24 db 0
 fixture_xa_list dw 0, 05aa5h
 fixture_released_searches db 0
@@ -370,6 +632,9 @@ fixture_child_lock db 1
 fixture_other_jfn db 0
 fixture_syncs db 0
 fixture_chains db 0
+fixture_time_calls db 0
+fixture_sweep_calls db 0
+fixture_sweep_status db 0
 fixture_case db 0
 fixture_entry dw hd_interrupt, 0
 fixture_pass db 'HDTEARDOWN PASS',13,10,'$'
