@@ -152,7 +152,7 @@ DOS can remap these across its public API, so trace carry, AX and 59h.
 | `111D` | Process end, `DOS/ABORT.ASM:54–132`; DOS has processed JFNs first | Preserve M173 search and FCB cleanup and release exiting PSP locks. In RW, commit and release each remaining live ordinary HOSTDRV token whose SFT PID and UID match the exiting process. Leave its SFT fields to DOS. Chain the broadcast without reporting a result. |
 | `1120` | DOS disk reset (21h/0Dh), `DOS/MISC.ASM:220–249`; global, no owned path/SFT | Sweep live dirty tokens in RW, then chain with original context; read-only just chains. DOS explicitly has no error return; retain flush errors on affected tokens for subsequent commit/final close, no INT 24 or machine reset. |
 | `1121` | EOF seek on selected modes, `DOS/HANDLE.ASM:502–539`; ES:DI and signed CX:DX displacement | Refresh size by token, return DX:AX position for DOS to store; no write/extend. Check range; DOS-local EOF seeks may see cached size unless updated as below. |
-| `112D` | 57h extended attrs, `DOS/HANDLE.ASM:580–623` | M173 empty XA query and denial of XA set, no SFT or host changes. `5701h` itself does not call this verb. |
+| `112D` | 57h extended attrs, `DOS/HANDLE.ASM:578–623`, `DOS/EXTATTR.ASM` | Read-only: unchanged M173 query and set denial. Writable: `5702h`/`5703h` return size 2 or a zero entry count and size 2; with `CX=1`, local DOS returns success without updating anything. `5704h` succeeds on a valid handle without reading the list, changing the SFT or sending a wire request. `5701h` does not call this verb. |
 | `112E` | 6C00h, `DOS/FILE.ASM:668–755,761–832`, `DOS/OPEN.ASM:129–139,163–175`, `DOS/CREATE.ASM:115–124,151–152`; THISSFT/mode, WFP, pushed attrs, EXTOPEN_FLAG, saved user frame | Snapshot action before modifying anything, validate saved frame, publish O and saved USER_CX action 1/2/3 only on success (DOS clears EXTOPEN_ON). Invalid action 1, missing 2, existing with fail action 80, access 5, sharing 32. Keep M173 no-XA behavior and no UNC ownership. |
 
 On open/create initialize mode (preserve DOS FCB and inheritance bits),
@@ -595,14 +595,19 @@ amendment returns to the decision checkpoint before implementation.
   returns the active page in BX and the system page in DX. The older
   `msdos4-va.2` tag initializes the system page to CP437 and is refused
   by design, even if the active page is CP932.
-- **COMMAND COPY / XA decision needed (static).** The non-`FREEDOS`
-  branch of `CMD/COMMAND/COPYPR1.ASM` calls `set_file_code_page` after
-  opening the destination but before writing. `TCMD1B.ASM` issues
-  `5704h`; carry takes COPY's error/cleanup path. `COPY.ASM` can also
-  issue `5704h` at destination close. `TSPC.ASM` defines the write list
-  as one binary system attribute named `CP`, with a two-byte value.
-  This conflicts with the approved `112Dh` set-XA denial for a HOSTDRV
-  destination. Do not change that denial without a design decision.
+- **Writable XA matches local DOS.** `DOS/HANDLE.ASM` (`$File_Times`)
+  checks handle ownership before forwarding remote XA calls to `112Dh`.
+  Local calls use `DOS/EXTATTR.ASM` (`GetSet_XA`): the set exits without
+  examining the list, and both get subfunctions return an empty list or
+  its size (2). For `CX=1`, `CMP` leaves carry clear on equality and the
+  `insuff_space` error instructions are commented out, so DOS returns
+  success without modifying the buffer or saved `CX`. HOSTDRV mirrors
+  those results in a writable session, bounds-checks get outputs, and
+  leaves the M173 read-only results unchanged. No XA is stored and no
+  host request is made. COMMAND is unchanged: `Set_file_code_page`
+  (`CMD/COMMAND/TCMD1B.ASM`) uses `5704h` after destination open;
+  `COPYPR1.ASM` routes failure through `xa_set_error` to `COPERR`,
+  which aborts the copy and removes the destination.
 - **Checkpoint coverage.** The focused Release CTest set passed 22/22.
   The port-free `HDTEAR` and `HDREPLY` fixtures also executed successfully.
   This covers the post-broadcast SFT scan, ownership, searches, locks,

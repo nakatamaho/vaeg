@@ -45,7 +45,20 @@
     mov word [di+15h], %5
 %endmacro
 
+; Set the DOS user frame separately from the redirector interrupt frame.
+%macro fixture_xa 2
+    mov bx, %1
+    mov ax, 5700h+%1
+    mov [fixture_sda+1ah], ax
+    mov [fixture_user], ax
+    mov word [fixture_user+4], %2
+    mov word [fixture_xa_list], 0a55ah
+    mov ax, 112dh
+    call fixture_interrupt
+%endmacro
+
 hd_fixture_entry:
+    mov sp, fixture_stack_top
     push cs
     pop ds
     push cs
@@ -61,6 +74,7 @@ hd_fixture_entry:
     fixture_sft 0, 2, 0, 1234h, 7
     fixture_sft 1, 1, 0, 2345h, 9
     fixture_sft 2, 1, 1, 1234h, 11
+    call fixture_check_xa
     mov word [hd_search_used], 3*HD_SEARCH_ROW
     mov word [hd_searches], 101
     mov word [hd_searches+4], 3456h
@@ -162,6 +176,11 @@ hd_fixture_entry:
     jne fixture_fail
     test cx, cx
     jnz fixture_fail
+    mov byte [fixture_case], 18   ; same SET call, now on a retired SFT
+    fixture_xa 4, 0
+    jnc fixture_fail
+    cmp ax, 6
+    jne fixture_fail
 
     mov byte [fixture_case], 4    ; different PID and different UID untouched
     cmp byte [fixture_tokens+1], 7
@@ -184,6 +203,72 @@ fixture_fail:
 fixture_exit:
     mov ah, 4ch
     int 21h
+
+fixture_check_xa:
+    mov di, fixture_sfts
+    mov word [fixture_sda+264h], fixture_user
+    mov word [fixture_sda+266h], cs
+    mov word [fixture_user+10], fixture_xa_list
+    mov word [fixture_user+16], cs
+    mov byte [fixture_case], 10   ; writable get values, size only
+    fixture_xa 2, 0
+    jc fixture_fail
+    cmp word [fixture_user+4], 2
+    jne fixture_fail
+    cmp word [fixture_xa_list], 0a55ah
+    jne fixture_fail
+    inc byte [fixture_case]      ; writable get names, empty list
+    fixture_xa 3, 4
+    jc fixture_fail
+    cmp word [fixture_user+4], 2
+    jne fixture_fail
+    cmp word [fixture_xa_list], 0
+    jne fixture_fail
+    cmp word [fixture_xa_list+2], 05aa5h
+    jne fixture_fail
+    inc byte [fixture_case]      ; only capacity changes from the passing list case
+    fixture_xa 3, 1
+    jc fixture_fail
+    cmp word [fixture_user+4], 1
+    jne fixture_fail
+    cmp word [fixture_xa_list], 0a55ah
+    jne fixture_fail
+    inc byte [fixture_case]      ; writable set ignores even an out-of-span pointer
+    mov word [fixture_user+16], 0a000h
+    fixture_xa 4, 0
+    jc fixture_fail
+    cmp word [di+5], 8017h
+    jne fixture_fail
+    cmp word [fixture_xa_list], 0a55ah
+    jne fixture_fail
+    inc byte [fixture_case]      ; same request, read-only policy
+    mov byte [hd_writable], 0
+    fixture_xa 4, 0
+    jnc fixture_fail
+    cmp ax, 5
+    jne fixture_fail
+    mov word [fixture_user+16], cs
+    inc byte [fixture_case]      ; read-only get values remains supported
+    fixture_xa 2, 4
+    jc fixture_fail
+    cmp word [fixture_user+4], 2
+    jne fixture_fail
+    cmp word [fixture_xa_list], 0
+    jne fixture_fail
+    inc byte [fixture_case]      ; only capacity changes: legacy short-buffer error
+    fixture_xa 2, 1
+    jnc fixture_fail
+    cmp ax, 8
+    jne fixture_fail
+    cmp word [fixture_xa_list], 0a55ah
+    jne fixture_fail
+    inc byte [fixture_case]      ; only subfunction changes from the list case
+    fixture_xa 3, 4
+    jnc fixture_fail
+    cmp ax, 1
+    jne fixture_fail
+    mov byte [hd_writable], 1
+    ret
 
 fixture_interrupt:
     pushf
@@ -274,7 +359,10 @@ hd_fixture_exchange:
     mov byte [fixture_case], 90   ; unexpected call or use of retired token
     jmp fixture_fail
 
-fixture_sda times 20h db 0
+align 16, db 0
+fixture_sda times 268h db 0
+fixture_user times 24 db 0
+fixture_xa_list dw 0, 05aa5h
 fixture_released_searches db 0
 fixture_sfts times 3*HD_SFT_SIZE db 0
 fixture_tokens db 7, 7, 7
@@ -285,3 +373,5 @@ fixture_chains db 0
 fixture_case db 0
 fixture_entry dw hd_interrupt, 0
 fixture_pass db 'HDTEARDOWN PASS',13,10,'$'
+fixture_stack times 512 db 0
+fixture_stack_top:

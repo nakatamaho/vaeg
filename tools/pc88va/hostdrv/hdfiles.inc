@@ -147,18 +147,27 @@ hd_file_xa:
     cmp al, 4
     je .denied
     cmp al, 2
+    je .get
+    cmp al, 3
     jne .unsupported
+    cmp byte [hd_writable], 0
+    je .unsupported
+.get:
+    mov ah, 57h
+    mov dx, ax                 ; expected INT 21h function (5702h or 5703h)
     cmp byte [hd_latched], 0
     jne hd_file_fault
     push es
     les di, [hd_sda]
-    cmp word [es:di+1ah], 5702h ; USER_IN_AX
+    cmp [es:di+1ah], dx        ; USER_IN_AX
     jne .bad_frame
     les di, [es:di+264h]        ; user_SP:user_SS
     mov cx, 24                  ; user_environ
+    push dx
     call hd_output_span
+    pop dx
     jc .bad_frame
-    cmp word [es:di], 5702h      ; user_AX
+    cmp [es:di], dx            ; user_AX
     jne .bad_frame
     mov si, di
     mov bx, es
@@ -180,12 +189,19 @@ hd_file_xa:
     jmp hd_dispatch.done
 .short:
     pop es
+    ; Local GetSet_XA returns with CF clear from CMP CX,1. The
+    ; insufficient-space label does not set carry or update the frame.
+    cmp byte [hd_writable], 0
+    jne hd_dispatch.done
     mov ax, 8
     jmp hd_return_error
 .bad_frame:
     pop es
     jmp hd_file_fault
 .denied:
+    ; DOS's local set stub never reads the list or changes the SFT.
+    cmp byte [hd_writable], 0
+    jne hd_dispatch.done
     mov ax, 5
     jmp hd_return_error
 .unsupported:
