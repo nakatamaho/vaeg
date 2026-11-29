@@ -13043,9 +13043,6 @@ int vaeg_selftest_run(void) {
 		if (test_opn_backends() != SUCCESS) {
 			return (FAILURE);
 		}
-		if (test_va_opn_id_register() != SUCCESS) {
-			return (FAILURE);
-		}
 		if (!gui_state_load_result_selftest())
 			return fail("GUI state result", "M142_STATE_LOAD_RESULT");
 		if (test_statsave() != SUCCESS || test_bms_state_restore() != SUCCESS ||
@@ -13126,6 +13123,9 @@ int vaeg_selftest_run(void) {
 		}
 		if (test_fm_irq_edge() != SUCCESS) {
 			return FAILURE;
+		}
+		if (test_va_opn_id_register() != SUCCESS) {
+			return (FAILURE);
 		}
 		if (test_n80_crtc_irq() != SUCCESS) {
 			return FAILURE;
