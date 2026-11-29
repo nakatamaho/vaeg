@@ -19,5 +19,16 @@ Run in this order (n = the board slot; with SW1=0 it is 0):
    selected through ports 10ECh/00ECh, and after bank 0. Other bank:
    EMJPROBE BANK 9.
 
+Version 2 adds (run after the four above):
+
+5. EMJPROBE REG 0
+   Writes board registers only (window 0 at C0000h, 153h untouched)
+   and shows what 6nEE and 7nEE read back.
+6. EMJPROBE TBANK
+   Writes, with interrupts off: puts 'EMJk' at 9000:0000 in bank 8,
+   looks at bank 0 and bank 8, then writes the original bytes of both
+   back. Other bank: EMJPROBE TBANK 9.
+
 If the machine hangs, power it off; nothing is written outside the EMS
-pages 40/41 (restored) and the board's registers.
+pages 40/41 (restored), 4 bytes at 9000:0000 (TBANK, restored) and the
+board's registers.

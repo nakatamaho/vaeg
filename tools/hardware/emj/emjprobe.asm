@@ -38,6 +38,14 @@
 ;   EMJPROBE BANK [b]        reads only, interrupts off: 4 bytes at
 ;                            9000:0000 before, with bank b selected through
 ;                            10ECh/00ECh (default 8), and after bank 0
+;   EMJPROBE TBANK [b]       v2, writes, interrupts off: put a marker at
+;                            9000:0000 in bank b, read it in bank 0 and in
+;                            bank b again; the original bytes of both
+;                            banks are written back
+;   EMJPROBE REG n           v2: what 6nEEh reads back after selecting each
+;                            window 0..7 and after a set of 7nEEh writes to
+;                            window 0, put at C0000h with 153h untouched
+;                            (left unmapped at the end)
 ;
 ; Register model being tested (a working hypothesis that this probe is
 ; meant to confirm or refute): board slot n
@@ -75,8 +83,16 @@ start:		cld
 		call	do_win
 		jmp	finish
 .m4:		cmp	al, 4
-		jne	.usage
+		jne	.m5
 		call	do_bank
+		jmp	finish
+.m5:		cmp	al, 5
+		jne	.m6
+		call	do_tbank
+		jmp	finish
+.m6:		cmp	al, 6
+		jne	.usage
+		call	do_reg
 		jmp	finish
 .usage:		mov	si, s_usage
 		call	copystr
@@ -134,8 +150,16 @@ parse:		mov	si, 81h
 		mov	byte [mode], 3
 		jmp	.args
 .notwin:	cmp	al, 'B'
-		jne	.bad
+		jne	.notbank
 		mov	byte [mode], 4
+		jmp	.args
+.notbank:	cmp	al, 'T'
+		jne	.nott
+		mov	byte [mode], 5
+		jmp	.args
+.nott:		cmp	al, 'R'
+		jne	.bad
+		mov	byte [mode], 6
 .args:		lodsb				; rest of the mode word
 		cmp	al, ' '
 		je	.nums
@@ -579,6 +603,175 @@ do_bank:	mov	al, 8
 .same:		jmp	copystr
 
 ; ---------------------------------------------------------------------------
+; Bank selection as a vendor driver does it: AL = bank (0 = off).
+selbank:	push	dx
+		push	ax
+		mov	dx, 10ECh
+		or	al, al
+		jz	.off
+		mov	al, 0FFh
+.off:		out	dx, al
+		pop	ax
+		mov	dx, 00ECh
+		out	dx, al
+		pop	dx
+		ret
+
+; TBANK: marker in bank b at 9000:0000, seen from bank 0 and bank b.
+do_tbank:	mov	al, 8
+		cmp	byte [nargs], 1
+		jb	.b
+		mov	al, [arg0]
+.b:		mov	[bank], al
+		mov	si, s_tbank
+		call	copystr
+		mov	al, [bank]
+		call	hexbyte
+		mov	si, s_crlf
+		call	copystr
+		push	es
+		mov	ax, 9000h
+		mov	es, ax
+		cli
+		mov	bx, save_a		; bank 0 original
+		call	save4
+		mov	al, [bank]
+		call	selbank
+		mov	bx, save_b		; bank b original
+		call	save4
+		mov	si, pat_k
+		call	put4
+		mov	bx, rd_b0		; bank b after the write
+		call	save4
+		xor	al, al
+		call	selbank
+		mov	bx, rd_a0		; bank 0 now
+		call	save4
+		mov	al, [bank]
+		call	selbank
+		mov	bx, rd_b1		; bank b again
+		call	save4
+		; write back: bank b first, then bank 0 (the same cell if the
+		; bank did not switch, so bank 0's bytes win)
+		mov	si, save_b
+		call	put4
+		xor	al, al
+		call	selbank
+		mov	si, save_a
+		call	put4
+		mov	bx, rd_a1
+		call	save4
+		sti
+		pop	es
+		mov	si, s_t0
+		mov	bx, save_a
+		call	line4
+		mov	si, s_tb
+		mov	bx, save_b
+		call	line4
+		mov	si, s_tw
+		mov	bx, rd_b0
+		call	line4
+		mov	si, s_ta
+		mov	bx, rd_a0
+		call	line4
+		mov	si, s_tb2
+		mov	bx, rd_b1
+		call	line4
+		mov	si, s_tr
+		mov	bx, rd_a1
+		call	line4
+		mov	si, rd_a1		; bank 0 restored?
+		mov	bx, save_a
+		call	eq4
+		mov	si, s_brest
+		je	.rest
+		mov	si, s_bnorest
+.rest:		call	copystr
+		mov	si, rd_b0		; marker written at all?
+		mov	bx, pat_k
+		call	eq4
+		jne	.nowrite
+		mov	si, rd_a0		; bank 0 shows the marker: no switch
+		mov	bx, pat_k
+		call	eq4
+		je	.noswitch
+		mov	si, rd_b1		; bank b kept it: switched
+		mov	bx, pat_k
+		call	eq4
+		jne	.lost
+		mov	si, s_tsw
+		jmp	copystr
+.noswitch:	mov	si, s_tnosw
+		jmp	copystr
+.nowrite:	mov	si, s_tnowr
+		jmp	copystr
+.lost:		mov	si, s_tlost
+		jmp	copystr
+
+; REG: 6nEEh read back after window selects and 7nEEh writes.
+do_reg:		call	setbase
+		mov	si, s_reg
+		call	copystr
+		mov	ax, [base]
+		call	hexword
+		mov	si, s_crlf
+		call	copystr
+		mov	si, s_rsel
+		call	copystr
+		cli
+		xor	bl, bl
+.sel:		mov	dx, [base]
+		mov	al, bl
+		out	dx, al
+		call	delay
+		in	al, dx
+		call	hexbyte
+		mov	al, ' '
+		stosb
+		inc	bl
+		cmp	bl, 8
+		jb	.sel
+		mov	si, s_crlf
+		call	copystr
+		mov	dx, [base]
+		xor	al, al
+		out	dx, al			; window 0
+		inc	dx
+		mov	al, 0C0h		; at C0000h, the internal bank
+		out	dx, al			; stays selected in 153h
+		mov	si, regvals
+.val:		lodsw
+		cmp	ax, 0FFFFh
+		je	.end
+		push	si
+		push	ax
+		mov	dx, [base]
+		add	dx, 1000h
+		out	dx, ax
+		call	delay
+		pop	ax
+		call	hexword
+		mov	al, ':'
+		stosb
+		mov	dx, [base]
+		in	al, dx			; 6nEEh
+		call	hexbyte
+		mov	al, '/'
+		stosb
+		add	dx, 1000h
+		in	ax, dx			; 7nEEh word
+		call	hexword
+		mov	al, ' '
+		stosb
+		pop	si
+		jmp	.val
+.end:		call	unmap
+		sti
+		mov	si, s_crlf
+		jmp	copystr
+
+; ---------------------------------------------------------------------------
 ; F000:FFFE: FFFFh PC-88VA, FFFEh PC-88VA2/VA3, FFFDh PC-88VA + VA-91
 machine:	push	es
 		mov	ax, 0F000h
@@ -629,12 +822,12 @@ hexnib:		and	al, 0Fh
 		ret
 
 ; ---------------------------------------------------------------------------
-title		db	'EMJPROBE (M176) v1: EMJ-series EMS board in the bus slot', 13, 10, 0
+title		db	'EMJPROBE (M176) v2: EMJ-series EMS board in the bus slot', 13, 10, 0
 m_va		db	'PC-88VA ', 0
 m_va2		db	'PC-88VA2/VA3 ', 0
 m_va91		db	'PC-88VA + PC-88VA-91 ', 0
 m_unknown	db	'unknown machine ', 0
-s_usage		db	'usage: EMJPROBE | EMJPROBE ID n | EMJPROBE WIN n [ss] [pp] | EMJPROBE BANK [b]', 13, 10, 0
+s_usage		db	'usage: EMJPROBE | EMJPROBE ID n | EMJPROBE WIN n [ss] [pp] | EMJPROBE BANK [b] | EMJPROBE TBANK [b] | EMJPROBE REG n', 13, 10, 0
 s_scan		db	'SCAN (reads only)', 13, 10, 0
 s_152		db	'152h=', 0
 s_153		db	' 153h=', 0
@@ -667,10 +860,27 @@ s_brest		db	'restored ', 0
 s_bnorest	db	'NOT-restored ', 0
 s_bsame		db	'bank-b-same', 13, 10, 0
 s_bdiff		db	'bank-b-differs', 13, 10, 0
+s_tbank	db	'TBANK b=', 0
+s_t0		db	'bank 0 original:   ', 0
+s_tb		db	'bank b original:   ', 0
+s_tw		db	'bank b written:    ', 0
+s_ta		db	'bank 0 then:       ', 0
+s_tb2		db	'bank b again:      ', 0
+s_tr		db	'bank 0 at the end: ', 0
+s_tsw		db	'PASS bank b switched (marker only in bank b)', 13, 10, 0
+s_tnosw		db	'NO-SWITCH bank 0 shows the marker', 13, 10, 0
+s_tnowr		db	'NO-WRITE the marker did not stay', 13, 10, 0
+s_tlost		db	'LOST bank b lost the marker', 13, 10, 0
+s_reg		db	'REG base=', 0
+s_rsel		db	'6nEE after select 0..7: ', 0
 s_crlf		db	13, 10, 0
 fname		db	'EMJPROBE.TXT', 0
 pat_a		db	'EMJa'
 pat_b		db	'EMJb'
+pat_k		db	'EMJk'
+regvals		dw	0000h, 8000h, 8001h, 8002h, 8004h, 8007h, 8008h, 8010h
+		dw	8040h, 8080h, 8100h, 8200h, 80FFh, 0001h, 0007h, 01FFh
+		dw	4000h, 0000h, 0FFFFh
 
 mode		db	0
 nargs		db	0

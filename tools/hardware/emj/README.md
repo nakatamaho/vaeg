@@ -42,6 +42,8 @@ msdos4-va.2 release files, `EMJPROBE.COM`, `README.TXT` from
 | `EMJPROBE ID n` | Board n: unmaps, writes 08h/00h to 6nEEh and 01FFh/0000h to 7nEEh with 6nEEh read back, 00h/FFh to 7nEFh read back |
 | `EMJPROBE WIN n [ss] [pp]` | Sets 153h's system memory bank to the bus slot, window 0 at ss00h (default C0), maps pages pp and pp+1 (default 40h, 41h), writes `EMJa`/`EMJb`, reads them back and unmapped, restores the bytes and 153h |
 | `EMJPROBE BANK [b]` | Reads only, interrupts off: 9000:0000 before, with bank b (default 8) through 10ECh = FFh / 00ECh = b, and after 10ECh = 00ECh = 00h |
+| `EMJPROBE TBANK [b]` | Writes, interrupts off: saves 9000:0000 in bank 0 and bank b, writes `EMJk` in bank b, reads it back from bank 0 and bank b, writes both banks' bytes back; reports PASS (switched), NO-SWITCH, NO-WRITE or LOST |
+| `EMJPROBE REG n` | Board n: 6nEEh read back after selecting windows 0..7, then window 0 at C0h (153h untouched) and a fixed list of 7nEEh words, each followed by reads of 6nEEh and 7nEEh; ends unmapped |
 
 The register model under test is recorded in
 [docs/agents/tasks/M176_emj4000s.md](../../../docs/agents/tasks/M176_emj4000s.md).
