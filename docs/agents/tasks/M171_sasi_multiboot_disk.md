@@ -75,3 +75,9 @@ steps across three systems. The maintainer wants VAEG to build it.
 - Repository checks, CMake/CTest as applicable.
 - G171 human gate: the maintainer builds the image with the documented
   command and boots it. Open a PR; do not merge.
+
+## Status
+
+**COMPLETE; G171 human gate PASSED** (maintainer, recorded 2026-11-29).
+Gate build `5fc23748`. Full media/demo and presenter campaigns: NOT_RUN (no
+request recorded). No release authorized.
