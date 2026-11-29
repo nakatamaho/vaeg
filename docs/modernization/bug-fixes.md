@@ -86,6 +86,45 @@ land.
   [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
   [b518ef1c](https://github.com/nakatamaho/vaeg/commit/b518ef1ceb948479620d95d81d5cd7cffabcbae8).
 
+### M175 — HOSTDRV explicit timestamps bypassed live file eligibility
+
+- **Symptom and scope:** In writable Linux and Windows sessions, a timestamp
+  request could change a file after a host-created hard link made it
+  ineligible for guest writes. On Windows, a successful time-only update on
+  a writable token did not schedule a flush.
+- **Cause and correction:** `SET_TIME` bypassed the live-handle metadata
+  check used by write and truncate, and the NTFS path did not track metadata
+  needing sync. Share the live identity/type/link check, skip ineligible
+  updates with a once-per-session warning and DOS success, and schedule a
+  best-effort Windows metadata sync on write-access handles.
+- **Verification:** A live hard-link negative in the Linux service test and
+  native NTFS fixture; Windows time-only commit/reopen verifies mtime,
+  unchanged atime and creation time, and a real flush attempt.
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [Stage 3 notes](../agents/research/m175_hostdrv_write_design.md#stage-3-implementation-notes),
+  [3e4fc6b7](https://github.com/maho/vaeg/commit/3e4fc6b71b9ee4ca4638955399f2be09855aff38).
+
+### M175 — NTFS writable HOSTDRV lost ancestor pins and masked host errors
+
+- **Symptom and scope:** Windows tokens dropped their checked-parent pins
+  after open. Wildcard deletion could skip a failed metadata or name query
+  as if the entry were ineligible; pending-delete names could fail a scan
+  with DOS 31. Win32 system quota errors also fell through to DOS 31.
+- **Cause and correction:** The parent chain belonged to a temporary target;
+  the checked-leaf and delete paths collapsed policy and query errors, and
+  the lookup and error mappers omitted pending deletion and resource quota.
+  Give the token ownership of the chain, preserve query failures as definite
+  DOS 31/4, map pending deletion to DOS 5, and distinguish system resources
+  (DOS 4) from disk space or storage quota (DOS 39).
+- **Verification:** Native NTFS fixture checks nested directory rename barriers,
+  handle counts across close/revoke/reset, stale-parent replacement, partial
+  wildcard progress with an injected second-entry query failure, wire-level
+  pending deletion and immediate create after the competing handle closes,
+  and the production mapper's quota/full codes.
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [Stage 3 notes](../agents/research/m175_hostdrv_write_design.md#stage-3-implementation-notes),
+  [3e4fc6b7](https://github.com/maho/vaeg/commit/3e4fc6b71b9ee4ca4638955399f2be09855aff38).
+
 ### M175 — NTFS short aliases passed HOSTDRV's raw spelling check
 
 - **Symptom and scope:** A Windows backend leaf lookup could accept an
