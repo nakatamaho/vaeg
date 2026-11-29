@@ -27,6 +27,7 @@
 #include "io/hostdrv_lifecycle.h"
 #include "io/hostdrv_wire.h"
 
+#include <cstdio>
 #include <new>
 
 #ifdef _WIN32
@@ -40,7 +41,12 @@ hostdrv::Service session;
 bool bound;
 }
 
-int vaeg_hostdrv_session_start(const char *path, int argc, char **argv) {
+int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv) {
+#ifndef __linux__
+    if (writable) {
+        return 0;
+    }
+#endif
     if (bound || !path || !session.bind_lifecycle()) {
         return 0;
     }
@@ -68,10 +74,21 @@ int vaeg_hostdrv_session_start(const char *path, int argc, char **argv) {
 #else
         (void)argc;
         (void)argv;
-        const bool enabled = session.enable(path);
+        const bool enabled = session.enable(path, writable != 0);
 #endif
         if (enabled) {
             hostdrv_bind_exclusive_transport(hostdrv::Service::dispatch, &session);
+            if (writable) {
+                std::fputs("HOSTDRV: writable session for ", stderr);
+                for (const auto *p = reinterpret_cast<const unsigned char *>(path); *p; ++p) {
+                    if (*p < 0x20 || *p == 0x7f || *p == '\\') {
+                        std::fprintf(stderr, "\\x%02x", unsigned(*p));
+                    } else {
+                        std::fputc(*p, stderr);
+                    }
+                }
+                std::fputc('\n', stderr);
+            }
             return 1;
         }
     } catch (const std::bad_alloc &) {

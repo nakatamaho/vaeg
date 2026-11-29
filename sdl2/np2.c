@@ -354,7 +354,8 @@ static void usage(const char *progname) {
 	printf("\t--scsi2 path|none   --scsi3 path|none\n");
 	printf("\t--scsi4 path|none   --scsi5 path|none   --scsi6 path|none\n");
 	printf("\t--hostfat-dir path  read-only PC-Engine HOSTFAT snapshot\n");
-	printf("\t--hostdrv-dir path  session-only read-only DOS HOSTDRV (Linux, Windows local NTFS)\n");
+	printf("\t--hostdrv-dir path  session-only DOS HOSTDRV, read-only by default (Linux, Windows local NTFS)\n");
+	printf("\t--hostdrv-write     opt in to Linux HOSTDRV writes (requires --hostdrv-dir)\n");
 	printf("\t--roms path         ROM directory override\n");
 	printf("\t--list-extra-roms   list the ROMs under extra/ in the ROM directory\n");
 	printf("\t--extra-machine NAME  start the PC-8801 model in extra/NAME (session only)\n");
@@ -2479,8 +2480,11 @@ int main(int argc, char **argv) {
 		pccore_reset();
 #if defined(VAEG_HOSTDRV_SESSION)
 		if (options.hostdrv_path != NULL &&
-		    (pccore_main_cpu_is_upd780() || !vaeg_hostdrv_session_start(options.hostdrv_path, argc, argv))) {
-			fprintf(stderr, "Error: HOSTDRV requires native VA and an authorized local directory\n");
+		    (pccore_main_cpu_is_upd780() ||
+		     !vaeg_hostdrv_session_start(options.hostdrv_path, options.hostdrv_write, argc, argv))) {
+			fprintf(stderr, options.hostdrv_write ?
+			        "Error: writable HOSTDRV requires native VA and a supported local directory with strict resolution\n" :
+			        "Error: HOSTDRV requires native VA and an authorized local directory\n");
 			run_ok = FAILURE;
 			taskmng_exit();
 		}
