@@ -141,11 +141,17 @@ hd_interrupt:
 hd_previous dd 0
 hd_resident_busy db 0
 align 2, db 0
-; The production dispatcher runs with IF clear and does not call DOS or
-; BIOS on this stack. Keep the full stack in the standalone ABI fixture.
+; The production TSR uses 256 bytes for both read-only and writable
+; sessions. It runs with IF clear and calls neither DOS nor BIOS here.
+; The standalone resident fixture uses a separate 512-byte allocation.
 %ifdef HD_RESIDENT_RW
 hd_resident_stack times 256 db 0
 %else
 hd_resident_stack times 512 db 0
 %endif
 hd_resident_stack_top:
+%ifdef HD_RESIDENT_RW
+; Emit nothing at the required size; either mismatch makes a TIMES negative.
+times (hd_resident_stack_top-hd_resident_stack)-256 db 0
+times 256-(hd_resident_stack_top-hd_resident_stack) db 0
+%endif
