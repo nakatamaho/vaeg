@@ -12,6 +12,7 @@
 #include "gvramva.h"
 #include "sgp.h"
 #include "bmsio.h"
+#include "emjva.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -178,8 +179,29 @@ static void MEMCALL mainw_wt(UINT32 address, REG16 value) {
 	*(REG16 *)(mem + address) = value;
 }
 
+/* M176: the EMJ-4000's bank or fill memory, byte by byte. */
+static BOOL emj_bmsw(UINT32 address, BYTE **lo, BYTE **hi) {
+	BOOL l;
+	BOOL h;
+
+	*lo = NULL;
+	*hi = NULL;
+	if (!emjva_enabled) {
+		return FALSE;
+	}
+	l = emjva_bms(address, lo);
+	h = emjva_bms(address + 1, hi);
+	return l || h;
+}
+
 static REG16 MEMCALL bmsw_rd(UINT32 address) {
 	UINT32 offset;
+	BYTE *lo;
+	BYTE *hi;
+
+	if (emj_bmsw(address, &lo, &hi)) {
+		return (REG16)((lo ? *lo : 0xff) | ((hi ? *hi : 0xff) << 8));
+	}
 
 	if (bmsio.bank == 0) {
 		return mainw_rd(address);
@@ -195,6 +217,16 @@ static REG16 MEMCALL bmsw_rd(UINT32 address) {
 
 static void MEMCALL bmsw_wt(UINT32 address, REG16 value) {
 	UINT32 offset;
+	BYTE *lo;
+	BYTE *hi;
+
+	if (emj_bmsw(address, &lo, &hi)) {
+		if (lo)
+			*lo = (BYTE)value;
+		if (hi)
+			*hi = (BYTE)(value >> 8);
+		return;
+	}
 
 	if (bmsio.bank == 0) {
 		mainw_wt(address, value);
