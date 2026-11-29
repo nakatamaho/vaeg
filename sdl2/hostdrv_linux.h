@@ -54,7 +54,7 @@ public:
         bool close_checked() noexcept;
         bool metadata(struct stat &st) const;
         bool metadata(HostMetadata &info, bool writable = false) const;
-        bool same_object(const Handle &other) const;
+        Identity same_object(const Handle &other) const;
     };
 
     static std::optional<LinuxRoot> select(const std::string &path, bool writable = false);
@@ -89,7 +89,7 @@ public:
                                         int *error = nullptr) const;
     // Authorize by fresh raw-path resolution and match both namespace pins.
     std::optional<Handle> open_file(std::string_view raw_path, const Handle &parent,
-                                    const Handle &expected) const;
+                                    const Handle &expected, int *error = nullptr) const;
     static bool read(const Handle &file, std::uint32_t offset, void *buffer,
                      std::uint16_t count, std::uint16_t &actual);
     bool capacity(std::uint64_t &total) const;
@@ -104,11 +104,11 @@ public:
     // Stages raw names only. Each publishable entry still requires a fresh
     // root-relative authorization and namespace identity verification.
     bool enumerate(std::string_view raw_path, const Handle &expected,
-                   std::vector<Entry> &entries) const;
+                   std::vector<Entry> &entries, int *error = nullptr) const;
 
 private:
     LinuxRoot(Handle root, Handle proc_fds, dev_t device);
-    std::optional<Handle> upgrade(const Handle &metadata, bool directory) const;
+    std::optional<Handle> upgrade(const Handle &metadata, bool directory, int *error = nullptr) const;
     Handle root_;
     Handle proc_fds_;
     dev_t device_;

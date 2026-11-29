@@ -30,6 +30,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <ctime>
 #include <limits>
@@ -278,11 +279,11 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
             if (!denies_read && !active.second.denies_read) {
                 continue;
             }
-            HostMetadata st {};
-            if (!active.second.handle->metadata(st)) {
-                return 31;
+            const auto match = active.second.handle->same_object(*handle);
+            if (match.match == Identity::error) {
+                return match.reason == EMFILE || match.reason == ENFILE || match.reason == ENOMEM ? 4 : 31;
             }
-            if (st.volume == item.info.volume && st.id == item.info.id) {
+            if (match.match == Identity::same) {
                 return 32;
             }
         }

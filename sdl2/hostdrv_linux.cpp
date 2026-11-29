@@ -97,6 +97,10 @@ bool supported_filesystem(int fd) {
     return fs.f_type == EXT4_SUPER_MAGIC || fs.f_type == XFS_SUPER_MAGIC || fs.f_type == TMPFS_MAGIC;
 }
 
+int identity_error(int reason) {
+    return reason == EMFILE || reason == ENFILE || reason == ENOMEM ? reason : EIO;
+}
+
 bool same_object(const struct stat &a, const struct stat &b) {
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino && (a.st_mode & S_IFMT) == (b.st_mode & S_IFMT);
 }
@@ -152,9 +156,12 @@ bool LinuxRoot::Handle::metadata(HostMetadata &info, bool writable) const {
     return true;
 }
 
-bool LinuxRoot::Handle::same_object(const Handle &other) const {
+Identity LinuxRoot::Handle::same_object(const Handle &other) const {
     struct stat a {}, b {};
-    return metadata(a) && other.metadata(b) && hostdrv::same_object(a, b);
+    if (!metadata(a) || !other.metadata(b)) {
+        return {Identity::error, identity_error(errno)};
+    }
+    return {hostdrv::same_object(a, b) ? Identity::same : Identity::different};
 }
 
 LinuxRoot::LinuxRoot(Handle root, Handle proc_fds, dev_t device)
@@ -233,13 +240,17 @@ std::optional<LinuxRoot::Handle> LinuxRoot::resolve(std::string_view raw_path, i
     return pin;
 }
 
-std::optional<LinuxRoot::Handle> LinuxRoot::upgrade(const Handle &pin, bool directory) const {
+std::optional<LinuxRoot::Handle> LinuxRoot::upgrade(const Handle &pin, bool directory, int *error) const {
     const auto eligible = [directory](const struct stat &st) {
         return directory ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode) && st.st_nlink == 1 &&
                                                      st.st_size >= 0 && st.st_size <= 0x7fffffff;
     };
     struct stat before {}, after {};
-    if (!pin.metadata(before) || before.st_dev != device_ || !eligible(before)) {
+    if (!pin.metadata(before)) {
+        if (error) *error = identity_error(errno);
+        return std::nullopt;
+    }
+    if (before.st_dev != device_ || !eligible(before)) {
         return std::nullopt;
     }
     const auto number = std::to_string(pin.fd_);
@@ -247,7 +258,14 @@ std::optional<LinuxRoot::Handle> LinuxRoot::upgrade(const Handle &pin, bool dire
     // former path. O_NOATIME is mandatory, including for directory reads.
     Handle data(openat(proc_fds_.fd_, number.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOATIME |
                                                         (directory ? O_DIRECTORY : 0)));
-    if (!data.metadata(after) || !same_object(before, after) || !eligible(after)) {
+    if (data.fd_ < 0) {
+        return std::nullopt;
+    }
+    if (!data.metadata(after)) {
+        if (error) *error = identity_error(errno);
+        return std::nullopt;
+    }
+    if (!same_object(before, after) || !eligible(after)) {
         return std::nullopt;
     }
     return data;
@@ -263,21 +281,26 @@ std::optional<LinuxRoot::Handle> LinuxRoot::resolve_entry(std::string_view raw_p
     }
     const auto separator = raw_path.rfind('/');
     const auto parent_path = separator == raw_path.npos ? std::string_view{} : raw_path.substr(0, separator);
-    const auto parent_matches = [&] {
-        const auto current = resolve(parent_path);
-        struct stat info {};
-        return current && current->metadata(info) && S_ISDIR(info.st_mode) && current->same_object(parent);
+    const auto parent_error = [&] {
+        int reason;
+        const auto current = resolve(parent_path, &reason);
+        if (!current) {
+            // An ineligible parent is not an ineligible leaf to skip in a scan.
+            return reason == EPERM || reason == EXDEV || reason == ELOOP ? EAGAIN : reason;
+        }
+        const auto match = current->same_object(parent);
+        return match.match == Identity::error ? match.reason : match.match == Identity::same ? 0 : EAGAIN;
     };
-    if (!parent_matches()) {
+    if (const int reason = parent_error()) {
         if (error) {
-            *error = EAGAIN;
+            *error = reason;
         }
         return std::nullopt;
     }
     auto pin = resolve(raw_path, error);
-    if (!parent_matches()) {
+    if (const int reason = parent_error()) {
         if (error) {
-            *error = EAGAIN;
+            *error = reason;
         }
         return std::nullopt;
     }
@@ -285,12 +308,19 @@ std::optional<LinuxRoot::Handle> LinuxRoot::resolve_entry(std::string_view raw_p
 }
 
 std::optional<LinuxRoot::Handle> LinuxRoot::open_file(std::string_view raw_path, const Handle &parent,
-                                                     const Handle &expected) const {
-    const auto pin = resolve_entry(raw_path, parent);
-    if (!pin || !pin->same_object(expected)) {
+                                                     const Handle &expected, int *error) const {
+    const auto pin = resolve_entry(raw_path, parent, error);
+    if (!pin) {
         return std::nullopt;
     }
-    return upgrade(*pin, false);
+    const auto match = pin->same_object(expected);
+    if (error) {
+        *error = match.reason;
+    }
+    if (match.match != Identity::same) {
+        return std::nullopt;
+    }
+    return upgrade(*pin, false, error);
 }
 
 bool LinuxRoot::read(const Handle &file, std::uint32_t offset, void *buffer, std::uint16_t count,
@@ -373,7 +403,7 @@ std::optional<LinuxRoot::Handle> LinuxRoot::checked_parent(std::string_view raw,
     }
     const std::string path(raw.empty() ? "." : raw);
     Handle parent(anchored_open(root_.fd_, path.c_str(), O_RDONLY | O_DIRECTORY | data_flags, true, true));
-    if (!parent.same_object(expected)) {
+    if (parent.same_object(expected).match != Identity::same) {
         return std::nullopt;
     }
     return parent;
@@ -418,7 +448,7 @@ unsigned LinuxRoot::create(const Handle &parent, const std::string &leaf, unsign
     }
     struct stat info {};
     Handle identity(anchored_open(parent.fd_, leaf.c_str(), pin_flags, true, true));
-    if (!created.metadata(info) || !regular(info) || !identity.same_object(created) ||
+    if (!created.metadata(info) || !regular(info) || identity.same_object(created).match != Identity::same ||
         !(info.st_mode & S_IRUSR) || bool(info.st_mode & S_IWUSR) == readonly ||
         fsync(created.fd_) || fsync(parent.fd_)) {
         return uncertain;
@@ -595,12 +625,20 @@ bool LinuxRoot::capacity_rw(std::uint64_t &total, std::uint64_t &available) cons
     return true;
 }
 
-bool LinuxRoot::enumerate(std::string_view raw_path, const Handle &expected, std::vector<Entry> &entries) const {
-    const auto pin = resolve(raw_path);
-    if (!pin || !pin->same_object(expected)) {
+bool LinuxRoot::enumerate(std::string_view raw_path, const Handle &expected, std::vector<Entry> &entries,
+                          int *error) const {
+    const auto matches = [&](const std::optional<Handle> &pin) {
+        const auto match = pin ? pin->same_object(expected) : Identity{Identity::different};
+        if (error && match.match == Identity::error) {
+            *error = match.reason;
+        }
+        return match.match == Identity::same;
+    };
+    const auto pin = resolve(raw_path, error);
+    if (!matches(pin)) {
         return false;
     }
-    auto data = writable_ ? checked_parent(raw_path, *pin) : upgrade(*pin, true);
+    auto data = writable_ ? checked_parent(raw_path, *pin) : upgrade(*pin, true, error);
     if (!data) {
         return false;
     }
@@ -631,8 +669,8 @@ bool LinuxRoot::enumerate(std::string_view raw_path, const Handle &expected, std
         }
         staged.push_back({std::string(name), entry->d_ino});
     }
-    const auto current = resolve(raw_path);
-    if (!current || !current->same_object(expected)) {
+    const auto current = resolve(raw_path, error);
+    if (!matches(current)) {
         return false;
     }
     entries = std::move(staged);

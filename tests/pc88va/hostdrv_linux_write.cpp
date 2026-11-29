@@ -62,6 +62,8 @@ unsigned writes, syncs, times, unlinks, fail_unlink;
 bool rename_race;
 unsigned delete_pin_opens;
 int fail_stat_fd = -1;
+int ledger_error, ledger_fd = -1;
+unsigned ledger_stats;
 unsigned renames;
 hostdrv_dispatch bound_dispatch;
 
@@ -223,6 +225,24 @@ unsigned fd_count() {
     return count;
 }
 
+void identity_fixture(const fs::path &root) {
+    std::ofstream(root / "A.TXT") << "original";
+    std::ofstream(root / "a.txt") << "alias";
+    Exchange x;
+    check(x.attach(root), "IDENTITY_ATTACH");
+    check(x.call(HD_OPEN, "A~1.TXT", 0x40) == 0 && x.close(x.token()) == 0, "IDENTITY_ALIAS_ISSUED");
+    check(x.call(HD_UNLINK, "A.TXT") == 0 && !fs::exists(root / "A.TXT"), "IDENTITY_DELETE_ORIGINAL");
+    const auto intact = [&] { return contents(root / "a.txt") == "alias"; };
+    check(x.call(HD_UNLINK, "A.TXT") == 2 && intact(), "IDENTITY_BASELINE_MISSING");
+    for (int error : {EIO, EMFILE, ENFILE, ENOMEM}) {
+        ledger_error = error;
+        const auto before = unlinks;
+        check(x.call(HD_UNLINK, "A.TXT") == (error == EIO ? 31 : 4) && !ledger_error &&
+              unlinks == before && intact(), "IDENTITY_ERROR_PRESERVES_ALIAS");
+        check(x.call(HD_UNLINK, "A.TXT") == 2 && intact(), "IDENTITY_LEDGER_UNCHANGED");
+    }
+}
+
 void retirement_fixture(const fs::path &root) {
     check(fs::create_directory(root), "RETIREMENT_ROOT");
     Exchange x;
@@ -338,6 +358,11 @@ int __wrap_unlinkat(int fd, const char *leaf, int flags) {
 }
 int __real_fstat(int, struct stat *);
 int __wrap_fstat(int fd, struct stat *st) {
+    if (fd == ledger_fd && --ledger_stats == 0) {
+        ledger_fd = -1;
+        errno = std::exchange(ledger_error, 0);
+        return -1;
+    }
     if (fail_stat_fd >= 0 && fd == fail_stat_fd) {
         fail_stat_fd = -1;
         errno = EIO;
@@ -369,6 +394,11 @@ long __wrap_syscall(long nr, ...) {
             return -1;
         }
         const auto fd = __real_syscall(nr, dir, leaf, how, size);
+        if (fd >= 0 && ledger_error && ledger_fd < 0 && (how->flags & O_PATH) && !std::strcmp(leaf, ".")) {
+            ledger_fd = static_cast<int>(fd);
+            // Resolve metadata, checked-parent comparison, cached ledger comparison.
+            ledger_stats = 3;
+        }
         if (fd >= 0 && delete_pin_opens && (how->flags & O_PATH) && !std::strcmp(leaf, "Y2.BIN") &&
             --delete_pin_opens == 0) {
             fail_stat_fd = static_cast<int>(fd);
@@ -412,6 +442,10 @@ int main(int argc, char **argv) {
         retirement_fixture(scratch.path / "retirement");
         return 0;
     }
+    const auto identity_root = scratch.path / "identity";
+    check(fs::create_directory(identity_root), "IDENTITY_ROOT");
+    identity_fixture(identity_root);
+    unlinks = syncs = 0;
     cli(root);
     const auto outside = scratch.path / "outside";
     std::ofstream(outside) << "sentinel";

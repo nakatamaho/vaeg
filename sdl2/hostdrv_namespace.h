@@ -49,7 +49,7 @@ class Namespace {
 public:
     explicit Namespace(PlatformRoot root);
 
-    enum Error : unsigned { ok = 0, missing = 2, bad_path = 3, denied = 5, io = 31 };
+    enum Error : unsigned { ok = 0, missing = 2, bad_path = 3, resources = 4, denied = 5, io = 31 };
     struct Item {
         DosName name;
         HostMetadata info;
@@ -112,7 +112,7 @@ private:
     std::size_t retired_ = 0;
 #endif
     Error locate(std::string_view path, Location &location);
-    Directory *directory(const PlatformRoot::Handle &pin, std::string_view raw);
+    Error directory(const PlatformRoot::Handle &pin, std::string_view raw, Directory *&result);
     Error refresh(Directory &directory, std::string_view raw, RawKeys *keys = nullptr,
                   std::set<DosName> *protected_keys = nullptr);
     Error describe(const Location &location, Item &item) const;

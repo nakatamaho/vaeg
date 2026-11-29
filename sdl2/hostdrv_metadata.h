@@ -28,6 +28,11 @@
 #include <ctime>
 
 namespace hostdrv {
+struct Identity {
+    enum Match { same, different, error } match;
+    int reason = 0; // errno-style backend failure, only for error
+};
+
 struct HostMetadata {
     std::uint64_t volume, id, size, modified, changed;
     std::time_t mtime;

@@ -51,14 +51,15 @@ public:
         Handle(const Handle &) = delete;
         Handle &operator=(const Handle &) = delete;
         bool close_checked() noexcept;
-        bool metadata(HostMetadata &info, Diagnostic diagnostic = nullptr) const;
-        bool same_object(const Handle &other, Diagnostic diagnostic = nullptr) const;
+        bool metadata(HostMetadata &info, Diagnostic diagnostic = nullptr, int *error = nullptr) const;
+        Identity same_object(const Handle &other, Diagnostic diagnostic = nullptr) const;
     };
 
     static std::optional<WindowsRoot> select(const std::string &path, Diagnostic diagnostic = nullptr);
     std::optional<Handle> resolve(std::string_view raw, int *error = nullptr) const;
     std::optional<Handle> resolve_entry(std::string_view raw, const Handle &parent, int *error = nullptr) const;
-    std::optional<Handle> open_file(std::string_view raw, const Handle &parent, const Handle &expected) const;
+    std::optional<Handle> open_file(std::string_view raw, const Handle &parent, const Handle &expected,
+                                    int *error = nullptr) const;
     static bool read(const Handle &file, std::uint32_t offset, void *buffer,
                      std::uint16_t count, std::uint16_t &actual);
     bool capacity(std::uint64_t &total) const;
@@ -68,7 +69,8 @@ public:
         std::string raw_name;
         std::uint64_t inode;
     };
-    bool enumerate(std::string_view raw, const Handle &expected, std::vector<Entry> &entries) const;
+    bool enumerate(std::string_view raw, const Handle &expected, std::vector<Entry> &entries,
+                   int *error = nullptr) const;
 
 private:
     friend struct WindowsRootTest;
@@ -79,7 +81,8 @@ private:
     WindowsRoot(Handle root, std::wstring volume_path, std::uint64_t volume);
     std::optional<Lookup> lookup(std::wstring_view raw, const Handle *parent, bool lock_leaf, int *error,
                                  bool selecting = false, Diagnostic diagnostic = nullptr) const;
-    std::optional<Handle> upgrade(const Handle &metadata, bool directory, Diagnostic diagnostic = nullptr) const;
+    std::optional<Handle> upgrade(const Handle &metadata, bool directory, Diagnostic diagnostic = nullptr,
+                                  int *error = nullptr) const;
     Handle root_;
     std::wstring volume_path_;
     std::uint64_t volume_;

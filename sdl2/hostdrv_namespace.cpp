@@ -43,29 +43,49 @@ std::string append(std::string_view directory, std::string_view basename) {
     return path;
 }
 
+Namespace::Error backend_error(int reason, Namespace::Error fallback = Namespace::io) {
+    switch (reason) {
+    case EMFILE: case ENFILE: case ENOMEM: return Namespace::resources;
+    case 0: case ENOENT: case ENOTDIR: case EPERM: case EACCES: case EXDEV: case ELOOP: case EAGAIN:
+        return fallback;
+    default: return Namespace::io;
+    }
+}
+
 } // namespace
 
 Namespace::Namespace(PlatformRoot root) : root_(std::move(root)) {}
 
-Namespace::Directory *Namespace::directory(const PlatformRoot::Handle &pin, std::string_view raw) {
+Namespace::Error Namespace::directory(const PlatformRoot::Handle &pin, std::string_view raw, Directory *&result) {
     for (auto &dir : directories_) {
-        if (pin.same_object(dir.pin)) {
-            return &dir;
+        const auto match = pin.same_object(dir.pin);
+        if (match.match == Identity::error) {
+            return backend_error(match.reason);
+        }
+        if (match.match == Identity::same) {
+            result = &dir;
+            return ok;
         }
     }
     if (directories_.size() >= max_directories) {
-        return nullptr;
+        return io;
     }
-    auto current = root_.resolve(raw);
-    if (!current || !current->same_object(pin)) {
-        return nullptr;
+    int reason;
+    auto current = root_.resolve(raw, &reason);
+    if (!current) {
+        return backend_error(reason);
+    }
+    const auto match = current->same_object(pin);
+    if (match.match != Identity::same) {
+        return backend_error(match.reason);
     }
     directories_.push_back({std::move(*current), {}
 #ifdef __linux__
                             , {}
 #endif
     });
-    return &directories_.back();
+    result = &directories_.back();
+    return ok;
 }
 
 Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKeys *keys,
@@ -77,8 +97,9 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     };
     HostMetadata before {};
     std::vector<PlatformRoot::Entry> scan;
-    if (!dir.pin.metadata(before) || !root_.enumerate(raw, dir.pin, scan)) {
-        return io;
+    int reason = 0;
+    if (!dir.pin.metadata(before) || !root_.enumerate(raw, dir.pin, scan, &reason)) {
+        return backend_error(reason);
     }
     std::sort(scan.begin(), scan.end(), [](const auto &a, const auto &b) { return a.raw_name < b.raw_name; });
     std::vector<Candidate> staged;
@@ -104,7 +125,6 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
         if (keys && name->folded) {
             raw_keys.emplace(*name->folded, entry.raw_name);
         }
-        int reason;
         auto pin = root_.resolve_entry(append(raw, entry.raw_name), dir.pin, &reason);
         if (!pin) {
             if (reason == EPERM || reason == EXDEV || reason == ELOOP) {
@@ -115,7 +135,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
                 }
                 continue;
             }
-            return io;
+            return backend_error(reason);
         }
         HostMetadata info {};
         if (!(
@@ -135,11 +155,18 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
         by_inode[info.id].push_back(staged.size());
         staged.push_back({std::move(*name), {entry.raw_name, {}, std::move(*pin), info}, {}});
     }
-    const auto current = root_.resolve(raw);
+    const auto current = root_.resolve(raw, &reason);
+    if (!current) {
+        return backend_error(reason);
+    }
+    const auto match = current->same_object(dir.pin);
+    if (match.match != Identity::same) {
+        return backend_error(match.reason);
+    }
     HostMetadata after {};
     // Detect visible mutations during enumeration. This is not an atomic
     // snapshot or an authorization check; each child was resolved separately.
-    if (!current || !current->same_object(dir.pin) || !current->metadata(after) ||
+    if (!current->metadata(after) ||
         before.modified != after.modified || before.changed != after.changed) {
         return io;
     }
@@ -166,9 +193,15 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
             if (next.issued.empty() &&
                 (next.entry.raw == old->raw ||
                  (found->second.size() == 1 && prior_count[found->first] == 1 && old->folded &&
-                  next.name.folded == old->folded)) && next.entry.pin.same_object(old->pin)) {
-                next.issued = item.first;
-                break;
+                  next.name.folded == old->folded))) {
+                const auto association = next.entry.pin.same_object(old->pin);
+                if (association.match == Identity::error) {
+                    return backend_error(association.reason);
+                }
+                if (association.match == Identity::same) {
+                    next.issued = item.first;
+                    break;
+                }
             }
         }
     }
@@ -229,9 +262,10 @@ Namespace::Error Namespace::locate(std::string_view path, Location &result) {
         return bad_path;
     }
     Location loc;
-    loc.pin = root_.resolve("");
+    int reason;
+    loc.pin = root_.resolve("", &reason);
     if (!loc.pin) {
-        return io;
+        return backend_error(reason);
     }
     for (std::size_t i = 0; i < parts->size(); ++i) {
         const auto &name = (*parts)[i];
@@ -242,9 +276,9 @@ Namespace::Error Namespace::locate(std::string_view path, Location &result) {
         if (!info.directory) {
             return bad_path;
         }
-        auto *dir = directory(*loc.pin, loc.raw);
-        if (!dir) {
-            return io;
+        Directory *dir;
+        if (const auto error = directory(*loc.pin, loc.raw, dir); error != ok) {
+            return error;
         }
         const auto status = refresh(*dir, loc.raw);
         if (status != ok) {
@@ -257,9 +291,13 @@ Namespace::Error Namespace::locate(std::string_view path, Location &result) {
         }
         const auto &entry = *found->second;
         loc.raw = append(loc.raw, entry.raw);
-        loc.pin = root_.resolve_entry(loc.raw, dir->pin);
-        if (!loc.pin || !loc.pin->same_object(entry.pin)) {
-            return absent;
+        loc.pin = root_.resolve_entry(loc.raw, dir->pin, &reason);
+        if (!loc.pin) {
+            return backend_error(reason, absent);
+        }
+        const auto match = loc.pin->same_object(entry.pin);
+        if (match.match != Identity::same) {
+            return backend_error(match.reason, absent);
         }
         loc.parent = dir;
         loc.expected = &entry.pin;
@@ -271,9 +309,18 @@ Namespace::Error Namespace::locate(std::string_view path, Location &result) {
 
 Namespace::Error Namespace::describe(const Location &location, Item &item) const {
     // Earlier namespace scans never authorize a later pathname access.
-    const auto current = location.parent ? root_.resolve_entry(location.raw, location.parent->pin) : root_.resolve("");
+    int reason;
+    const auto current = location.parent ? root_.resolve_entry(location.raw, location.parent->pin, &reason) :
+                                          root_.resolve("", &reason);
+    if (!current) {
+        return backend_error(reason);
+    }
+    const auto match = current->same_object(*location.pin);
+    if (match.match != Identity::same) {
+        return backend_error(match.reason);
+    }
     HostMetadata info {};
-    if (!current || !current->same_object(*location.pin) || !(
+    if (!(
 #ifdef __linux__
             root_.writable() ? rw_metadata(*current, info) :
 #endif
@@ -305,9 +352,9 @@ Namespace::Error Namespace::list(std::string_view path, std::vector<Item> &items
     if (!info.directory) {
         return bad_path;
     }
-    auto *dir = directory(*loc.pin, loc.raw);
-    if (!dir) {
-        return io;
+    Directory *dir;
+    if (const auto error = directory(*loc.pin, loc.raw, dir); error != ok) {
+        return error;
     }
     const auto scanned = refresh(*dir, loc.raw);
     if (scanned != ok) {
@@ -332,10 +379,11 @@ Namespace::Error Namespace::open(std::string_view path, std::optional<PlatformRo
     if (!loc.parent) {
         return denied;
     }
-    auto opened = root_.open_file(loc.raw, loc.parent->pin, *loc.expected);
+    int reason = 0;
+    auto opened = root_.open_file(loc.raw, loc.parent->pin, *loc.expected, &reason);
     HostMetadata info {};
     if (!opened || !opened->metadata(info)) {
-        return denied;
+        return backend_error(reason, denied);
     }
     const auto sep = loc.raw.rfind('/');
     const auto basename = std::string_view(loc.raw).substr(sep == std::string::npos ? 0 : sep + 1);
@@ -359,9 +407,8 @@ unsigned Namespace::parent_for(std::string_view path, Target &target) {
     if (!target.parent) {
         return bad_path;
     }
-    target.dir = directory(*loc.pin, loc.raw);
-    if (!target.dir) {
-        return io;
+    if (const auto error = directory(*loc.pin, loc.raw, target.dir); error != ok) {
+        return error;
     }
     return refresh(*target.dir, loc.raw, &target.raw_keys, &target.protected_keys);
 }

@@ -226,7 +226,7 @@ void run(Fixtures &fixtures, const std::wstring &base) {
         const auto mixed = WindowsRoot::select(utf8(base + L"\\ROOT"), diagnostic);
         const auto exact = root->resolve("");
         const auto folded = mixed ? mixed->resolve("") : std::nullopt;
-        check("MOUNT_PATH_CASE_FOLD_ONLY", exact && folded && exact->same_object(*folded) &&
+        check("MOUNT_PATH_CASE_FOLD_ONLY", exact && folded && exact->same_object(*folded).match == hostdrv::Identity::same &&
               root->resolve("PARENT") && !root->resolve("parent"));
     }
 
@@ -309,7 +309,7 @@ void run(Fixtures &fixtures, const std::wstring &base) {
         const bool stale_denied = parent_pin && file_pin && !root->open_file(guest_path, *parent_pin, *file_pin);
         const auto opened = parent_pin && fresh ? root->open_file(guest_path, *parent_pin, *fresh) : std::nullopt;
         const bool fresh_read = opened && read_byte(*opened, 'N');
-        const bool distinct = fresh && file_pin && !fresh->same_object(*file_pin);
+        const bool distinct = fresh && file_pin && fresh->same_object(*file_pin).match == hostdrv::Identity::different;
         if (!old_read || !stale_denied || !fresh_read || !distinct) {
             std::printf("INFO leaf replacement: retained=%d old_read=%d stale_denied=%d fresh_read=%d distinct=%d\n",
                         bool(retained), old_read, stale_denied, fresh_read, distinct);
@@ -334,7 +334,7 @@ void run(Fixtures &fixtures, const std::wstring &base) {
     const auto fresh_leaf = seeded_parent ? root->resolve(guest_path) : std::nullopt;
     const auto replacement_file = fresh_parent && fresh_leaf ? root->open_file(guest_path, *fresh_parent, *fresh_leaf)
                                                              : std::nullopt;
-    const bool distinct = parent_pin && fresh_parent && !fresh_parent->same_object(*parent_pin);
+    const bool distinct = parent_pin && fresh_parent && fresh_parent->same_object(*parent_pin).match == hostdrv::Identity::different;
     const bool stale_denied = parent_pin && fresh_leaf && !root->open_file(guest_path, *parent_pin, *fresh_leaf);
     const bool fresh_read = replacement_file && read_byte(*replacement_file, 'R');
     if (!distinct || !stale_denied || !fresh_read) {
