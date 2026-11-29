@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M178 — TSP・CPU・SGP のスプライトデモ（ベンチマークを兼ねる）
 
-Status: **IN PROGRESS; G178 human gate PENDING.**
+Status: **G178 human gate PASSED (2026-11-29); merge pending the integration-campaign decision.**
 Branch: `milestone/m178-sprite-demo`（origin/main `3db39c29` から）; commit
 prefix `M178:`.
 
@@ -65,3 +65,16 @@ TSP、残りを CPU。16 色のみ。保守者の追加依頼、2026-11-29）。
 G178: 保守者が MinGW ビルドの vaeg（と、できれば実機）でデモを動かし、
 方式・画面・大きさ・ダブルバッファ・動き・↑↓・FPS と予算の表示を
 確かめる。標準の確認（V3 で起動、同梱デモ、OS の起動）。
+
+### G178 記録
+
+- 2026-11-29: 保守者が **G178 合格** と判定（5 方式・6 画面・4 サイズ・
+  ダブルバッファのありなし・動き・↑↓・FPS と予算の表示）。対象は
+  `5ce3e6fe4fd05cd1c7128e41287b74823f177a04` の静的 MinGW ビルド
+  （`vaeg.exe` SHA-256
+  `377a8ffa257ce3ef53520bee504427c4c06bbfd1d091367e37eb031ac57bbeda`）。
+  保守者の所見: VA（初代）は遅い（README の「On the PC-88VA」）。
+- 合格後、保守者の指示で配布ディスク `sprite-demo-msdos4.d88.xz` を
+  `build-d88.py`（時刻固定・内容検査・xz の照合、`--check` で再現を確認）
+  で作って同梱した。
+- 統合検査（メディア／デモの回帰、画面の自動テスト）: 保守者の判断待ち。
