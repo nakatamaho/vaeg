@@ -86,6 +86,41 @@ land.
   [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
   [b518ef1c](https://github.com/nakatamaho/vaeg/commit/b518ef1ceb948479620d95d81d5cd7cffabcbae8).
 
+### M175 — HOSTDRV could mistake a failed identity check for a new directory
+
+- **Symptom/scope:** In the Linux write profile, retrying `UNLINK A.TXT`
+  after guest deletion could delete the distinct host file issued as `A~1.TXT`
+  if an identity query failed during the retry.
+- **Root cause:** The cached-directory comparison returned false for both an
+  identity mismatch and a failed `fstat`. This allowed a second namespace
+  ledger without the original ledger's retired-name reservations.
+- **Correction:** Distinguish match, mismatch, and query failure in both
+  backends. Abort on comparison errors before creating a second ledger or
+  publishing a refreshed name map; return 4 for resource failures or 31 for
+  unexpected failures.
+- **Verification:** The [Linux write fixture](../../tests/pc88va/hostdrv_linux_write.cpp)
+  injects `EIO`, `EMFILE`, `ENFILE`, and `ENOMEM` and verifies both the alias
+  and the original name's missing status survive.
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [fe20c420](https://github.com/nakatamaho/vaeg/commit/fe20c420276c59ea062b7906a3fb20a4e0efed6c).
+
+### M175 — HOSTDRV write reauthorization masked checked-parent failures
+
+- **Symptom/scope:** Linux write requests returned path-not-found (3) on
+  descriptor exhaustion, out-of-memory, or I/O failure while reauthorizing
+  an already resolved parent.
+- **Root cause:** The checked-parent backend discarded open and identity-check
+  errors, and the namespace mapped every failure to DOS 3.
+- **Correction:** Preserve the backend reason. Return 3 only for a missing or
+  non-directory component, 4 for resource failures, and 31 for unexpected
+  failures; map access and traversal policy refusals separately.
+- **Verification:** The [Linux write fixture](../../tests/pc88va/hostdrv_linux_write.cpp)
+  injects `EMFILE`, `ENFILE`, `ENOMEM`, and `EIO` during parent reauthorization
+  and verifies the exact statuses and no mutation. It separately checks
+  missing and non-directory parents return 3.
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [cc258ef5](https://github.com/nakatamaho/vaeg/commit/cc258ef5970fe0ec93062a9fef763852f02beed0).
+
 ### M173 — An unused HOSTDRV grant could survive a native reboot
 
 - **Symptom/scope:** A new VA DOS boot could inherit the previous boot's
