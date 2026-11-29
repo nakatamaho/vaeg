@@ -139,6 +139,11 @@ static REG8 IOINPCALL sb2_i045(UINT port) {
 		dat = data2 | 0xfc;
 	} else if (opn.opnreg < 0x10) {
 		dat = psggen_getreg(&psg1, opn.opnreg);
+	} else if (opn.channels <= 3) {
+		/* M177: the YM2203 has no readable FM registers and no ID
+		 * register (FFh reads 01h only on the YM2608): software that
+		 * looks for an OPNA must not find one on the VA's OPN. */
+		dat = 0x00;
 	} else {
 		dat = opn.reg[opn.opnreg];
 	}
