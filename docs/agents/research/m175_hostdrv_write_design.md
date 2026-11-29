@@ -28,7 +28,8 @@ Stage 1 decisions recorded; no implementation or gate result. Extends the
 [M172 design](m172_hostdrv_design.md) and the shipped M173 read-only contract
 ([task](../tasks/M173_hostdrv_readonly.md), [report](../reports/m173_hostdrv_readonly.md)).
 Where M172's proposed packet table differs from M173, the shipped packet
-wins (notably `SPACE`, which returns eight bytes, not sixteen).
+wins (notably `SPACE`, whose shipped reply is 16 bytes: total capacity as
+a u64 followed by eight zero bytes; keep that layout byte for byte).
 
 ## Maintainer decisions (2026-11-29)
 
@@ -511,3 +512,16 @@ amendment returns to the decision checkpoint before implementation.
 - Prove `5701h` marker ownership and same-value detection on the actual
   SFT paths before enabling the timestamp bit. Verify wildcard pattern and
   result mapping in fixtures and through stock `DEL *.*` (FCB delete).
+
+## Stage 2a clarifications (Opus, 2026-11-29)
+
+- **Capacity and quotas (Linux).** A writable grant stays writable when
+  quota status cannot be verified. `SPACE_RW` reports root `fstatvfs`
+  totals and `f_bavail` as best effort (under decision (e) host
+  accounting is not a security boundary); it returns 31 only when
+  `fstatvfs` itself fails. A write that hits `EDQUOT` or `ENOSPC` maps to
+  the design's disk-full result (partial progress reported, no retry).
+- **`O_NOATIME` and non-owned files.** Keep mandatory `O_NOATIME`. A file
+  the host user does not own (and no `CAP_FOWNER`) is refused at `OPEN`
+  with 5, as M173 already does for reads. Test the real non-owner refusal
+  at `OPEN`; test the `SET_TIME` `EPERM` -> 5 mapping by fault injection.
