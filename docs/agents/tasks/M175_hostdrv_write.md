@@ -24,9 +24,10 @@ POSSIBILITY OF SUCH DAMAGE.
 
 # M175 — HOSTDRV writes: mutation protocol, guest verbs and host backends
 
-**Status: assigned 2026-11-29; G175 human gate pending.**
+**Status: stage 1 design amendment ready for maintainer decisions (a)–(e).**
+[Stage 1 design amendment](../research/m175_hostdrv_write_design.md).
 Assigned 2026-11-29 by the maintainer after G173 passed; branch
-`milestone/m175-hostdrv-write` from `main` (`2e11e95f`). This milestone
+`milestone/m175-hostdrv-write` from `main` (`20443d6e`). This milestone
 is the M172 design's **write milestone** (item 3 of its split).
 
 ## Basis
