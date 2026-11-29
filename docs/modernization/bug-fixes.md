@@ -86,6 +86,20 @@ land.
   [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
   [b518ef1c](https://github.com/nakatamaho/vaeg/commit/b518ef1ceb948479620d95d81d5cd7cffabcbae8).
 
+### M175 — A delete-pending NTFS entry blocked HOSTDRV siblings
+
+- **Symptom/scope:** On Windows, a host handle holding one entry delete-pending
+  made HOSTDRV directory scans return DOS access denied, even for unrelated files.
+- **Cause/fix:** NTFS still enumerates the entry, but opening it for lookup
+  returns `STATUS_DELETE_PENDING` (`EBUSY`). Skip that entry in scans and
+  reject its literal DOS name for the current scan only. Linux behavior is
+  unchanged.
+- **Verification:** The [native NTFS fixture](../../tests/pc88va/hostdrv_windows.cpp)
+  checks find-first, opening and wildcard-deleting siblings, literal stat and
+  create denial, and immediate create after the competing handle closes.
+- **Milestone/task:** [M175](../agents/tasks/M175_hostdrv_write.md); fixed by the
+  commit adding this entry (reproduced on [4a3f1074](https://github.com/nakatamaho/vaeg/commit/4a3f10742e7ad7eb27b649d6b1b38faaa09d6c2f)).
+
 ### M175 — HOSTDRV explicit timestamps bypassed live file eligibility
 
 - **Symptom and scope:** In writable Linux and Windows sessions, a timestamp

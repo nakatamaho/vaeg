@@ -629,6 +629,13 @@ struct Exchange {
         if (op == HD_OPEN_ACTION) {
             packet[HD_HEADER + input++] = arg;
             capacity = 1;
+        } else if (op == HD_FIND_FIRST) {
+            std::memcpy(packet.data() + HD_HEADER + input, "???????????", 11);
+            input += 11;
+            capacity = 11;
+        } else if (op == HD_FIND_NEXT) {
+            hostdrv_put32(packet.data() + HD_OFFSET, arg);
+            capacity = 11;
         } else if (op == HD_UNLINK && options) {
             std::memcpy(packet.data() + HD_HEADER + input, "????????TXT", 11);
             input += 11;
@@ -682,7 +689,8 @@ void run_service(Fixtures &fixtures, const std::wstring &path) {
     };
     const bool seeded = fixtures.dir(path) && fixtures.dir(full(L"A")) && fixtures.dir(full(L"A\\B")) &&
         fixtures.file(full(L"A\\B\\FILE.TXT"), 'F') && fixtures.file(full(L"TIME.BIN"), 'T') &&
-        fixtures.file(full(L"PEND.BIN"), 'P');
+        fixtures.file(full(L"PEND.BIN"), 'P') && fixtures.file(full(L"OTHER.TXT"), 'O') &&
+        fixtures.file(full(L"SIBLING.TXT"), 'S');
     check("RW_SERVICE_FIXTURES", seeded);
     if (!seeded) return;
     const auto blocked = [&](const wchar_t *from, const wchar_t *to) {
@@ -730,8 +738,22 @@ void run_service(Fixtures &fixtures, const std::wstring &path) {
     const bool pending = competitor != INVALID_HANDLE_VALUE && disposer != INVALID_HANDLE_VALUE &&
         SetFileInformationByHandle(disposer, FileDispositionInfo, &disposition, sizeof(disposition));
     if (disposer != INVALID_HANDLE_VALUE) CloseHandle(disposer);
-    const auto scan = x.call(HD_STAT, "PEND.BIN");
-    check("RW_WIRE_SCAN_DELETE_PENDING", pending && scan == 5);
+    check("RW_WIRE_DELETE_PENDING_FIXTURE", pending);
+    std::set<std::string> listed;
+    auto search_status = x.call(HD_FIND_FIRST);
+    const auto search_token = x.token();
+    for (unsigned next = 1; !search_status && next <= 4; ++next) {
+        listed.emplace(reinterpret_cast<const char *>(x.packet.data() + HD_HEADER), 11);
+        search_status = x.call(HD_FIND_NEXT, {}, 0, search_token, next);
+    }
+    if (search_token) x.call(HD_FIND_RELEASE, {}, 0, search_token);
+    check("RW_WIRE_FIND_HIDES_DELETE_PENDING", pending && search_status == 18 &&
+          listed == std::set<std::string>{"OTHER   TXT", "SIBLING TXT", "TIME    BIN"});
+    const bool sibling_open = x.call(HD_OPEN, "OTHER.TXT", 0x40) == 0;
+    check("RW_WIRE_OPEN_DELETE_PENDING_SIBLING", pending && sibling_open && x.close(x.token()));
+    check("RW_WIRE_UNLINK_DELETE_PENDING_SIBLINGS", pending && x.call(HD_UNLINK, {}, 1) == 0 &&
+          !exists(full(L"OTHER.TXT")) && !exists(full(L"SIBLING.TXT")) && exists(full(L"TIME.BIN")));
+    check("RW_WIRE_STAT_DELETE_PENDING", pending && x.call(HD_STAT, "PEND.BIN") == 5);
     check("RW_WIRE_CREATE_DELETE_PENDING", pending && x.call(HD_OPEN_ACTION, "PEND.BIN", 0x42, 0, 0x10) == 5);
     if (competitor != INVALID_HANDLE_VALUE) CloseHandle(competitor);
     check("RW_WIRE_CREATE_AFTER_DELETE_PENDING", pending && x.call(HD_OPEN_ACTION, "PEND.BIN", 0x42, 0, 0x10) == 0 &&

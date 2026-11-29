@@ -101,7 +101,7 @@ private:
             return it != dir->entries.end() && it->second ? &*it->second : nullptr;
         }
     };
-    unsigned parent_for(std::string_view path, Target &target);
+    unsigned parent_for(std::string_view path, Target &target, std::set<DosName> *pending_keys = nullptr);
     unsigned target_for(std::string_view path, Target &target);
     static bool rw_metadata(const PlatformRoot::Handle &handle, HostMetadata &info);
     static bool collision(const Target &target, const std::string &fold, const Entry *except);
@@ -114,7 +114,7 @@ private:
     Error locate(std::string_view path, Location &location);
     Error directory(const PlatformRoot::Handle &pin, std::string_view raw, Directory *&result);
     Error refresh(Directory &directory, std::string_view raw, RawKeys *keys = nullptr,
-                  std::set<DosName> *protected_keys = nullptr);
+                  std::set<DosName> *protected_keys = nullptr, std::set<DosName> *pending_keys = nullptr);
     Error describe(const Location &location, Item &item) const;
     PlatformRoot root_;
     std::list<Directory> directories_;

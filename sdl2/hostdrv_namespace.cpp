@@ -92,7 +92,7 @@ Namespace::Error Namespace::directory(const PlatformRoot::Handle &pin, std::stri
 }
 
 Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKeys *keys,
-                                    std::set<DosName> *protected_keys) {
+                                    std::set<DosName> *protected_keys, std::set<DosName> *pending_keys) {
     struct Candidate {
         HostName name;
         Entry entry;
@@ -108,6 +108,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     std::vector<Candidate> staged;
     RawKeys raw_keys;
     std::set<DosName> rejected;
+    std::set<DosName> pending;
 #if defined(__linux__) || defined(_WIN32)
     const auto automatically_reserved = [&](const DosName &name) {
         return dir.retired.count(name) != 0;
@@ -130,6 +131,16 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
         }
         auto pin = root_.resolve_entry(append(raw, entry.raw_name), dir.pin, &reason);
         if (!pin) {
+#ifdef _WIN32
+            if (reason == EBUSY) {
+                // NTFS can enumerate a delete-pending leaf that it won't open.
+                // Hide it without failing the scan or issuing a lasting binding.
+                if (name->native) {
+                    pending.insert(*name->native);
+                }
+                continue;
+            }
+#endif
             if (reason == EPERM || reason == EXDEV || reason == ELOOP) {
                 // Report policy refusal for literal mutations without binding
                 // or exposing the rejected leaf to wildcard enumeration.
@@ -213,7 +224,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     // Reserve all native names in raw byte order before allocating aliases.
     for (auto &next : staged) {
         if (next.issued.empty() && next.name.native && !dir.entries.count(*next.name.native) &&
-            !automatically_reserved(*next.name.native) &&
+            !automatically_reserved(*next.name.native) && !pending.count(*next.name.native) &&
             added.insert(*next.name.native).second) {
             next.issued = *next.name.native;
         }
@@ -229,7 +240,8 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
             if (!alias) {
                 return io;
             }
-            if (!dir.entries.count(*alias) && !automatically_reserved(*alias) && added.insert(*alias).second) {
+            if (!dir.entries.count(*alias) && !automatically_reserved(*alias) && !pending.count(*alias) &&
+                added.insert(*alias).second) {
                 next.issued = *alias;
             }
         } while (next.issued.empty());
@@ -254,6 +266,9 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     }
     if (protected_keys) {
         protected_keys->swap(rejected);
+    }
+    if (pending_keys) {
+        pending_keys->swap(pending);
     }
     issued_ += added.size();
     return ok;
@@ -283,9 +298,13 @@ Namespace::Error Namespace::locate(std::string_view path, Location &result) {
         if (const auto error = directory(*loc.pin, loc.raw, dir); error != ok) {
             return error;
         }
-        const auto status = refresh(*dir, loc.raw);
+        std::set<DosName> pending;
+        const auto status = refresh(*dir, loc.raw, nullptr, nullptr, &pending);
         if (status != ok) {
             return status;
+        }
+        if (pending.count(name)) {
+            return denied;
         }
         const auto found = dir->entries.find(name);
         const auto absent = i + 1 == parts->size() ? missing : bad_path;
@@ -404,7 +423,7 @@ bool Namespace::rw_metadata(const PlatformRoot::Handle &handle, HostMetadata &in
 #endif
 }
 
-unsigned Namespace::parent_for(std::string_view path, Target &target) {
+unsigned Namespace::parent_for(std::string_view path, Target &target, std::set<DosName> *pending_keys) {
     Location loc;
     const auto status = locate(path, loc);
     if (status != ok) {
@@ -422,7 +441,7 @@ unsigned Namespace::parent_for(std::string_view path, Target &target) {
     if (const auto error = directory(*loc.pin, loc.raw, target.dir); error != ok) {
         return error;
     }
-    return refresh(*target.dir, loc.raw, &target.raw_keys, &target.protected_keys);
+    return refresh(*target.dir, loc.raw, &target.raw_keys, &target.protected_keys, pending_keys);
 }
 
 unsigned Namespace::target_for(std::string_view path, Target &target) {
@@ -433,7 +452,9 @@ unsigned Namespace::target_for(std::string_view path, Target &target) {
     const auto offset = dos_leaf_offset(path);
     target.spelling = path.substr(offset);
     target.key = std::move(parts->back());
-    return parent_for(path.substr(0, offset ? offset - 1 : 0), target);
+    std::set<DosName> pending;
+    const auto status = parent_for(path.substr(0, offset ? offset - 1 : 0), target, &pending);
+    return status == ok && pending.count(target.key) ? denied : status;
 }
 
 bool Namespace::collision(const Target &target, const std::string &fold, const Entry *except) {
