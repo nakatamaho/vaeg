@@ -419,6 +419,160 @@ void run(Fixtures &fixtures, const std::wstring &base) {
           names.open("\x95\x5c\x95\x5c\x95\x5c~1.TXT", opened, item) == hostdrv::Namespace::ok &&
           opened && read_byte(*opened, 'A'));
 }
+void run_write(Fixtures &fixtures, const std::wstring &path) {
+    const auto full = [&](const wchar_t *name) { return path + L"\\" + name; };
+    const bool seeded = fixtures.dir(path) && fixtures.file(full(L"META.TXT"), 'M') &&
+        fixtures.file(full(L"DATA.TXT"), 'D') && fixtures.file(full(L"RO.TXT"), 'R') &&
+        fixtures.file(full(L"PEND.TXT"), 'P') && fixtures.dir(full(L"NONEMPTY")) &&
+        fixtures.file(full(L"NONEMPTY\\KEEP.TXT"), 'K') && fixtures.dir(full(L"PROTECTED")) &&
+        fixtures.dir(full(L"EMPTY")) && fixtures.file(full(L"Long example name.txt"), 'S');
+    check("RW_FIXTURES", seeded);
+    if (!seeded) return;
+    auto root = WindowsRoot::select(utf8(path), true, diagnostic);
+    const auto selected = root ? root->resolve("") : std::nullopt;
+    int reason = 0;
+    auto parent = selected ? root->checked_parent("", *selected, &reason) : std::nullopt;
+    check("RW_ADMITTED_PARENT", bool(parent));
+    if (!parent) return;
+    const auto host_open = [&](const wchar_t *name, DWORD access, DWORD flags = 0) {
+        return CreateFileW(full(name).c_str(), access, sharing, nullptr, OPEN_EXISTING, flags, nullptr);
+    };
+    const auto same = [&](std::string_view name, const auto &old) {
+        const auto now = root->resolve(name);
+        return now && old && now->same_object(*old).match == hostdrv::Identity::same;
+    };
+    std::optional<WindowsRoot::Handle> file, pin;
+    auto old = root->resolve("META.TXT");
+    HANDLE competitor = host_open(L"META.TXT", FILE_READ_ATTRIBUTES);
+    const bool reuse = old && competitor != INVALID_HANDLE_VALUE &&
+        root->remove(*parent, "META.TXT", *old, false) == 0 &&
+        root->create(*parent, "META.TXT", 2, 0, file, pin) == 0 &&
+        pin->same_object(*old).match == hostdrv::Identity::different;
+    check("RW_POSIX_DELETE_REUSE_WITH_METADATA_PIN", reuse);
+    if (competitor != INVALID_HANDLE_VALUE) CloseHandle(competitor);
+    unsigned error = 0;
+    check("RW_REPLACED_ID_NOT_REBOUND", reuse && !root->checked_file(*parent, "META.TXT", *old, 0, error));
+    file.reset();
+    pin.reset();
+    old = root->resolve("DATA.TXT");
+    competitor = host_open(L"DATA.TXT", FILE_READ_DATA);
+    check("RW_DATA_SHARING_DELETE_NO_EFFECT", old && competitor != INVALID_HANDLE_VALUE &&
+          root->remove(*parent, "DATA.TXT", *old, false) == 5 && same("DATA.TXT", old));
+    if (competitor != INVALID_HANDLE_VALUE) CloseHandle(competitor);
+
+    const bool readonly = SetFileAttributesW(full(L"RO.TXT").c_str(), FILE_ATTRIBUTE_READONLY);
+    old = root->resolve("RO.TXT");
+    check("RW_READONLY_DELETE_NO_EFFECT", readonly && old && root->remove(*parent, "RO.TXT", *old, false) == 5 &&
+          same("RO.TXT", old) && (GetFileAttributesW(full(L"RO.TXT").c_str()) & FILE_ATTRIBUTE_READONLY));
+    check("RW_READONLY_FIXTURE_RESTORE", SetFileAttributesW(full(L"RO.TXT").c_str(), FILE_ATTRIBUTE_NORMAL));
+
+    old = root->resolve("NONEMPTY");
+    check("RW_NONEMPTY_RMDIR_NO_EFFECT", old && root->remove(*parent, "NONEMPTY", *old, true) == 5 &&
+          same("NONEMPTY", old) && bool(root->resolve("NONEMPTY/KEEP.TXT")));
+    old = root->resolve("PROTECTED");
+    auto protected_parent = old ? root->checked_parent("PROTECTED", *old, &reason) : std::nullopt;
+    check("RW_PROTECTED_RMDIR_NO_EFFECT", protected_parent &&
+          root->remove(*parent, "PROTECTED", *old, true) == 5 && same("PROTECTED", old) &&
+          root->remove(*parent, ".", *selected, true) == 5);
+    protected_parent.reset();
+    old = root->resolve("EMPTY");
+    competitor = host_open(L"EMPTY", FILE_READ_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS);
+    check("RW_POSIX_RMDIR_REUSE_WITH_METADATA_PIN", old && competitor != INVALID_HANDLE_VALUE &&
+          root->remove(*parent, "EMPTY", *old, true) == 0 && root->mkdir(*parent, "EMPTY", pin) == 0 &&
+          pin->same_object(*old).match == hostdrv::Identity::different);
+    if (competitor != INVALID_HANDLE_VALUE) CloseHandle(competitor);
+    pin.reset();
+
+    competitor = host_open(L"PEND.TXT", FILE_READ_ATTRIBUTES);
+    const HANDLE disposer = host_open(L"PEND.TXT", DELETE);
+    FILE_DISPOSITION_INFO disposition{TRUE};
+    const bool pending = disposer != INVALID_HANDLE_VALUE &&
+        SetFileInformationByHandle(disposer, FileDispositionInfo, &disposition, sizeof(disposition));
+    if (disposer != INVALID_HANDLE_VALUE) CloseHandle(disposer);
+    check("RW_CREATE_DELETE_PENDING_IS_ACCESS_DENIED", competitor != INVALID_HANDLE_VALUE && pending &&
+          root->create(*parent, "PEND.TXT", 2, 0, file, pin) == 5 && !file && !pin);
+    if (competitor != INVALID_HANDLE_VALUE) CloseHandle(competitor);
+    file.reset();
+    pin.reset();
+
+    old = root->resolve("DATA.TXT");
+    auto target = root->resolve("META.TXT");
+    check("RW_CREATE_EXCLUSIVE_NO_REPLACE", target && root->create(*parent, "META.TXT", 2, 0, file, pin) == 80 &&
+          !file && !pin && same("META.TXT", target));
+    check("RW_RENAME_NO_REPLACE", old && target && root->rename(*parent, "DATA.TXT", *old, *parent, "META.TXT") == 5 &&
+          same("DATA.TXT", old) && same("META.TXT", target));
+    const auto short_path = full(L"Long example name.txt");
+    wchar_t short_name[MAX_PATH]{};
+    const DWORD length = GetShortPathNameW(short_path.c_str(), short_name, DWORD(std::size(short_name)));
+    const auto short_leaf = std::wstring_view(short_name).substr(std::wstring_view(short_name).rfind(L'\\') + 1);
+    if (length && length < std::size(short_name) && short_leaf != L"Long example name.txt") {
+        const auto key = utf8(short_leaf);
+        const auto long_pin = root->resolve("Long example name.txt");
+        check("RW_SHORT_NAME_NOT_A_RAW_BINDING", long_pin && !root->resolve(key));
+        const auto create_result = root->create(*parent, key, 2, 0, file, pin);
+        diagnostic("short-name create DOS status", short_leaf, create_result);
+        check("RW_SHORT_NAME_CREATE_COLLISION", create_result == 80 && !file && !pin);
+        const auto rename_result = old ? root->rename(*parent, "DATA.TXT", *old, *parent, key) : 31;
+        diagnostic("short-name rename DOS status", short_leaf, rename_result);
+        check("RW_SHORT_NAME_RENAME_COLLISION", rename_result == 5 &&
+              same("DATA.TXT", old) && same("Long example name.txt", long_pin));
+    } else {
+        ++skipped;
+        std::puts("NOT_RUN RW_SHORT_NAME_AUTHORITATIVE (no NTFS short alias for the fixture)");
+    }
+    fixtures.paths.push_back({full(L"data.txt"), false});
+    const auto case_result = old ? root->rename(*parent, "DATA.TXT", *old, *parent, "data.txt") : 31;
+    check("RW_CASE_ONLY_RENAME", (case_result == 0 && same("data.txt", old) && !root->resolve("DATA.TXT")) ||
+          (case_result == 5 && same("DATA.TXT", old) && !root->resolve("data.txt")));
+    const auto spelling = case_result == 0 ? "data.txt" : "DATA.TXT";
+    file = old ? root->checked_file(*parent, spelling, *old, 2, error) : std::nullopt;
+    std::uint16_t actual = 0;
+    std::uint64_t total = 0, free = 0;
+    check("RW_CAPACITY", root->capacity_rw(total, free) && total && free <= total);
+    char bytes[6]{'D', 'X', 'Y', 0, 0, 0};
+    char got[6]{};
+    check("RW_POSITION_WRITE_LENGTH_ZERO_FILL_FLUSH", file && WindowsRoot::write(*file, 1, bytes + 1, 2, actual) == 0 &&
+          actual == 2 && WindowsRoot::set_length(*file, 6) == 0 && WindowsRoot::flush(*file) == 0 &&
+          WindowsRoot::read(*file, 0, got, 6, actual) && actual == 6 && !std::memcmp(bytes, got, 6) &&
+          WindowsRoot::set_length(*file, 1) == 0 && WindowsRoot::read(*file, 0, got, 6, actual) && actual == 1);
+    hostdrv::HostMetadata before{}, after{};
+    check("RW_ATTR_AND_MTIME", file && !WindowsRoot::set_mtime(*file, 946684800) &&
+          !WindowsRoot::metadata_rw(*file, before) && before.mtime == 946684800 &&
+          !WindowsRoot::set_attributes(*file, 0x27) && !WindowsRoot::metadata_rw(*file, after) &&
+          after.mtime == before.mtime && after.attributes == 0x27 && !WindowsRoot::set_attributes(*file, 0x20));
+    file.reset();
+    // Cleanup even when a metadata assertion fails part way through.
+    SetFileAttributesW(full(L"DATA.TXT").c_str(), FILE_ATTRIBUTE_NORMAL);
+
+    const auto child = root->resolve("NONEMPTY");
+    auto sub = child ? root->checked_parent("NONEMPTY", *child, &reason) : std::nullopt;
+    fixtures.paths.push_back({full(L"NONEMPTY\\MOVED.TXT"), false});
+    check("RW_CROSS_PARENT_RENAME", old && sub &&
+          root->rename(*parent, spelling, *old, *sub, "MOVED.TXT") == 0 &&
+          !root->resolve(spelling) && same("NONEMPTY/MOVED.TXT", old));
+    check("RW_STALE_PARENT_REFUSED", sub && !root->checked_parent("NONEMPTY", *selected, &reason));
+    check("RW_UNSUPPORTED_PROVIDER_REFUSED", !WindowsRoot::select("//invalid/share", true));
+    check("RW_STREAM_CREATE_REFUSED", root->create(*parent, "META.TXT:stream", 2, 0, file, pin) == 5 && !file && !pin);
+    check("RW_PARENT_ESCAPE_REFUSED", root->create(*parent, "../ESCAPE.TXT", 2, 0, file, pin) == 5 && !file && !pin);
+
+    const auto hard_original = root->resolve("META.TXT");
+    if (CreateHardLinkW(full(L"LINK.TXT").c_str(), full(L"META.TXT").c_str(), nullptr)) {
+        fixtures.paths.push_back({full(L"LINK.TXT"), false});
+        check("RW_HARDLINK_DELETE_REFUSED", hard_original && root->remove(*parent, "META.TXT", *hard_original, false) == 5 &&
+              GetFileAttributesW(full(L"LINK.TXT").c_str()) != INVALID_FILE_ATTRIBUTES &&
+              GetFileAttributesW(full(L"META.TXT").c_str()) != INVALID_FILE_ATTRIBUTES);
+    } else check("RW_HARDLINK_FIXTURE", false);
+    const bool linked = junction(fixtures, full(L"JUNCTION"), full(L"NONEMPTY"));
+    check("RW_JUNCTION_PARENT_REFUSED", linked && child && !root->checked_parent("JUNCTION", *child, &reason) &&
+          GetFileAttributesW(full(L"NONEMPTY\\KEEP.TXT").c_str()) != INVALID_FILE_ATTRIBUTES);
+
+    fixtures.paths.push_back({full(L"CREATED.TXT"), false});
+    check("RW_READ_ACCESS_CREATE_WITH_ATTRIBUTES", root->create(*parent, "CREATED.TXT", 0, 0x27, file, pin) == 0 &&
+          file && pin && !WindowsRoot::metadata_rw(*file, after) && after.attributes == 0x27 && after.size == 0);
+    file.reset();
+    pin.reset();
+    SetFileAttributesW(full(L"CREATED.TXT").c_str(), FILE_ATTRIBUTE_NORMAL);
+}
 } // namespace
 
 int wmain(int argc, wchar_t **argv) {
@@ -437,8 +591,10 @@ int wmain(int argc, wchar_t **argv) {
     if (!empty) return summary();
     Fixtures fixtures;
     const auto work = base + L"\\vaeg-hostdrv-wintest";
-    if (fixtures.dir(work)) run(fixtures, work);
-    else check("WORK_DIRECTORY", false);
+    if (fixtures.dir(work)) {
+        run(fixtures, work);
+        run_write(fixtures, work + L"\\rw");
+    } else check("WORK_DIRECTORY", false);
     check("CLEANUP", fixtures.cleanup() && empty_dir(base));
     return summary();
 }

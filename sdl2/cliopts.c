@@ -706,9 +706,9 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 	if (options->hostdrv_write && (options->hostdrv_path == NULL)) {
 		return set_error(error, error_size, "--hostdrv-write requires --hostdrv-dir", NULL);
 	}
-#ifndef __linux__
+#if !defined(__linux__) && !defined(_WIN32)
 	if (options->hostdrv_write) {
-		return set_error(error, error_size, "--hostdrv-write is only supported on Linux", NULL);
+		return set_error(error, error_size, "--hostdrv-write requires Linux or Windows local NTFS", NULL);
 	}
 #endif
 	if (options->no_config && (options->config_path != NULL)) {

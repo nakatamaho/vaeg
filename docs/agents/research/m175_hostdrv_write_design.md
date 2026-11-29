@@ -309,8 +309,8 @@ never substitute a check-then-act fallback for a missing primitive.
 | Operation | Linux | Windows local NTFS |
 |---|---|---|
 | Existing leaf / data | Pin and verify the leaf with strict `openat2`. For writable authority, obtain the data/metadata fd with the same strict resolution, match regular type/dev/ino/link count to the pin before use, and fail on mismatch. Do not reuse M173's procfs magic-link upgrade for writable authority. Request minimum access, keep `O_NOATIME` and use positioned I/O; never open by name with `O_TRUNC`. Use `ftruncate` on the checked fd after share/lock checks. | Keep M173 one-component `NtCreateFile` (`OBJ_DONT_REPARSE`), hold traversed ancestors with effective no-delete sharing, verify volume, file ID, reparse/type/link count. Acquire data and metadata rights with relative `NtCreateFile` from the pinned parent (minimum access, preserve suppression of atime updates); match the returned handle to the checked leaf. Keep effective barriers for the whole mutation, not just data-open. Use positioned `WriteFile` and handle-based end-of-file update; no path-based reopen or overwrite disposition for an existing file. |
-| Absent leaf create / mkdir | Resolve and pin parent using the same rooted rules; `openat2` with `O_CREAT\|O_EXCL\|O_NOFOLLOW` for files, `mkdirat` for directories. Verify identity of newly created leaf before publishing; no follow/reopen of an unexpected object. `EEXIST` (an ineligible or invisible host entry, or another case spelling) maps to 80 for exclusive create and 5 otherwise; never retry as open or truncate. | Pin destination parent chain; relative `NtCreateFile` with `FILE_CREATE` and appropriate file/directory options; inspect the new handle. Never use `FILE_OPEN_IF` or supersede to bypass checked action selection. A guest name can collide with another file's NTFS 8.3 short name (`FOO~1.TXT`): treat `FILE_CREATE`/no-replace rename collision as authoritative (80 exclusive / 5 otherwise); a name-only scan never proves absence. Stage 3 fixture covers this. |
-| Rename / delete | Resolve and pin source and destination parents with the same rooted rules; `renameat2(RENAME_NOREPLACE)`, `unlinkat` or `unlinkat(AT_REMOVEDIR)`. Require actual filesystem support for no-replace rename. No check-then-unconditional-rename fallback. | Resolve and pin both chains. Take the DELETE-capable handle by relative `NtCreateFile` under the pinned parent, verify the selected leaf and file ID, then use handle-relative `FileRenameInformation` (destination parent handle, single leaf, no replace) or `FileDispositionInformation` on that source. Require effective delete-sharing barriers with appropriate rights (attribute-only opens do not suffice). No global path API or POSIX-style replace/disposition flags. |
+| Absent leaf create / mkdir | Resolve and pin parent using the same rooted rules; `openat2` with `O_CREAT\|O_EXCL\|O_NOFOLLOW` for files, `mkdirat` for directories. Verify identity of newly created leaf before publishing; no follow/reopen of an unexpected object. `EEXIST` (an ineligible or invisible host entry, or another case spelling) maps to 80 for exclusive create and 5 otherwise; never retry as open or truncate. | Pin destination parent chain; relative `NtCreateFile` with `FILE_CREATE` and appropriate file/directory options; inspect the new handle. Never use `FILE_OPEN_IF` or supersede to bypass checked action selection. A guest name can collide with another file's NTFS 8.3 short name (`FOO~1.TXT`): treat `FILE_CREATE`/no-replace rename collision as authoritative (80 exclusive / 5 otherwise); a name-only scan never proves absence. Stage 3 fixture covers this. `STATUS_DELETE_PENDING` from `FILE_CREATE` maps to 5, never 80. |
+| Rename / delete | Resolve and pin source and destination parents with the same rooted rules; `renameat2(RENAME_NOREPLACE)`, `unlinkat` or `unlinkat(AT_REMOVEDIR)`. Require actual filesystem support for no-replace rename. No check-then-unconditional-rename fallback. | Resolve and pin both chains. Take the DELETE-capable handle by relative `NtCreateFile` under the pinned parent, verify the selected leaf and file ID, then rename using classic handle-relative `FileRenameInformation` (`ReplaceIfExists = FALSE`, no POSIX rename flags). Delete files and empty directories using `FileDispositionInformationEx` with exactly `FILE_DISPOSITION_DELETE` and `FILE_DISPOSITION_POSIX_SEMANTICS`, then close the disposing handle. On fixed local NTFS this makes the name reusable immediately, even with a competing metadata-only handle (see [stage 3 results](#stage-3-implementation-notes)); no ignore-read-only flag, and the DOS read-only rule still applies. Require an effective sharing barrier on the verified DELETE handle: a competing data handle blocking that open is DOS 5, no effect; guest-open sources retain the separately specified guest sharing rules. `STATUS_INVALID_INFO_CLASS`, `STATUS_NOT_SUPPORTED` and `STATUS_INVALID_PARAMETER` for the Ex request are definite DOS 5 failures, logged once per session. No fallback to classic disposition, no startup mutation probe, and no global path mutations. |
 | Metadata / sync | Checked fd for `fchmod` if supported and `futimens` once verified; `fsync` file and, for durable namespace acknowledgment, affected parent directories. | Checked handles for `SetFileInformationByHandle` (`FileBasicInfo`) with appropriate rights, `FlushFileBuffers` for writable files; prove per-handle behavior and successful close/disposition on admitted NTFS versions. Don't assume directory-handle flushing is equivalent to Linux. |
 
 Hold the NTFS ancestor handles without `FILE_SHARE_DELETE` as in M173,
@@ -508,7 +508,7 @@ amendment returns to the decision checkpoint before implementation.
 - Verify Linux strict resolution and required kernel/filesystem primitives,
   including no-replace rename, without fallback. Verify NTFS ancestor
   sharing, relative handle acquisition and disposition on supported
-  local NTFS versions. No platform is write-qualified here.
+  local NTFS versions. This was the pre-implementation checklist; see the stage notes for implemented checks and remaining gate scope.
 - Trace original DOS AX on the FCB paths, create mode/AH and 6C00h mode
   bits (including auto-commit), DOS immediate/extended error remapping,
   and case-only spelling surviving DOS canonicalization. Do not infer
@@ -570,6 +570,31 @@ amendment returns to the decision checkpoint before implementation.
   `OPEN` was not run in this unprivileged fixture; mandatory `O_NOATIME` and
   refusal without fallback are checked by injecting `EPERM`. No guest, Windows,
   macOS, or G175 acceptance is claimed here.
+
+## Stage 3 implementation notes
+
+The [approved host rules](#host-authorization-and-effects) are implemented
+on fixed local NTFS only, behind the same CLI opt-in. The read-only grant
+still uses the M173 protocol. Mutations use pinned parent chains and
+revalidate exact normalized raw spelling, volume, type and file ID; short
+names can block create/rename but are not raw namespace bindings. Size,
+write, flush, quota-aware capacity, basic attributes and explicit times
+use the admitted volume or checked handles. Attribute-only updates use
+`FileBasicInfo`; a time-only update does not introduce a DOS-visible data
+flush failure. Namespace success is not a claim of crash durability.
+
+The native disposition preflight on fixed local NTFS found that a
+competing data open blocked the exclusive DELETE open, but metadata-only
+and synchronize-only opens did not. Classic disposition then left the
+name pending until the other handle closed, with `STATUS_DELETE_PENDING`
+on immediate `FILE_CREATE`. The native backend fixture reproduced that
+pending state as a control and confirmed DOS 5 for create against it.
+It also confirmed immediate reuse with Ex disposition while a competing
+metadata-only handle was still open, for both a file and an empty
+directory. A competing data handle, read-only file, nonempty directory and
+no-delete-pinned directory all returned 5 without removing the entry.
+The same fixture checks authoritative 8.3 create and rename collisions.
+These are host fixture results, not G175 acceptance.
 
 ## Stage 2b implementation notes
 

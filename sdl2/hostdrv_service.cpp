@@ -80,7 +80,24 @@ bool dos_metadata(std::uint8_t *out, const HostMetadata &st, bool hidden, bool w
     return true;
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
+bool local_time(std::time_t value, std::tm &out) {
+#ifdef _WIN32
+    return localtime_s(&out, &value) == 0;
+#else
+    return localtime_r(&value, &out) != nullptr;
+#endif
+}
+
+std::int64_t local_offset(std::time_t value, std::tm local) {
+#ifdef _WIN32
+    return std::int64_t(_mkgmtime(&local)) - value;
+#else
+    (void)value;
+    return local.tm_gmtoff;
+#endif
+}
+
 bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
     std::tm wanted {};
     wanted.tm_year = 80 + (date >> 9);
@@ -108,7 +125,7 @@ bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
         const auto candidate = std::mktime(&input);
         std::tm local {};
         if ((candidate == std::time_t(-1) && errno) ||
-            !localtime_r(&candidate, &local) || !matches(local)) {
+            !local_time(candidate, local) || !matches(local)) {
             continue;
         }
         if (!found || candidate < out) {
@@ -123,10 +140,11 @@ bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
     // Look on both sides for the offsets of the adjacent civil days, then
     // test the alternate instant with the same exact round-trip rule.
     std::tm local {};
-    if (!localtime_r(&out, &local)) {
+    if (!local_time(out, local)) {
         return false;
     }
     const auto base = std::int64_t(out);
+    const auto offset = local_offset(out, local);
     for (int days : {-2, -1, 1, 2}) {
         const auto probe64 = base + days * 86400;
         if (probe64 > std::numeric_limits<std::time_t>::max() ||
@@ -135,16 +153,16 @@ bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
         }
         const auto probe = static_cast<std::time_t>(probe64);
         std::tm nearby {};
-        if (!localtime_r(&probe, &nearby) || nearby.tm_gmtoff == local.tm_gmtoff) {
+        if (!local_time(probe, nearby)) {
             continue;
         }
-        const auto alternate64 = base + local.tm_gmtoff - nearby.tm_gmtoff;
+        const auto alternate64 = base + offset - local_offset(probe, nearby);
         if (alternate64 > std::numeric_limits<std::time_t>::max() ||
             alternate64 < std::numeric_limits<std::time_t>::min()) {
             continue;
         }
         const auto alternate = static_cast<std::time_t>(alternate64);
-        if (alternate < out && localtime_r(&alternate, &nearby) && matches(nearby)) {
+        if (alternate < out && local_time(alternate, nearby) && matches(nearby)) {
             out = alternate;
         }
     }
@@ -179,7 +197,7 @@ bool Service::enable(const std::string &path, bool writable) {
     if (guarded() || names_ || marks_.generation == token_max) {
         return false;
     }
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
     auto root = PlatformRoot::select(path, writable);
 #else
     if (writable) {
@@ -199,7 +217,7 @@ bool Service::enable(const std::string &path, bool writable) {
 
 void Service::revoke() {
     files_.clear();
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
     locks_.fill({});
 #endif
     // An installed but revoked RW client still speaks the RW protocol.
@@ -283,9 +301,9 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
         break;
     default:
         if (attached_ && generation == installation_) {
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
             status = writable_ ? operate_rw(req, reply) : operate(req, reply);
-            if (status == LinuxRoot::uncertain) {
+            if (status == PlatformRoot::uncertain) {
                 revoke();
                 return HD_UNCERTAIN;
             }
@@ -454,7 +472,7 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
     }
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
 namespace {
 
 bool visible_for(unsigned attr, unsigned mask) {
@@ -495,7 +513,7 @@ unsigned Service::flush(File &file, bool consume_deferred) {
         file.deferred = 0;
     }
     if (file.dirty) {
-        file.sync_error = LinuxRoot::flush(*file.handle);
+        file.sync_error = PlatformRoot::flush(*file.handle);
         file.dirty = file.sync_error != 0;
     }
     return deferred ? deferred : file.sync_error;
@@ -538,7 +556,12 @@ unsigned Service::open_rw(const std::uint8_t *req, std::uint8_t *reply) {
         const unsigned collision = action == 0x10 ? 80 : 5;
         auto raw = host_spelling(target.spelling);
         auto name = raw ? host_name(*raw) : std::nullopt;
-        if ((attr & ~0x21u) || !name || !name->folded || name->native != target.key) {
+#ifdef _WIN32
+        constexpr auto create_mask = PlatformRoot::file_attributes;
+#else
+        constexpr auto create_mask = 0x21u;
+#endif
+        if ((attr & ~create_mask) || !name || !name->folded || name->native != target.key) {
             return 5;
         }
         if (target.dir->entries.count(target.key) || Namespace::collision(target, *name->folded, nullptr)) {
@@ -549,14 +572,20 @@ unsigned Service::open_rw(const std::uint8_t *req, std::uint8_t *reply) {
         }
         decltype(target.dir->entries) reserved;
         reserved.try_emplace(target.key);
-        std::optional<LinuxRoot::Handle> pin;
-        const auto error = LinuxRoot::create(*target.parent, *raw, access, attr & 1, file.handle, pin);
+        std::optional<PlatformRoot::Handle> pin;
+        const auto error = PlatformRoot::create(*target.parent, *raw, access,
+#ifdef _WIN32
+                                                attr,
+#else
+                                                attr & 1,
+#endif
+                                                file.handle, pin);
         if (error) {
             return error == 80 ? collision : error;
         }
         if (!Namespace::rw_metadata(*file.handle, file.identity) ||
             !dos_metadata(reply + HD_SIZE, file.identity, false, true)) {
-            return LinuxRoot::uncertain;
+            return PlatformRoot::uncertain;
         }
         reserved.begin()->second.emplace(Namespace::Entry{
             std::move(*raw), std::move(name->folded), std::move(*pin), file.identity});
@@ -566,8 +595,12 @@ unsigned Service::open_rw(const std::uint8_t *req, std::uint8_t *reply) {
         if (entry->info.directory) {
             return 5;
         }
-        file.hidden = LinuxRoot::hidden(entry->info, entry->raw);
+        file.hidden = PlatformRoot::hidden(entry->info, entry->raw);
+#ifdef _WIN32
+        if (done == 3 && (!writes || (attr & ~PlatformRoot::file_attributes))) {
+#else
         if (done == 3 && (!writes || (attr & ~0x23u) || ((attr & 2) && !file.hidden))) {
+#endif
             return 5;
         }
         for (const auto &active : files_) {
@@ -579,33 +612,49 @@ unsigned Service::open_rw(const std::uint8_t *req, std::uint8_t *reply) {
             }
         }
         unsigned open_error;
-        file.handle = LinuxRoot::checked_file(*target.parent, entry->raw, entry->pin, access, open_error);
+        file.handle = PlatformRoot::checked_file(*target.parent, entry->raw, entry->pin, access, open_error);
         if (!file.handle) {
             return open_error;
         }
-        if (const auto error = LinuxRoot::metadata_rw(*file.handle, file.identity)) {
+        if (const auto error = PlatformRoot::metadata_rw(*file.handle, file.identity)) {
             return error;
         }
         if (done == 3) {
             if (locked(file.identity, 0, 0, file.identity.size)) {
                 return 33;
             }
+#ifdef _WIN32
+            const bool changed_attributes = ((file.identity.attributes ^ attr) & PlatformRoot::file_attributes) != 0;
+            if (changed_attributes && is_open(file.identity)) {
+                return 5;
+            }
+#else
             const bool set_readonly = attr & 1;
             if (set_readonly) {
                 if (is_open(file.identity)) {
                     return 5;
                 }
-                if (const auto error = LinuxRoot::check_set_readonly(*file.handle)) {
+                if (const auto error = PlatformRoot::check_set_readonly(*file.handle)) {
                     return error;
                 }
             }
-            if (const auto error = LinuxRoot::set_length(*file.handle, 0)) {
+#endif
+            if (const auto error = PlatformRoot::set_length(*file.handle, 0)) {
                 return error;
             }
-            if ((set_readonly && LinuxRoot::set_readonly(*file.handle, true)) || LinuxRoot::flush(*file.handle) ||
+#ifdef _WIN32
+            if ((changed_attributes && PlatformRoot::set_attributes(*file.handle, attr)) ||
+                PlatformRoot::flush(*file.handle) || !Namespace::rw_metadata(*file.handle, file.identity)) {
+                return PlatformRoot::uncertain;
+            }
+            file.hidden = PlatformRoot::hidden(file.identity, entry->raw);
+            if (!dos_metadata(reply + HD_SIZE, file.identity, file.hidden, true)) {
+#else
+            if ((set_readonly && PlatformRoot::set_readonly(*file.handle, true)) || PlatformRoot::flush(*file.handle) ||
                 !Namespace::rw_metadata(*file.handle, file.identity) ||
                 !dos_metadata(reply + HD_SIZE, file.identity, file.hidden, true)) {
-                return LinuxRoot::uncertain;
+#endif
+                return PlatformRoot::uncertain;
             }
         } else if (!dos_metadata(reply + HD_SIZE, file.identity, file.hidden, true)) {
             return 31;
@@ -649,7 +698,7 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
                 continue;
             }
             const auto &entry = *binding.second;
-            if (!visible_for(attributes(entry.info, LinuxRoot::hidden(entry.info, entry.raw), true), attr)) {
+            if (!visible_for(attributes(entry.info, PlatformRoot::hidden(entry.info, entry.raw), true), attr)) {
                 continue;
             }
             matched = true;
@@ -666,8 +715,8 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
         bool deleted = false;
         for (const auto *key : batch) {
             const auto &entry = *src.dir->entries.find(*key)->second;
-            const auto error = LinuxRoot::remove(*src.parent, entry.raw, entry.pin, false);
-            if (!error || error == LinuxRoot::uncertain) {
+            const auto error = names_->root_.remove(*src.parent, entry.raw, entry.pin, false);
+            if (!error || error == PlatformRoot::uncertain) {
                 names_->retire(*src.dir, *key, pending);
             }
             if (error == 5) {
@@ -728,7 +777,7 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
                 return 4;
             }
             const auto error = names_->root_.rename(*src.parent, entry->raw, entry->pin, *dst.parent, *raw);
-            if (!same && (!error || error == LinuxRoot::uncertain)) {
+            if (!same && (!error || error == PlatformRoot::uncertain)) {
                 names_->retire(*src.dir, src.key, pending);
             }
             if (error) {
@@ -743,13 +792,13 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
                 names_->free_binding(*src.dir, src.key);
             }
         } else {
-            std::optional<LinuxRoot::Handle> pin;
-            if (const auto error = LinuxRoot::mkdir(*src.parent, *raw, pin)) {
+            std::optional<PlatformRoot::Handle> pin;
+            if (const auto error = PlatformRoot::mkdir(*src.parent, *raw, pin)) {
                 return error;
             }
             HostMetadata info {};
             if (!pin->metadata(info)) {
-                return LinuxRoot::uncertain;
+                return PlatformRoot::uncertain;
             }
             reserved.begin()->second.emplace(Namespace::Entry{
                 std::move(*raw), std::move(name->folded), std::move(*pin), info});
@@ -761,39 +810,48 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
     if (!entry) {
         return op == HD_UNLINK && src.protected_keys.count(src.key) ? 5 : 2;
     }
-    if (op == HD_UNLINK && !visible_for(attributes(entry->info, LinuxRoot::hidden(entry->info, entry->raw), true), attr)) {
+    if (op == HD_UNLINK && !visible_for(attributes(entry->info, PlatformRoot::hidden(entry->info, entry->raw), true), attr)) {
         return 2;
     }
     if (is_open(entry->info)) {
         return 5;
     }
     if (op == HD_SET_ATTR) {
-        const auto fixed = attributes(entry->info, LinuxRoot::hidden(entry->info, entry->raw), true) & ~1u;
+#ifdef _WIN32
+        if (entry->info.directory || (attr & ~PlatformRoot::file_attributes)) {
+#else
+        const auto fixed = attributes(entry->info, PlatformRoot::hidden(entry->info, entry->raw), true) & ~1u;
         if (entry->info.directory || (attr & ~1u) != fixed) {
+#endif
             return 5;
         }
         unsigned open_error;
-        auto file = LinuxRoot::checked_file(*src.parent, entry->raw, entry->pin, 0, open_error);
+        auto file = PlatformRoot::checked_file(*src.parent, entry->raw, entry->pin, 0, open_error);
         if (!file) {
             return open_error;
         }
         HostMetadata info {};
-        if (const auto error = LinuxRoot::metadata_rw(*file, info)) {
+        if (const auto error = PlatformRoot::metadata_rw(*file, info)) {
             return error;
         }
+#ifdef _WIN32
+        return ((info.attributes ^ attr) & PlatformRoot::file_attributes)
+                   ? PlatformRoot::set_attributes(*file, attr) : 0;
+#else
         if (((info.attributes ^ attr) & 1) == 0) {
             return 0;
         }
-        if (const auto error = LinuxRoot::set_readonly(*file, attr & 1)) {
+        if (const auto error = PlatformRoot::set_readonly(*file, attr & 1)) {
             return error;
         }
-        return LinuxRoot::flush(*file) ? LinuxRoot::uncertain : 0;
+        return PlatformRoot::flush(*file) ? PlatformRoot::uncertain : 0;
+#endif
     }
     if (!names_->reserve_retirement(*src.dir, src.key, pending)) {
         return 4;
     }
-    const auto result = LinuxRoot::remove(*src.parent, entry->raw, entry->pin, op == HD_RMDIR);
-    if (!result || result == LinuxRoot::uncertain) {
+    const auto result = names_->root_.remove(*src.parent, entry->raw, entry->pin, op == HD_RMDIR);
+    if (!result || result == PlatformRoot::uncertain) {
         names_->retire(*src.dir, src.key, pending);
     }
     if (!result) {
@@ -877,8 +935,13 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
     if (req[HD_OPCODE] == HD_SET_TIME) {
         std::time_t time;
         if (dos_civil_time(hostdrv_get16(req + HD_TIME), hostdrv_get16(req + HD_DATE), time) &&
-            !LinuxRoot::set_mtime(*file.handle, time)) {
+            !PlatformRoot::set_mtime(*file.handle, time)) {
+#ifndef _WIN32
             file.dirty = true;
+#endif
+            // On NTFS a read-access token can set basic times but cannot
+            // flush file data. A time-only update is best effort, never a
+            // reason for a DOS-visible flush failure.
         } else if (!time_warning_logged_) {
             std::fputs("HOSTDRV: could not apply an explicit DOS timestamp\n", stderr);
             time_warning_logged_ = true;
@@ -914,7 +977,7 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
         return 4;
     }
     HostMetadata info {};
-    if (const auto error = LinuxRoot::metadata_rw(*file.handle, info)) {
+    if (const auto error = PlatformRoot::metadata_rw(*file.handle, info)) {
         return error;
     }
     const auto size = static_cast<std::uint32_t>(info.size);
@@ -936,7 +999,7 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
         if (locked(info, token, std::min(offset, size), std::max(offset, size))) {
             return 33;
         }
-        if (const auto error = LinuxRoot::set_length(*file.handle, offset)) {
+        if (const auto error = PlatformRoot::set_length(*file.handle, offset)) {
             return error;
         }
         file.dirty = true;
@@ -950,7 +1013,7 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
             return 33;
         }
         std::uint16_t actual;
-        const auto terminal = LinuxRoot::write(*file.handle, offset, payload, count, actual);
+        const auto terminal = PlatformRoot::write(*file.handle, offset, payload, count, actual);
         if (!actual) {
             return terminal;
         }

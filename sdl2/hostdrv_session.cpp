@@ -42,7 +42,7 @@ bool bound;
 }
 
 int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv) {
-#ifndef __linux__
+#if !defined(__linux__) && !defined(_WIN32)
     if (writable) {
         return 0;
     }
@@ -70,7 +70,7 @@ int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **
         std::string native(length, '\0');
         const bool enabled = length > 1 &&
             WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, native.data(), length, nullptr, nullptr) == length &&
-            (native.pop_back(), session.enable(native));
+            (native.pop_back(), session.enable(native, writable != 0));
 #else
         (void)argc;
         (void)argv;
@@ -80,7 +80,12 @@ int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **
             hostdrv_bind_exclusive_transport(hostdrv::Service::dispatch, &session);
             if (writable) {
                 std::fputs("HOSTDRV: writable session for ", stderr);
-                for (const auto *p = reinterpret_cast<const unsigned char *>(path); *p; ++p) {
+#ifdef _WIN32
+                const auto *selected = native.c_str();
+#else
+                const auto *selected = path;
+#endif
+                for (const auto *p = reinterpret_cast<const unsigned char *>(selected); *p; ++p) {
                     if (*p < 0x20 || *p == 0x7f || *p == '\\') {
                         std::fprintf(stderr, "\\x%02x", unsigned(*p));
                     } else {

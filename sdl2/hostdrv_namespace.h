@@ -61,7 +61,7 @@ public:
     bool capacity(std::uint64_t &total) const { return root_.capacity(total); }
 
 private:
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
     friend class Service;
 #endif
     struct Entry {
@@ -75,7 +75,7 @@ private:
         PlatformRoot::Handle pin;
         // nullopt is a permanently reserved spelling in this directory.
         std::map<DosName, std::optional<Entry>> entries;
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
         // Freed keys may be explicitly claimed by a guest mutation, not by scanning.
         std::set<DosName> retired;
 #endif
@@ -88,7 +88,7 @@ private:
         std::optional<PlatformRoot::Handle> pin;
     };
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
     struct Target {
         Directory *dir = nullptr;
         std::optional<PlatformRoot::Handle> parent;

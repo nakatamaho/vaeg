@@ -355,7 +355,7 @@ static void usage(const char *progname) {
 	printf("\t--scsi4 path|none   --scsi5 path|none   --scsi6 path|none\n");
 	printf("\t--hostfat-dir path  read-only PC-Engine HOSTFAT snapshot\n");
 	printf("\t--hostdrv-dir path  session-only DOS HOSTDRV, read-only by default (Linux, Windows local NTFS)\n");
-	printf("\t--hostdrv-write     opt in to Linux HOSTDRV writes (requires --hostdrv-dir)\n");
+	printf("\t--hostdrv-write     opt in to HOSTDRV writes (Linux / Windows local NTFS; requires --hostdrv-dir)\n");
 	printf("\t--roms path         ROM directory override\n");
 	printf("\t--list-extra-roms   list the ROMs under extra/ in the ROM directory\n");
 	printf("\t--extra-machine NAME  start the PC-8801 model in extra/NAME (session only)\n");

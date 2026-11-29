@@ -43,6 +43,7 @@ public:
         friend class WindowsRoot;
         explicit Handle(HANDLE handle) : handle_(handle) {}
         HANDLE handle_;
+        std::vector<Handle> ancestors_; // effective no-delete pins for a mutation parent
 
     public:
         ~Handle();
@@ -56,6 +57,28 @@ public:
     };
 
     static std::optional<WindowsRoot> select(const std::string &path, Diagnostic diagnostic = nullptr);
+    static std::optional<WindowsRoot> select(const std::string &path, bool writable,
+                                             Diagnostic diagnostic = nullptr);
+    static constexpr unsigned uncertain = 0x10000;
+    static constexpr unsigned file_attributes = 0x27;
+    bool writable() const { return writable_; }
+    bool capacity_rw(std::uint64_t &total, std::uint64_t &available) const;
+    std::optional<Handle> checked_parent(std::string_view path, const Handle &expected, int *error) const;
+    static std::optional<Handle> checked_file(const Handle &parent, const std::string &leaf,
+                                              const Handle &expected, unsigned access, unsigned &error);
+    static unsigned create(const Handle &parent, const std::string &leaf, unsigned access, unsigned attributes,
+                           std::optional<Handle> &file, std::optional<Handle> &pin);
+    static unsigned mkdir(const Handle &parent, const std::string &leaf, std::optional<Handle> &pin);
+    unsigned remove(const Handle &parent, const std::string &leaf, const Handle &expected, bool directory);
+    unsigned rename(const Handle &parent, const std::string &leaf, const Handle &expected,
+                    const Handle &destination, const std::string &new_leaf);
+    static unsigned metadata_rw(const Handle &file, HostMetadata &info);
+    static unsigned set_attributes(const Handle &file, unsigned attributes);
+    static unsigned set_mtime(const Handle &file, std::time_t time);
+    static unsigned set_length(const Handle &file, std::uint32_t length);
+    static unsigned write(const Handle &file, std::uint32_t offset, const void *data,
+                          std::uint16_t count, std::uint16_t &actual);
+    static unsigned flush(const Handle &file);
     std::optional<Handle> resolve(std::string_view raw, int *error = nullptr) const;
     std::optional<Handle> resolve_entry(std::string_view raw, const Handle &parent, int *error = nullptr) const;
     std::optional<Handle> open_file(std::string_view raw, const Handle &parent, const Handle &expected,
@@ -80,12 +103,23 @@ private:
     };
     WindowsRoot(Handle root, std::wstring volume_path, std::uint64_t volume);
     std::optional<Lookup> lookup(std::wstring_view raw, const Handle *parent, bool lock_leaf, int *error,
-                                 bool selecting = false, Diagnostic diagnostic = nullptr) const;
+                                 bool selecting = false, Diagnostic diagnostic = nullptr,
+                                 bool traverse_leaf = false) const;
+    static Handle relative(const Handle &parent, std::wstring_view leaf, ACCESS_MASK access,
+                           ULONG sharing, ULONG disposition, ULONG options, ULONG attributes,
+                           NTSTATUS &status);
+    static std::optional<Handle> checked_leaf(const Handle &parent, const std::string &leaf,
+                                              const Handle &expected, ACCESS_MASK access, ULONG sharing,
+                                              bool directory, unsigned &error);
+    static unsigned make(const Handle &parent, const std::string &leaf, unsigned attributes, bool directory,
+                         std::optional<Handle> &file, std::optional<Handle> &pin);
     std::optional<Handle> upgrade(const Handle &metadata, bool directory, Diagnostic diagnostic = nullptr,
                                   int *error = nullptr) const;
     Handle root_;
     std::wstring volume_path_;
     std::uint64_t volume_;
+    bool writable_ = false;
+    bool logged_disposition_unsupported_ = false;
 };
 }
 #endif

@@ -54,7 +54,7 @@ private:
         std::optional<PlatformRoot::Handle> handle;
         bool hidden = false;
         bool denies_read = false;
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
         HostMetadata identity {};
         unsigned access = 0;
         bool denies_write = false;
@@ -68,7 +68,7 @@ private:
 
     unsigned execute(const std::uint8_t *request, std::uint8_t *reply);
     unsigned operate(const std::uint8_t *request, std::uint8_t *reply);
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
     struct Lock {
         std::uint32_t token = 0, start = 0, end = 0;
         std::uint16_t owner = 0;

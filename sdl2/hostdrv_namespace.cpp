@@ -80,7 +80,7 @@ Namespace::Error Namespace::directory(const PlatformRoot::Handle &pin, std::stri
         return backend_error(match.reason);
     }
     directories_.push_back({std::move(*current), {}
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
                             , {}
 #endif
     });
@@ -105,7 +105,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     std::vector<Candidate> staged;
     RawKeys raw_keys;
     std::set<DosName> rejected;
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
     const auto automatically_reserved = [&](const DosName &name) {
         return dir.retired.count(name) != 0;
     };
@@ -139,7 +139,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
         }
         HostMetadata info {};
         if (!(
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
                 root_.writable() ? rw_metadata(*pin, info) :
 #endif
                 pin->metadata(info)) || info.id != entry.inode) {
@@ -321,7 +321,7 @@ Namespace::Error Namespace::describe(const Location &location, Item &item) const
     }
     HostMetadata info {};
     if (!(
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
             root_.writable() ? rw_metadata(*current, info) :
 #endif
             current->metadata(info))) {
@@ -392,9 +392,13 @@ Namespace::Error Namespace::open(std::string_view path, std::optional<PlatformRo
     return ok;
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
 bool Namespace::rw_metadata(const PlatformRoot::Handle &handle, HostMetadata &info) {
+#ifdef _WIN32
+    return !PlatformRoot::metadata_rw(handle, info);
+#else
     return handle.metadata(info, true);
+#endif
 }
 
 unsigned Namespace::parent_for(std::string_view path, Target &target) {
