@@ -5483,18 +5483,30 @@ separate parity correction or move it to Open Defects.
   printer capture is off. The port `0040h` selftest checks the default read
   bits and reset latch; see the [default-behavior audit](printer-serial-files.md#pr-notes-default-behavior-audit).
 
+### M175 — HOSTDRV rejected replies to mutations with input attributes
+
+- **Symptom/scope:** the writable TSR rejected valid status-only replies
+  to attribute-bearing requests and revoked the session.
+- **Root cause:** the guest expected-header snapshot copied input attributes
+  from the response area. The wire contract echoes only bytes 0–31 before
+  populating the response fields; it does not echo input attributes there.
+- **Correction:** snapshot only the echoed prefix and clear the expected
+  response area before filling the reply fields.
+- **Verification:** the [port-free reply fixture](../../tools/pc88va/hostdrv/hdreply.asm)
+  exercises successful and missing-file UNLINK replies with nonzero request
+  attributes, each paired with a single-bit reply mutation.
+- **Fix:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [a0563e16becd4125a354f62cbf9fa467402b27c9](https://github.com/nakatamaho/vaeg/commit/a0563e16becd4125a354f62cbf9fa467402b27c9).
+
+### M175 — System CP437 refusal is intentional
+
+The maintainer confirmed active and system CP932 as the supported profile.
+`msdos4-va.2` initializes the system page to CP437, so refusing that
+profile is not a defect. No predicate change was made. See the
+[profile contract](../agents/research/m175_hostdrv_write_design.md#stage-2b-implementation-notes)
+and [profile decision record](https://github.com/nakatamaho/vaeg/commit/b66bf8bcfca9abc6f1d857a5425ed7924ceff9b6).
+
 ## Open Defects
-
-### M175 — HOSTDRV's system code page check conflicts with the target DOS profile
-
-- **Symptom/scope:** the install predicate refuses a DOS environment with
-  active CP932 but system CP437, in both session profiles.
-- **Root cause:** M173's `check_install_nls` compares both return registers
-  from DOS `6601h` with 932. The target release's public DOS source
-  initializes the distinct system code page field to 437.
-- **Status:** OPEN; no change to the predicate pending profile approval.
-  See the [source-level finding](../agents/research/m175_hostdrv_write_design.md#stage-2b-implementation-notes)
-  and [M175](../agents/tasks/M175_hostdrv_write.md). No fixing commit yet.
 
 ### M173 — Initial NTFS fixture preflight rejected a normal test directory
 

@@ -24,7 +24,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 # M175 — HOSTDRV writes: mutation protocol, guest verbs and host backends
 
-**Status: stage 2b checkpoint; guest acceptance pending a DOS profile decision. Stage 3 and G175 pending.**
+**Status: stage 2b checkpoint; COMMAND COPY/XA policy needs a design decision. Stage 3 and G175 pending.**
 [Design amendment and stage 2a implementation notes](../research/m175_hostdrv_write_design.md).
 Assigned 2026-11-29 by the maintainer after G173 passed; branch
 `milestone/m175-hostdrv-write` from `main` (`20443d6e`). This milestone

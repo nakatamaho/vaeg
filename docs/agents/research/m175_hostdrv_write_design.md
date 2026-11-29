@@ -595,6 +595,14 @@ amendment returns to the decision checkpoint before implementation.
   returns the active page in BX and the system page in DX. The older
   `msdos4-va.2` tag initializes the system page to CP437 and is refused
   by design, even if the active page is CP932.
+- **COMMAND COPY / XA decision needed (static).** The non-`FREEDOS`
+  branch of `CMD/COMMAND/COPYPR1.ASM` calls `set_file_code_page` after
+  opening the destination but before writing. `TCMD1B.ASM` issues
+  `5704h`; carry takes COPY's error/cleanup path. `COPY.ASM` can also
+  issue `5704h` at destination close. `TSPC.ASM` defines the write list
+  as one binary system attribute named `CP`, with a two-byte value.
+  This conflicts with the approved `112Dh` set-XA denial for a HOSTDRV
+  destination. Do not change that denial without a design decision.
 - **Checkpoint coverage.** The focused Release CTest set passed 22/22.
   The port-free `HDTEAR` and `HDREPLY` fixtures also executed successfully.
   This covers the post-broadcast SFT scan, ownership, searches, locks,
