@@ -35,6 +35,36 @@ land.
 
 ## Maintenance Rules
 
+### M180 — The PC-8801 family ran too fast at S
+
+- **Symptom/scope:** On PC-8801 family models (not the VA) at S (4 MHz),
+  code timed by the CPU, such as beeps made by a loop, played too high
+  and too fast.
+- **Demonstrated cause:** At S the main CPU's instruction times were only
+  converted to 4 MHz; the bus waits of a memory access (the text DMA
+  while the display runs, much more with GVRAM mapped) were missing.
+- **Correction:** `memoryva_88_standard_wait` gives each memory access of
+  the main CPU its wait (V1: 2 clocks displaying, 1 in VRTC; 30 and 3
+  with GVRAM; V2 less), averaged over a frame, charged in `Read8` and
+  `Write8`. The VA and H are unchanged.
+- **Verification:** On the plain PC-8801 at V1S the beeps' pitch, the
+  tunes' length and the intervals of the sounds match the maintainer's
+  reference; selftest `88-standard-wait`; CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [7fda0e2b](https://github.com/nakatamaho/vaeg/commit/7fda0e2bf7847aa3ef7cbb7524c14dac92329005).
+
+### M180 — `--extra-machine` started a model without H at H
+
+- **Symptom/scope:** From the command line, the plain PC-8801 and the
+  other models without H ran at 8 MHz.
+- **Demonstrated cause:** The menu sets S for such a model; the
+  `--extra-machine` path kept the configured H/S.
+- **Correction:** `--extra-machine` sets S when the model has no H.
+- **Verification:** The plain PC-8801 started from the command line reads
+  S (`pccore_88_standard`); CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [200a196c](https://github.com/nakatamaho/vaeg/commit/200a196c0fd3a71eec6137a472f48d35b51501d1).
+
 ### M177 — The VA's OPN answered with the OPNA ID
 
 - **Symptom/scope:** With the YM2203 (OPN) selected on a PC-88VA, software
