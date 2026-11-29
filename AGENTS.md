@@ -33,6 +33,15 @@ adapter in `cpu/upd9002_upd70008.*`, the uPD780-compatible FDC instance in
 in `cpu/z80_compat_*`, `sound/opngenc.c` for OPN generation (never define
 `OPNGENX86`), and `memoryva/memoryva.c` for the VA memory layer.
 
+## Language of replies
+
+Write every reply, report, question and progress update to the maintainer
+in Japanese, including short ones and those that follow tool output or a
+context summary. Keep code, identifiers, commands, paths and quoted
+messages as they are. This concerns the conversation only: repository text
+(commit messages, code comments, English documents) keeps its own language
+rules.
+
 ## Measurements on the machines
 
 Software written to measure the PC-88VA, PC-88VA2 or PC-88VA3 (benchmarks,
