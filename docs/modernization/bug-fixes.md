@@ -86,6 +86,22 @@ land.
   [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
   [b518ef1c](https://github.com/nakatamaho/vaeg/commit/b518ef1ceb948479620d95d81d5cd7cffabcbae8).
 
+### M175 — Writable HOSTDRV rejected the DOS XA stub used by COPY
+
+- **Symptom and scope:** Stock DOS 4.0 COPY could abort after opening a
+  writable HOSTDRV destination. Read-only sessions retain the original policy.
+- **Root cause:** The redirector denied `5704h`, but local DOS's XA set is a
+  success stub. COPY treats that call's failure as a reason to remove the
+  destination, rather than proceeding to write it.
+- **Correction:** Accept XA set on valid writable-session handles without
+  examining the input list or updating the host. Mirror local DOS's empty
+  get results; keep the read-only errors unchanged.
+- **Verification:** The port-free resident fixture asserts get and set
+  results, no wire exchange, the one-byte output case, and retired-handle
+  rejection. See the [XA implementation notes](../agents/research/m175_hostdrv_write_design.md#stage-2b-implementation-notes).
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [17b32495](https://github.com/nakatamaho/vaeg/commit/17b32495d26aa624d1a292fc163525f0c58449d8).
+
 ### M175 — HOSTDRV could mistake a failed identity check for a new directory
 
 - **Symptom/scope:** In the Linux write profile, retrying `UNLINK A.TXT`
