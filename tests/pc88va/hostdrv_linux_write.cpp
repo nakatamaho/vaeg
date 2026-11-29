@@ -428,6 +428,17 @@ int main(int argc, char **argv) {
           "FLUSH_SWEEP_CONTINUES_AND_RETRIES_DIRTY_ONLY");
     close_error = EIO;
     check(x.close(second) == 31 && x.close(second) == 6, "CLOSE_ERROR_CONSUMES_TOKEN");
+    check(x.call(HD_OPEN, "D.TXT", 0x42) == 0, "DEFERRED_SWEEP_OPEN");
+    second = x.token();
+    for (const auto id : {fd, second}) {
+        short_limit = 1;
+        check(x.write(id, 0, "qq") == 0 && x.word(HD_ACTUAL) == 1 && x.word(HD_HEADER) == 31,
+              "DEFERRED_SWEEP_SHORT_WRITE");
+    }
+    check(x.call(HD_FLUSH) == 31, "DEFERRED_SWEEP_REPORTS_ERROR");
+    check(x.call(HD_FLUSH, {}, 0, fd) == 31 && x.call(HD_FLUSH, {}, 0, fd) == 0,
+          "DEFERRED_SWEEP_PRESERVES_COMMIT_ERROR");
+    check(x.close(second) == 31 && x.close(second) == 6, "DEFERRED_SWEEP_PRESERVES_CLOSE_ERROR");
     check(x.close(reader) == 0 && x.close(fd) == 0, "CLOSE_DATA");
     check(x.action("A.TXT", 0x12, 0x42, 1) == 0 && x.packet[HD_HEADER] == 3 && x.dword(HD_SIZE) == 0 &&
           x.word(HD_ATTR) == 0x21, "REPLACE_READONLY");

@@ -77,7 +77,7 @@ private:
     static bool identical(const HostMetadata &a, const HostMetadata &b);
     bool is_open(const HostMetadata &identity) const;
     bool locked(const HostMetadata &identity, std::uint32_t token, std::uint32_t start, std::uint32_t end) const;
-    static unsigned flush(File &file);
+    static unsigned flush(File &file, bool consume_deferred = true);
     unsigned open_rw(const std::uint8_t *req, std::uint8_t *reply);
     unsigned namespace_rw(const std::uint8_t *req);
     unsigned operate_rw(const std::uint8_t *req, std::uint8_t *reply);

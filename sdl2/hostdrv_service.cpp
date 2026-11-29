@@ -414,8 +414,11 @@ bool Service::locked(const HostMetadata &identity, std::uint32_t token, std::uin
     });
 }
 
-unsigned Service::flush(File &file) {
-    const auto deferred = std::exchange(file.deferred, 0u);
+unsigned Service::flush(File &file, bool consume_deferred) {
+    const auto deferred = file.deferred;
+    if (consume_deferred) {
+        file.deferred = 0;
+    }
     if (file.dirty) {
         file.sync_error = LinuxRoot::flush(*file.handle);
         file.dirty = file.sync_error != 0;
@@ -739,7 +742,8 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
         if (!token) {
             unsigned first = 0;
             for (auto &file : files_) {
-                const auto error = flush(file.second);
+                // DOS disk reset has no error return; leave deferred faults for commit/close.
+                const auto error = flush(file.second, false);
                 if (!first) {
                     first = error;
                 }
