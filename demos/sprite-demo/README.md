@@ -117,3 +117,46 @@ msdos4-va.2 disk) also `sprite-demo-msdos4.d88`, a vanilla MS-DOS 4.0 copy
 with the four files in its root: type `SPRDEMO`. The program reads the
 depth's `.DAT` file from the current directory and needs 384 KB after
 itself.
+
+## The distribution disk
+
+`sprite-demo-msdos4.d88.xz` in this directory is the allow-listed
+distribution image. It boots by itself under the maintainer-approved
+MS-DOS 4.0 exception of `AGENTS.md`, like
+[`demos/disks/all-demos-msdos4.d88.xz`](../disks/README.md): its system is
+the FreeDOS-88VA project's MIT-licensed MS-DOS 4.0 for the PC-88VA
+(release `msdos4-va.2`, `msdos4-pc88va-2hd.d88`, SHA-256
+`7c4b141d31e0034120e0b07eb93b9bea808e1c54822e48e15189cc7398385db0`), with
+the release's `A:\LICENSE.TXT`. Everything else is built from this
+directory's sources. Listing:
+
+```text
+A:\IO.SYS, A:\MSDOS.SYS, A:\COMMAND.COM          MS-DOS 4.0 system
+A:\AUTOEXEC.BAT, A:\CONFIG.SYS                    MS-DOS start-up files
+A:\LICENSE.TXT, A:\README.TXT                     MS-DOS release notices
+A:\SPRDEMO.COM                                    sprdemo.asm, video.inc
+A:\SPR4.DAT, A:\SPR8.DAT, A:\SPR16.DAT            gen_data.py --cpu
+```
+
+Rebuild it (the raw D88 must be outside the repository; NASM on the PATH
+or in `NASM`):
+
+```sh
+python3 demos/sprite-demo/build-d88.py --output-dir /tmp/sprite-demo-disk
+```
+
+The builder refuses any other MS-DOS source image, gives directory entries
+a fixed time stamp, checks that the image holds only the release's boot
+sector and kept MS-DOS files plus the four files built here (error codes
+`M178_SPRDEMO_*`), and checks the `.xz` round trip. `--check` rebuilds and
+compares with the committed image instead of writing it. Write the disk
+out with `xz -dc demos/sprite-demo/sprite-demo-msdos4.d88.xz >
+/tmp/sprite-demo.d88`, boot it and type `SPRDEMO`.
+
+## On the PC-88VA
+
+The PC-88VA is slower here than the PC-88VA2: its main RAM from 40000h
+has a wait, and the compiled sprites (`SPRn.DAT`) are loaded after the
+program, above that address; its SGP draws more slowly, and slows the
+CPU's GVRAM writes more, than the PC-88VA2's (see
+[demos/sprite-bench](../sprite-bench/README.md)).
