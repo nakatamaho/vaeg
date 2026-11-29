@@ -35,6 +35,23 @@ land.
 
 ## Maintenance Rules
 
+### M177 — The VA's OPN answered with the OPNA ID
+
+- **Symptom/scope:** With the YM2203 (OPN) selected on a PC-88VA, software
+  that looks for an OPNA found one: sounds it sent to OPNA-only parts were
+  lost, and software waiting on port 46h hung.
+- **Demonstrated cause:** Port 45h returned the stored value of every FM
+  register, and register FFh held 01h (the YM2608's ID) from
+  `fmboard_reset`, on the OPN as well as on the OPNA. Port 46h, unbound
+  without an OPNA, reads FFh, so its busy bit never cleared.
+- **Correction:** On the OPN, port 45h reads 00h for registers 10h-FFh;
+  the YM2203 has no readable FM or ID registers. The OPNA is unchanged.
+- **Verification:** selftest `va-opn-id` (OPN: FFh, 10h and B0h read 00h,
+  SSG registers read back; OPNA: FFh reads 01h) passes, and fails with the
+  previous read path.
+- **Milestone/task/commit:** [M177 task](../agents/tasks/M177_va_opn.md),
+  [06de793a](https://github.com/nakatamaho/vaeg/commit/06de793abf2446f577c547ef8c8d995c75f8697c).
+
 ### M171 — Multiboot checks depended on English DOS messages
 
 - **Symptom/scope:** The builder could abort after a successful `SYS C: /P`
