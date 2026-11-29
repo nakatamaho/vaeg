@@ -1122,6 +1122,25 @@ if(VAEG_ENABLE_TESTS)
         target_include_directories(vaeg_hostdrv_linux_service_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME vaeg_hostdrv_linux_service COMMAND vaeg_hostdrv_linux_service_test)
         set_tests_properties(vaeg_hostdrv_linux_service PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
+        add_executable(vaeg_hostdrv_linux_write_test tests/pc88va/hostdrv_linux_write.cpp
+            io/hostdrv_wire.c io/hostdrv_lifecycle.c
+            sdl2/hostdrv_linux.cpp sdl2/hostdrv_namespace.cpp
+            sdl2/hostdrv_service.cpp sdl2/hostdrv_names.cpp sdl2/hostdrv_session.cpp sdl2/cliopts.c)
+        target_include_directories(vaeg_hostdrv_linux_write_test PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/sdl2"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cpu" "${CMAKE_CURRENT_SOURCE_DIR}/common"
+            "${CMAKE_CURRENT_SOURCE_DIR}/io" "${CMAKE_CURRENT_SOURCE_DIR}/machine")
+        target_link_options(vaeg_hostdrv_linux_write_test PRIVATE
+            -Wl,--wrap=pwrite -Wl,--wrap=fsync -Wl,--wrap=futimens -Wl,--wrap=close
+            -Wl,--wrap=unlinkat -Wl,--wrap=syscall)
+        add_test(NAME vaeg_hostdrv_linux_write COMMAND vaeg_hostdrv_linux_write_test)
+        set_tests_properties(vaeg_hostdrv_linux_write PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
+        add_test(NAME vaeg_hostdrv_linux_mount COMMAND sh -c
+            [=[if ! command -v unshare || ! unshare -Urnm true; then exit 77; fi
+               exec unshare -Urnm "$1" --mount-fixture]=]
+            sh "$<TARGET_FILE:vaeg_hostdrv_linux_write_test>")
+        set_tests_properties(vaeg_hostdrv_linux_mount PROPERTIES
+            LABELS "romless;hostdrv" TIMEOUT 30 SKIP_RETURN_CODE 77)
     endif()
     if(MINGW)
         # Invoked explicitly on local NTFS with one empty fixture directory;

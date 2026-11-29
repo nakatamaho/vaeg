@@ -24,7 +24,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 # M175 — HOSTDRV write-phase design amendment
 
-Stage 1 decisions recorded; no implementation or gate result. Extends the
+Stage 1 decisions and Linux host-side stage 2a recorded; G175 is pending. Extends the
 [M172 design](m172_hostdrv_design.md) and the shipped M173 read-only contract
 ([task](../tasks/M173_hostdrv_readonly.md), [report](../reports/m173_hostdrv_readonly.md)).
 Where M172's proposed packet table differs from M173, the shipped packet
@@ -534,3 +534,28 @@ amendment returns to the decision checkpoint before implementation.
   `0004h` is not advertised, a well-formed `SET_TIME` on the current
   generation completes with DOS error 1 and no backend call. The guest
   never sends `SET_TIME` unless the bit is advertised.
+
+## Stage 2a implementation notes
+
+- Write selection uses the M173 local filesystem allowlist, rejects a known
+  read-only mount, and checks strict root resolution and a no-atime directory
+  open without probing a write. No-replace rename is checked on use only.
+- A freed key may be explicitly claimed by the guest but is reserved against
+  automatic assignment on subsequent scans. The retirement set is bounded;
+  if it cannot reserve a key, the mutation stops before any filesystem effect.
+- Linux creates private files/directories (0600/0700, or 0400 for a read-only
+  file, subject to the host umask); create and replacement retain the fixed
+  archive policy. Attribute changes affect only the owner-write bit.
+- A short Linux `pwrite` has no separate errno. Report the proven bytes and
+  terminal 31, then surface the deferred fault at sync/close. A zero-progress
+  `ENOSPC` or `EDQUOT` reports 39. No unwritten suffix is replayed.
+- The native handle timestamp primitive is exercised separately, preserving
+  atime and mapping denied ownership to 5. The wire still advertises `0002h`
+  only; DOS civil-time conversion and SFT marker validation belong to stage 2b.
+- A revoked but still resident writable client recognizes its old wire profile
+  only to report not-ready; no grant, tokens, locks, or dirty state survive.
+- ROM-free coverage includes a real bounded tmpfs for cross-mount refusal,
+  partial/full writes and zero available space. Real differently owned-file
+  `OPEN` was not run in this unprivileged fixture; mandatory `O_NOATIME` and
+  refusal without fallback are checked by injecting `EPERM`. No guest, Windows,
+  macOS, or G175 acceptance is claimed here.
