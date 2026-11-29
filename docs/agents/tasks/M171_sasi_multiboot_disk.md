@@ -79,5 +79,7 @@ steps across three systems. The maintainer wants VAEG to build it.
 ## Status
 
 **COMPLETE; G171 human gate PASSED** (maintainer, recorded 2026-11-29).
+Merged to `main` with `--no-ff` at
+[31d24f3f](https://github.com/nakatamaho/vaeg/commit/31d24f3f8f3fe1c24b5316d2f49a70888002b8c2).
 Gate build `5fc23748`. Full media/demo and presenter campaigns: NOT_RUN (no
 request recorded). No release authorized.
