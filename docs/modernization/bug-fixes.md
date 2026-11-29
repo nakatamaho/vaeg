@@ -5485,6 +5485,17 @@ separate parity correction or move it to Open Defects.
 
 ## Open Defects
 
+### M175 — HOSTDRV's system code page check conflicts with the target DOS profile
+
+- **Symptom/scope:** the install predicate refuses a DOS environment with
+  active CP932 but system CP437, in both session profiles.
+- **Root cause:** M173's `check_install_nls` compares both return registers
+  from DOS `6601h` with 932. The target release's public DOS source
+  initializes the distinct system code page field to 437.
+- **Status:** OPEN; no change to the predicate pending profile approval.
+  See the [source-level finding](../agents/research/m175_hostdrv_write_design.md#stage-2b-implementation-notes)
+  and [M175](../agents/tasks/M175_hostdrv_write.md). No fixing commit yet.
+
 ### M173 — Initial NTFS fixture preflight rejected a normal test directory
 
 The maintainer's diagnostic rerun isolated the failure to `ReOpenFile`

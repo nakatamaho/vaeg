@@ -149,7 +149,7 @@ DOS can remap these across its public API, so trace carry, AX and 59h.
 | `1113` | 21h/41h delete, `DOS/DELETE.ASM:116–143`; WFP and `SATTRIB` (single name and wildcard) | No SFT/CDS edits. Single name: honor `SATTRIB` (41h uses hidden+system, `DOS/FILE.ASM:366–367`; normal FCB delete 0, extended FCB its attribute byte, `DOS/MACRO2.ASM:154–160`), so a hidden/system file not covered is absent (2); protected/nonregular 5; open target 5 (as local DOS with SHARE, which skips it; `DOS/DELETE.ASM`). Wildcard: use the batch result rules below. FCB delete (13h) is accepted under (f) and is the route by which stock `DEL *.*` reaches the batch. |
 | `1116` | Open existing (3Dh or equivalent), `DOS/OPEN.ASM:63–173`; pushed mode, THISSFT, SATTRIB | Allocate SFT as below; no new state on failure. 2 absent, 4 table/serial exhausted, 12 mode, 32 share. FCB normalization unchanged. |
 | `1117`, `1118` | `DOS/FILE.ASM:450–475,590–624`, `DOS/CREATE.ASM:85–103,114–162,273–280`; 3Ch create, 5Bh exclusive and 5Ah temp-create use the create path. Pushed AX low byte attrs, AH=0 truncate allowed / AH=1 truncate forbidden; THISSFT/WFP | For owned `1117h`, choose `12h`/`10h` and initialize SFT. 80 for exclusive collision, 4/5/32/39 as appropriate. `1118h` is the direct/UNC branch, not exclusive-create; chain. DOS temp name retries are DOS policy, not transport retries. |
-| `111D` | Process end, `DOS/ABORT.ASM:54–96`; DOS has processed JFNs first | Preserve M173 search and FCB cleanup; release exiting PSP locks, never flush/close a surviving SFT solely by opener PSP. Chain the broadcast. |
+| `111D` | Process end, `DOS/ABORT.ASM:54–132`; DOS has processed JFNs first | Preserve M173 search and FCB cleanup and release exiting PSP locks. In RW, commit and release each remaining live ordinary HOSTDRV token whose SFT PID and UID match the exiting process. Leave its SFT fields to DOS. Chain the broadcast without reporting a result. |
 | `1120` | DOS disk reset (21h/0Dh), `DOS/MISC.ASM:220–249`; global, no owned path/SFT | Sweep live dirty tokens in RW, then chain with original context; read-only just chains. DOS explicitly has no error return; retain flush errors on affected tokens for subsequent commit/final close, no INT 24 or machine reset. |
 | `1121` | EOF seek on selected modes, `DOS/HANDLE.ASM:502–539`; ES:DI and signed CX:DX displacement | Refresh size by token, return DX:AX position for DOS to store; no write/extend. Check range; DOS-local EOF seeks may see cached size unless updated as below. |
 | `112D` | 57h extended attrs, `DOS/HANDLE.ASM:580–623` | M173 empty XA query and denial of XA set, no SFT or host changes. `5701h` itself does not call this verb. |
@@ -474,7 +474,7 @@ pass. No integration campaign is implied.
 | Guest containment and stale identities | Test traversal, special/device names, symlinks/hard links already present, cross-mount paths and unsupported primitives; assert outside sentinel unchanged. Replace/remove leaf before reauthorization and verify stale bindings cannot authorize a replacement. Include legal DOS Japanese names, DBCS trail-byte separator, collisions and alias pin exhaustion. A concurrent trusted host move after pinning is documented residual risk, not a Linux gate check. | Maintainer-side local NTFS fixture: reparse/junction, hard-link, stream and stale leaf rejection, effective ancestor no-delete sharing and pre-existing competing handles. Verify policy refusal on unsupported access/provider and validate raw spelling/ID and Japanese round trip. |
 | Guest file use and capacity | VA and VA2: `COPY` in both directions with byte comparison, in-place edit and reopen (EDLIN edit-save-reedit; `DEL X` then `COPY Y X`), 68h commit through DOS after writes and after `5701h`, DOS-created Japanese names, `DIR`/36h capacity at normal/capped/full cases, no `CHKDSK` dependency. | Run equivalent guest checks on writable Windows build and perform required G175 Windows operations; do not infer VA/VA2 guest coverage from host tests. |
 | Session opt-in | Verify both flags must be on the same invocation, no dialog, one writable-session log line showing the folder, and refusal without silent fallback on an unsupported write backend. | Repeat with local NTFS and verify macOS cannot grant write authority in the platform policy tests. |
-| Flush, cleanup and lifecycle | Inject flush/close and lost-reply faults; verify dirty inherited handle survives exiting opener while locks/searches retire. Exercise both machine reset paths with open write handles plus warm reboot, force detach, `/U` refusal then success, guarded and then uninstalled save/load with no regrant. Run synthetic hooks and mapped guest-path checks separately. | Repeat handle-release and guarded lifecycle checks and validate Windows persistence/reopen results. No claim of crash survival from a successful orderly test. |
+| Flush, cleanup and lifecycle | Inject flush/close and lost-reply faults; verify that an inheriting child's exit preserves the live opener's dirty reference, while the opener's exit commits and releases the token even if a JFN remains in another PSP. Exercise both machine reset paths with open write handles plus warm reboot, force detach, `/U` refusal then success, guarded and then uninstalled save/load with no regrant. Run synthetic hooks and mapped guest-path checks separately. | Repeat handle-release and guarded lifecycle checks and validate Windows persistence/reopen results. No claim of crash survival from a successful orderly test. |
 | Read-only regression | Repeat full M173 read-only checks, including malformed-wire and negative writes, guest ABI/FCB, naming, profile, install/dependency/drive exhaustion, console, and lifecycle. Verify cap remains `0001h`, free remains zero, and no host data/attribute/time mutation. | Repeat NTFS read-only fixture and applicable shared/guest coverage before enabling RW shipping; Windows cross-build alone is not execution evidence. |
 
 **Stage 2 order:** ROM-free synthetic ABI and transport first
@@ -567,24 +567,38 @@ amendment returns to the decision checkpoint before implementation.
 
 ## Stage 2b implementation notes
 
-- **Decision required: inherited SFTs and `DOS_ABORT`.** The `111Dh`
-  broadcast is not the end of teardown. After it and the FCB scan,
-  `DOS/ABORT.ASM:106–132` walks the ordinary SFTs via `SFFromSFN`
-  (`DOS/UTIL.ASM:119–146`). Despite the comment referring to busy SFTs,
-  the scan skips only zero reference counts; it clears every nonzero count
-  whose `sf_PID` and `sf_UID` match the exiting process. There is no
-  exception for remote entries or for a count left by an inherited JFN.
-  For local calls DOS sets `PROC_ID` to `CurrentPDB` and `USER_ID` to zero
-  (`DOS/DISP.ASM:267–271`). M173 initializes both SFT fields from those
-  values. If the opener exits with two references, its JFN close leaves one,
-  `111Dh` leaves the ordinary SFT alone as designed, and DOS then clears
-  that surviving reference. This conflicts with the writable inheritance
-  contract; a synthetic test that stops at `111Dh` would miss it.
-- Proposed resolution for review: for ordinary writable-profile SFTs only,
-  retain the DOS UID (used by `CheckOwner`, `DOS/HANDLE.ASM:768–777`) but
-  use a non-PSP SFT PID once verified against the supported DOS callers.
-  Track lock owners independently by the real PSP. Preserve the M173 FCB
-  PID and read-only profile. Extend the teardown fixture past the broadcast
-  to model the ordinary SFT scan, and require the surviving reference and
-  dirty token to remain usable. No PID change or writable verb is enabled
-  at this checkpoint.
+- **Accepted teardown rule: match `DOS_ABORT`.** `DOS/ABORT.ASM:54–132`
+  closes the exiting PSP's JFNs, calls `Net_Abort` (`111Dh`), then scans
+  the FCB cache and the ordinary SFTs. The ordinary scan clears any
+  nonzero refcount matching the exiting PID and UID, local or remote.
+  Keep M173's `PROC_ID`/`USER_ID` initialization; substituting a non-PSP
+  PID would diverge from local DOS, SHARE and `CheckOwner`
+  (`DOS/HANDLE.ASM:768–777`). If an inheriting child exits, a live opener's
+  dirty reference stays usable and can commit later. If the opener exits,
+  any remaining reference in another PSP's JFN table becomes stale once
+  DOS clears the refcount; it does not extend the host token's lifetime.
+  Before DOS's scan, `111Dh` performs final-close synchronization and
+  teardown for each matching live ordinary writable-profile SFT without
+  changing its fields. With explicit-time support disabled, wire `CLOSE`
+  syncs the file and then consumes the token and all its locks, including
+  when sync reports a definite error. There is no broadcast result. The
+  resident fixture models the subsequent DOS scan; the Linux fixture checks
+  actual token/lock release and the final sync.
+- **Timestamp capability stays off.** The TSR does not send `SET_TIME`.
+  Successful writes clear both marks; a successful commit with no explicit
+  DOS time pending marks the SFT clean. The explicit mark is not consumed
+  by a data-only flush. No runtime `5701h` trace is established here.
+- **Profile contract discrepancy (static).** The `msdos4-va.2` tag's
+  `DOS/DOSMES.ASM` initializes `ccSysCodePage` to 437; `DOS/GETSET.ASM`'s
+  `$GetSetCdPg` returns that system field in DX separately from the active
+  page in BX. M173's `check_install_nls` requires 932 in both registers.
+  The install predicate remains unchanged pending a profile decision.
+  ROM-free validation is not VA/VA2 guest acceptance.
+- **Checkpoint coverage.** The focused Release CTest set passed 22/22.
+  The port-free `HDTEAR` and `HDREPLY` fixtures also executed successfully.
+  This covers the post-broadcast SFT scan, ownership, searches, locks,
+  zero-count write and commit, and writable reply validation. NASM build
+  checks do not establish the complete DOS caller/action matrix, COMMAND
+  and FCB behavior, or the reset and save/load flows with a live guest TSR.
+  Those runtime checks, timestamp persistence and Windows write acceptance
+  remain open.
