@@ -398,8 +398,11 @@ int main(int argc, char **argv) {
     if (argc == 2 && std::strcmp(argv[1], "--mount-fixture") == 0) {
         return mount_fixture(root);
     }
+    if (argc == 2 && std::strcmp(argv[1], "--retirement-fixture") == 0) {
+        retirement_fixture(scratch.path / "retirement");
+        return 0;
+    }
     cli(root);
-    retirement_fixture(scratch.path / "retirement");
     const auto outside = scratch.path / "outside";
     std::ofstream(outside) << "sentinel";
     Exchange x;

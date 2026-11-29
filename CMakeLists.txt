@@ -1135,6 +1135,8 @@ if(VAEG_ENABLE_TESTS)
             -Wl,--wrap=unlinkat -Wl,--wrap=syscall -Wl,--wrap=fstat)
         add_test(NAME vaeg_hostdrv_linux_write COMMAND vaeg_hostdrv_linux_write_test)
         set_tests_properties(vaeg_hostdrv_linux_write PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
+        add_test(NAME vaeg_hostdrv_linux_retirement COMMAND vaeg_hostdrv_linux_write_test --retirement-fixture)
+        set_tests_properties(vaeg_hostdrv_linux_retirement PROPERTIES LABELS "romless;hostdrv" TIMEOUT 90)
         add_test(NAME vaeg_hostdrv_linux_mount COMMAND sh -c
             [=[if ! command -v unshare || ! unshare -Urnm true; then exit 77; fi
                exec unshare -Urnm "$1" --mount-fixture]=]
