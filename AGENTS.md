@@ -597,6 +597,13 @@ Whenever a clean build is needed, including the "build from clean
 checkout" step of a human gate, produce a fully static MinGW-w64 build of
 the pushed commit using the host-specific standard path below.
 
+**Never use Docker or another container for this build** (maintainer
+direction, M176): on Linux the maintainer's machine is ordinary Linux, so
+cross-build with the distribution's MinGW-w64 toolchain through
+`tools/release/build-mingw-macports.py`, as below. Do not start with
+`build-mingw-static-container.sh` and fall back; use it only when the
+maintainer explicitly asks for a container build.
+
 **On macOS, use the already installed MacPorts MinGW-w64 toolchain.** This is
 not a container fallback: it is the standard macOS build and handoff path.
 Select MacPorts' `x86_64-w64-mingw32-gcc`, `g++` and binutils from `/opt/local/bin`
