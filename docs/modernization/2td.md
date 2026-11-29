@@ -230,6 +230,10 @@ PC-88VA-22 or VA3 circuit documentation. In particular, the exact external
 board I/O ports, interrupt-selection behavior, and whether every model uses
 DMA3 identically remain unverified.
 
+A [video posted on X](https://x.com/ume3fmp/status/1643944904178159616) shows
+a 2TD disk being formatted on a real machine. It is rare footage of the drive
+in use and a reference for the FORMAT progress display and its duration.
+
 ## Compatibility with Conventional Media
 
 The 2TD drive could read conventional 3.5-inch 2HD and 2DD media. The
