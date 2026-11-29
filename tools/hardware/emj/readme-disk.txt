@@ -40,6 +40,14 @@ Version 3 adds:
    page 3FF..0, reads them back and lists the pages that kept their own
    tag; every word is written back.
 
+Version 4 adds:
+
+9. EMJPROBE EWIN 0
+   Like WIN 0, but window 0 at E0000h and E0000h-EFFFFh opened to the
+   bus slot with port 152h (ROM0 bank F) instead of 153h; 152h is put
+   back. PASS means the VA routes E0000h to the slot. Other page:
+   EMJPROBE EWIN 0 50 (hex).
+
 If the machine hangs, power it off; nothing is written outside the EMS
 pages 40/41 (restored), 4 bytes at 9000:0000 (TBANK, restored), 8 bytes
 in the selected bank (XMAP, restored), the first word of each EMS page

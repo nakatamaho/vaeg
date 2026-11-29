@@ -44,6 +44,7 @@ msdos4-va.2 release files, `EMJPROBE.COM`, `README.TXT` from
 | `EMJPROBE BANK [b]` | Reads only, interrupts off: 9000:0000 before, with bank b (default 8) through 10ECh = FFh / 00ECh = b, and after 10ECh = 00ECh = 00h |
 | `EMJPROBE TBANK [b]` | Writes, interrupts off: saves 9000:0000 in bank 0 and bank b, writes `EMJk` in bank b, reads it back from bank 0 and bank b, writes both banks' bytes back; reports PASS (switched), NO-SWITCH, NO-WRITE or LOST |
 | `EMJPROBE XMAP [b]` | Writes, interrupts off: markers at 8000:0000 and 8400:0000 of bank b (default 8), then every page 0..3FFh through window 0 at C0000h (153h on the bus slot); lists the pages that show each marker; writes the bank bytes back |
+| `EMJPROBE EWIN n [pp]` | As `WIN n E0 [pp]`, but opens E0000h-EFFFFh to the bus slot through port 152h (ROM0 bank F) instead of 153h; restores 152h |
 | `EMJPROBE PAGES` | Writes, interrupts off: tag `p xor A5C3h` in the first word of pages 3FFh..0, read back 0..3FFh; prints the ranges of pages that kept their own tag and their count; restores every word |
 | `EMJPROBE REG n` | Board n: 6nEEh read back after selecting windows 0..7, then window 0 at C0h (153h untouched) and a fixed list of 7nEEh words, each followed by reads of 6nEEh and 7nEEh; ends unmapped |
 

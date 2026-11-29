@@ -51,6 +51,10 @@
 ;                            every page 0..3FF through window 0 at C0000h
 ;                            (153h to the bus slot): which pages show them;
 ;                            the bank bytes are written back
+;   EMJPROBE EWIN n [pp]     v4: as WIN with window 0 at E0000h, opened to
+;                            the bus slot through port 152h (ROM0 bank F)
+;                            instead of 153h: does the VA route E0000h to
+;                            the slot?
 ;   EMJPROBE PAGES           v3, writes, interrupts off: a tag in each page
 ;                            3FF..0 through window 0 at C0000h, read back
 ;                            0..3FF: the ranges of pages that keep their own
@@ -108,8 +112,12 @@ start:		cld
 		call	do_xmap
 		jmp	finish
 .m8:		cmp	al, 8
-		jne	.usage
+		jne	.m9
 		call	do_pages
+		jmp	finish
+.m9:		cmp	al, 9
+		jne	.usage
+		call	do_ewin
 		jmp	finish
 .usage:		mov	si, s_usage
 		call	copystr
@@ -183,8 +191,12 @@ parse:		mov	si, 81h
 		mov	byte [mode], 7
 		jmp	.args
 .notx:		cmp	al, 'P'
-		jne	.bad
+		jne	.notp
 		mov	byte [mode], 8
+		jmp	.args
+.notp:		cmp	al, 'E'
+		jne	.bad
+		mov	byte [mode], 9
 .args:		lodsb				; rest of the mode word
 		cmp	al, ' '
 		je	.nums
@@ -407,11 +419,15 @@ do_win:		call	setbase
 		xor	al, al
 		mov	es, ax
 		cli
-		mov	dx, PORT_SMBC
+		mov	dx, [winport]
 		in	al, dx
 		mov	[smbc_orig], al
+		cmp	dx, PORT_MAP
+		je	.rom
 		and	al, 0F0h		; system memory bank 0: the bus slot
-		out	dx, al
+		jmp	.set
+.rom:		or	al, 0Fh			; ROM0 bank F: E0000h on the bus slot
+.set:		out	dx, al
 		mov	dx, [base]
 		xor	al, al
 		out	dx, al			; window 0
@@ -462,13 +478,17 @@ do_win:		call	setbase
 		mov	si, save_b
 		call	put4
 		call	unmap
-		mov	dx, PORT_SMBC
+		mov	dx, [winport]
 		mov	al, [smbc_orig]
 		out	dx, al
 		sti
 		pop	es
 
 		mov	si, s_153o
+		cmp	word [winport], PORT_MAP
+		jne	.lbl
+		mov	si, s_152o
+.lbl:
 		call	copystr
 		mov	al, [smbc_orig]
 		call	hexbyte
@@ -510,6 +530,18 @@ do_win:		call	setbase
 		jmp	copystr
 .fail:		mov	si, s_wfail
 		jmp	copystr
+
+; EWIN n [pp]: WIN n E0 [pp] with port 152h instead of 153h.
+do_ewin:	mov	word [winport], PORT_MAP
+		mov	al, [arg1]
+		mov	[arg2], al
+		mov	byte [arg1], 0E0h
+		cmp	byte [nargs], 2
+		jb	.one
+		mov	byte [nargs], 3
+		jmp	do_win
+.one:		mov	byte [nargs], 2
+		jmp	do_win
 
 ; AL = page: 7nEEh <- page | 8000h (16-bit)
 map:		push	dx
@@ -1095,12 +1127,12 @@ hexnib:		and	al, 0Fh
 		ret
 
 ; ---------------------------------------------------------------------------
-title		db	'EMJPROBE (M176) v3: EMJ-series EMS board in the bus slot', 13, 10, 0
+title		db	'EMJPROBE (M176) v4: EMJ-series EMS board in the bus slot', 13, 10, 0
 m_va		db	'PC-88VA ', 0
 m_va2		db	'PC-88VA2/VA3 ', 0
 m_va91		db	'PC-88VA + PC-88VA-91 ', 0
 m_unknown	db	'unknown machine ', 0
-s_usage		db	'usage: EMJPROBE | EMJPROBE ID n | EMJPROBE WIN n [ss] [pp] | EMJPROBE BANK [b] | EMJPROBE TBANK [b] | EMJPROBE REG n | EMJPROBE XMAP [b] | EMJPROBE PAGES', 13, 10, 0
+s_usage		db	'usage: EMJPROBE | EMJPROBE ID n | EMJPROBE WIN n [ss] [pp] | EMJPROBE BANK [b] | EMJPROBE TBANK [b] | EMJPROBE REG n | EMJPROBE XMAP [b] | EMJPROBE PAGES | EMJPROBE EWIN n [pp]', 13, 10, 0
 s_scan		db	'SCAN (reads only)', 13, 10, 0
 s_152		db	'152h=', 0
 s_153		db	' 153h=', 0
@@ -1118,6 +1150,7 @@ s_win		db	'WIN base=', 0
 s_wseg		db	' window=', 0
 s_wpage		db	'00h page=', 0
 s_153o		db	'153h(before)=', 0
+s_152o		db	'152h(before)=', 0
 s_a0		db	'page pp   written: ', 0
 s_b0		db	'page pp+1 written: ', 0
 s_a1		db	'page pp   again:   ', 0
@@ -1174,6 +1207,7 @@ bank		db	0
 smbc_orig	db	0
 		align	2
 base		dw	0
+winport		dw	PORT_SMBC
 save_a		times 4 db 0
 save_b		times 4 db 0
 rd_a0		times 4 db 0
