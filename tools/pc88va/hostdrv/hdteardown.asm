@@ -59,6 +59,7 @@
 
 hd_fixture_entry:
     mov sp, fixture_stack_top
+    mov byte [cs:fixture_case], 99 ; initialization failure before the first case
     push cs
     pop ds
     push cs
@@ -195,16 +196,84 @@ hd_fixture_entry:
     jne fixture_fail
     call fixture_check_mutations
     call fixture_check_open_actions
+    call fixture_check_time
     mov dx, fixture_pass
     mov ah, 9
     int 21h
     xor al, al
     jmp fixture_exit
 fixture_fail:
+    push cs
+    pop ds
+    mov al, [fixture_case]
+    aam
+    add ax, 3030h
+    mov [fixture_fail_case], ah
+    mov [fixture_fail_case+1], al
+    mov dx, fixture_fail_msg
+    mov ah, 9
+    int 21h
     mov al, [fixture_case]
 fixture_exit:
     mov ah, 4ch
     int 21h
+
+fixture_check_time:
+    mov byte [hd_writable], 6
+    mov byte [fixture_case], 40
+.next:
+    fixture_sft 0, 1, 0, 1234h, 7
+    mov byte [bx+10], 0
+    mov byte [hd_file_count], 1
+    mov byte [fixture_tokens], 7
+    mov byte [fixture_time_calls], 0
+    mov byte [fixture_syncs], 0
+    mov word [di+5], 0c017h
+    mov word [di+0dh], 0842h
+    mov word [di+0fh], 28e1h
+    mov ax, 1106h
+    cmp byte [fixture_case], 41
+    jne .not_abort
+    mov ax, 111dh
+.not_abort:
+    cmp byte [fixture_case], 42
+    jne .submit
+    mov ax, 1107h
+.submit:
+    clc
+    call fixture_interrupt
+    jc fixture_fail
+    cmp byte [fixture_time_calls], 1
+    jne fixture_fail
+    cmp byte [fixture_syncs], 1
+    jne fixture_fail
+    cmp byte [fixture_case], 42
+    je .commit
+    cmp byte [fixture_tokens], 0
+    jne fixture_fail
+    cmp byte [fixture_case], 41
+    je .abort
+    cmp word [di], 0
+    jne fixture_fail
+    cmp word [di+5], 8017h
+    jne fixture_fail
+    jmp .advance
+.abort:
+    cmp word [di], 1
+    jne fixture_fail
+    cmp word [di+19h], 1
+    jne fixture_fail
+    cmp word [di+5], 0c017h
+    jne fixture_fail
+.advance:
+    inc byte [fixture_case]
+    jmp .next
+.commit:
+    cmp byte [fixture_tokens], 5
+    jne fixture_fail
+    cmp word [di+5], 8057h
+    jne fixture_fail
+    ret
 
 fixture_check_xa:
     mov di, fixture_sfts
@@ -495,10 +564,12 @@ hd_fixture_exchange:
     je .flush
     cmp al, 5
     jne .unexpected
+    call .time_before_sync
     call .sync
     mov byte [fixture_tokens], 0
     jmp .reply
 .flush:
+    call .time_before_sync
     call .sync
     jmp .reply
 .attr:
@@ -532,7 +603,14 @@ hd_fixture_exchange:
     mov byte [fixture_tokens], 5
     jmp .reply
 .time:
-    cmp word [hd_packet+12], 2
+    mov ax, 2
+    cmp byte [fixture_case], 40
+    jb .time_token
+    dec ax
+    cmp byte [fixture_tokens], 7
+    jne .unexpected
+.time_token:
+    cmp [hd_packet+12], ax
     jne .unexpected
     cmp word [hd_packet+46], 0842h
     jne .unexpected
@@ -541,7 +619,16 @@ hd_fixture_exchange:
     mov word [hd_packet+46], 0
     mov word [hd_packet+48], 0
     inc byte [fixture_time_calls]
+    cmp byte [fixture_case], 42
+    jne .reply
+    mov word [hd_packet+32], 5 ; even a definite time error must not skip FLUSH
     jmp .reply
+.time_before_sync:
+    cmp byte [fixture_case], 40
+    jb .return
+    cmp byte [fixture_time_calls], 1
+    jne .unexpected
+    ret
 .sweep:
     cmp byte [fixture_time_calls], 1
     jne .unexpected
@@ -581,8 +668,7 @@ hd_fixture_exchange:
     mov byte [hd_packet+2], 'S'
     jmp bx
 .unexpected:
-    mov byte [fixture_case], 90   ; unexpected call or use of retired token
-    jmp fixture_fail
+    jmp fixture_fail             ; report the active case
 
 align 16, db 0
 fixture_sda times 2d7h db 0
@@ -638,5 +724,7 @@ fixture_sweep_status db 0
 fixture_case db 0
 fixture_entry dw hd_interrupt, 0
 fixture_pass db 'HDTEARDOWN PASS',13,10,'$'
+fixture_fail_msg db 'HDTEARDOWN FAIL case '
+fixture_fail_case db '00',13,10,'$'
 fixture_stack times 512 db 0
 fixture_stack_top:
