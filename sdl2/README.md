@@ -976,8 +976,9 @@ V3 (on top of the multiplier) and in the V1/V2 compatible mode,
 while frames, timers, FM, BEEP and disk timing keep real time.
 `情報 -> 前面パネル (ランプ)` (`FrontPanelMode`: 1 on, the default; 0
 off) shows a slim bar of lamps below the screen in a window (14 rows per 640
-dots): FD1 and FD2 light for 120 ms after each sector access, red for
-2D/2DD media and green for 2HD. V1/V2/V3 use the shared effective mode;
+dots): FDD1 and FDD2 light for 120 ms after each sector access, red for
+2D/2DD media and green for 2HD. The second row has the access lamps of the
+attached 2TD drives (2TD1, 2TD2, under FDD1 and FDD2) and SASI1/SASI2. V1/V2/V3 use the shared effective mode;
 N-family ROM selection leaves all three off even if the backend latch says V2.
 KANA and CAPS (amber, at the right end of the bar) show the guest's lock state: in V3 the BIOS shift-state
 byte 0040:06B0h, in V1/V2 the locked key in the PC-8801 key matrix (port 08h

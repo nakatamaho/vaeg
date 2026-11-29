@@ -2302,7 +2302,7 @@ static BOOL scrnmng_update_window_size(void) {
 
 /* The simple front panel: a dark bar with the drive and mode lamps; the
  * second row (M146) has the access lamps of the attached 2TD drives (M174)
- * and SASI1/SASI2 from under FD1, lit in the mode lamps' green. */
+ * and SASI1/SASI2 from under FDD1, lit in the mode lamps' green. */
 static void scrnmng_draw_simple_panel_state(const SDL_Rect *bar, BOOL recording, BOOL finalizing,
                                             UINT64 ticks, UINT64 clock) {
 	static const char *const mode_labels[3] = {"V1", "V2", "V3"};
@@ -2337,10 +2337,10 @@ static void scrnmng_draw_simple_panel_state(const SDL_Rect *bar, BOOL recording,
 		Uint8 cb;
 
 		/* Preserve the complete REC/timer/lock group in portrait windows. */
-		if (i >= 2 && i < 5 && recording_x < bar->x + 272 * s) {
+		if (i >= 2 && i < 5 && recording_x < bar->x + 288 * s) {
 			continue;
 		}
-		if (drive && x + 40 * s > recording_x - 4 * s) {
+		if (drive && x + 48 * s > recording_x - 4 * s) {
 			continue;
 		}
 		if (i == 2) {
@@ -2351,10 +2351,13 @@ static void scrnmng_draw_simple_panel_state(const SDL_Rect *bar, BOOL recording,
 			x = bar->x + bar->w - 8 * s - (2 * (4 * 8 * s + 4 * s + 12 * s) + 12 * s);
 		}
 		if (drive) {
+			/* M174: FDD1/FDD2, as in the FDD menu; their lamps line up
+			 * with 2TD1/2TD2 on the second row */
 			text[0] = 'F';
 			text[1] = 'D';
-			text[2] = (char)('1' + i);
-			text[3] = '\0';
+			text[2] = 'D';
+			text[3] = (char)('1' + i);
+			text[4] = '\0';
 			lit = frontpanel_drive_lit((UINT)i, now);
 			if (frontpanel_drive_is_2hd((UINT)i)) {
 				cr = 60;
@@ -2392,7 +2395,7 @@ static void scrnmng_draw_simple_panel_state(const SDL_Rect *bar, BOOL recording,
 		}
 		x += r.w + ((drive && bar->w < 344 * s) ? 4 : 12) * s;
 	}
-	/* M146: second row, from FD1's column; M174 puts the attached 2TD
+	/* M146: second row, from FDD1's column; M174 puts the attached 2TD
 	 * drives first, then SASI1/SASI2. */
 	x = bar->x + 8 * s;
 	for (i = 0; i < (int)td2va_drives(); i++) {
@@ -2525,14 +2528,14 @@ BOOL scrnmng_simple_panel_selftest(int width, const char *out_path, char *proble
 	scrnmng_draw_simple_panel(&bar);
 	SDL_RenderPresent(renderer);
 	px = (const Uint32 *)surface->pixels;
-	/* lamps start after their label: FD1 at 36, FD2 at 88, V1 at 148 (+16 gap) */
-	SDL_GetRGB(px[(8 * s) * (surface->pitch / 4) + (8 + 24 + 4 + 6) * s], surface->format, &r, &g,
+	/* lamps start after their label: FDD1 at 44, FDD2 at 104, V1 at 164 (+16 gap) */
+	SDL_GetRGB(px[(8 * s) * (surface->pitch / 4) + (8 + 32 + 4 + 6) * s], surface->format, &r, &g,
 	           &b);
 	if ((r + g + b) < 250) {
 		SDL_snprintf(problem, size, "simple panel drive 1 lamp is not lit");
 		ok = FALSE;
 	}
-	SDL_GetRGB(px[(8 * s) * (surface->pitch / 4) + (148 + 6) * s], surface->format, &r, &g, &b);
+	SDL_GetRGB(px[(8 * s) * (surface->pitch / 4) + (164 + 6) * s], surface->format, &r, &g, &b);
 	if (ok && ((r + g + b) > 250)) {
 		SDL_snprintf(problem, size, "simple panel V1 lamp is lit");
 		ok = FALSE;
