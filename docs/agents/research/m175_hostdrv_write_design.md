@@ -564,3 +564,27 @@ amendment returns to the decision checkpoint before implementation.
   `OPEN` was not run in this unprivileged fixture; mandatory `O_NOATIME` and
   refusal without fallback are checked by injecting `EPERM`. No guest, Windows,
   macOS, or G175 acceptance is claimed here.
+
+## Stage 2b implementation notes
+
+- **Decision required: inherited SFTs and `DOS_ABORT`.** The `111Dh`
+  broadcast is not the end of teardown. After it and the FCB scan,
+  `DOS/ABORT.ASM:106–132` walks the ordinary SFTs via `SFFromSFN`
+  (`DOS/UTIL.ASM:119–146`). Despite the comment referring to busy SFTs,
+  the scan skips only zero reference counts; it clears every nonzero count
+  whose `sf_PID` and `sf_UID` match the exiting process. There is no
+  exception for remote entries or for a count left by an inherited JFN.
+  For local calls DOS sets `PROC_ID` to `CurrentPDB` and `USER_ID` to zero
+  (`DOS/DISP.ASM:267–271`). M173 initializes both SFT fields from those
+  values. If the opener exits with two references, its JFN close leaves one,
+  `111Dh` leaves the ordinary SFT alone as designed, and DOS then clears
+  that surviving reference. This conflicts with the writable inheritance
+  contract; a synthetic test that stops at `111Dh` would miss it.
+- Proposed resolution for review: for ordinary writable-profile SFTs only,
+  retain the DOS UID (used by `CheckOwner`, `DOS/HANDLE.ASM:768–777`) but
+  use a non-PSP SFT PID once verified against the supported DOS callers.
+  Track lock owners independently by the real PSP. Preserve the M173 FCB
+  PID and read-only profile. Extend the teardown fixture past the broadcast
+  to model the ordinary SFT scan, and require the surviving reference and
+  dirty token to remain usable. No PID change or writable verb is enabled
+  at this checkpoint.
