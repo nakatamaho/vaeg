@@ -1,0 +1,48 @@
+<!--
+Copyright (c) 2026 Nakata Maho
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+OF THE POSSIBILITY OF SUCH DAMAGE.
+-->
+
+# EMJPROBE — EMJ-series EMS board on the PC-88VA (M176)
+
+`EMJPROBE.COM` checks a Melco/Buffalo EMJ-series EMS board in a PC-88VA bus
+slot without any EMS driver. It uses synthetic data only and names the
+machine (F000:FFFEh) on every run; results go to the screen and are
+appended to `EMJPROBE.TXT`.
+
+```sh
+tools/hardware/emj/build.sh [--msdos4 msdos4-pc88va-2hd.d88] OUTPUT.d88
+```
+
+builds the probe with NASM and a bootable MS-DOS 4.0 disk (the
+msdos4-va.2 release files, `EMJPROBE.COM`, `README.TXT` from
+`readme-disk.txt`). The disk stays outside the repository.
+
+| Command | What it does |
+| --- | --- |
+| `EMJPROBE` | Reads only: ports 152h/153h, 0000:0470h, and 6nEEh/6nEFh/7nEEh/7nEFh for slots n = 0..F |
+| `EMJPROBE ID n` | Board n: unmaps, writes 08h/00h to 6nEEh and 01FFh/0000h to 7nEEh with 6nEEh read back, 00h/FFh to 7nEFh read back |
+| `EMJPROBE WIN n [ss] [pp]` | Sets 153h's system memory bank to the bus slot, window 0 at ss00h (default C0), maps pages pp and pp+1 (default 40h, 41h), writes `EMJa`/`EMJb`, reads them back and unmapped, restores the bytes and 153h |
+| `EMJPROBE BANK [b]` | Reads only, interrupts off: 9000:0000 before, with bank b (default 8) through 10ECh = FFh / 00ECh = b, and after 10ECh = 00ECh = 00h |
+
+The register model under test is recorded in
+[docs/agents/tasks/M176_emj4000s.md](../../../docs/agents/tasks/M176_emj4000s.md).
+In vaeg without an EMJ model every slot reads FFh and `WIN` reports FAIL.

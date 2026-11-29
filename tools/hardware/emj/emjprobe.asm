@@ -1,0 +1,693 @@
+; Copyright (c) 2026 Nakata Maho
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, are permitted provided that the following conditions
+; are met:
+; 1. Redistributions of source code must retain the above copyright
+;    notice, this list of conditions and the following disclaimer.
+; 2. Redistributions in binary form must reproduce the above copyright
+;    notice, this list of conditions and the following disclaimer in the
+;    documentation and/or other materials provided with the distribution.
+;
+; THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR
+; IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+; WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+; DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+; INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+; (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+; SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+; HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+; STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+; IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+; POSSIBILITY OF SUCH DAMAGE.
+;
+; EMJPROBE.COM (M176): a Melco/Buffalo EMJ-series EMS board in a PC-88VA
+; bus slot. Plain 8086/V30 code, synthetic data only, no EMS driver needed.
+; Every result goes to the screen and is appended to EMJPROBE.TXT.
+;
+;   EMJPROBE                 reads only: ports 152h/153h, the bank byte at
+;                            0000:0470h, and 6nEEh 6nEFh 7nEEh 7nEFh for
+;                            the sixteen board slots n = 0..F
+;   EMJPROBE ID n            board n: the reads and writes a vendor driver
+;                            uses to tell the capacity and the variant
+;   EMJPROBE WIN n [ss] [pp] board n: put window 0 at segment ss00h
+;                            (default C0, so C0000h) with 153h's bank set
+;                            to the bus slot, map page pp (default 40) and
+;                            pp+1 there in turn, write, read back, unmap;
+;                            the original bytes are written back
+;   EMJPROBE BANK [b]        reads only, interrupts off: 4 bytes at
+;                            9000:0000 before, with bank b selected through
+;                            10ECh/00ECh (default 8), and after bank 0
+;
+; Register model being tested (a working hypothesis that this probe is
+; meant to confirm or refute): board slot n
+; answers at 6nEEh (window select), 6nEFh (read: switch byte, FFh = no
+; board; write: window segment high byte), 7nEEh (16-bit: page | 8000h
+; maps, 0 unmaps), 7nEFh (variant test); 128 KB banks at 80000h-9FFFFh
+; through 00ECh (bank) and 10ECh (FFh on, 00h off).
+
+		cpu	8086
+		org	100h
+
+		jmp	start
+
+PORT_MAP	equ	0152h
+PORT_SMBC	equ	0153h
+
+; ---------------------------------------------------------------------------
+start:		cld
+		mov	di, outbuf
+		mov	si, title
+		call	copystr
+		call	machine
+		call	parse
+		mov	al, [mode]
+		cmp	al, 1
+		jne	.m2
+		call	do_scan
+		jmp	finish
+.m2:		cmp	al, 2
+		jne	.m3
+		call	do_id
+		jmp	finish
+.m3:		cmp	al, 3
+		jne	.m4
+		call	do_win
+		jmp	finish
+.m4:		cmp	al, 4
+		jne	.usage
+		call	do_bank
+		jmp	finish
+.usage:		mov	si, s_usage
+		call	copystr
+
+finish:		mov	byte [di], 0
+		mov	cx, di
+		sub	cx, outbuf
+		push	cx
+		mov	ah, 40h			; screen
+		mov	bx, 1
+		mov	dx, outbuf
+		int	21h
+		pop	cx
+		push	cx
+		mov	ax, 3D02h		; append to EMJPROBE.TXT
+		mov	dx, fname
+		int	21h
+		jnc	.opened
+		mov	ah, 3Ch
+		xor	cx, cx
+		mov	dx, fname
+		int	21h
+		jc	.nofile
+.opened:	mov	bx, ax
+		mov	ax, 4202h
+		xor	cx, cx
+		xor	dx, dx
+		int	21h
+		pop	cx
+		mov	ah, 40h
+		mov	dx, outbuf
+		int	21h
+		mov	ah, 3Eh
+		int	21h
+		jmp	.exit
+.nofile:	pop	cx
+.exit:		mov	ax, 4C00h
+		int	21h
+
+; ---------------------------------------------------------------------------
+; Command line: mode word, then up to three hex numbers.
+parse:		mov	si, 81h
+		call	skipsp
+		mov	byte [mode], 1
+		cmp	byte [si], 13
+		je	.done
+		lodsb
+		and	al, 0DFh
+		cmp	al, 'I'
+		jne	.notid
+		mov	byte [mode], 2
+		jmp	.args
+.notid:		cmp	al, 'W'
+		jne	.notwin
+		mov	byte [mode], 3
+		jmp	.args
+.notwin:	cmp	al, 'B'
+		jne	.bad
+		mov	byte [mode], 4
+.args:		lodsb				; rest of the mode word
+		cmp	al, ' '
+		je	.nums
+		cmp	al, 13
+		je	.back
+		jmp	.args
+.back:		dec	si
+.nums:		mov	bx, arg0
+		mov	cx, 3
+.next:		call	skipsp
+		cmp	byte [si], 13
+		je	.done
+		call	gethex
+		mov	[bx], al
+		inc	byte [nargs]
+		inc	bx
+		loop	.next
+.done:		ret
+.bad:		mov	byte [mode], 0
+		ret
+
+skipsp:		cmp	byte [si], ' '
+		jne	.r
+		inc	si
+		jmp	skipsp
+.r:		ret
+
+gethex:		xor	ah, ah
+.loop:		mov	al, [si]
+		cmp	al, '0'
+		jb	.end
+		cmp	al, '9'
+		jbe	.dig
+		and	al, 0DFh
+		cmp	al, 'A'
+		jb	.end
+		cmp	al, 'F'
+		ja	.end
+		sub	al, 7
+.dig:		sub	al, '0'
+		shl	ah, 1
+		shl	ah, 1
+		shl	ah, 1
+		shl	ah, 1
+		or	ah, al
+		inc	si
+		jmp	.loop
+.end:		mov	al, ah
+		ret
+
+; Board slot n (arg0) -> [base] = 60EEh + n * 100h.
+setbase:	mov	al, [arg0]
+		and	al, 0Fh
+		mov	ah, al
+		xor	al, al
+		add	ax, 60EEh
+		mov	[base], ax
+		ret
+
+; ---------------------------------------------------------------------------
+do_scan:	mov	si, s_scan
+		call	copystr
+		mov	si, s_152
+		call	copystr
+		mov	dx, PORT_MAP
+		in	al, dx
+		call	hexbyte
+		mov	si, s_153
+		call	copystr
+		mov	dx, PORT_SMBC
+		in	al, dx
+		call	hexbyte
+		mov	si, s_470
+		call	copystr
+		push	es
+		xor	ax, ax
+		mov	es, ax
+		mov	al, [es:0470h]
+		pop	es
+		call	hexbyte
+		mov	si, s_crlf
+		call	copystr
+		mov	si, s_scanhead
+		call	copystr
+		xor	bl, bl
+.slot:		mov	al, bl
+		call	hexnib
+		mov	al, ':'
+		stosb
+		mov	dh, bl
+		or	dh, 60h
+		mov	dl, 0EEh
+		call	rd_sp
+		inc	dx			; 6nEFh
+		call	rd_sp
+		add	dx, 0FFFh		; 7nEEh
+		call	rd_sp
+		inc	dx			; 7nEFh
+		call	rd_sp
+		mov	si, s_crlf
+		call	copystr
+		inc	bl
+		cmp	bl, 10h
+		jb	.slot
+		ret
+
+rd_sp:		mov	al, ' '
+		stosb
+		in	al, dx
+		jmp	hexbyte
+
+; ---------------------------------------------------------------------------
+do_id:		call	setbase
+		mov	si, s_id
+		call	copystr
+		mov	ax, [base]
+		call	hexword
+		mov	si, s_crlf
+		call	copystr
+		mov	dx, [base]
+		inc	dx
+		mov	si, s_sw
+		call	copystr
+		in	al, dx			; 6nEFh: switch byte
+		call	hexbyte
+		mov	dx, [base]
+		add	dx, 1000h		; 7nEEh: unmap
+		xor	ax, ax
+		out	dx, ax
+		mov	dx, [base]
+		mov	si, s_w08
+		call	copystr
+		mov	al, 08h
+		out	dx, al
+		call	delay
+		in	al, dx
+		call	hexbyte
+		mov	si, s_w00
+		call	copystr
+		xor	al, al
+		out	dx, al
+		call	delay
+		in	al, dx
+		call	hexbyte
+		mov	dx, [base]
+		add	dx, 1000h
+		mov	si, s_m1ff
+		call	copystr
+		mov	ax, 01FFh
+		out	dx, ax
+		call	delay
+		mov	dx, [base]
+		in	al, dx
+		call	hexbyte
+		mov	dx, [base]
+		add	dx, 1000h
+		mov	si, s_m000
+		call	copystr
+		xor	ax, ax
+		out	dx, ax
+		call	delay
+		mov	dx, [base]
+		in	al, dx
+		call	hexbyte
+		mov	dx, [base]
+		add	dx, 1001h		; 7nEFh
+		mov	si, s_v00
+		call	copystr
+		xor	al, al
+		out	dx, al
+		in	al, dx
+		call	hexbyte
+		mov	si, s_vff
+		call	copystr
+		mov	al, 0FFh
+		out	dx, al
+		in	al, dx
+		call	hexbyte
+		xor	al, al
+		out	dx, al
+		mov	si, s_crlf
+		jmp	copystr
+
+delay:		push	cx
+		mov	cx, 8
+.l:		loop	.l
+		pop	cx
+		ret
+
+; ---------------------------------------------------------------------------
+; WIN: window 0 at seg ss00h, pages pp and pp+1.
+do_win:		call	setbase
+		mov	al, 0C0h
+		cmp	byte [nargs], 2
+		jb	.seg
+		mov	al, [arg1]
+.seg:		mov	[wseg], al
+		mov	al, 40h
+		cmp	byte [nargs], 3
+		jb	.page
+		mov	al, [arg2]
+.page:		mov	[wpage], al
+		mov	si, s_win
+		call	copystr
+		mov	ax, [base]
+		call	hexword
+		mov	si, s_wseg
+		call	copystr
+		mov	al, [wseg]
+		call	hexbyte
+		mov	si, s_wpage
+		call	copystr
+		mov	al, [wpage]
+		call	hexbyte
+		mov	si, s_crlf
+		call	copystr
+
+		push	es
+		mov	ah, [wseg]
+		xor	al, al
+		mov	es, ax
+		cli
+		mov	dx, PORT_SMBC
+		in	al, dx
+		mov	[smbc_orig], al
+		and	al, 0F0h		; system memory bank 0: the bus slot
+		out	dx, al
+		mov	dx, [base]
+		xor	al, al
+		out	dx, al			; window 0
+		inc	dx
+		mov	al, [wseg]
+		out	dx, al			; window address
+		; page pp: save, write, read
+		mov	al, [wpage]
+		call	map
+		mov	bx, save_a
+		call	save4
+		mov	si, pat_a
+		call	put4
+		mov	bx, rd_a0
+		call	save4
+		; page pp+1
+		mov	al, [wpage]
+		inc	al
+		call	map
+		mov	bx, save_b
+		call	save4
+		mov	si, pat_b
+		call	put4
+		mov	bx, rd_b0
+		call	save4
+		; back to pp, then pp+1
+		mov	al, [wpage]
+		call	map
+		mov	bx, rd_a1
+		call	save4
+		mov	al, [wpage]
+		inc	al
+		call	map
+		mov	bx, rd_b1
+		call	save4
+		; unmapped
+		call	unmap
+		mov	bx, rd_u
+		call	save4
+		; write the original bytes back
+		mov	al, [wpage]
+		call	map
+		mov	si, save_a
+		call	put4
+		mov	al, [wpage]
+		inc	al
+		call	map
+		mov	si, save_b
+		call	put4
+		call	unmap
+		mov	dx, PORT_SMBC
+		mov	al, [smbc_orig]
+		out	dx, al
+		sti
+		pop	es
+
+		mov	si, s_153o
+		call	copystr
+		mov	al, [smbc_orig]
+		call	hexbyte
+		mov	si, s_crlf
+		call	copystr
+		mov	si, s_a0
+		mov	bx, rd_a0
+		call	line4
+		mov	si, s_b0
+		mov	bx, rd_b0
+		call	line4
+		mov	si, s_a1
+		mov	bx, rd_a1
+		call	line4
+		mov	si, s_b1
+		mov	bx, rd_b1
+		call	line4
+		mov	si, s_u
+		mov	bx, rd_u
+		call	line4
+		; verdict: page pp kept A, page pp+1 kept B, unmapped is neither
+		mov	si, rd_a1
+		mov	bx, pat_a
+		call	eq4
+		jne	.fail
+		mov	si, rd_b1
+		mov	bx, pat_b
+		call	eq4
+		jne	.fail
+		mov	si, rd_u
+		mov	bx, pat_a
+		call	eq4
+		je	.fail
+		mov	si, rd_u
+		mov	bx, pat_b
+		call	eq4
+		je	.fail
+		mov	si, s_wpass
+		jmp	copystr
+.fail:		mov	si, s_wfail
+		jmp	copystr
+
+; AL = page: 7nEEh <- page | 8000h (16-bit)
+map:		push	dx
+		mov	dx, [base]
+		add	dx, 1000h
+		xor	ah, ah
+		or	ah, 80h
+		out	dx, ax
+		pop	dx
+		ret
+
+unmap:		push	dx
+		mov	dx, [base]
+		add	dx, 1000h
+		xor	ax, ax
+		out	dx, ax
+		pop	dx
+		ret
+
+save4:		mov	ax, [es:0]		; ES:0000 -> [BX]
+		mov	[bx], ax
+		mov	ax, [es:2]
+		mov	[bx+2], ax
+		ret
+
+put4:		mov	ax, [si]		; [SI] -> ES:0000
+		mov	[es:0], ax
+		mov	ax, [si+2]
+		mov	[es:2], ax
+		ret
+
+eq4:		mov	ax, [si]		; ZF = 4 bytes at SI equal BX
+		cmp	ax, [bx]
+		jne	.r
+		mov	ax, [si+2]
+		cmp	ax, [bx+2]
+.r:		ret
+
+line4:		call	copystr			; label at SI, 4 bytes at BX
+		mov	si, bx
+		mov	cx, 4
+.l:		lodsb
+		call	hexbyte
+		mov	al, ' '
+		stosb
+		loop	.l
+		mov	si, s_crlf
+		jmp	copystr
+
+; ---------------------------------------------------------------------------
+; BANK: reads only.
+do_bank:	mov	al, 8
+		cmp	byte [nargs], 1
+		jb	.b
+		mov	al, [arg0]
+.b:		mov	[bank], al
+		mov	si, s_bank
+		call	copystr
+		mov	al, [bank]
+		call	hexbyte
+		mov	si, s_470
+		call	copystr
+		push	es
+		xor	ax, ax
+		mov	es, ax
+		mov	al, [es:0470h]
+		pop	es
+		call	hexbyte
+		mov	si, s_crlf
+		call	copystr
+		push	es
+		mov	ax, 9000h
+		mov	es, ax
+		cli
+		mov	bx, rd_a0
+		call	save4
+		mov	dx, 10ECh
+		mov	al, 0FFh
+		out	dx, al
+		mov	dx, 00ECh
+		mov	al, [bank]
+		out	dx, al
+		mov	bx, rd_b0
+		call	save4
+		mov	dx, 10ECh
+		xor	al, al
+		out	dx, al
+		mov	dx, 00ECh
+		out	dx, al
+		mov	bx, rd_a1
+		call	save4
+		sti
+		pop	es
+		mov	si, s_k0
+		mov	bx, rd_a0
+		call	line4
+		mov	si, s_kb
+		mov	bx, rd_b0
+		call	line4
+		mov	si, s_k1
+		mov	bx, rd_a1
+		call	line4
+		mov	si, rd_a0
+		mov	bx, rd_a1
+		call	eq4
+		mov	si, s_brest
+		je	.rest
+		mov	si, s_bnorest
+.rest:		call	copystr
+		mov	si, rd_a0
+		mov	bx, rd_b0
+		call	eq4
+		mov	si, s_bsame
+		je	.same
+		mov	si, s_bdiff
+.same:		jmp	copystr
+
+; ---------------------------------------------------------------------------
+; F000:FFFE: FFFFh PC-88VA, FFFEh PC-88VA2/VA3, FFFDh PC-88VA + VA-91
+machine:	push	es
+		mov	ax, 0F000h
+		mov	es, ax
+		mov	ax, [es:0FFFEh]
+		pop	es
+		mov	si, m_va
+		cmp	ax, 0FFFFh
+		je	.name
+		mov	si, m_va2
+		cmp	ax, 0FFFEh
+		je	.name
+		mov	si, m_va91
+		cmp	ax, 0FFFDh
+		je	.name
+		mov	si, m_unknown
+.name:		push	ax
+		call	copystr
+		pop	ax
+		call	hexword
+		mov	si, s_crlf
+		jmp	copystr
+
+copystr:	lodsb
+		or	al, al
+		jz	.done
+		stosb
+		jmp	copystr
+.done:		ret
+
+hexword:	push	ax
+		mov	al, ah
+		call	hexbyte
+		pop	ax
+hexbyte:	push	ax
+		push	cx
+		mov	cl, 4
+		shr	al, cl
+		call	hexnib
+		pop	cx
+		pop	ax
+hexnib:		and	al, 0Fh
+		add	al, '0'
+		cmp	al, '9'
+		jbe	.put
+		add	al, 7
+.put:		stosb
+		ret
+
+; ---------------------------------------------------------------------------
+title		db	'EMJPROBE (M176) v1: EMJ-series EMS board in the bus slot', 13, 10, 0
+m_va		db	'PC-88VA ', 0
+m_va2		db	'PC-88VA2/VA3 ', 0
+m_va91		db	'PC-88VA + PC-88VA-91 ', 0
+m_unknown	db	'unknown machine ', 0
+s_usage		db	'usage: EMJPROBE | EMJPROBE ID n | EMJPROBE WIN n [ss] [pp] | EMJPROBE BANK [b]', 13, 10, 0
+s_scan		db	'SCAN (reads only)', 13, 10, 0
+s_152		db	'152h=', 0
+s_153		db	' 153h=', 0
+s_470		db	' 0000:0470=', 0
+s_scanhead	db	'n: 6nEE 6nEF 7nEE 7nEF', 13, 10, 0
+s_id		db	'ID base=', 0
+s_sw		db	'6nEF(switch)=', 0
+s_w08		db	' 6nEE<-08:', 0
+s_w00		db	' 6nEE<-00:', 0
+s_m1ff		db	' 7nEE<-01FF,6nEE:', 0
+s_m000		db	' 7nEE<-0000,6nEE:', 0
+s_v00		db	' 7nEF<-00:', 0
+s_vff		db	' 7nEF<-FF:', 0
+s_win		db	'WIN base=', 0
+s_wseg		db	' window=', 0
+s_wpage		db	'00h page=', 0
+s_153o		db	'153h(before)=', 0
+s_a0		db	'page pp   written: ', 0
+s_b0		db	'page pp+1 written: ', 0
+s_a1		db	'page pp   again:   ', 0
+s_b1		db	'page pp+1 again:   ', 0
+s_u		db	'unmapped:          ', 0
+s_wpass		db	'PASS window maps the two pages', 13, 10, 0
+s_wfail		db	'FAIL window does not map the pages as expected', 13, 10, 0
+s_bank		db	'BANK b=', 0
+s_k0		db	'9000:0000 before:  ', 0
+s_kb		db	'9000:0000 bank b:  ', 0
+s_k1		db	'9000:0000 after 0: ', 0
+s_brest		db	'restored ', 0
+s_bnorest	db	'NOT-restored ', 0
+s_bsame		db	'bank-b-same', 13, 10, 0
+s_bdiff		db	'bank-b-differs', 13, 10, 0
+s_crlf		db	13, 10, 0
+fname		db	'EMJPROBE.TXT', 0
+pat_a		db	'EMJa'
+pat_b		db	'EMJb'
+
+mode		db	0
+nargs		db	0
+arg0		db	0
+arg1		db	0
+arg2		db	0
+wseg		db	0
+wpage		db	0
+bank		db	0
+smbc_orig	db	0
+		align	2
+base		dw	0
+save_a		times 4 db 0
+save_b		times 4 db 0
+rd_a0		times 4 db 0
+rd_b0		times 4 db 0
+rd_a1		times 4 db 0
+rd_b1		times 4 db 0
+rd_u		times 4 db 0
+outbuf:
