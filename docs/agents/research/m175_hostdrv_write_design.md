@@ -145,7 +145,7 @@ DOS can remap these across its public API, so trace carry, AX and 59h.
 | `110C` | 21h/36h, `DOS/DINFO.ASM:41–68`; THISCDS | AL sectors/unit, AH media ID per M173, BX total units, CX sector size, DX free units. No SFT/CDS updates; preserve DOS failure mapping. |
 | `110E`, `110F` | 21h/43h, `DOS/FINFO.ASM:47–100,203–215`; path and, for set, pushed attr word low byte | Set does not rewrite CDS or unrelated SFTs; reject unavailable/structural bit changes (5). Get returns AX attr, CX time, DX date, BX:DI high:low size as before; missing leaf 2. |
 | `1111` | 21h/56h rename, `DOS/RENAME.ASM:113–141`; WFP and REN_WFP | No SFT/CDS edits. Reject wildcard in either path before lookup, directory rename, protected files and collisions (5); absent file 2, open source 32. FCB rename (17h) is accepted under (f) with the same rules; a wildcard FCB rename is denied before lookup. |
-| `1113` | 21h/41h delete, `DOS/DELETE.ASM:116–143`; WFP and, for wildcard, `SATTRIB` | No SFT/CDS edits. Single name: honor `SATTRIB` (41h uses hidden+system, `DOS/FILE.ASM:366–367`; normal FCB delete 0, extended FCB its attribute byte, `DOS/MACRO2.ASM:154–160`), so a hidden/system file not covered is absent (2); protected/nonregular 5; open target 5 (as local DOS with SHARE, which skips it; `DOS/DELETE.ASM`). Wildcard: use the batch result rules below. FCB delete (13h) is accepted under (f) and is the route by which stock `DEL *.*` reaches the batch. |
+| `1113` | 21h/41h delete, `DOS/DELETE.ASM:116–143`; WFP and `SATTRIB` (single name and wildcard) | No SFT/CDS edits. Single name: honor `SATTRIB` (41h uses hidden+system, `DOS/FILE.ASM:366–367`; normal FCB delete 0, extended FCB its attribute byte, `DOS/MACRO2.ASM:154–160`), so a hidden/system file not covered is absent (2); protected/nonregular 5; open target 5 (as local DOS with SHARE, which skips it; `DOS/DELETE.ASM`). Wildcard: use the batch result rules below. FCB delete (13h) is accepted under (f) and is the route by which stock `DEL *.*` reaches the batch. |
 | `1116` | Open existing (3Dh or equivalent), `DOS/OPEN.ASM:63–173`; pushed mode, THISSFT, SATTRIB | Allocate SFT as below; no new state on failure. 2 absent, 4 table/serial exhausted, 12 mode, 32 share. FCB normalization unchanged. |
 | `1117`, `1118` | `DOS/FILE.ASM:450–475,590–624`, `DOS/CREATE.ASM:85–103,114–162,273–280`; 3Ch create, 5Bh exclusive and 5Ah temp-create use the create path. Pushed AX low byte attrs, AH=0 truncate allowed / AH=1 truncate forbidden; THISSFT/WFP | For owned `1117h`, choose `12h`/`10h` and initialize SFT. 80 for exclusive collision, 4/5/32/39 as appropriate. `1118h` is the direct/UNC branch, not exclusive-create; chain. DOS temp name retries are DOS policy, not transport retries. |
 | `111D` | Process end, `DOS/ABORT.ASM:54–96`; DOS has processed JFNs first | Preserve M173 search and FCB cleanup; release exiting PSP locks, never flush/close a surviving SFT solely by opener PSP. Chain the broadcast. |
@@ -247,7 +247,8 @@ order and reserve resources before deleting anything. For each matched eligible
 regular file, run the same anchored identity, permission and open-file checks
 as for a single-name delete. Never delete a directory, link, special file,
 read-only entry or guest-open file. Skip protected/open matches and continue;
-successfully deleted bindings become tombstones. Do not re-enumerate or roll
+each successful deletion frees its DOS name exactly as a single-name guest
+delete does (no tombstone; see the name-reuse rule below). Do not re-enumerate or roll
 back a completed deletion. FCB delete reaches this batch under (f).
 
 For a valid parent, return DOS 2 if no visible name matched; return 5 if
@@ -359,8 +360,16 @@ patterns depend on this: EDLIN's save renames `FOO.TXT` to `FOO.BAK` and then
 `FOO.$$$` to `FOO.TXT` (`CMD/EDLIN/EDLIN.ASM:1492–1515`) and does not check
 the second rename's error; `DEL X` then `COPY Y X` recreates `X`. Tombstones
 remain only for host-observed removals or replacements (another host process
-changed the folder), exactly as in M173. Gate: EDLIN edit-save-reedit and
-`DEL X` + `COPY Y X` on the host drive. Destination
+changed the folder), exactly as in M173. Freeing removes only the guest's
+own former binding: (1) a freed name is never rebound to another existing
+host entry on a rescan; every other entry keeps the name already issued to
+it for the rest of the grant; (2) the live raw-name keys of other entries
+still win, so a create or rename onto a freed name whose folded key matches
+another live host entry (for example `readme.txt`, issued as `README~1.TXT`,
+after the guest deleted `README.TXT`) is refused with 5 (80 for exclusive
+create), never bound to that entry. Gate: EDLIN edit-save-reedit, `DEL X` +
+`COPY Y X` and `DEL *.TXT` + `COPY Y A.TXT` on the host drive; CTest the
+fold-collision refusal and no-rebind cases. Destination
 reservation becomes live on success. Search snapshots remain immutable;
 an old DTA result does not authorize reopening a tombstone. On case-only
 rename of the same identity in the same parent retain the binding, and
