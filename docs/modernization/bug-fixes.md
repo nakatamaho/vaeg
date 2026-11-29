@@ -86,6 +86,25 @@ land.
   [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
   [b518ef1c](https://github.com/nakatamaho/vaeg/commit/b518ef1ceb948479620d95d81d5cd7cffabcbae8).
 
+### M175 — Writable HOSTDRV could fail COPY on an explicit timestamp
+
+- **Symptom and scope:** Stock DOS 4.0 COPY could remove its writable
+  HOSTDRV destination after successfully writing the data, for example
+  when the source date word was zero.
+- **Root cause:** The redirector surfaced a timestamp conversion or host
+  metadata error as a close error. COMMAND COPY sets the source time with
+  `5701h` and deletes the destination when `DODCLOSE` fails. Commit also
+  skipped the data flush after a definite timestamp error.
+- **Correction:** Attempt time updates through the authorized fd, including
+  read-access handles, without failing close or commit on a definite time
+  error. Warn once per session, and continue with flush or close.
+- **Verification:** Linux contract tests check zero/invalid dates, DST gap
+  and fold, injected `EPERM`, read-access touch and warning rate. HDTEAR
+  checks timestamp-before-close/flush ordering and SFT ownership on abort.
+  See the [stage 2b notes](../agents/research/m175_hostdrv_write_design.md#stage-2b-implementation-notes).
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [3f8d4d86](https://github.com/nakatamaho/vaeg/commit/3f8d4d862aaa79a2145f70c8eedafde30238ebfb).
+
 ### M175 — Writable HOSTDRV rejected the DOS XA stub used by COPY
 
 - **Symptom and scope:** Stock DOS 4.0 COPY could abort after opening a
