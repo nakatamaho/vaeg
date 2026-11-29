@@ -12804,6 +12804,66 @@ static int test_va_opn_id_register(void) {
 	return (result);
 }
 
+/* M180: the PC-8801 family's averaged S memory waits. */
+static int test_88_standard_wait(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_v2 = memoryva_pc8801_v2;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_plane = memoryva_88_plane;
+	const UINT8 saved_a = sysportva.a;
+	const UINT8 saved_40 = sysportva.port040;
+	const BYTE saved_ms = backupmem[0x1fc6];
+	const UINT8 saved_gvam = memoryva_88_alu.gvam;
+	const char *problem = NULL;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8801_v2 = FALSE;
+	memoryva_pc8001 = FALSE;
+	memoryva_88_alu.gvam = 0;
+	memoryva_88_plane = 3;
+	sysportva.a &= (UINT8)~0x20; /* S */
+	sysportva.port040 = 0;
+	if (memoryva_88_standard_wait(0x1000) != 63 || memoryva_88_standard_wait(0xf000) != 63)
+		problem = "M180_WAIT_V1_RAM";
+	memoryva_88_plane = 0;
+	if (!problem && memoryva_88_standard_wait(0x1000) != 740)
+		problem = "M180_WAIT_V1_GVRAM";
+	sysportva.port040 = 0x10;
+	if (!problem && memoryva_88_standard_wait(0xc000) != 143)
+		problem = "M180_WAIT_V1_GVRAM_PORT40";
+	sysportva.port040 = 0;
+	memoryva_88_plane = 3;
+	memoryva_pc8801_v2 = TRUE;
+	backupmem[0x1fc6] = 0x79; /* V2 */
+	if (!problem && (memoryva_88_standard_wait(0x1000) != 0 || memoryva_88_standard_wait(0xf000) != 23))
+		problem = "M180_WAIT_V2_RAM";
+	memoryva_88_plane = 1;
+	if (!problem && (memoryva_88_standard_wait(0x1000) != 0 || memoryva_88_standard_wait(0xc000) != 63))
+		problem = "M180_WAIT_V2_GVRAM";
+	backupmem[0x1fc6] = 0xf9; /* the same model in V1 */
+	if (!problem && memoryva_88_standard_wait(0x1000) != 740)
+		problem = "M180_WAIT_SR_V1";
+	sysportva.a |= 0x20; /* H */
+	if (!problem && memoryva_88_standard_wait(0x1000) != 0)
+		problem = "M180_WAIT_HIGH";
+	sysportva.a &= (UINT8)~0x20;
+	memoryva_pc8801 = FALSE; /* the VA */
+	if (!problem && memoryva_88_standard_wait(0x1000) != 0)
+		problem = "M180_WAIT_VA";
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8801_v2 = saved_v2;
+	memoryva_pc8001 = saved_8001;
+	memoryva_88_plane = saved_plane;
+	sysportva.a = saved_a;
+	sysportva.port040 = saved_40;
+	backupmem[0x1fc6] = saved_ms;
+	memoryva_88_alu.gvam = saved_gvam;
+	return problem ? fail("88-standard-wait", problem) : SUCCESS;
+}
+
 static int test_opn_backends(void) {
 	BOOL saved_sound_enabled;
 
@@ -13123,6 +13183,9 @@ int vaeg_selftest_run(void) {
 		}
 		if (test_fm_irq_edge() != SUCCESS) {
 			return FAILURE;
+		}
+		if (test_88_standard_wait() != SUCCESS) {
+			return (FAILURE);
 		}
 		if (test_va_opn_id_register() != SUCCESS) {
 			return (FAILURE);

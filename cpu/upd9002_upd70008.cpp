@@ -733,6 +733,25 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		return shared;
 	}
 
+	// M180: a PC-8801 family machine at S waits on every memory access
+	// (memoryva_88_standard_wait).
+	// The wait is in 1/40 of a 4 MHz clock, a native clock is 1/20: the
+	// remainder carries to the next access.
+	void StandardWait(std::uint32_t address) {
+		if (main_upd780_active_) {
+			const UINT wait = memoryva_88_standard_wait(address);
+			if (wait > 0) {
+				standard_wait_ += wait;
+				const std::int32_t native = static_cast<std::int32_t>(standard_wait_ / 20);
+				standard_wait_ %= 20;
+				if (native > 0) {
+					counter_.past_native(native);
+				}
+			}
+		}
+	}
+	UINT standard_wait_ = 0;
+
 	std::uint32_t IFCALL Read8(std::uint32_t address) override {
 		const SINT32 before = CPU_REMCLOCK;
 		const std::uint32_t value = upd9002_memoryread(address & CPU_ADRSMASK);
@@ -744,6 +763,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 				counter_.past_native(elapsed);
 			}
 		}
+		StandardWait(address);
 		return value;
 	}
 
@@ -758,6 +778,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 				counter_.past_native(elapsed);
 			}
 		}
+		StandardWait(address);
 	}
 
 	std::uint32_t IFCALL In(std::uint32_t port) override {

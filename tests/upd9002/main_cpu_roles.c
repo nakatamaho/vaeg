@@ -430,8 +430,11 @@ int upd780_main_role_selftest(void) {
 				upd9002_core_step();
 				/* M147: S doubles the PC-8801's cost; the PC-8001 family
 				 * has no H/S input (it reaches 4 MHz through the CPU
-				 * multiple instead). */
-				const SINT32 expected = roles[i][1] ? (op ? 8 : 4) : (op ? 16 : 8);
+				 * multiple instead). M180: the PC-8801 at S also waits
+				 * 63/40 of a 4 MHz clock on the fetch (V1 main RAM), 3
+				 * native clocks each time here (the remainder carries),
+				 * not scaled by the CPU speed. */
+				const SINT32 expected = roles[i][1] ? (op ? 8 : 4) : (op ? 16 + 3 : 8 + 3);
 				if (before - CPU_REMCLOCK != expected) {
 					fprintf(stderr, "M139_MAIN_CPU_CLOCK_SCALE role=%u case=%u\n", i, op);
 					result = FAILURE;

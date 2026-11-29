@@ -105,6 +105,7 @@ BYTE memoryn80_srrom[0xa000];
 BYTE memoryn80_fourth[0x2000];
 BOOL memoryn80_sr_present;
 BOOL memoryva_pc8801;
+BOOL memoryva_pc8801_v2; /* M180: the PC-8801 model has V2 */
 BOOL memoryva_n80_exist;
 char memoryva_n80_file[32];
 _MEMORYVA88DIC memoryva_88_dic = {0, 1};
@@ -867,6 +868,40 @@ static BOOL n88_gvam(void) {
 static BOOL n88_gvram_aperture(UINT32 address) {
 	return n80_memory_model() ? (address >= 0x18000 && address < 0x1c000)
 	                          : (address >= 0x1c000 && address < 0x20000);
+}
+
+/*
+ * M180: the memory wait of a PC-8801 family machine (not the VA) at S (4
+ * MHz), for one access of the main CPU at 88 address `address`
+ * (0000h-FFFFh), in 1/40 of a 4 MHz clock. The bus waits 2 clocks an
+ * access while the display runs (the text DMA) and 1 in VRTC on main RAM
+ * in V1, 30 and 3 with GVRAM mapped (4 and 3 with port 40h bit 4), and in
+ * V2 1/0 at F000h-FFFFh, 2/1 at C000h-FFFFh with GVRAM mapped. The
+ * maintainer's reference timing for V1 S behaves as these waits averaged
+ * over a frame, with the display share 0.575 and VRTC 0.425, steady (no
+ * change at VRTC); vaeg applies them averaged:
+ *   V1: main RAM 1.575, GVRAM mapped 18.5 (3.575 with port 40h bit 4);
+ *   V2: F000h-FFFFh 0.575; GVRAM mapped, C000h-FFFFh 1.575.
+ * 0 elsewhere (H, the VA, the PC-8001 family).
+ */
+UINT memoryva_88_standard_wait(UINT32 address) {
+	BOOL gvram;
+
+	if (!memoryva_88_mode || !memoryva_pc8801 || memoryva_pc8001 || !pccore_88_standard()) {
+		return 0;
+	}
+	gvram = n88_gvam() ? (memoryva_88_alu.port035 & 0x80) != 0 : (memoryva_88_plane < 3);
+	address &= 0xffff;
+	if (!memoryva_pc8801_v2 || (backupmem[0x1fc6] & 0x80)) { /* V1 (IN 31h F9h) */
+		if (gvram) {
+			return (sysportva.port040 & 0x10) ? 143 : 740;
+		}
+		return 63;
+	}
+	if (gvram) {
+		return (address < 0xc000) ? 0 : 63;
+	}
+	return (address >= 0xf000) ? 23 : 0;
 }
 
 /* Independent-plane access, selected by ports 5Ch-5Fh. */
