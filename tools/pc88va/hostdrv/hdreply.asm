@@ -93,6 +93,29 @@ action_ok:
     mov byte [hd_packet+64], 2
     ret
 
+unlink:
+    mov cx, 5
+    xor dx, dx
+    mov al, 16h
+    call hd_prepare
+    mov word [hd_packet+22], 1
+    mov word [hd_packet+26], 1
+    mov word [hd_packet+44], 6    ; DOS hidden/system selection
+    mov byte [hd_packet+64], 'A'
+    mov word [generate], unlink_ok
+    ret
+unlink_ok:
+    mov word [hd_packet+44], 0
+    ret
+unlink_missing:
+    call unlink
+    mov word [generate], unlink_missing_reply
+    ret
+unlink_missing_reply:
+    call unlink_ok
+    mov word [hd_packet+32], 2
+    ret
+
 write:
     mov cx, 5
     xor dx, dx
@@ -229,7 +252,7 @@ cases dw query,2, query,4, query,6, query,8, query,38
       dw read,34, read,36, space,72
       dw query_rw,38, open_action,64, open_action,36
       dw write,40, write,64, write,34, write_short,65
-      dw set_length,40, space_rw,72, 0
+      dw set_length,40, space_rw,72, unlink,44, unlink_missing,44, 0
 setup dw 0
 mutation dw 0
 next_case dw 0

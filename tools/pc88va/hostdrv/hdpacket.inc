@@ -98,8 +98,11 @@ hd_snapshot:
 .header:
     mov si, hd_packet
     mov di, hd_reply_header
-    mov cx, 32
+    mov cx, 16                      ; only the request prefix is echoed
     rep movsw
+    xor ax, ax                      ; clear response fields, including input attrs
+    mov cx, 16
+    rep stosw
     mov byte [hd_reply_header+2], 'S'
     pop es
     ret
