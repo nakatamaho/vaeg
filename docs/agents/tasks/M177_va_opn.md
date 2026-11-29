@@ -54,6 +54,10 @@ OPN の構成では、ポート 45h でレジスタ 10h〜FFh を読むと 00h �
 - CTest 179/179。selftest `va-opn-id`: OPN でレジスタ FFh・10h・B0h が 00h、SSG の
   レジスタは読み戻せる、OPNA でレジスタ FFh が 01h。修正前の動作では
   `va-opn-id` で失敗する。
+- 提供されたソフト 2 本（R-TYPE（NEC）、Voltige Aérienne v1.11）を vaeg の
+  OPN 構成で動かし、修正前は前者がリズム音源のレジスタに書き、後者がポート
+  46h を待ち続けて止まること、修正後は前者が SSG を使い、後者がタイトル画面
+  まで進むことを確かめた。
 
 ## Gate
 
