@@ -61,7 +61,8 @@ public:
     static constexpr unsigned uncertain = 0x10000;
     bool writable() const { return writable_; }
     bool capacity_rw(std::uint64_t &total, std::uint64_t &available) const;
-    std::optional<Handle> checked_parent(std::string_view path, const Handle &expected) const;
+    std::optional<Handle> checked_parent(std::string_view path, const Handle &expected,
+                                         int *error = nullptr) const;
     static std::optional<Handle> checked_file(const Handle &parent, const std::string &leaf,
                                               const Handle &expected, unsigned access, unsigned &error);
     static unsigned create(const Handle &parent, const std::string &leaf, unsigned access,

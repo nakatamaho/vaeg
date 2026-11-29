@@ -62,7 +62,7 @@ unsigned writes, syncs, times, unlinks, fail_unlink;
 bool rename_race;
 unsigned delete_pin_opens;
 int fail_stat_fd = -1;
-int ledger_error, ledger_fd = -1;
+int ledger_error, ledger_fd = -1, checked_parent_error;
 unsigned ledger_stats;
 unsigned renames;
 hostdrv_dispatch bound_dispatch;
@@ -243,6 +243,25 @@ void identity_fixture(const fs::path &root) {
     }
 }
 
+void checked_parent_fixture(const fs::path &root) {
+    check(fs::create_directory(root / "PARENT"), "CHECKED_PARENT_ROOT");
+    std::ofstream(root / "REGULAR") << "file";
+    Exchange x;
+    check(x.attach(root), "CHECKED_PARENT_ATTACH");
+    const auto mkdir = [&] { return x.call(HD_MKDIR, "PARENT\\NEW"); };
+    const auto created = root / "PARENT" / "NEW";
+    check(mkdir() == 0 && fs::is_directory(created), "CHECKED_PARENT_BASELINE");
+    check(x.call(HD_RMDIR, "PARENT\\NEW") == 0, "CHECKED_PARENT_RESET");
+    for (int error : {EMFILE, ENFILE, ENOMEM, EIO}) {
+        checked_parent_error = error;
+        check(mkdir() == (error == EIO ? 31 : 4) && !checked_parent_error && !fs::exists(created),
+              "CHECKED_PARENT_BACKEND_ERROR");
+    }
+    check(x.call(HD_MKDIR, "MISSING\\NEW") == 3 && x.call(HD_MKDIR, "REGULAR\\NEW") == 3,
+          "CHECKED_PARENT_INVALID_COMPONENT");
+    check(mkdir() == 0 && fs::is_directory(created), "CHECKED_PARENT_RETRY");
+}
+
 void retirement_fixture(const fs::path &root) {
     check(fs::create_directory(root), "RETIREMENT_ROOT");
     Exchange x;
@@ -393,6 +412,12 @@ long __wrap_syscall(long nr, ...) {
             errno = std::exchange(open_error, 0);
             return -1;
         }
+        if (checked_parent_error && !std::strcmp(leaf, "PARENT") && !(how->flags & O_PATH)) {
+            check((how->flags & (O_DIRECTORY | O_NOATIME)) == (O_DIRECTORY | O_NOATIME),
+                  "CHECKED_PARENT_OPEN_FLAGS");
+            errno = std::exchange(checked_parent_error, 0);
+            return -1;
+        }
         const auto fd = __real_syscall(nr, dir, leaf, how, size);
         if (fd >= 0 && ledger_error && ledger_fd < 0 && (how->flags & O_PATH) && !std::strcmp(leaf, ".")) {
             ledger_fd = static_cast<int>(fd);
@@ -445,6 +470,9 @@ int main(int argc, char **argv) {
     const auto identity_root = scratch.path / "identity";
     check(fs::create_directory(identity_root), "IDENTITY_ROOT");
     identity_fixture(identity_root);
+    const auto parent_root = scratch.path / "parent";
+    check(fs::create_directory(parent_root), "PARENT_ROOT");
+    checked_parent_fixture(parent_root);
     unlinks = syncs = 0;
     cli(root);
     const auto outside = scratch.path / "outside";

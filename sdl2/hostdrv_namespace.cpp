@@ -403,9 +403,14 @@ unsigned Namespace::parent_for(std::string_view path, Target &target) {
     if (status != ok) {
         return status == missing ? bad_path : status;
     }
-    target.parent = root_.checked_parent(loc.raw, *loc.pin);
+    int reason;
+    target.parent = root_.checked_parent(loc.raw, *loc.pin, &reason);
     if (!target.parent) {
-        return bad_path;
+        switch (reason) {
+        case ENOENT: case ENOTDIR: return bad_path;
+        case EACCES: case EPERM: case EXDEV: case ELOOP: case EROFS: return denied;
+        default: return backend_error(reason);
+        }
     }
     if (const auto error = directory(*loc.pin, loc.raw, target.dir); error != ok) {
         return error;

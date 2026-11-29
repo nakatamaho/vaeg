@@ -397,15 +397,25 @@ unsigned dos_error(int reason) {
 
 } // namespace
 
-std::optional<LinuxRoot::Handle> LinuxRoot::checked_parent(std::string_view raw, const Handle &expected) const {
-    if (!writable_ || !valid_relative(raw)) {
+std::optional<LinuxRoot::Handle> LinuxRoot::checked_parent(std::string_view raw, const Handle &expected,
+                                                           int *error) const {
+    const auto reject = [error](int reason) -> std::optional<Handle> {
+        if (error) *error = reason;
         return std::nullopt;
+    };
+    if (!writable_ || !valid_relative(raw)) {
+        return reject(EINVAL);
     }
     const std::string path(raw.empty() ? "." : raw);
     Handle parent(anchored_open(root_.fd_, path.c_str(), O_RDONLY | O_DIRECTORY | data_flags, true, true));
-    if (parent.same_object(expected).match != Identity::same) {
-        return std::nullopt;
+    if (parent.fd_ < 0) {
+        return reject(errno);
     }
+    const auto match = parent.same_object(expected);
+    if (match.match != Identity::same) {
+        return reject(match.match == Identity::error ? match.reason : EAGAIN);
+    }
+    if (error) *error = 0;
     return parent;
 }
 
@@ -638,7 +648,7 @@ bool LinuxRoot::enumerate(std::string_view raw_path, const Handle &expected, std
     if (!matches(pin)) {
         return false;
     }
-    auto data = writable_ ? checked_parent(raw_path, *pin) : upgrade(*pin, true, error);
+    auto data = writable_ ? checked_parent(raw_path, *pin, error) : upgrade(*pin, true, error);
     if (!data) {
         return false;
     }
