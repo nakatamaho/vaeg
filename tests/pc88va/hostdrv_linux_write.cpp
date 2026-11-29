@@ -534,8 +534,10 @@ int main(int argc, char **argv) {
     fs::create_directory_symlink(fs::absolute(scratch.path), root / "JUMP");
     fs::create_hard_link(outside, root / "HARD");
     check(mkfifo((root / "PIPE").c_str(), 0600) == 0, "FIFO_SETUP");
+    check(x.call(HD_UNLINK, "ABSENT") == 2, "LITERAL_UNLINK_ABSENT");
     for (const auto *name : {"SYM", "HARD", "PIPE"}) {
-        check(x.action(name, 0x10) == 80 && x.action(name, 0x12) == 5 && x.call(HD_UNLINK, name) == 2,
+        check(x.action(name, 0x10) == 80 && x.action(name, 0x12) == 5 && x.call(HD_UNLINK, name) == 5 &&
+              x.rename(name, "NEW") == 5 && fs::exists(fs::symlink_status(root / name)) && !fs::exists(root / "NEW"),
               "INELIGIBLE_LEAF_NO_EFFECT");
     }
     check(x.action("JUMP\\OUTSIDE", 0x12) == 3 && x.action("..\\OUTSIDE", 0x12) == 5 &&

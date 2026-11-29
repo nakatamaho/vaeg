@@ -95,6 +95,7 @@ private:
         DosName key;
         std::string_view spelling;
         RawKeys raw_keys;
+        std::set<DosName> protected_keys;
         Entry *entry() const {
             const auto it = dir->entries.find(key);
             return it != dir->entries.end() && it->second ? &*it->second : nullptr;
@@ -111,7 +112,8 @@ private:
 #endif
     Error locate(std::string_view path, Location &location);
     Directory *directory(const PlatformRoot::Handle &pin, std::string_view raw);
-    Error refresh(Directory &directory, std::string_view raw, RawKeys *keys = nullptr);
+    Error refresh(Directory &directory, std::string_view raw, RawKeys *keys = nullptr,
+                  std::set<DosName> *protected_keys = nullptr);
     Error describe(const Location &location, Item &item) const;
     PlatformRoot root_;
     std::list<Directory> directories_;

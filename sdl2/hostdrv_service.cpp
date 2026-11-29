@@ -603,7 +603,7 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
     if (op == HD_MKDIR || op == HD_RENAME) {
         const bool moving = op == HD_RENAME;
         if (moving && !entry) {
-            return 2;
+            return src.protected_keys.count(src.key) ? 5 : 2;
         }
         if (moving && entry->info.directory) {
             return 5;
@@ -665,7 +665,7 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
         return 0;
     }
     if (!entry) {
-        return 2;
+        return op == HD_UNLINK && src.protected_keys.count(src.key) ? 5 : 2;
     }
     if (op == HD_UNLINK && !visible_for(attributes(entry->info, LinuxRoot::hidden(entry->info, entry->raw), true), attr)) {
         return 2;

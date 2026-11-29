@@ -68,7 +68,8 @@ Namespace::Directory *Namespace::directory(const PlatformRoot::Handle &pin, std:
     return &directories_.back();
 }
 
-Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKeys *keys) {
+Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKeys *keys,
+                                    std::set<DosName> *protected_keys) {
     struct Candidate {
         HostName name;
         Entry entry;
@@ -82,6 +83,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     std::sort(scan.begin(), scan.end(), [](const auto &a, const auto &b) { return a.raw_name < b.raw_name; });
     std::vector<Candidate> staged;
     RawKeys raw_keys;
+    std::set<DosName> rejected;
 #ifdef __linux__
     const auto automatically_reserved = [&](const DosName &name) {
         return dir.retired.count(name) != 0;
@@ -106,6 +108,11 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
         auto pin = root_.resolve_entry(append(raw, entry.raw_name), dir.pin, &reason);
         if (!pin) {
             if (reason == EPERM || reason == EXDEV || reason == ELOOP) {
+                // Report policy refusal for literal mutations without binding
+                // or exposing the rejected leaf to wildcard enumeration.
+                if (protected_keys && name->native) {
+                    rejected.insert(*name->native);
+                }
                 continue;
             }
             return io;
@@ -120,6 +127,9 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
         }
         // The file can grow between authorization and the metadata sample.
         if (!info.directory && info.size > 0x7fffffffu) {
+            if (protected_keys && name->native) {
+                rejected.insert(*name->native);
+            }
             continue;
         }
         by_inode[info.id].push_back(staged.size());
@@ -205,6 +215,9 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     dir.entries.swap(replacement);
     if (keys) {
         keys->swap(raw_keys);
+    }
+    if (protected_keys) {
+        protected_keys->swap(rejected);
     }
     issued_ += added.size();
     return ok;
@@ -350,7 +363,7 @@ unsigned Namespace::parent_for(std::string_view path, Target &target) {
     if (!target.dir) {
         return io;
     }
-    return refresh(*target.dir, loc.raw, &target.raw_keys);
+    return refresh(*target.dir, loc.raw, &target.raw_keys, &target.protected_keys);
 }
 
 unsigned Namespace::target_for(std::string_view path, Target &target) {
