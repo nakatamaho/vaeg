@@ -86,6 +86,22 @@ land.
   [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
   [b518ef1c](https://github.com/nakatamaho/vaeg/commit/b518ef1ceb948479620d95d81d5cd7cffabcbae8).
 
+### M175 — NTFS short aliases passed HOSTDRV's raw spelling check
+
+- **Symptom and scope:** A Windows backend leaf lookup could accept an
+  NTFS 8.3 alias as the exact raw name. Namespace enumeration normally
+  supplies the long name, but that is not an authorization check.
+- **Root cause:** `FileNameInfo` could return the short spelling through
+  which the handle was opened instead of the stored long name.
+- **Correction:** Compare against the normalized name from the verified
+  handle. Continue to treat native short-name collisions as authoritative
+  when creating or renaming, without binding the short alias.
+- **Verification:** Native NTFS fixture rejects raw lookup by the short
+  alias and confirms exclusive create returns 80 and no-replace rename 5
+  without changing either identity. See the [stage 3 notes](../agents/research/m175_hostdrv_write_design.md#stage-3-implementation-notes).
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [c4a2f1e5](https://github.com/nakatamaho/vaeg/commit/c4a2f1e57287db5316072fed36e802a4f3d6bbf8).
+
 ### M175 — Writable HOSTDRV could fail COPY on an explicit timestamp
 
 - **Symptom and scope:** Stock DOS 4.0 COPY could remove its writable
