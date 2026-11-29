@@ -394,5 +394,4 @@ guest coverage above for checks not established by the headless run.
    authority and the retained save/load guard on the guest warm path;
    verify that full reset clears residency without regranting the folder.
 
-The interactive checklist is NOT RUN. G173 remains pending maintainer
-acceptance; this record is not merge or release approval.
+Recorded 2026-11-29: **COMPLETE; G173 human gate PASSED on 2026-11-29.** Gate build `0d12f41a` (Windows static MinGW, SHA-256 `5dfedf20…`). The maintainer ran the interactive Windows checklist with an NTFS host folder and an MS-DOS 4.0 VA boot disk. On VA and VA2: read access (`DIR`, `TYPE`, `COPY`, Japanese names and aliases), live addition and removal, write denial and `/U` removal. On VA2: guest warm reboot through `DEBUG G=FFFF:0`: drive revoked, save/load refused, reinstall refused; frontend reset: guard cleared, no regrant. All passed. Integration campaigns NOT_RUN. No release authorized.

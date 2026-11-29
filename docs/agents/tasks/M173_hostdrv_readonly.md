@@ -24,7 +24,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 # M173 — HOSTDRV read-only: transport, guest redirector and host backends
 
-**Status: candidate ready for G173; human acceptance pending.**
+**Status: COMPLETE; G173 human gate PASSED on 2026-11-29.** See [Gate record](#gate-record).
 Assigned 2026-11-27 by the maintainer; branch
 `milestone/m173-hostdrv-readonly` from `main` (`ed5899a9`).
 The v1 packet, shared-port and transient DOS CDS/SFT fixtures are
@@ -112,3 +112,11 @@ only; GUI and persistence follow later). No write verbs.
   runs `HOSTDRV` on MS-DOS 4.0 VA under the Windows build with a host
   folder and performs simple operations. Open a PR; do not merge before
   G173. Follow AGENTS.md on media/test-result disclosure.
+
+## Gate record
+
+**COMPLETE; G173 human gate PASSED on 2026-11-29.** Gate build `0d12f41a` (Windows static MinGW, SHA-256 `5dfedf20…`). The maintainer ran the interactive Windows checklist with an NTFS host folder and an MS-DOS 4.0 VA boot disk.
+
+On VA and VA2: read access (`DIR`, `TYPE`, `COPY`, Japanese names and aliases), live addition and removal, write denial and `/U` removal.
+
+On VA2: guest warm reboot through `DEBUG G=FFFF:0`: drive revoked, save/load refused, reinstall refused; frontend reset: guard cleared, no regrant. All passed. Integration campaigns NOT_RUN. No release authorized.
