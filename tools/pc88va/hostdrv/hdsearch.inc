@@ -288,6 +288,20 @@ hd_reap_searches:
     mov ax, [es:di+10h]
     pop es
     mov [hd_search_owner], ax
+    cmp byte [hd_writable], 0
+    je .start
+    cmp byte [hd_latched], 0
+    jne .start
+    mov al, 1bh                  ; REAP_LOCKS: locking PSP, not SFT owner
+    call hd_session_prepare
+    push es
+    les di, [hd_sda]
+    mov ax, [es:di+1ch]          ; PROC_ID
+    pop es
+    mov [hd_packet+64], ax
+    mov word [hd_packet+26], 2
+    call hd_submit
+.start:
     mov bx, hd_searches
 .next:
     mov ax, bx

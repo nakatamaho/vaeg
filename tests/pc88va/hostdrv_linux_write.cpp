@@ -57,6 +57,7 @@ struct Scratch {
     }
 };
 int write_error, sync_error, time_error, close_error, rename_error, open_error;
+int last_sync_fd = -1;
 std::size_t short_limit;
 unsigned writes, syncs, times, unlinks, fail_unlink;
 bool rename_race;
@@ -342,6 +343,7 @@ ssize_t __wrap_pwrite(int fd, const void *data, size_t count, off_t offset) {
 }
 int __real_fsync(int);
 int __wrap_fsync(int fd) {
+    last_sync_fd = fd;
     ++syncs;
     if (sync_error) {
         errno = std::exchange(sync_error, 0);
@@ -549,7 +551,15 @@ int main(int argc, char **argv) {
     check(x.call(HD_FLUSH, {}, 0, fd) == 31 && x.call(HD_FLUSH, {}, 0, fd) == 0,
           "DEFERRED_SWEEP_PRESERVES_COMMIT_ERROR");
     check(x.close(second) == 31 && x.close(second) == 6, "DEFERRED_SWEEP_PRESERVES_CLOSE_ERROR");
-    check(x.close(reader) == 0 && x.close(fd) == 0, "CLOSE_DATA");
+    check(x.write(fd, 0, "k") == 0 && x.lock(fd, 0, 1, 0x5678) == 0,
+          "ABORT_CLOSE_DIRTY_AND_LOCKED");
+    const auto abort_syncs = syncs;
+    check(x.close(fd) == 0 && syncs == abort_syncs + 1, "ABORT_CLOSE_SYNCS_DIRTY_FD");
+    check(last_sync_fd >= 0 && fcntl(last_sync_fd, F_GETFD) == -1 && errno == EBADF,
+          "ABORT_CLOSE_RELEASES_FD");
+    check(x.close(fd) == 6 && x.lock(reader, 0, 1, 0x1234) == 0 && contents(root / "A.TXT").front() == 'k',
+          "ABORT_CLOSE_RELEASES_TOKEN_AND_ALL_TOKEN_LOCKS");
+    check(x.close(reader) == 0, "CLOSE_DATA");
     check(x.action("A.TXT", 0x12, 0x42, 1) == 0 && x.packet[HD_HEADER] == 3 && x.dword(HD_SIZE) == 0 &&
           x.word(HD_ATTR) == 0x21, "REPLACE_READONLY");
     fd = x.token();

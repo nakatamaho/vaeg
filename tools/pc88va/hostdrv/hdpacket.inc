@@ -54,6 +54,26 @@ hd_prepare:
 ; (AX=31); otherwise AX is the validated, possibly nonzero, DOS status.
 ; The caller decides whether a transport failure latches the session shut.
 hd_submit:
+%ifdef HD_RESIDENT_RW
+    call hd_submit_once
+    jnc .return
+    cmp byte [hd_writable], 0
+    je .failed
+    cmp byte [hd_latched], 0
+    jne .failed
+    ; Possible RW effect, or a lost allocation. Revoke once, never retry
+    ; the original request. The guard remains even if revoke is confirmed.
+    mov byte [hd_latched], 1
+    mov al, 1dh
+    call hd_session_prepare
+    call hd_submit_once
+.failed:
+    mov ax, 31
+    stc
+.return:
+    ret
+%endif
+hd_submit_once:
     call hd_snapshot
     mov bx, hd_validate
     call hd_exchange

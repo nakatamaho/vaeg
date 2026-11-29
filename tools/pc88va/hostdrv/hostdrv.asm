@@ -25,14 +25,20 @@ org 100h
 
 %define HD_MUX 0d7a0h
 %define HD_TAG 4448h
-%define HD_ABI 3
+%define HD_ABI 4
 %define HD_VECTOR (2fh * 4)
+%define HD_VALIDATE_RW_QUERY
+%define HD_RESIDENT_RW
 
+%ifdef HD_SYNTHETIC_FIXTURE
+    jmp hd_fixture_entry
+%else
     jmp transient
+%endif
 
 %include "hdresident.inc"
 
-; Read-only classifier. No DOS or channel access on the caller stack.
+; The classifier only reads memory on the caller stack.
 hd_classify:
     mov ax, [es:bp+HD_R_AX]
     cmp ax, 1100h
@@ -71,7 +77,11 @@ hd_classify:
     je hd_classify_search
     cmp ax, 111dh
     je .owned
-    jmp hd_classify_file
+    cmp ax, 1120h
+    jne hd_classify_file
+    cmp byte [hd_writable], 0
+    jne .owned
+    jmp .chain
 .cds:
     les di, [hd_sda]
     mov bx, [hd_cds]
@@ -93,6 +103,8 @@ hd_dispatch:
     mov byte [es:bp+HD_R_AX], 0ffh
     jmp .done
 .other:
+    cmp ax, 1120h
+    je hd_disk_reset
     cmp ax, HD_MUX
     jne hd_search_dispatch
 .identify:
@@ -113,8 +125,9 @@ hd_path_dispatch:
     je .stat
     cmp ax, 110fh
     je .stat
-    mov ax, 5                     ; mutation: no port access
-    jmp hd_return_error
+    cmp byte [hd_writable], 0
+    je hd_open_denied
+    jmp hd_mutate_path
 .stat:
     cmp byte [hd_latched], 0
     jne .latched
@@ -162,12 +175,192 @@ hd_return_error:
     clc                           ; consume the interrupt, not the DOS CF
     ret
 
-; Convert validated LE u64 capacity to 512-byte sectors, then to the
-; smallest legal allocation unit that permits a 16-bit total.
+hd_mutate_path:
+    cmp byte [hd_latched], 0
+    jne hd_file_fault
+    call hd_verify_tables
+    jc hd_file_fault
+    mov ax, [es:bp+HD_R_AX]
+    cmp ax, 1101h
+    je .rmdir
+    cmp ax, 1103h
+    je .mkdir
+    cmp ax, 110eh
+    je .attr
+    cmp ax, 1111h
+    je .rename
+    mov al, 16h                  ; UNLINK
+    jmp .path
+.rmdir:
+    mov al, 15h
+    jmp .path
+.mkdir:
+    mov al, 14h
+    jmp .path
+.attr:
+    mov al, 18h
+    jmp .path
+.rename:
+    mov al, 17h
+.path:
+    call hd_session_prepare
+    call hd_copy_path
+    jc hd_return_error
+    test bx, bx
+    jz hd_open_denied            ; mutations never target the root itself
+    mov al, [hd_packet+5]
+    cmp al, 16h
+    je .unlink_packet
+    cmp al, 17h
+    je .rename_packet
+    cmp al, 15h
+    je .check_cwd
+    cmp al, 18h
+    jne hd_submit_status
+    xor ax, ax
+    mov al, [es:bp+HD_R_ARG]
+    mov [hd_packet+44], ax
+    jmp hd_submit_status
+.check_cwd:
+    push es
+    les di, [hd_cds]
+    add di, 3
+    mov si, hd_packet+64
+    mov cx, bx
+    repe cmpsb
+    jne .not_cwd
+    cmp byte [es:di], 0
+    jne .not_cwd
+    pop es
+    mov ax, 16                   ; cannot remove the drive's active directory
+    jmp hd_return_error
+.not_cwd:
+    pop es
+    jmp hd_submit_status
+.rename_packet:
+    mov si, hd_packet+64
+    mov cx, bx
+    call hd_path_has_meta
+    jc hd_open_denied
+    add bx, hd_packet+64
+    push es
+    les di, [hd_sda]
+    mov di, [es:di+294h]          ; REN_WFP
+    mov cx, 3
+    call hd_dos_span
+    jc .bad_rename
+    cmp word [es:di+1], 5c3ah
+    jne .bad_rename
+    mov al, [hd_cds_image]
+    cmp [es:di], al
+    jne .cross_drive
+    call hd_copy_relative
+    pop es
+    jc hd_return_error
+    test bx, bx
+    jz hd_open_denied
+    mov si, [hd_packet+22]
+    add si, hd_packet+64
+    mov cx, bx
+    call hd_path_has_meta
+    jc hd_open_denied
+    mov [hd_packet+24], bx
+    add [hd_packet+26], bx
+    jmp hd_submit_status
+.bad_rename:
+    pop es
+    mov ax, 3
+    jmp hd_return_error
+.cross_drive:
+    pop es
+    mov ax, 17
+    jmp hd_return_error
+.unlink_packet:
+    push es
+    les di, [hd_sda]
+    xor ax, ax
+    mov al, [es:di+24dh]          ; SATTRIB (handle or normal/extended FCB)
+    pop es
+    and al, 3fh
+    mov [hd_packet+44], ax
+    mov si, hd_packet+64
+    mov cx, bx
+    call hd_path_has_meta
+    jnc hd_submit_status
+    call hd_make_sft_name        ; padded 8+3, BX = start of final component
+    jc hd_return_error
+    sub bx, hd_packet+64
+    jz .pattern_root
+    dec bx
+.pattern_root:
+    mov si, hd_packet+64
+    mov cx, bx
+    call hd_path_has_meta
+    jc hd_open_denied
+    mov [hd_packet+22], bx
+    lea ax, [bx+11]
+    mov [hd_packet+26], ax
+    mov word [hd_packet+20], 11
+    mov word [hd_packet+30], 1
+    push es
+    push ds
+    pop es
+    lea di, [bx+hd_packet+64]
+    mov si, hd_open_name
+    mov cx, 11
+    rep movsb
+    pop es
+    jmp hd_submit_status
+
+; Meta characters are single bytes only. The host validates canonical
+; paths and the padded pattern before any filesystem lookup.
+hd_path_has_meta:
+    jcxz .literal
+.next:
+    lodsb
+    cmp al, '*'
+    je .meta
+    cmp al, '?'
+    je .meta
+    call hd_is_lead
+    jnc .advance
+    dec cx
+    jz .literal                  ; host will reject an incomplete pair
+    inc si
+.advance:
+    loop .next
+.literal:
+    clc
+    ret
+.meta:
+    stc
+    ret
+
+hd_submit_status:
+    call hd_submit
+    test ax, ax
+    jnz hd_return_error
+    jmp hd_dispatch.done
+
+hd_disk_reset:
+    cmp byte [hd_latched], 0
+    jne .chain
+    mov al, 12h                  ; FLUSH with token zero
+    call hd_session_prepare
+    call hd_submit
+.chain:
+    stc                          ; original register image / flags unchanged
+    ret
+
+; Convert u64 capacities to 512-byte sectors and the same DOS unit size.
 hd_disk_space:
     cmp byte [hd_latched], 0
     jne hd_file_fault
     mov al, 2
+    cmp byte [hd_writable], 0
+    je .prepare
+    mov al, 1ch
+.prepare:
     call hd_session_prepare
     mov word [hd_packet+28], 16
     call hd_submit
@@ -200,8 +393,23 @@ hd_disk_space:
     mov [es:bp+HD_R_BX], dx
     mov word [es:bp+HD_R_CX], 512
     mov word [es:bp+HD_R_DX], 0
+    cmp byte [hd_writable], 0
+    je .done
+    mov ax, [hd_packet+74]
+    or ax, [hd_packet+76]
+    or ax, [hd_packet+78]
+    mov ax, [hd_packet+72]
+    jz .free
+    mov ax, 0ffffh
+.free:
+    mov [es:bp+HD_R_DX], ax
+.done:
     jmp hd_dispatch.done
 .halve:
+    shr word [hd_packet+78], 1
+    rcr word [hd_packet+76], 1
+    rcr word [hd_packet+74], 1
+    rcr word [hd_packet+72], 1
     shr word [hd_packet+70], 1
     rcr word [hd_packet+68], 1
     rcr word [hd_packet+66], 1
@@ -215,6 +423,19 @@ hd_copy_path:
     push es
     les di, [hd_sda]
     mov di, [es:di+292h]           ; WFP_START
+    mov bx, hd_packet+64
+    call hd_copy_relative
+    pop es
+    jc .done
+    mov [hd_packet+22], bx
+    mov [hd_packet+26], bx
+.done:
+    ret
+
+; ES:DI canonical DOS path; BX destination. Return bytes in BX.
+hd_copy_relative:
+    mov si, bx
+    add si, 127
     mov cx, 3
     call hd_dos_span
     jc .bad
@@ -225,7 +446,6 @@ hd_copy_path:
     jne .bad
     add di, 3
     jz .bad
-    mov bx, hd_packet+64
     mov cx, 1
 .next:
     call hd_dos_span
@@ -233,22 +453,19 @@ hd_copy_path:
     mov al, [es:di]
     test al, al
     jz .complete
-    cmp bx, hd_packet+64+127
+    cmp bx, si
     jae .bad
     mov [bx], al
     inc bx
     inc di
     jnz .next
 .bad:
-    pop es
     mov ax, 3
     stc
     ret
 .complete:
-    sub bx, hd_packet+64
-    mov [hd_packet+22], bx
-    mov [hd_packet+26], bx
-    pop es
+    sub bx, si
+    add bx, 127
     clc
     ret
 
@@ -285,6 +502,7 @@ hd_verify_tables:
 
 %include "hdwire.inc"
 %include "hdpacket.inc"
+%define HD_PROFILE_DEFER_TRANSIENT
 %include "hdprofile.inc"
 %include "hdfiles.inc"
 %include "hdsearch.inc"
@@ -294,6 +512,7 @@ hd_generation dd 0
 hd_cds dd 0
 hd_drive db 0
 hd_latched db 0
+hd_writable db 0
 hd_file_case dd 0
 hd_dbcs dd 0
 hd_saved_cds times 58h db 0
@@ -459,6 +678,10 @@ options_done:
     mov dx, [hd_packet+10]
     mov [hd_generation], cx
     mov [hd_generation+2], dx
+    cmp word [hd_packet+38], 2
+    jne .attach
+    mov byte [hd_writable], 1
+.attach:
     mov al, 0ah
     call hd_prepare
     call hd_submit
@@ -717,6 +940,9 @@ removed db 'HOSTDRV removed',13,10,'$'
 refused db 'HOSTDRV refused; use /VAEG [X:] or /VAEG /U',13,10,'$'
 refused_bms db 'HOSTDRV refused: resident image overlaps BMS; free low memory or load HOSTDRV earlier',13,10,'$'
 reset_required db 'HOSTDRV transaction or cleanup not confirmed; full reset required',13,10,'$'
+
+hd_emit_profile_probe
+hd_emit_profile_install
 
 %if hd_resident_end-$$+100h > 12288
     %error HOSTDRV resident footprint exceeds 12 KiB

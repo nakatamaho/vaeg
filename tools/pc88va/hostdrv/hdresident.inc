@@ -106,12 +106,23 @@ hd_interrupt:
     jc .chain
     jmp .handled
 .refuse:
+    cmp word [es:bp+HD_R_AX], 1120h
+    je .chain
     cmp word [es:bp+HD_R_AX], 111dh
     je .cleanup
     cmp word [es:bp+HD_R_AX], 1106h
     je .cleanup
     cmp word [es:bp+HD_R_AX], 1108h
+    je .no_progress
+%ifdef HD_RESIDENT_RW
+    cmp byte [hd_writable], 0
+    je .status
+    cmp word [es:bp+HD_R_AX], 1109h
     jne .status
+%else
+    jmp .status
+%endif
+.no_progress:
     mov word [es:bp+HD_R_CX], 0
 .status:
     mov word [es:bp+HD_R_AX], 31
