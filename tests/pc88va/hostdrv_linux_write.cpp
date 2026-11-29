@@ -213,6 +213,16 @@ void cli(const fs::path &root) {
           log == "HOSTDRV: writable session for " + path + "\n", "ONE_LOG_LINE_WITH_ROOT_AND_NO_PROBE");
 }
 
+unsigned fd_count() {
+    const auto limit = sysconf(_SC_OPEN_MAX);
+    check(limit > 0, "FD_COUNT_LIMIT");
+    unsigned count = 0;
+    for (long fd = 0; fd < limit; ++fd) {
+        count += fcntl(static_cast<int>(fd), F_GETFD) != -1;
+    }
+    return count;
+}
+
 void retirement_fixture(const fs::path &root) {
     check(fs::create_directory(root), "RETIREMENT_ROOT");
     Exchange x;
@@ -648,10 +658,38 @@ int main(int argc, char **argv) {
           "BATCH_AMBIGUITY_STOPS_NO_ROLLBACK");
     check(x.call(HD_UNREGISTER) == 0 && x.attach(root) && x.call(HD_REVOKE_RW) == 0 && x.service.guarded() &&
           x.call(HD_QUERY) == 21, "EXPLICIT_REVOCATION");
-    hostdrv_reset(1);
-    check(!hostdrv_state_guarded() && x.attach(root), "RESET_DISCARDS_GUARD");
-    hostdrv_reset(0);
-    check(hostdrv_state_guarded() && x.call(HD_QUERY) == 21 && x.call(HD_UNREGISTER) == 0, "RESET_REVOKES_NO_REPLAY");
+    check(x.call(HD_UNREGISTER) == 0, "RESET_SETUP_UNREGISTER");
+    const auto baseline = fd_count();
+    for (const int discarded : {1, 0}) {
+        check(x.attach(root) && x.call(HD_OPEN, "X2.BIN", 0x42) == 0, "RESET_LIVE_OPEN");
+        const auto live_token = x.token();
+        check(x.lock(live_token, 8, 2, 0x1234) == 0 && fd_count() > baseline, "RESET_LIVE_LOCK_AND_FD");
+        short_limit = 1;
+        check(x.write(live_token, 0, "zz") == 0 && x.word(HD_ACTUAL) == 1 && x.word(HD_HEADER) == 31,
+              "RESET_LIVE_DIRTY_AND_DEFERRED");
+        const auto before_reset = syncs;
+        hostdrv_reset(discarded);
+        check(fd_count() == baseline && syncs == before_reset, "RESET_RELEASES_FDS_WITHOUT_IMPLICIT_COMMIT");
+        check(x.call(HD_QUERY) == 21, "RESET_NO_WRITE_GRANT");
+        if (discarded) {
+            check(!hostdrv_state_guarded(), "RESET_DISCARDS_GUARD");
+        } else {
+            check(hostdrv_state_guarded() && x.write(live_token, 0, "bad") == 21 &&
+                  !x.service.enable(root.string(), true) && !x.service.load_uninstalled({}),
+                  "RETAINING_RESET_GUARDS_SAVE_LOAD_AND_REFUSES_IO");
+            const auto marks = hostdrv_get_marks();
+            hostdrv_load_uninstalled({marks.generation + 1, 0});
+            check(hostdrv_get_marks().generation == marks.generation && x.call(HD_UNREGISTER) == 0,
+                  "RETAINING_RESET_IGNORES_LOAD");
+        }
+        // A fresh explicit grant reuses the token number, so stale locks and
+        // per-token errors would affect this handle if reset left them behind.
+        check(x.attach(root) && x.call(HD_OPEN, "X2.BIN", 0x42) == 0 && x.token() == live_token &&
+              x.lock(live_token, 8, 2, 0x1234) == 0, "RESET_CLEARS_LOCKS");
+        check(x.call(HD_FLUSH, {}, 0, live_token) == 0 && x.close(live_token) == 0 && syncs == before_reset,
+              "RESET_CLEARS_DIRTY_AND_DEFERRED");
+        hostdrv_reset(1);
+    }
     check(x.service.enable(root.string(), true), "PENDING_LOAD_SETUP");
     hostdrv_load_uninstalled({});
     check(x.call(HD_QUERY) == 21 && hostdrv_bind_lifecycle(nullptr, nullptr), "LOAD_REVOKES_PENDING_WRITE_GRANT");
