@@ -23,7 +23,11 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M174 — PC-88VA3 の 2TD（9.3M バイト）ドライブ
 
-Status: **IN PROGRESS（実装済み、G174 待ち）.** 確認結果:
+Status: **COMPLETE; G174 human gate PASSED**（保守者、2026-11-29 記録、
+ゲートビルド `85635df1`）。マージ前の 2 つの検査（メディア／デモの回帰、
+画面の自動テスト）は保守者が実行を指示した。自作 MS-DOS 4.0 プログラムに
+よる INT B9H の確認は保守者の判断で後日に回した。リリースは未承認。
+確認結果:
 
 - With the VA2 ROM and PC-Engine 1.1: the setup screen shows the configured
   drive count; `FORMAT C:` reports 9,297,920 bytes total and usable; after
