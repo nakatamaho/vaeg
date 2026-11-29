@@ -60,6 +60,8 @@ int write_error, sync_error, time_error, close_error, rename_error, open_error;
 std::size_t short_limit;
 unsigned writes, syncs, times, unlinks, fail_unlink;
 bool rename_race;
+unsigned delete_pin_opens;
+int fail_stat_fd = -1;
 unsigned renames;
 hostdrv_dispatch bound_dispatch;
 
@@ -324,6 +326,15 @@ int __wrap_unlinkat(int fd, const char *leaf, int flags) {
     }
     return __real_unlinkat(fd, leaf, flags);
 }
+int __real_fstat(int, struct stat *);
+int __wrap_fstat(int fd, struct stat *st) {
+    if (fail_stat_fd >= 0 && fd == fail_stat_fd) {
+        fail_stat_fd = -1;
+        errno = EIO;
+        return -1;
+    }
+    return __real_fstat(fd, st);
+}
 long __real_syscall(long, ...);
 long __wrap_syscall(long nr, ...) {
     va_list args;
@@ -342,12 +353,17 @@ long __wrap_syscall(long nr, ...) {
             errno = std::exchange(open_error, 0);
             return -1;
         }
-        if (open_error == EPERM && !std::strcmp(leaf, "OWNER") && !(how->flags & O_PATH)) {
+        if (open_error && !std::strcmp(leaf, "OWNER") && !(how->flags & O_PATH)) {
             check(how->flags & O_NOATIME, "OPEN_REQUIRES_NOATIME");
             errno = std::exchange(open_error, 0);
             return -1;
         }
-        return __real_syscall(nr, dir, leaf, how, size);
+        const auto fd = __real_syscall(nr, dir, leaf, how, size);
+        if (fd >= 0 && delete_pin_opens && (how->flags & O_PATH) && !std::strcmp(leaf, "Y2.BIN") &&
+            --delete_pin_opens == 0) {
+            fail_stat_fd = static_cast<int>(fd);
+        }
+        return fd;
     }
 #endif
 #if defined(SYS_renameat2)
@@ -549,6 +565,15 @@ int main(int argc, char **argv) {
     check(x.batch("X?      BIN") == 31 && !fs::exists(root / "X1.BIN") && fs::exists(root / "X2.BIN") &&
           x.service.guarded(), "DEFINITE_BATCH_ERROR_AFTER_PROGRESS");
 
+    std::ofstream(root / "Y1.BIN") << "first";
+    std::ofstream(root / "Y2.BIN") << "second";
+    check(x.call(HD_STAT, "Y2.BIN") == 0, "DELETE_REAUTH_FIXTURE");
+    delete_pin_opens = 2; // skip the scan; fault the fresh pin at deletion
+    check(x.batch("Y?      BIN") == 31 && !delete_pin_opens && fail_stat_fd == -1 &&
+          !fs::exists(root / "Y1.BIN") && contents(root / "Y2.BIN") == "second" && x.service.guarded(),
+          "DELETE_REAUTH_FSTAT_EIO_AFTER_PROGRESS");
+    check(x.call(HD_UNLINK, "Y2.BIN") == 0 && !fs::exists(root / "Y2.BIN"), "DELETE_REAUTH_VALID_RETRY");
+
     fs::create_symlink(fs::absolute(outside), root / "SYM");
     fs::create_directory_symlink(fs::absolute(scratch.path), root / "JUMP");
     fs::create_hard_link(outside, root / "HARD");
@@ -578,7 +603,8 @@ int main(int argc, char **argv) {
     auto dir = backend->checked_parent("", *base);
     auto pin = backend->resolve("X2.BIN");
     check(dir && pin, "TIME_BACKEND_PINS");
-    auto file = backend->checked_file(*dir, "X2.BIN", *pin, 0);
+    unsigned file_error;
+    auto file = backend->checked_file(*dir, "X2.BIN", *pin, 0, file_error);
     struct stat before_time {}, after_time {};
     check(file && file->metadata(before_time) && hostdrv::LinuxRoot::set_mtime(*file, 946684802) == 0 &&
           file->metadata(after_time) && after_time.st_mtim.tv_sec == 946684802 &&
@@ -589,6 +615,12 @@ int main(int argc, char **argv) {
           after_time.st_mtim.tv_sec == 946684802, "NATIVE_TIME_EPERM");
     std::ofstream(root / "OWNER") << "non-owner";
     check(x.call(HD_OPEN, "OWNER", 0x42) == 0 && x.close(x.token()) == 0, "OWNER_OPEN_BASELINE");
+    for (const auto error : {EMFILE, ENFILE, ENOMEM}) {
+        open_error = error;
+        check(x.call(HD_OPEN, "OWNER", 0x42) == 4 && !open_error, "OPEN_RESOURCE_EXHAUSTION");
+    }
+    open_error = EIO;
+    check(x.call(HD_OPEN, "OWNER", 0x42) == 31 && !open_error, "OPEN_BACKEND_EIO");
     open_error = EPERM;
     check(x.call(HD_OPEN, "OWNER", 0x42) == 5 && !open_error, "NOATIME_EPERM_NO_FALLBACK");
     const auto owner = geteuid() == 0 ? 65534 : 0;

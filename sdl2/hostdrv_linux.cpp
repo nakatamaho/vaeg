@@ -138,6 +138,9 @@ bool LinuxRoot::Handle::metadata(HostMetadata &info, bool writable) const {
     const bool directory = S_ISDIR(st.st_mode);
     if (!directory && (!S_ISREG(st.st_mode) || st.st_size < 0 ||
                        (writable && (st.st_nlink != 1 || st.st_size > 0x7fffffff)))) {
+        if (writable) {
+            errno = EPERM;
+        }
         return false;
     }
     const auto stamp = [](const auto &t) {
@@ -356,7 +359,7 @@ unsigned dos_error(int reason) {
     case EACCES: case EPERM: case ELOOP: case EXDEV: case EROFS:
     case EEXIST: case ENOTEMPTY: case EISDIR: case EBUSY: case EINVAL:
         return 5;
-    case EMFILE: case ENFILE: return 4;
+    case EMFILE: case ENFILE: case ENOMEM: return 4;
     case EDQUOT: case ENOSPC: return 39;
     default: return 31;
     }
@@ -377,20 +380,29 @@ std::optional<LinuxRoot::Handle> LinuxRoot::checked_parent(std::string_view raw,
 }
 
 std::optional<LinuxRoot::Handle> LinuxRoot::checked_file(const Handle &parent, const std::string &leaf,
-                                                         const Handle &expected, unsigned access) {
+                                                         const Handle &expected, unsigned access, unsigned &error) {
+    error = 5;
     if (!valid_leaf(leaf) || access > 2) {
         return std::nullopt;
     }
-    struct stat before {}, after {};
+    struct stat before {}, prior {}, after {};
     Handle pin(anchored_open(parent.fd_, leaf.c_str(), pin_flags, true, true));
-    if (!pin.metadata(before) || !regular(before) || !pin.same_object(expected)) {
+    if (pin.fd_ < 0 || !pin.metadata(before) || !expected.metadata(prior)) {
+        error = dos_error(errno);
+        return std::nullopt;
+    }
+    if (!regular(before) || !hostdrv::same_object(before, prior)) {
         return std::nullopt;
     }
     Handle data(anchored_open(parent.fd_, leaf.c_str(), data_flags | access_flags[access], true, true));
-    if (!data.metadata(after) || !regular(after) || !hostdrv::same_object(before, after) ||
-        (access && !(after.st_mode & S_IWUSR))) {
+    if (data.fd_ < 0 || !data.metadata(after)) {
+        error = dos_error(errno);
         return std::nullopt;
     }
+    if (!regular(after) || !hostdrv::same_object(before, after) || (access && !(after.st_mode & S_IWUSR))) {
+        return std::nullopt;
+    }
+    error = 0;
     return data;
 }
 
@@ -435,12 +447,12 @@ unsigned LinuxRoot::remove(const Handle &parent, const std::string &leaf, const 
     if (!valid_leaf(leaf)) {
         return 5;
     }
-    struct stat st {};
+    struct stat st {}, prior {};
     Handle current(anchored_open(parent.fd_, leaf.c_str(), pin_flags, true, true));
-    if (current.fd_ < 0) {
+    if (current.fd_ < 0 || !current.metadata(st) || !expected.metadata(prior)) {
         return dos_error(errno);
     }
-    if (!current.metadata(st) || !current.same_object(expected)) {
+    if (!hostdrv::same_object(st, prior)) {
         return 2;
     }
     if (directory ? !S_ISDIR(st.st_mode) : !regular(st) || !(st.st_mode & S_IWUSR)) {
@@ -457,16 +469,22 @@ unsigned LinuxRoot::rename(const Handle &parent, const std::string &leaf, const 
     if (!valid_leaf(leaf) || !valid_leaf(new_leaf)) {
         return 5;
     }
-    struct stat st {};
+    struct stat st {}, prior {};
     Handle current(anchored_open(parent.fd_, leaf.c_str(), pin_flags, true, true));
-    if (current.fd_ < 0) {
+    if (current.fd_ < 0 || !current.metadata(st) || !expected.metadata(prior)) {
         return dos_error(errno);
     }
-    if (!current.metadata(st) || !current.same_object(expected) || !regular(st)) {
+    if (!hostdrv::same_object(st, prior) || !regular(st)) {
         return 5;
     }
-    if (parent.same_object(destination) && leaf == new_leaf) {
-        return 0;
+    if (leaf == new_leaf) {
+        struct stat from {}, to {};
+        if (!parent.metadata(from) || !destination.metadata(to)) {
+            return dos_error(errno);
+        }
+        if (hostdrv::same_object(from, to)) {
+            return 0;
+        }
     }
 #if defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
     if (syscall(SYS_renameat2, parent.fd_, leaf.c_str(), destination.fd_, new_leaf.c_str(),
@@ -487,14 +505,24 @@ unsigned LinuxRoot::rename(const Handle &parent, const std::string &leaf, const 
 #endif
 }
 
-bool LinuxRoot::can_set_readonly(const Handle &file) {
+unsigned LinuxRoot::metadata_rw(const Handle &file, HostMetadata &info) {
+    return file.metadata(info, true) ? 0 : dos_error(errno);
+}
+
+unsigned LinuxRoot::check_set_readonly(const Handle &file) {
     struct stat st {};
-    return file.metadata(st) && regular(st) && st.st_uid == geteuid() && !(st.st_mode & (S_ISUID | S_ISGID | S_ISVTX));
+    if (!file.metadata(st)) {
+        return dos_error(errno);
+    }
+    return regular(st) && st.st_uid == geteuid() && !(st.st_mode & (S_ISUID | S_ISGID | S_ISVTX)) ? 0 : 5;
 }
 
 unsigned LinuxRoot::set_mtime(const Handle &file, std::time_t time) {
     struct stat st {};
-    if (!file.metadata(st) || !regular(st)) {
+    if (!file.metadata(st)) {
+        return dos_error(errno);
+    }
+    if (!regular(st)) {
         return 5;
     }
     const struct timespec times[]{{0, UTIME_OMIT}, {time, 0}};
@@ -503,7 +531,10 @@ unsigned LinuxRoot::set_mtime(const Handle &file, std::time_t time) {
 
 unsigned LinuxRoot::set_readonly(const Handle &file, bool readonly) {
     struct stat st {};
-    if (!file.metadata(st) || !regular(st)) {
+    if (!file.metadata(st)) {
+        return dos_error(errno);
+    }
+    if (!regular(st)) {
         return 5;
     }
     if (bool(st.st_mode & S_IWUSR) != readonly) {
@@ -518,7 +549,10 @@ unsigned LinuxRoot::set_readonly(const Handle &file, bool readonly) {
 
 unsigned LinuxRoot::set_length(const Handle &file, std::uint32_t length) {
     struct stat st {};
-    if (!file.metadata(st) || !regular(st) || length > 0x7fffffff) {
+    if (!file.metadata(st)) {
+        return dos_error(errno);
+    }
+    if (!regular(st) || length > 0x7fffffff) {
         return 5;
     }
     return ftruncate(file.fd_, length) ? dos_error(errno) : 0;
@@ -528,7 +562,10 @@ unsigned LinuxRoot::write(const Handle &file, std::uint32_t offset, const void *
                           std::uint16_t count, std::uint16_t &actual) {
     actual = 0;
     struct stat st {};
-    if (!file.metadata(st) || !regular(st) || !count || count > 4096 ||
+    if (!file.metadata(st)) {
+        return dos_error(errno);
+    }
+    if (!regular(st) || !count || count > 4096 ||
         std::uint64_t(offset) + count > 0x7fffffff) {
         return 5;
     }

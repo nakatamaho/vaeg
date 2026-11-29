@@ -63,14 +63,15 @@ public:
     bool capacity_rw(std::uint64_t &total, std::uint64_t &available) const;
     std::optional<Handle> checked_parent(std::string_view path, const Handle &expected) const;
     static std::optional<Handle> checked_file(const Handle &parent, const std::string &leaf,
-                                              const Handle &expected, unsigned access);
+                                              const Handle &expected, unsigned access, unsigned &error);
     static unsigned create(const Handle &parent, const std::string &leaf, unsigned access,
                            bool readonly, std::optional<Handle> &file, std::optional<Handle> &pin);
     static unsigned mkdir(const Handle &parent, const std::string &leaf, std::optional<Handle> &pin);
     static unsigned remove(const Handle &parent, const std::string &leaf, const Handle &expected, bool directory);
     unsigned rename(const Handle &parent, const std::string &leaf, const Handle &expected,
                     const Handle &destination, const std::string &new_leaf);
-    static bool can_set_readonly(const Handle &file);
+    static unsigned metadata_rw(const Handle &file, HostMetadata &info);
+    static unsigned check_set_readonly(const Handle &file);
     static unsigned set_readonly(const Handle &file, bool readonly);
     // Native time only. Wire admission and DOS civil-time conversion are separate.
     static unsigned set_mtime(const Handle &file, std::time_t time);

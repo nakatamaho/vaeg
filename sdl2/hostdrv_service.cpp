@@ -503,17 +503,26 @@ unsigned Service::open_rw(const std::uint8_t *req, std::uint8_t *reply) {
                 return 32;
             }
         }
-        file.handle = LinuxRoot::checked_file(*target.parent, entry->raw, entry->pin, access);
-        if (!file.handle || !Namespace::rw_metadata(*file.handle, file.identity)) {
-            return 5;
+        unsigned open_error;
+        file.handle = LinuxRoot::checked_file(*target.parent, entry->raw, entry->pin, access, open_error);
+        if (!file.handle) {
+            return open_error;
+        }
+        if (const auto error = LinuxRoot::metadata_rw(*file.handle, file.identity)) {
+            return error;
         }
         if (done == 3) {
             if (locked(file.identity, 0, 0, file.identity.size)) {
                 return 33;
             }
             const bool set_readonly = attr & 1;
-            if (set_readonly && (is_open(file.identity) || !LinuxRoot::can_set_readonly(*file.handle))) {
-                return 5;
+            if (set_readonly) {
+                if (is_open(file.identity)) {
+                    return 5;
+                }
+                if (const auto error = LinuxRoot::check_set_readonly(*file.handle)) {
+                    return error;
+                }
             }
             if (const auto error = LinuxRoot::set_length(*file.handle, 0)) {
                 return error;
@@ -688,10 +697,14 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
         if (entry->info.directory || (attr & ~1u) != fixed) {
             return 5;
         }
-        auto file = LinuxRoot::checked_file(*src.parent, entry->raw, entry->pin, 0);
+        unsigned open_error;
+        auto file = LinuxRoot::checked_file(*src.parent, entry->raw, entry->pin, 0, open_error);
+        if (!file) {
+            return open_error;
+        }
         HostMetadata info {};
-        if (!file || !Namespace::rw_metadata(*file, info)) {
-            return 5;
+        if (const auto error = LinuxRoot::metadata_rw(*file, info)) {
+            return error;
         }
         if (((info.attributes ^ attr) & 1) == 0) {
             return 0;
@@ -817,8 +830,8 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
         return 4;
     }
     HostMetadata info {};
-    if (!Namespace::rw_metadata(*file.handle, info)) {
-        return 5;
+    if (const auto error = LinuxRoot::metadata_rw(*file.handle, info)) {
+        return error;
     }
     const auto size = static_cast<std::uint32_t>(info.size);
     switch (req[HD_OPCODE]) {

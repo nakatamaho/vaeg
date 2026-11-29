@@ -1132,7 +1132,7 @@ if(VAEG_ENABLE_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/io" "${CMAKE_CURRENT_SOURCE_DIR}/machine")
         target_link_options(vaeg_hostdrv_linux_write_test PRIVATE
             -Wl,--wrap=pwrite -Wl,--wrap=fsync -Wl,--wrap=futimens -Wl,--wrap=close
-            -Wl,--wrap=unlinkat -Wl,--wrap=syscall)
+            -Wl,--wrap=unlinkat -Wl,--wrap=syscall -Wl,--wrap=fstat)
         add_test(NAME vaeg_hostdrv_linux_write COMMAND vaeg_hostdrv_linux_write_test)
         set_tests_properties(vaeg_hostdrv_linux_write PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
         add_test(NAME vaeg_hostdrv_linux_mount COMMAND sh -c
