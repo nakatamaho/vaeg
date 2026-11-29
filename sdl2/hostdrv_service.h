@@ -59,6 +59,9 @@ private:
         unsigned access = 0;
         bool denies_write = false;
         bool dirty = false;
+#ifdef _WIN32
+        bool time_dirty = false;
+#endif
         unsigned deferred = 0;
         unsigned sync_error = 0;
 #endif
@@ -78,6 +81,7 @@ private:
     bool is_open(const HostMetadata &identity) const;
     bool locked(const HostMetadata &identity, std::uint32_t token, std::uint32_t start, std::uint32_t end) const;
     static unsigned flush(File &file, bool consume_deferred = true);
+    static unsigned live_metadata(const File &file, HostMetadata &info);
     unsigned open_rw(const std::uint8_t *req, std::uint8_t *reply);
     unsigned namespace_rw(const std::uint8_t *req);
     unsigned operate_rw(const std::uint8_t *req, std::uint8_t *reply);

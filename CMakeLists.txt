@@ -1148,7 +1148,9 @@ if(VAEG_ENABLE_TESTS)
         # Invoked explicitly on local NTFS with one empty fixture directory;
         # never register it as an unattended cross-build CTest.
         add_executable(hostdrv_wintest tests/pc88va/hostdrv_windows.cpp
-            sdl2/hostdrv_windows.cpp sdl2/hostdrv_namespace.cpp sdl2/hostdrv_names.cpp)
+            sdl2/hostdrv_windows.cpp sdl2/hostdrv_namespace.cpp sdl2/hostdrv_names.cpp
+            sdl2/hostdrv_service.cpp io/hostdrv_wire.c io/hostdrv_lifecycle.c)
+        target_compile_definitions(hostdrv_wintest PRIVATE VAEG_HOSTDRV_WINDOWS_TEST=1)
         target_include_directories(hostdrv_wintest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         target_link_options(hostdrv_wintest PRIVATE -static -municode)
         target_link_libraries(hostdrv_wintest PRIVATE advapi32)

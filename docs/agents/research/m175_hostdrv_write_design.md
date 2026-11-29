@@ -581,7 +581,20 @@ names can block create/rename but are not raw namespace bindings. Size,
 write, flush, quota-aware capacity, basic attributes and explicit times
 use the admitted volume or checked handles. Attribute-only updates use
 `FileBasicInfo`; a time-only update does not introduce a DOS-visible data
-flush failure. Namespace success is not a claim of crash durability.
+flush failure. A successful explicit time on a Windows write-access token
+still schedules a best-effort metadata flush. Both backends revalidate
+live token identity and file eligibility before applying explicit times.
+Namespace success is not a claim of crash durability.
+
+Published Windows tokens own their checked parent's no-delete chain until
+close or revoke. The native fixture measures the additional handles and
+checks release at final close (also the wire operation used by `111Dh`),
+revoke and both reset paths. The direct pin-lifetime check isolates the
+chain from cached namespace identity handles: on NTFS, those independent
+metadata handles to descendants can themselves prevent directory rename.
+The fixture also checks replacement after lookup, DOS 5 for pending
+names at the service, and definite errors stopping a wildcard deletion
+batch at the failing entry without rolling back earlier deletions.
 
 The native disposition preflight on fixed local NTFS found that a
 competing data open blocked the exclusive DELETE open, but metadata-only

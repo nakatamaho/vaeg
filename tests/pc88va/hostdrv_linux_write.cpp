@@ -714,6 +714,11 @@ int main(int argc, char **argv) {
         return stat((root / "X2.BIN").c_str(), &stamp) == 0 &&
                stamp.st_mtim.tv_sec == expected && stamp.st_mtim.tv_nsec == 0;
     };
+    fs::create_hard_link(root / "X2.BIN", scratch.path / "time-link");
+    check(set_time(2000, 7, 1, 1, 2, 6) == 0 && times == time_calls + 1 && mtime_is(962427724) &&
+          x.call(HD_FLUSH, {}, 0, timed) == 0 && syncs == synced + 2,
+          "TIME_LIVE_HARDLINK_SKIPPED");
+    check(fs::remove(scratch.path / "time-link"), "TIME_UNLINK_FIXTURE");
     check(set_time(2024, 3, 10, 2, 30, 0) == 0 && times == time_calls + 1 && mtime_is(962427724),
           "TIME_DST_GAP_NO_EFFECT");
     check(set_time(2100, 2, 29, 0, 0, 0) == 0 && times == time_calls + 1 && mtime_is(962427724),

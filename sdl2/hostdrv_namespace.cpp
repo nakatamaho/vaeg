@@ -45,6 +45,9 @@ std::string append(std::string_view directory, std::string_view basename) {
 
 Namespace::Error backend_error(int reason, Namespace::Error fallback = Namespace::io) {
     switch (reason) {
+#ifdef _WIN32
+    case EBUSY: return Namespace::denied; // NTFS delete pending, not an I/O failure
+#endif
     case EMFILE: case ENFILE: case ENOMEM: return Namespace::resources;
     case 0: case ENOENT: case ENOTDIR: case EPERM: case EACCES: case EXDEV: case ELOOP: case EAGAIN:
         return fallback;

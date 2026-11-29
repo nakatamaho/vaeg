@@ -515,8 +515,21 @@ unsigned Service::flush(File &file, bool consume_deferred) {
     if (file.dirty) {
         file.sync_error = PlatformRoot::flush(*file.handle);
         file.dirty = file.sync_error != 0;
+#ifdef _WIN32
+        if (!file.dirty) file.time_dirty = false;
+    } else if (file.time_dirty) {
+        // Time-only sync is best effort and does not become a data error.
+        file.time_dirty = PlatformRoot::flush(*file.handle) != 0;
+#endif
     }
     return deferred ? deferred : file.sync_error;
+}
+
+unsigned Service::live_metadata(const File &file, HostMetadata &info) {
+    if (const auto error = PlatformRoot::metadata_rw(*file.handle, info)) {
+        return error;
+    }
+    return !info.directory && identical(file.identity, info) ? 0 : 5;
 }
 
 unsigned Service::open_rw(const std::uint8_t *req, std::uint8_t *reply) {
@@ -660,6 +673,9 @@ unsigned Service::open_rw(const std::uint8_t *req, std::uint8_t *reply) {
             return 31;
         }
     }
+#ifdef _WIN32
+    file.handle->retain_parent(std::move(*target.parent));
+#endif
     files_.insert(pending.extract(pending.begin()));
     hostdrv_put32(reply + HD_TOKEN, ++next_token_);
     hostdrv_put16(reply + HD_SERIAL, ++marks_.serial);
@@ -934,14 +950,15 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
     }
     if (req[HD_OPCODE] == HD_SET_TIME) {
         std::time_t time;
+        HostMetadata info{};
         if (dos_civil_time(hostdrv_get16(req + HD_TIME), hostdrv_get16(req + HD_DATE), time) &&
-            !PlatformRoot::set_mtime(*file.handle, time)) {
-#ifndef _WIN32
+            !live_metadata(file, info) && !PlatformRoot::set_mtime(*file.handle, time)) {
+#ifdef _WIN32
+            // NTFS read-access handles can set times but need not support flush.
+            if (file.access) file.time_dirty = true;
+#else
             file.dirty = true;
 #endif
-            // On NTFS a read-access token can set basic times but cannot
-            // flush file data. A time-only update is best effort, never a
-            // reason for a DOS-visible flush failure.
         } else if (!time_warning_logged_) {
             std::fputs("HOSTDRV: could not apply an explicit DOS timestamp\n", stderr);
             time_warning_logged_ = true;
@@ -977,7 +994,7 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
         return 4;
     }
     HostMetadata info {};
-    if (const auto error = PlatformRoot::metadata_rw(*file.handle, info)) {
+    if (const auto error = live_metadata(file, info)) {
         return error;
     }
     const auto size = static_cast<std::uint32_t>(info.size);

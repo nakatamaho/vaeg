@@ -22,16 +22,36 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 #include "sdl2/hostdrv_namespace.h"
+#include "sdl2/hostdrv_service.h"
+#include "io/hostdrv_lifecycle.h"
+
+extern "C" {
+#include "io/hostdrv_wire.h"
+}
 
 #include <winioctl.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cwchar>
 #include <string>
 #include <vector>
 
 namespace hostdrv {
+static DWORD injected_name_error = 0;
+static unsigned name_failures = 0, flush_attempts = 0;
+
+DWORD windows_test_name_error(std::wstring_view leaf) {
+    if (leaf != L"B.TXT" || !injected_name_error) return 0;
+    ++name_failures;
+    return injected_name_error;
+}
+
+void windows_test_note_flush() { ++flush_attempts; }
+
 struct WindowsRootTest {
+    static unsigned win32(DWORD error) { return WindowsRoot::dos_error(error); }
+    static unsigned nt(ULONG status) { return WindowsRoot::nt_error(static_cast<NTSTATUS>(status)); }
     static auto hold(const WindowsRoot &root, std::wstring_view child) {
         return root.lookup(child, nullptr, true, nullptr);
     }
@@ -522,8 +542,8 @@ void run_write(Fixtures &fixtures, const std::wstring &path) {
     }
     fixtures.paths.push_back({full(L"data.txt"), false});
     const auto case_result = old ? root->rename(*parent, "DATA.TXT", *old, *parent, "data.txt") : 31;
-    check("RW_CASE_ONLY_RENAME", (case_result == 0 && same("data.txt", old) && !root->resolve("DATA.TXT")) ||
-          (case_result == 5 && same("DATA.TXT", old) && !root->resolve("data.txt")));
+    diagnostic("case-only rename DOS status (0 = spelling changed)", L"data.txt", case_result);
+    check("RW_CASE_ONLY_RENAME", case_result == 0 && same("data.txt", old) && !root->resolve("DATA.TXT"));
     const auto spelling = case_result == 0 ? "data.txt" : "DATA.TXT";
     file = old ? root->checked_file(*parent, spelling, *old, 2, error) : std::nullopt;
     std::uint16_t actual = 0;
@@ -551,6 +571,18 @@ void run_write(Fixtures &fixtures, const std::wstring &path) {
           root->rename(*parent, spelling, *old, *sub, "MOVED.TXT") == 0 &&
           !root->resolve(spelling) && same("NONEMPTY/MOVED.TXT", old));
     check("RW_STALE_PARENT_REFUSED", sub && !root->checked_parent("NONEMPTY", *selected, &reason));
+    const bool stale_seeded = fixtures.dir(full(L"STALE"));
+    const auto stale = stale_seeded ? root->resolve("STALE") : std::nullopt;
+    check("RW_REPLACEMENT_PARENT_CONTROL", stale && root->checked_parent("STALE", *stale, &reason));
+    const bool moved = stale && rename_directory(full(L"STALE"), full(L"FORMER")) == 0;
+    if (moved) fixtures.paths.push_back({full(L"FORMER"), true});
+    const bool replaced = moved && fixtures.dir(full(L"STALE"));
+    const auto replacement = replaced ? root->resolve("STALE") : std::nullopt;
+    check("RW_PARENT_REPLACED_AFTER_LOOKUP", replacement &&
+          replacement->same_object(*stale).match == hostdrv::Identity::different &&
+          !root->checked_parent("STALE", *stale, &reason) && reason == ENOENT);
+    check("RW_REPLACEMENT_PARENT_CURRENT_ID_CONTROL", replacement &&
+          root->checked_parent("STALE", *replacement, &reason));
     check("RW_UNSUPPORTED_PROVIDER_REFUSED", !WindowsRoot::select("//invalid/share", true));
     check("RW_STREAM_CREATE_REFUSED", root->create(*parent, "META.TXT:stream", 2, 0, file, pin) == 5 && !file && !pin);
     check("RW_PARENT_ESCAPE_REFUSED", root->create(*parent, "../ESCAPE.TXT", 2, 0, file, pin) == 5 && !file && !pin);
@@ -573,6 +605,220 @@ void run_write(Fixtures &fixtures, const std::wstring &path) {
     pin.reset();
     SetFileAttributesW(full(L"CREATED.TXT").c_str(), FILE_ATTRIBUTE_NORMAL);
 }
+
+struct Exchange {
+    hostdrv::Service service;
+    std::array<std::uint8_t, HD_PACKET> packet{};
+    std::uint32_t generation = 0;
+    std::uint16_t sequence = 0;
+    int busy = 0;
+
+    unsigned call(unsigned op, std::string_view path = {}, unsigned options = 0,
+                  std::uint32_t token = 0, unsigned arg = 0) {
+        packet.fill(0);
+        std::memcpy(packet.data(), "HDR1", 4);
+        packet[HD_VERSION] = 1;
+        packet[HD_OPCODE] = op;
+        hostdrv_put16(packet.data() + HD_SEQUENCE, ++sequence);
+        hostdrv_put32(packet.data() + HD_GENERATION, op == HD_QUERY ? 0 : generation);
+        hostdrv_put32(packet.data() + HD_TOKEN, token);
+        hostdrv_put16(packet.data() + HD_OPTIONS, options);
+        unsigned input = path.size(), capacity = 0;
+        hostdrv_put16(packet.data() + HD_PATH, input);
+        if (input) std::memcpy(packet.data() + HD_HEADER, path.data(), input);
+        if (op == HD_OPEN_ACTION) {
+            packet[HD_HEADER + input++] = arg;
+            capacity = 1;
+        } else if (op == HD_UNLINK && options) {
+            std::memcpy(packet.data() + HD_HEADER + input, "????????TXT", 11);
+            input += 11;
+            hostdrv_put16(packet.data() + HD_COUNT, 11);
+        } else if (op == HD_SET_TIME) {
+            hostdrv_put16(packet.data() + HD_DATE, 0x2821); // 2000-01-01
+            hostdrv_put16(packet.data() + HD_TIME, arg);
+        }
+        hostdrv_put16(packet.data() + HD_INPUT, input);
+        hostdrv_put16(packet.data() + HD_CAPACITY, capacity);
+        const auto request = packet;
+        const auto reply = hostdrv_exchange(&busy, packet.data(), service.dispatch, &service);
+        if (!hostdrv_request_valid(request.data()) || !hostdrv_response_valid(reply, request.data(), packet.data())) {
+            check("RW_WIRE_PACKET_CONTRACT", false);
+            return 0xffff;
+        }
+        return hostdrv_get16(packet.data() + HD_STATUS);
+    }
+    bool close(std::uint32_t token) { return call(HD_CLOSE, {}, 0, token) == 0; }
+    std::uint32_t token() const { return hostdrv_get32(packet.data() + HD_TOKEN); }
+    bool attach(const std::wstring &path) {
+        if (!service.enable(utf8(path), true) || call(HD_QUERY) ||
+            !(hostdrv_get16(packet.data() + HD_CAPS) & HD_CAP_RW)) return false;
+        generation = hostdrv_get32(packet.data() + HD_GENERATION);
+        return call(HD_ATTACH) == 0;
+    }
+};
+
+bool exists(const std::wstring &path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+DWORD handle_count() {
+    DWORD count = 0;
+    if (!GetProcessHandleCount(GetCurrentProcess(), &count)) check("RW_HANDLE_COUNT_QUERY", false);
+    return count;
+}
+
+void run_service(Fixtures &fixtures, const std::wstring &path) {
+    using hostdrv::WindowsRootTest;
+    check("RW_FIXTURE_UTC", _putenv("TZ=UTC0") == 0);
+    _tzset();
+    check("RW_QUOTA_NT_STORAGE", WindowsRootTest::nt(0xc0000044u) == 39);
+    check("RW_QUOTA_WIN32_STORAGE", WindowsRootTest::win32(ERROR_DISK_QUOTA_EXCEEDED) == 39);
+    check("RW_QUOTA_HANDLE_DISK_FULL", WindowsRootTest::win32(ERROR_HANDLE_DISK_FULL) == 39);
+    check("RW_QUOTA_DISK_FULL", WindowsRootTest::win32(ERROR_DISK_FULL) == 39);
+    check("RW_QUOTA_WIN32_SYSTEM", WindowsRootTest::win32(ERROR_NOT_ENOUGH_QUOTA) == 4);
+    check("RW_QUOTA_NT_SYSTEM", WindowsRootTest::nt(0xc000009au) == 4);
+
+    const auto full = [&](const wchar_t *name) { return path + L"\\" + name; };
+    const auto open = [&](const wchar_t *name, DWORD access) {
+        return CreateFileW(full(name).c_str(), access, sharing, nullptr, OPEN_EXISTING, 0, nullptr);
+    };
+    const bool seeded = fixtures.dir(path) && fixtures.dir(full(L"A")) && fixtures.dir(full(L"A\\B")) &&
+        fixtures.file(full(L"A\\B\\FILE.TXT"), 'F') && fixtures.file(full(L"TIME.BIN"), 'T') &&
+        fixtures.file(full(L"PEND.BIN"), 'P');
+    check("RW_SERVICE_FIXTURES", seeded);
+    if (!seeded) return;
+    const auto blocked = [&](const wchar_t *from, const wchar_t *to) {
+        const auto error = rename_directory(full(from), full(to));
+        if (!error) rename_directory(full(to), full(from));
+        return error == ERROR_SHARING_VIOLATION;
+    };
+    const auto movable = [&](const wchar_t *from, const wchar_t *to) {
+        return !rename_directory(full(from), full(to)) && !rename_directory(full(to), full(from));
+    };
+    const auto idle = handle_count();
+    {
+        // On NTFS namespace-cache metadata handles to descendants can independently
+        // prevent a directory rename. Isolate the actual token-owned pin chain here.
+        auto root = WindowsRoot::select(utf8(path), true);
+        auto parent_id = root ? root->resolve("A/B") : std::nullopt;
+        auto file_id = root ? root->resolve("A/B/FILE.TXT") : std::nullopt;
+        const auto baseline = handle_count();
+        int reason = 0;
+        auto parent = parent_id ? root->checked_parent("A/B", *parent_id, &reason) : std::nullopt;
+        unsigned error = 0;
+        auto file = parent && file_id ? root->checked_file(*parent, "FILE.TXT", *file_id, 2, error) : std::nullopt;
+        if (file) file->retain_parent(std::move(*parent));
+        check("RW_TOKEN_ONLY_PINS", file && handle_count() == baseline + 3);
+        parent_id.reset();
+        file_id.reset();
+        check("RW_TOKEN_BLOCKS_ANCESTOR_RENAME", file && blocked(L"A", L"MOVED-A") &&
+              blocked(L"A\\B", L"A\\MOVED-B"));
+        check("RW_TOKEN_CLOSE_ALLOWS_ANCESTOR_RENAME", file && file->close_checked() &&
+              movable(L"A", L"MOVED-A") && movable(L"A\\B", L"A\\MOVED-B"));
+    }
+    check("RW_TOKEN_ONLY_HANDLE_COUNT_RESTORED", handle_count() == idle);
+
+    Exchange x;
+    const bool attached = x.service.bind_lifecycle() && x.attach(path);
+    check("RW_SERVICE_ATTACH", attached);
+    if (!attached) {
+        hostdrv_bind_lifecycle(nullptr, nullptr);
+        return;
+    }
+
+    const HANDLE competitor = open(L"PEND.BIN", FILE_READ_ATTRIBUTES);
+    const HANDLE disposer = open(L"PEND.BIN", DELETE);
+    FILE_DISPOSITION_INFO disposition{TRUE};
+    const bool pending = competitor != INVALID_HANDLE_VALUE && disposer != INVALID_HANDLE_VALUE &&
+        SetFileInformationByHandle(disposer, FileDispositionInfo, &disposition, sizeof(disposition));
+    if (disposer != INVALID_HANDLE_VALUE) CloseHandle(disposer);
+    const auto scan = x.call(HD_STAT, "PEND.BIN");
+    check("RW_WIRE_SCAN_DELETE_PENDING", pending && scan == 5);
+    check("RW_WIRE_CREATE_DELETE_PENDING", pending && x.call(HD_OPEN_ACTION, "PEND.BIN", 0x42, 0, 0x10) == 5);
+    if (competitor != INVALID_HANDLE_VALUE) CloseHandle(competitor);
+    check("RW_WIRE_CREATE_AFTER_DELETE_PENDING", pending && x.call(HD_OPEN_ACTION, "PEND.BIN", 0x42, 0, 0x10) == 0 &&
+          x.close(x.token()));
+
+    for (const auto fault : {DWORD(0), DWORD(ERROR_IO_DEVICE), DWORD(ERROR_NOT_ENOUGH_MEMORY)}) {
+        const wchar_t *directory = !fault ? L"OK" : fault == ERROR_IO_DEVICE ? L"IO" : L"RESOURCE";
+        const auto dir = full(directory);
+        const auto a = dir + L"\\A.TXT", b = dir + L"\\B.TXT", c = dir + L"\\C.TXT";
+        const bool ready = fixtures.dir(dir) && fixtures.file(a, 'A') && fixtures.file(b, 'B') && fixtures.file(c, 'C');
+        check("RW_WILDCARD_FIXTURE_CONTROL", ready && x.call(HD_STAT, utf8(directory) + "\\B.TXT") == 0);
+        const auto failures_before = hostdrv::name_failures;
+        hostdrv::injected_name_error = fault;
+        const auto result = x.call(HD_UNLINK, utf8(directory), 1);
+        hostdrv::injected_name_error = 0;
+        check(!fault ? "RW_WILDCARD_COMPLETE" : fault == ERROR_IO_DEVICE ? "RW_WILDCARD_IO_STOPS" :
+              "RW_WILDCARD_RESOURCES_STOP", ready && result == (!fault ? 0u : fault == ERROR_IO_DEVICE ? 31u : 4u) &&
+              !exists(a) && exists(b) == bool(fault) && exists(c) == bool(fault) &&
+              hostdrv::name_failures == failures_before + unsigned(bool(fault)));
+    }
+
+    FILETIME creation{}, atime{}, mtime{}, after_creation{}, after_atime{}, after_mtime{};
+    HANDLE stamp_handle = open(L"TIME.BIN", FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES);
+    const bool stamped = stamp_handle != INVALID_HANDLE_VALUE &&
+        SetFileTime(stamp_handle, &old_time, &old_time, &old_time) &&
+        GetFileTime(stamp_handle, &creation, &atime, &mtime);
+    if (stamp_handle != INVALID_HANDLE_VALUE) CloseHandle(stamp_handle);
+    auto read_stamp = [&] {
+        const HANDLE h = open(L"TIME.BIN", FILE_READ_ATTRIBUTES);
+        if (h == INVALID_HANDLE_VALUE) return false;
+        const bool ok = GetFileTime(h, &after_creation, &after_atime, &after_mtime);
+        return CloseHandle(h) && ok;
+    };
+    const bool time_open = x.call(HD_OPEN, "TIME.BIN", 0x42) == 0;
+    auto token = x.token();
+    auto flushes = hostdrv::flush_attempts;
+    const bool time_committed = time_open && !x.call(HD_SET_TIME, {}, 0, token, 1) &&
+        !x.call(HD_FLUSH, {}, 0, token) && hostdrv::flush_attempts == flushes + 1 && x.close(token) &&
+        hostdrv::flush_attempts == flushes + 1;
+    const auto time_value = (std::uint64_t(946684802) + 11644473600ULL) * 10000000ULL;
+    const FILETIME expected{DWORD(time_value), DWORD(time_value >> 32)};
+    check("RW_TIME_ONLY_COMMIT_REOPEN", stamped && time_committed && read_stamp() &&
+          !CompareFileTime(&after_mtime, &expected) && !CompareFileTime(&after_atime, &atime) &&
+          !CompareFileTime(&after_creation, &creation));
+
+    const bool read_open = x.call(HD_OPEN, "TIME.BIN", 0x40) == 0;
+    token = x.token();
+    flushes = hostdrv::flush_attempts;
+    check("RW_TIME_READ_ACCESS_NO_SYNC", read_open && !x.call(HD_SET_TIME, {}, 0, token, 1) &&
+          !x.call(HD_FLUSH, {}, 0, token) && x.close(token) && hostdrv::flush_attempts == flushes);
+
+    const bool link_open = x.call(HD_OPEN, "TIME.BIN", 0x42) == 0;
+    token = x.token();
+    const bool linked = CreateHardLinkW(full(L"LINK.BIN").c_str(), full(L"TIME.BIN").c_str(), nullptr);
+    if (linked) fixtures.paths.push_back({full(L"LINK.BIN"), false});
+    check("RW_TIME_LIVE_HARDLINK_SKIPPED", time_committed && link_open && linked &&
+          !x.call(HD_SET_TIME, {}, 0, token, 2) && !x.call(HD_SET_TIME, {}, 0, token, 3) &&
+          !x.call(HD_FLUSH, {}, 0, token) && x.close(token) && hostdrv::flush_attempts == flushes &&
+          read_stamp() && !CompareFileTime(&after_mtime, &expected));
+    if (linked) check("RW_TIME_LINK_CLEANUP", DeleteFileW(full(L"LINK.BIN").c_str()));
+
+    x.service.discard_dos_image();
+    check("RW_OPERATION_HANDLES_RELEASED", handle_count() == idle);
+    for (unsigned release = 0; release != 5; ++release) {
+        const bool ready = x.attach(path) && x.call(HD_OPEN, "A\\B\\FILE.TXT", 0x42) == 0 && x.close(x.token());
+        const auto primed = handle_count();
+        const bool live = ready && x.call(HD_OPEN, "A\\B\\FILE.TXT", 0x42) == 0;
+        token = x.token();
+        check("RW_TOKEN_OWNS_FILE_AND_TWO_ANCESTOR_PINS", live && handle_count() == primed + 3);
+        if (release < 2) {
+            // The TSR's 111Dh ordinary-token reap sends the same HD_CLOSE
+            // as final close (the real DOS broadcast is not part of this fixture).
+            check(release == 0 ? "RW_CLOSE_RELEASES_PINS" : "RW_111D_CLOSE_REQUEST_RELEASES_PINS",
+                  live && x.close(token) && handle_count() == primed);
+            x.service.discard_dos_image();
+        } else if (release == 2) {
+            check("RW_REVOKE_RELEASES_PINS", live && !x.call(HD_REVOKE_RW) && handle_count() == idle);
+            x.service.discard_dos_image();
+        } else {
+            hostdrv_reset(release == 4);
+            check(release == 3 ? "RW_WARM_RESET_RELEASES_PINS" : "RW_FULL_RESET_RELEASES_PINS", live && handle_count() == idle);
+            x.service.discard_dos_image();
+        }
+        check("RW_SERVICE_HANDLE_COUNT_RESTORED", handle_count() == idle);
+    }
+    check("RW_SERVICE_UNBIND", hostdrv_bind_lifecycle(nullptr, nullptr));
+}
 } // namespace
 
 int wmain(int argc, wchar_t **argv) {
@@ -594,6 +840,7 @@ int wmain(int argc, wchar_t **argv) {
     if (fixtures.dir(work)) {
         run(fixtures, work);
         run_write(fixtures, work + L"\\rw");
+        run_service(fixtures, work + L"\\service");
     } else check("WORK_DIRECTORY", false);
     check("CLEANUP", fixtures.cleanup() && empty_dir(base));
     return summary();

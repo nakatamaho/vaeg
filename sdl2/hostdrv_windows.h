@@ -43,7 +43,8 @@ public:
         friend class WindowsRoot;
         explicit Handle(HANDLE handle) : handle_(handle) {}
         HANDLE handle_;
-        std::vector<Handle> ancestors_; // effective no-delete pins for a mutation parent
+        std::vector<Handle> ancestors_; // effective no-delete pins
+        bool sample(HostMetadata &info, Diagnostic diagnostic, int *error, bool strict) const;
 
     public:
         ~Handle();
@@ -52,6 +53,7 @@ public:
         Handle(const Handle &) = delete;
         Handle &operator=(const Handle &) = delete;
         bool close_checked() noexcept;
+        void retain_parent(Handle parent);
         bool metadata(HostMetadata &info, Diagnostic diagnostic = nullptr, int *error = nullptr) const;
         Identity same_object(const Handle &other, Diagnostic diagnostic = nullptr) const;
     };
@@ -97,6 +99,8 @@ public:
 
 private:
     friend struct WindowsRootTest;
+    static unsigned dos_error(DWORD error);
+    static unsigned nt_error(NTSTATUS status);
     struct Lookup {
         std::vector<Handle> ancestors;
         Handle leaf;
