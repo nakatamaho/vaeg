@@ -43,11 +43,11 @@ constexpr auto token_max = std::numeric_limits<std::uint32_t>::max();
 constexpr auto serial_max = std::numeric_limits<std::uint16_t>::max();
 constexpr std::size_t max_files = 64, max_searches = 32;
 
-unsigned attributes(const HostMetadata &st, bool hidden) {
-    return 1u | (hidden ? 2u : 0u) | st.attributes;
+unsigned attributes(const HostMetadata &st, bool hidden, bool writable = false) {
+    return (writable ? 0u : 1u) | (hidden ? 2u : 0u) | st.attributes;
 }
 
-bool dos_metadata(std::uint8_t *out, const HostMetadata &st, bool hidden) {
+bool dos_metadata(std::uint8_t *out, const HostMetadata &st, bool hidden, bool writable = false) {
     const bool directory = st.directory;
     if (!directory && (st.size > 0x7fffffff)) {
         return false;
@@ -72,7 +72,7 @@ bool dos_metadata(std::uint8_t *out, const HostMetadata &st, bool hidden) {
         clock = (time.tm_hour << 11) | (time.tm_min << 5) | (std::min(time.tm_sec, 59) / 2);
     }
     hostdrv_put32(out, directory ? 0 : static_cast<std::uint32_t>(st.size));
-    hostdrv_put16(out + 4, attributes(st, hidden));
+    hostdrv_put16(out + 4, attributes(st, hidden, writable));
     hostdrv_put16(out + 6, clock);
     hostdrv_put16(out + 8, date);
     return true;
@@ -101,21 +101,37 @@ bool Service::bind_lifecycle() {
     return !guarded() && !names_ && hostdrv_bind_lifecycle(&ops, this);
 }
 
-bool Service::enable(const std::string &path) {
+bool Service::enable(const std::string &path, bool writable) {
     if (guarded() || names_ || marks_.generation == token_max) {
         return false;
     }
+#ifdef __linux__
+    auto root = PlatformRoot::select(path, writable);
+#else
+    if (writable) {
+        return false;
+    }
     auto root = PlatformRoot::select(path);
+#endif
     if (!root) {
         return false;
     }
     names_.emplace(std::move(*root));
+    writable_ = writable;
     ++marks_.generation;
     return true;
 }
 
 void Service::revoke() {
     files_.clear();
+#ifdef __linux__
+    locks_.fill({});
+#endif
+    // An installed but revoked RW client still speaks the RW protocol.
+    // Recognize its packets as not-ready; this retains no backend authority.
+    if (!guarded()) {
+        writable_ = false;
+    }
     searches_.clear();
     names_.reset();
     attached_ = false;
@@ -124,8 +140,8 @@ void Service::revoke() {
 }
 
 void Service::discard_dos_image() {
-    revoke();
     installation_ = 0;
+    revoke();
 }
 
 bool Service::load_uninstalled(Marks saved) {
@@ -140,9 +156,8 @@ bool Service::load_uninstalled(Marks saved) {
 
 unsigned Service::dispatch(void *context, const std::uint8_t *req, std::uint8_t *reply) {
     auto &service = *static_cast<Service *>(context);
-    // This read-only service must not publish even an error packet for a
-    // write-profile opcode. Enable admission only with a proven write grant.
-    if (req[HD_OPCODE] >= HD_WRITE || !hostdrv_request_valid(req)) {
+    // The legacy profile must not publish even an error packet for a new verb.
+    if ((!service.writable_ && req[HD_OPCODE] >= HD_WRITE) || !hostdrv_request_valid(req)) {
         return HD_BAD_PACKET;
     }
     hostdrv_response_init(reply, req, 0);
@@ -161,7 +176,7 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
     case HD_QUERY:
         if (names_) {
             hostdrv_put32(reply + HD_GENERATION, marks_.generation);
-            hostdrv_put16(reply + HD_CAPS, 1);
+            hostdrv_put16(reply + HD_CAPS, writable_ ? HD_CAP_RW : HD_CAP_RO);
             status = 0;
         }
         break;
@@ -178,6 +193,7 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
     case HD_UNREGISTER:
         if (!attached_ && guarded() && generation == installation_) {
             installation_ = 0;
+            writable_ = false;
             status = 0;
         }
         break;
@@ -192,7 +208,15 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
         break;
     default:
         if (attached_ && generation == installation_) {
+#ifdef __linux__
+            status = writable_ ? operate_rw(req, reply) : operate(req, reply);
+            if (status == LinuxRoot::uncertain) {
+                revoke();
+                return HD_UNCERTAIN;
+            }
+#else
             status = operate(req, reply);
+#endif
         }
         break;
     }
@@ -222,7 +246,7 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
         if (status) {
             return status;
         }
-        return dos_metadata(reply + HD_SIZE, item.info, item.hidden) ? 0 : 31;
+        return dos_metadata(reply + HD_SIZE, item.info, item.hidden, writable_) ? 0 : 31;
     }
     case HD_SPACE: {
         std::uint64_t bytes;
@@ -255,7 +279,7 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
                 continue;
             }
             HostMetadata st {};
-            if (!active.second.handle.metadata(st)) {
+            if (!active.second.handle->metadata(st)) {
                 return 31;
             }
             if (st.volume == item.info.volume && st.id == item.info.id) {
@@ -278,17 +302,17 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
             return 6;
         }
         if (req[HD_OPCODE] == HD_CLOSE) {
-            const bool closed = file->second.handle.close_checked();
+            const bool closed = file->second.handle->close_checked();
             files_.erase(file);
             return closed ? 0 : 31;
         }
         if (req[HD_OPCODE] == HD_FSTAT) {
             HostMetadata st {};
-            return file->second.handle.metadata(st) && dos_metadata(reply + HD_SIZE, st, file->second.hidden)
+            return file->second.handle->metadata(st) && dos_metadata(reply + HD_SIZE, st, file->second.hidden)
                        ? 0 : 31;
         }
         std::uint16_t actual;
-        if (!PlatformRoot::read(file->second.handle, offset, reply + HD_HEADER,
+        if (!PlatformRoot::read(*file->second.handle, offset, reply + HD_HEADER,
                              hostdrv_get16(req + HD_COUNT), actual)) {
             return 31;
         }
@@ -308,12 +332,12 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
         }
         Snapshot found;
         for (const auto &entry : items) {
-            const auto attr = attributes(entry.info, entry.hidden);
+            const auto attr = attributes(entry.info, entry.hidden, writable_);
             if ((options & 0x1e) == 8 || (attr & 0x16 & ~options) || !matches(entry.name, pattern)) {
                 continue;
             }
             Result result;
-            if (!dos_metadata(result.data(), entry.info, entry.hidden)) {
+            if (!dos_metadata(result.data(), entry.info, entry.hidden, writable_)) {
                 return 31;
             }
             std::memcpy(result.data() + 10, entry.name.data(), 11);
@@ -354,5 +378,479 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
         return 1;
     }
 }
+
+#ifdef __linux__
+namespace {
+
+bool visible_for(unsigned attr, unsigned mask) {
+    return (mask & 0x1e) != 8 && !(attr & 0x16 & ~mask);
+}
+
+void put_capacity(std::uint8_t *out, std::uint64_t value) {
+    hostdrv_put32(out, static_cast<std::uint32_t>(value));
+    hostdrv_put32(out + 4, static_cast<std::uint32_t>(value >> 32));
+}
+
+} // namespace
+
+bool Service::identical(const HostMetadata &a, const HostMetadata &b) {
+    return a.volume == b.volume && a.id == b.id;
+}
+
+bool Service::is_open(const HostMetadata &identity) const {
+    return std::any_of(files_.begin(), files_.end(), [&](const auto &file) {
+        return identical(file.second.identity, identity);
+    });
+}
+
+bool Service::locked(const HostMetadata &identity, std::uint32_t token, std::uint32_t start,
+                     std::uint32_t end) const {
+    return start < end && std::any_of(locks_.begin(), locks_.end(), [&](const auto &lock) {
+        if (!lock.token || lock.token == token || lock.start >= end || lock.end <= start) {
+            return false;
+        }
+        const auto active = files_.find(lock.token);
+        return active != files_.end() && identical(active->second.identity, identity);
+    });
+}
+
+unsigned Service::flush(File &file) {
+    const auto deferred = std::exchange(file.deferred, 0u);
+    if (file.dirty) {
+        file.sync_error = LinuxRoot::flush(*file.handle);
+        file.dirty = file.sync_error != 0;
+    }
+    return deferred ? deferred : file.sync_error;
+}
+
+unsigned Service::open_rw(const std::uint8_t *req, std::uint8_t *reply) {
+    const auto path_len = hostdrv_get16(req + HD_PATH);
+    const std::string_view path(reinterpret_cast<const char *>(req + HD_HEADER), path_len);
+    const bool extended = req[HD_OPCODE] == HD_OPEN_ACTION;
+    const unsigned action = extended ? req[HD_HEADER + path_len] : 1;
+    const auto attr = hostdrv_get16(req + HD_ATTR);
+    const auto options = hostdrv_get16(req + HD_OPTIONS);
+    const unsigned access = options & 7, share = options >> 4;
+    const bool reads = access != 1, writes = access != 0;
+    const bool deny_read = share == 1 || share == 3 || (!share && writes);
+    const bool deny_write = share == 1 || share == 2 || !share;
+    if (files_.size() >= max_files || marks_.serial == serial_max || next_token_ == token_max) {
+        return 4;
+    }
+    Namespace::Target target;
+    if (const auto error = names_->target_for(path, target)) {
+        return error;
+    }
+    const auto *entry = target.entry();
+    const unsigned done = entry ? ((action & 0xf) == 2 ? 3 : 1) : 2;
+    if (entry && !(action & 0xf)) {
+        return 80;
+    }
+    if (!entry && !(action & 0x10)) {
+        return 2;
+    }
+
+    // Reserve the token's node before any create/truncate, but publish only on success.
+    decltype(files_) pending;
+    auto &file = pending.try_emplace(next_token_ + 1).first->second;
+    file.access = access;
+    file.denies_read = deny_read;
+    file.denies_write = deny_write;
+    if (!entry) {
+        const unsigned collision = action == 0x10 ? 80 : 5;
+        auto raw = host_spelling(target.spelling);
+        auto name = raw ? host_name(*raw) : std::nullopt;
+        if ((attr & ~0x21u) || !name || !name->folded || name->native != target.key) {
+            return 5;
+        }
+        if (target.dir->entries.count(target.key) || Namespace::collision(target, *name->folded, nullptr)) {
+            return collision;
+        }
+        if (!names_->room_for_binding()) {
+            return 4;
+        }
+        decltype(target.dir->entries) reserved;
+        reserved.try_emplace(target.key);
+        std::optional<LinuxRoot::Handle> pin;
+        const auto error = LinuxRoot::create(*target.parent, *raw, access, attr & 1, file.handle, pin);
+        if (error) {
+            return error == 80 ? collision : error;
+        }
+        if (!Namespace::rw_metadata(*file.handle, file.identity) ||
+            !dos_metadata(reply + HD_SIZE, file.identity, false, true)) {
+            return LinuxRoot::uncertain;
+        }
+        reserved.begin()->second.emplace(Namespace::Entry{
+            std::move(*raw), std::move(name->folded), std::move(*pin), file.identity});
+        target.dir->entries.insert(reserved.extract(reserved.begin()));
+        ++names_->issued_;
+    } else {
+        if (entry->info.directory) {
+            return 5;
+        }
+        file.hidden = LinuxRoot::hidden(entry->info, entry->raw);
+        if (done == 3 && (!writes || (attr & ~0x23u) || ((attr & 2) && !file.hidden))) {
+            return 5;
+        }
+        for (const auto &active : files_) {
+            const auto &other = active.second;
+            if (identical(entry->info, other.identity) &&
+                ((reads && other.denies_read) || (writes && other.denies_write) ||
+                 (deny_read && other.access != 1) || (deny_write && other.access != 0))) {
+                return 32;
+            }
+        }
+        file.handle = LinuxRoot::checked_file(*target.parent, entry->raw, entry->pin, access);
+        if (!file.handle || !Namespace::rw_metadata(*file.handle, file.identity)) {
+            return 5;
+        }
+        if (done == 3) {
+            if (locked(file.identity, 0, 0, file.identity.size)) {
+                return 33;
+            }
+            const bool set_readonly = attr & 1;
+            if (set_readonly && (is_open(file.identity) || !LinuxRoot::can_set_readonly(*file.handle))) {
+                return 5;
+            }
+            if (const auto error = LinuxRoot::set_length(*file.handle, 0)) {
+                return error;
+            }
+            if ((set_readonly && LinuxRoot::set_readonly(*file.handle, true)) || LinuxRoot::flush(*file.handle) ||
+                !Namespace::rw_metadata(*file.handle, file.identity) ||
+                !dos_metadata(reply + HD_SIZE, file.identity, file.hidden, true)) {
+                return LinuxRoot::uncertain;
+            }
+        } else if (!dos_metadata(reply + HD_SIZE, file.identity, file.hidden, true)) {
+            return 31;
+        }
+    }
+    files_.insert(pending.extract(pending.begin()));
+    hostdrv_put32(reply + HD_TOKEN, ++next_token_);
+    hostdrv_put16(reply + HD_SERIAL, ++marks_.serial);
+    if (extended) {
+        reply[HD_HEADER] = static_cast<std::uint8_t>(done);
+        hostdrv_put16(reply + HD_OUTPUT, 1);
+    }
+    return 0;
+}
+
+unsigned Service::namespace_rw(const std::uint8_t *req) {
+    const auto op = req[HD_OPCODE];
+    const auto *payload = reinterpret_cast<const char *>(req + HD_HEADER);
+    const std::string_view path(payload, hostdrv_get16(req + HD_PATH));
+    const std::string_view path2(payload + path.size(), hostdrv_get16(req + HD_PATH2));
+    const auto attr = hostdrv_get16(req + HD_ATTR);
+    Namespace::Target src, dst;
+    if (op == HD_RENAME && (!dos_path(path) || !dos_path(path2))) {
+        return 5; // including wildcard rename, before either lookup
+    }
+    if (op == HD_UNLINK && hostdrv_get16(req + HD_OPTIONS)) {
+        const std::string_view pattern(payload + path.size(), 11);
+        if (!valid_template(pattern) || !dos_path(path)) {
+            return 5;
+        }
+        if (const auto error = names_->parent_for(path, src)) {
+            return error;
+        }
+        bool matched = false;
+        std::vector<const DosName *> batch;
+        for (const auto &binding : src.dir->entries) {
+            if (!binding.second || !matches(binding.first, pattern)) {
+                continue;
+            }
+            const auto &entry = *binding.second;
+            if (!visible_for(attributes(entry.info, LinuxRoot::hidden(entry.info, entry.raw), true), attr)) {
+                continue;
+            }
+            matched = true;
+            if (!entry.info.directory && !(entry.info.attributes & 1) && !is_open(entry.info)) {
+                if (!names_->retire(*src.dir, binding.first)) {
+                    return 4;
+                }
+                batch.push_back(&binding.first);
+            }
+        }
+        if (batch.empty()) {
+            return matched ? 5 : 2;
+        }
+        bool deleted = false;
+        for (const auto *key : batch) {
+            const auto &entry = *src.dir->entries.find(*key)->second;
+            const auto error = LinuxRoot::remove(*src.parent, entry.raw, entry.pin, false);
+            if (error == 5) {
+                continue;
+            }
+            if (error) {
+                return error;
+            }
+            names_->free_binding(*src.dir, *key);
+            deleted = true;
+        }
+        return deleted ? 0 : 5;
+    }
+    if (const auto error = names_->target_for(path, src)) {
+        return error;
+    }
+    if (op == HD_RENAME) {
+        if (const auto error = names_->target_for(path2, dst)) {
+            return error;
+        }
+    }
+    auto *entry = src.entry(); // both scans may have refreshed this directory
+    if (op == HD_MKDIR || op == HD_RENAME) {
+        const bool moving = op == HD_RENAME;
+        if (moving && !entry) {
+            return 2;
+        }
+        if (moving && (entry->info.directory || is_open(entry->info))) {
+            return 5;
+        }
+        auto &dest = moving ? dst : src;
+        const bool same = moving && src.dir == dst.dir && src.key == dst.key;
+        auto raw = host_spelling(dest.spelling);
+        auto name = raw ? host_name(*raw) : std::nullopt;
+        if (!name || !name->folded || name->native != dest.key) {
+            return 5;
+        }
+        if (same && (src.spelling == dst.spelling || *raw == entry->raw)) {
+            return names_->root_.rename(*src.parent, entry->raw, entry->pin, *dst.parent, entry->raw);
+        }
+        if ((dest.dir->entries.count(dest.key) && !same) ||
+            Namespace::collision(dest, *name->folded, same ? entry : nullptr) ||
+            (same && name->folded != entry->folded)) {
+            return 5;
+        }
+        if (!same && !names_->room_for_binding()) {
+            return 4;
+        }
+        decltype(dest.dir->entries) reserved;
+        if (!same) {
+            reserved.try_emplace(dest.key);
+        }
+        if (moving) {
+            if (!same && !names_->retire(*src.dir, src.key)) {
+                return 4;
+            }
+            if (const auto error = names_->root_.rename(*src.parent, entry->raw, entry->pin, *dst.parent, *raw)) {
+                return error;
+            }
+            entry->raw = std::move(*raw);
+            entry->folded = std::move(name->folded);
+            if (!same) {
+                reserved.begin()->second.emplace(std::move(*entry));
+                dest.dir->entries.insert(reserved.extract(reserved.begin()));
+                ++names_->issued_;
+                names_->free_binding(*src.dir, src.key);
+            }
+        } else {
+            std::optional<LinuxRoot::Handle> pin;
+            if (const auto error = LinuxRoot::mkdir(*src.parent, *raw, pin)) {
+                return error;
+            }
+            HostMetadata info {};
+            if (!pin->metadata(info)) {
+                return LinuxRoot::uncertain;
+            }
+            reserved.begin()->second.emplace(Namespace::Entry{
+                std::move(*raw), std::move(name->folded), std::move(*pin), info});
+            dest.dir->entries.insert(reserved.extract(reserved.begin()));
+            ++names_->issued_;
+        }
+        return 0;
+    }
+    if (!entry) {
+        return 2;
+    }
+    if (op == HD_UNLINK && !visible_for(attributes(entry->info, LinuxRoot::hidden(entry->info, entry->raw), true), attr)) {
+        return 2;
+    }
+    if (is_open(entry->info)) {
+        return 5;
+    }
+    if (op == HD_SET_ATTR) {
+        const auto fixed = attributes(entry->info, LinuxRoot::hidden(entry->info, entry->raw), true) & ~1u;
+        if (entry->info.directory || (attr & ~1u) != fixed) {
+            return 5;
+        }
+        auto file = LinuxRoot::checked_file(*src.parent, entry->raw, entry->pin, 0);
+        HostMetadata info {};
+        if (!file || !Namespace::rw_metadata(*file, info)) {
+            return 5;
+        }
+        if (((info.attributes ^ attr) & 1) == 0) {
+            return 0;
+        }
+        if (const auto error = LinuxRoot::set_readonly(*file, attr & 1)) {
+            return error;
+        }
+        return LinuxRoot::flush(*file) ? LinuxRoot::uncertain : 0;
+    }
+    if (!names_->retire(*src.dir, src.key)) {
+        return 4;
+    }
+    const auto result = LinuxRoot::remove(*src.parent, entry->raw, entry->pin, op == HD_RMDIR);
+    if (!result) {
+        names_->free_binding(*src.dir, src.key);
+    }
+    return result;
+}
+
+unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
+    const auto token = hostdrv_get32(req + HD_TOKEN);
+    const auto offset = hostdrv_get32(req + HD_OFFSET);
+    const auto count = hostdrv_get16(req + HD_COUNT);
+    const auto *payload = req + HD_HEADER;
+    switch (req[HD_OPCODE]) {
+    case HD_OPEN: case HD_OPEN_ACTION:
+        return open_rw(req, reply);
+    case HD_MKDIR: case HD_RMDIR: case HD_UNLINK: case HD_RENAME: case HD_SET_ATTR:
+        return namespace_rw(req);
+    case HD_SET_TIME:
+        return 1; // no explicit time capability until DOS marker ownership is verified
+    case HD_REVOKE_RW:
+        revoke();
+        return 0;
+    case HD_SPACE_RW: {
+        std::uint64_t total, available;
+        if (!names_->root_.capacity_rw(total, available)) {
+            return 31;
+        }
+        put_capacity(reply + HD_HEADER, total);
+        put_capacity(reply + HD_HEADER + 8, available);
+        hostdrv_put16(reply + HD_OUTPUT, 16);
+        return 0;
+    }
+    case HD_REAP_LOCKS: {
+        const auto owner = hostdrv_get16(payload);
+        if (!owner) {
+            return 33;
+        }
+        for (auto &lock : locks_) {
+            if (lock.owner == owner) {
+                lock = {};
+            }
+        }
+        return 0;
+    }
+    case HD_FLUSH:
+        if (!token) {
+            unsigned first = 0;
+            for (auto &file : files_) {
+                const auto error = flush(file.second);
+                if (!first) {
+                    first = error;
+                }
+            }
+            return first;
+        }
+        break;
+    case HD_CLOSE: case HD_READ: case HD_FSTAT: case HD_WRITE: case HD_SET_LENGTH: case HD_LOCK_RANGE:
+        break;
+    default:
+        return operate(req, reply);
+    }
+    const auto active = files_.find(token);
+    if (active == files_.end()) {
+        return 6;
+    }
+    auto &file = active->second;
+    if (req[HD_OPCODE] == HD_CLOSE) {
+        const auto error = flush(file);
+        const bool closed = file.handle->close_checked();
+        files_.erase(active);
+        for (auto &lock : locks_) {
+            if (lock.token == token) {
+                lock = {};
+            }
+        }
+        return error ? error : closed ? 0 : 31;
+    }
+    if (req[HD_OPCODE] == HD_FLUSH) {
+        return flush(file);
+    }
+    if (req[HD_OPCODE] == HD_LOCK_RANGE) {
+        const auto start = hostdrv_get32(payload);
+        const auto length = hostdrv_get32(payload + 4);
+        const auto owner = hostdrv_get16(payload + 8);
+        if (!owner || !length || std::uint64_t(start) + length > 0x7fffffff) {
+            return 33;
+        }
+        const auto end = start + length;
+        if (hostdrv_get16(req + HD_OPTIONS)) {
+            for (auto &lock : locks_) {
+                if (lock.token == token && lock.owner == owner && lock.start == start && lock.end == end) {
+                    lock = {};
+                    return 0;
+                }
+            }
+            return 33;
+        }
+        if (locked(file.identity, 0, start, end)) {
+            return 33;
+        }
+        for (auto &lock : locks_) {
+            if (!lock.token) {
+                lock = {token, start, end, owner};
+                return 0;
+            }
+        }
+        return 4;
+    }
+    HostMetadata info {};
+    if (!Namespace::rw_metadata(*file.handle, info)) {
+        return 5;
+    }
+    const auto size = static_cast<std::uint32_t>(info.size);
+    switch (req[HD_OPCODE]) {
+    case HD_FSTAT:
+        return dos_metadata(reply + HD_SIZE, info, file.hidden, true) ? 0 : 31;
+    case HD_READ:
+        if (file.access == 1) {
+            return 12;
+        }
+        if (locked(info, token, offset, static_cast<std::uint32_t>(std::min<std::uint64_t>(0x7fffffff, std::uint64_t(offset) + count)))) {
+            return 33;
+        }
+        return operate(req, reply);
+    case HD_SET_LENGTH:
+        if (!file.access) {
+            return 12;
+        }
+        if (locked(info, token, std::min(offset, size), std::max(offset, size))) {
+            return 33;
+        }
+        if (const auto error = LinuxRoot::set_length(*file.handle, offset)) {
+            return error;
+        }
+        file.dirty = true;
+        hostdrv_put32(reply + HD_SIZE, offset);
+        return 0;
+    case HD_WRITE: {
+        if (!file.access) {
+            return 12;
+        }
+        if (locked(info, token, std::min(offset, size), offset + count)) {
+            return 33;
+        }
+        std::uint16_t actual;
+        const auto terminal = LinuxRoot::write(*file.handle, offset, payload, count, actual);
+        if (!actual) {
+            return terminal;
+        }
+        file.dirty = true;
+        if (terminal && terminal != 39 && !file.deferred) {
+            file.deferred = terminal;
+        }
+        hostdrv_put32(reply + HD_SIZE, std::max(size, offset + actual));
+        hostdrv_put16(reply + HD_ACTUAL, actual);
+        hostdrv_put16(reply + HD_OUTPUT, 2);
+        hostdrv_put16(reply + HD_HEADER, static_cast<std::uint16_t>(terminal));
+        return 0;
+    }
+    default:
+        return 1;
+    }
+}
+#endif
 
 } // namespace hostdrv

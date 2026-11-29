@@ -25,9 +25,11 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits>
+#include <linux/fs.h>
 #include <linux/magic.h>
 #include <memory>
 #include <sys/statfs.h>
@@ -43,10 +45,11 @@
 namespace hostdrv {
 namespace {
 
-int anchored_open(int base, const char *path, unsigned flags, bool local, bool no_links) {
+int anchored_open(int base, const char *path, unsigned flags, bool local, bool no_links, unsigned mode = 0) {
 #if defined(SYS_openat2) && defined(RESOLVE_NO_XDEV)
     struct open_how how {};
     how.flags = flags;
+    how.mode = mode;
     how.resolve = RESOLVE_NO_MAGICLINKS;
     if (local) {
         how.resolve |= RESOLVE_BENEATH | RESOLVE_NO_XDEV;
@@ -61,6 +64,8 @@ int anchored_open(int base, const char *path, unsigned flags, bool local, bool n
     (void)flags;
     (void)local;
     (void)no_links;
+    (void)mode;
+    errno = ENOSYS;
     return -1;
 #endif
 }
@@ -125,17 +130,22 @@ bool LinuxRoot::Handle::metadata(struct stat &st) const {
     return fstat(fd_, &st) == 0;
 }
 
-bool LinuxRoot::Handle::metadata(HostMetadata &info) const {
+bool LinuxRoot::Handle::metadata(HostMetadata &info, bool writable) const {
     struct stat st {};
-    if (!metadata(st) || (!S_ISDIR(st.st_mode) && (!S_ISREG(st.st_mode) || st.st_size < 0))) {
+    if (!metadata(st)) {
+        return false;
+    }
+    const bool directory = S_ISDIR(st.st_mode);
+    if (!directory && (!S_ISREG(st.st_mode) || st.st_size < 0 ||
+                       (writable && (st.st_nlink != 1 || st.st_size > 0x7fffffff)))) {
         return false;
     }
     const auto stamp = [](const auto &t) {
         return std::uint64_t(t.tv_sec) * 1000000000u + t.tv_nsec;
     };
-    const bool directory = S_ISDIR(st.st_mode);
+    const unsigned attr = directory ? 0x10 : (writable && !(st.st_mode & S_IWUSR) ? 0x21 : 0x20);
     info = {st.st_dev, st.st_ino, std::uint64_t(st.st_size), stamp(st.st_mtim), stamp(st.st_ctim),
-            st.st_mtim.tv_sec, directory, directory ? 0x10u : 0x20u};
+            st.st_mtim.tv_sec, directory, attr};
     return true;
 }
 
@@ -147,7 +157,7 @@ bool LinuxRoot::Handle::same_object(const Handle &other) const {
 LinuxRoot::LinuxRoot(Handle root, Handle proc_fds, dev_t device)
     : root_(std::move(root)), proc_fds_(std::move(proc_fds)), device_(device) {}
 
-std::optional<LinuxRoot> LinuxRoot::select(const std::string &path) {
+std::optional<LinuxRoot> LinuxRoot::select(const std::string &path, bool writable) {
     if (path.empty() || path.find('\0') != path.npos) {
         return std::nullopt;
     }
@@ -155,6 +165,22 @@ std::optional<LinuxRoot> LinuxRoot::select(const std::string &path) {
     Handle root(anchored_open(AT_FDCWD, path.c_str(), dir_flags, false, true));
     struct stat identity {};
     if (!root.metadata(identity) || !supported_filesystem(root.fd_)) {
+        return std::nullopt;
+    }
+
+    if (writable) {
+#if defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+        LinuxRoot result(std::move(root), Handle(-1), identity.st_dev);
+        result.writable_ = true;
+        const auto pin = result.resolve("");
+        struct statvfs volume {};
+        if (fstatvfs(result.root_.fd_, &volume) == 0 && (volume.f_flag & ST_RDONLY)) {
+            return std::nullopt;
+        }
+        if (pin && result.checked_parent("", *pin)) {
+            return result;
+        }
+#endif
         return std::nullopt;
     }
 
@@ -309,12 +335,235 @@ bool LinuxRoot::capacity(std::uint64_t &total) const {
     return true;
 }
 
+namespace {
+
+constexpr unsigned data_flags = O_NOATIME | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK;
+constexpr unsigned pin_flags = O_PATH | O_NOFOLLOW | O_CLOEXEC;
+constexpr unsigned access_flags[] = {O_RDONLY, O_WRONLY, O_RDWR};
+
+bool valid_leaf(std::string_view leaf) {
+    return !leaf.empty() && leaf.find('/') == leaf.npos && valid_relative(leaf);
+}
+
+bool regular(const struct stat &st) {
+    return S_ISREG(st.st_mode) && st.st_nlink == 1 && st.st_size >= 0 && st.st_size <= 0x7fffffff;
+}
+
+unsigned dos_error(int reason) {
+    switch (reason) {
+    case ENOENT: return 2;
+    case ENOTDIR: return 3;
+    case EACCES: case EPERM: case ELOOP: case EXDEV: case EROFS:
+    case EEXIST: case ENOTEMPTY: case EISDIR: case EBUSY: case EINVAL:
+        return 5;
+    case EMFILE: case ENFILE: return 4;
+    case EDQUOT: case ENOSPC: return 39;
+    default: return 31;
+    }
+}
+
+} // namespace
+
+std::optional<LinuxRoot::Handle> LinuxRoot::checked_parent(std::string_view raw, const Handle &expected) const {
+    if (!writable_ || !valid_relative(raw)) {
+        return std::nullopt;
+    }
+    const std::string path(raw.empty() ? "." : raw);
+    Handle parent(anchored_open(root_.fd_, path.c_str(), O_RDONLY | O_DIRECTORY | data_flags, true, true));
+    if (!parent.same_object(expected)) {
+        return std::nullopt;
+    }
+    return parent;
+}
+
+std::optional<LinuxRoot::Handle> LinuxRoot::checked_file(const Handle &parent, const std::string &leaf,
+                                                         const Handle &expected, unsigned access) {
+    if (!valid_leaf(leaf) || access > 2) {
+        return std::nullopt;
+    }
+    struct stat before {}, after {};
+    Handle pin(anchored_open(parent.fd_, leaf.c_str(), pin_flags, true, true));
+    if (!pin.metadata(before) || !regular(before) || !pin.same_object(expected)) {
+        return std::nullopt;
+    }
+    Handle data(anchored_open(parent.fd_, leaf.c_str(), data_flags | access_flags[access], true, true));
+    if (!data.metadata(after) || !regular(after) || !hostdrv::same_object(before, after) ||
+        (access && !(after.st_mode & S_IWUSR))) {
+        return std::nullopt;
+    }
+    return data;
+}
+
+unsigned LinuxRoot::create(const Handle &parent, const std::string &leaf, unsigned access, bool readonly,
+                           std::optional<Handle> &file, std::optional<Handle> &pin) {
+    if (!valid_leaf(leaf) || access > 2) {
+        return 5;
+    }
+    Handle created(anchored_open(parent.fd_, leaf.c_str(), data_flags | access_flags[access] | O_CREAT | O_EXCL,
+                                 true, true, readonly ? 0400 : 0600));
+    if (created.fd_ < 0) {
+        return errno == EEXIST ? 80 : dos_error(errno);
+    }
+    struct stat info {};
+    Handle identity(anchored_open(parent.fd_, leaf.c_str(), pin_flags, true, true));
+    if (!created.metadata(info) || !regular(info) || !identity.same_object(created) ||
+        !(info.st_mode & S_IRUSR) || bool(info.st_mode & S_IWUSR) == readonly ||
+        fsync(created.fd_) || fsync(parent.fd_)) {
+        return uncertain;
+    }
+    file = std::move(created);
+    pin = std::move(identity);
+    return 0;
+}
+
+unsigned LinuxRoot::mkdir(const Handle &parent, const std::string &leaf, std::optional<Handle> &pin) {
+    if (!valid_leaf(leaf)) {
+        return 5;
+    }
+    if (mkdirat(parent.fd_, leaf.c_str(), 0700)) {
+        return dos_error(errno);
+    }
+    Handle created(anchored_open(parent.fd_, leaf.c_str(), O_RDONLY | O_DIRECTORY | data_flags, true, true));
+    if (created.fd_ < 0 || fsync(created.fd_) || fsync(parent.fd_)) {
+        return uncertain;
+    }
+    pin = std::move(created);
+    return 0;
+}
+
+unsigned LinuxRoot::remove(const Handle &parent, const std::string &leaf, const Handle &expected, bool directory) {
+    if (!valid_leaf(leaf)) {
+        return 5;
+    }
+    struct stat st {};
+    Handle current(anchored_open(parent.fd_, leaf.c_str(), pin_flags, true, true));
+    if (current.fd_ < 0) {
+        return dos_error(errno);
+    }
+    if (!current.metadata(st) || !current.same_object(expected)) {
+        return 2;
+    }
+    if (directory ? !S_ISDIR(st.st_mode) : !regular(st) || !(st.st_mode & S_IWUSR)) {
+        return 5;
+    }
+    if (unlinkat(parent.fd_, leaf.c_str(), directory ? AT_REMOVEDIR : 0)) {
+        return dos_error(errno);
+    }
+    return fsync(parent.fd_) ? uncertain : 0;
+}
+
+unsigned LinuxRoot::rename(const Handle &parent, const std::string &leaf, const Handle &expected,
+                           const Handle &destination, const std::string &new_leaf) {
+    if (!valid_leaf(leaf) || !valid_leaf(new_leaf)) {
+        return 5;
+    }
+    struct stat st {};
+    Handle current(anchored_open(parent.fd_, leaf.c_str(), pin_flags, true, true));
+    if (current.fd_ < 0) {
+        return dos_error(errno);
+    }
+    if (!current.metadata(st) || !current.same_object(expected) || !regular(st)) {
+        return 5;
+    }
+    if (parent.same_object(destination) && leaf == new_leaf) {
+        return 0;
+    }
+#if defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+    if (syscall(SYS_renameat2, parent.fd_, leaf.c_str(), destination.fd_, new_leaf.c_str(),
+                unsigned(RENAME_NOREPLACE))) {
+        const int reason = errno;
+        if (reason == EINVAL || reason == ENOSYS || reason == EOPNOTSUPP) {
+            if (!logged_rename_unsupported_) {
+                std::fputs("HOSTDRV: no-replace rename is unsupported here\n", stderr);
+                logged_rename_unsupported_ = true;
+            }
+            return 5;
+        }
+        return dos_error(reason);
+    }
+    return fsync(parent.fd_) || fsync(destination.fd_) ? uncertain : 0;
+#else
+    return 5;
+#endif
+}
+
+bool LinuxRoot::can_set_readonly(const Handle &file) {
+    struct stat st {};
+    return file.metadata(st) && regular(st) && st.st_uid == geteuid() && !(st.st_mode & (S_ISUID | S_ISGID | S_ISVTX));
+}
+
+unsigned LinuxRoot::set_mtime(const Handle &file, std::time_t time) {
+    struct stat st {};
+    if (!file.metadata(st) || !regular(st)) {
+        return 5;
+    }
+    const struct timespec times[]{{0, UTIME_OMIT}, {time, 0}};
+    return futimens(file.fd_, times) ? dos_error(errno) : 0;
+}
+
+unsigned LinuxRoot::set_readonly(const Handle &file, bool readonly) {
+    struct stat st {};
+    if (!file.metadata(st) || !regular(st)) {
+        return 5;
+    }
+    if (bool(st.st_mode & S_IWUSR) != readonly) {
+        return 0;
+    }
+    if (st.st_uid != geteuid() || (st.st_mode & (S_ISUID | S_ISGID | S_ISVTX))) {
+        return 5;
+    }
+    const auto mode = readonly ? (st.st_mode & 0777 & ~S_IWUSR) : (st.st_mode & 0777) | S_IWUSR;
+    return fchmod(file.fd_, mode) ? dos_error(errno) : 0;
+}
+
+unsigned LinuxRoot::set_length(const Handle &file, std::uint32_t length) {
+    struct stat st {};
+    if (!file.metadata(st) || !regular(st) || length > 0x7fffffff) {
+        return 5;
+    }
+    return ftruncate(file.fd_, length) ? dos_error(errno) : 0;
+}
+
+unsigned LinuxRoot::write(const Handle &file, std::uint32_t offset, const void *data,
+                          std::uint16_t count, std::uint16_t &actual) {
+    actual = 0;
+    struct stat st {};
+    if (!file.metadata(st) || !regular(st) || !count || count > 4096 ||
+        std::uint64_t(offset) + count > 0x7fffffff) {
+        return 5;
+    }
+    const auto n = pwrite(file.fd_, data, count, offset);
+    if (n < 0) {
+        return dos_error(errno);
+    }
+    actual = static_cast<std::uint16_t>(n);
+    return n == count ? 0 : 31;
+}
+
+unsigned LinuxRoot::flush(const Handle &file) {
+    return fsync(file.fd_) ? dos_error(errno) : 0;
+}
+
+bool LinuxRoot::capacity_rw(std::uint64_t &total, std::uint64_t &available) const {
+    struct statvfs info {};
+    if (fstatvfs(root_.fd_, &info)) {
+        return false;
+    }
+    const auto bytes = [unit = std::uint64_t(info.f_frsize ? info.f_frsize : info.f_bsize)](std::uint64_t blocks) {
+        constexpr auto max = std::numeric_limits<std::uint64_t>::max();
+        return unit && blocks > max / unit ? max : blocks * unit;
+    };
+    total = bytes(info.f_blocks);
+    available = std::min(total, bytes(info.f_bavail));
+    return true;
+}
+
 bool LinuxRoot::enumerate(std::string_view raw_path, const Handle &expected, std::vector<Entry> &entries) const {
     const auto pin = resolve(raw_path);
     if (!pin || !pin->same_object(expected)) {
         return false;
     }
-    auto data = upgrade(*pin, true);
+    auto data = writable_ ? checked_parent(raw_path, *pin) : upgrade(*pin, true);
     if (!data) {
         return false;
     }

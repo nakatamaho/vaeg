@@ -40,7 +40,7 @@ public:
 
     // Bind before enable; caller must unbind before destroying this service.
     bool bind_lifecycle();
-    bool enable(const std::string &path);
+    bool enable(const std::string &path, bool writable = false);
     void revoke();
     // Caller must prove the prior DOS image and its references were discarded.
     void discard_dos_image();
@@ -51,15 +51,37 @@ public:
 
 private:
     struct File {
-        PlatformRoot::Handle handle;
-        bool hidden;
-        bool denies_read;
+        std::optional<PlatformRoot::Handle> handle;
+        bool hidden = false;
+        bool denies_read = false;
+#ifdef __linux__
+        HostMetadata identity {};
+        unsigned access = 0;
+        bool denies_write = false;
+        bool dirty = false;
+        unsigned deferred = 0;
+        unsigned sync_error = 0;
+#endif
     };
     using Result = std::array<std::uint8_t, 21>; // packed metadata (10), DOS name (11)
     using Snapshot = std::vector<Result>;
 
     unsigned execute(const std::uint8_t *request, std::uint8_t *reply);
     unsigned operate(const std::uint8_t *request, std::uint8_t *reply);
+#ifdef __linux__
+    struct Lock {
+        std::uint32_t token = 0, start = 0, end = 0;
+        std::uint16_t owner = 0;
+    };
+    std::array<Lock, 256> locks_ {};
+    static bool identical(const HostMetadata &a, const HostMetadata &b);
+    bool is_open(const HostMetadata &identity) const;
+    bool locked(const HostMetadata &identity, std::uint32_t token, std::uint32_t start, std::uint32_t end) const;
+    static unsigned flush(File &file);
+    unsigned open_rw(const std::uint8_t *req, std::uint8_t *reply);
+    unsigned namespace_rw(const std::uint8_t *req);
+    unsigned operate_rw(const std::uint8_t *req, std::uint8_t *reply);
+#endif
     static void find_result(const Result &result, std::uint8_t *reply);
     std::optional<Namespace> names_;
     std::map<std::uint32_t, File> files_;
@@ -68,6 +90,7 @@ private:
     std::uint32_t installation_ = 0;
     std::uint32_t next_token_ = 0;
     bool attached_ = false;
+    bool writable_ = false;
 };
 
 } // namespace hostdrv

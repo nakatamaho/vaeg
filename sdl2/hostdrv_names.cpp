@@ -215,6 +215,45 @@ std::optional<std::vector<DosName>> dos_path(std::string_view path) {
     return result;
 }
 
+std::size_t dos_leaf_offset(std::string_view path) {
+    std::size_t leaf = 0;
+    for (std::size_t i = 0; i < path.size();) {
+        if (path[i] == '\\') {
+            leaf = ++i;
+        } else {
+            decode932(path, i);
+        }
+    }
+    return leaf;
+}
+
+std::optional<std::string> host_spelling(std::string_view component) {
+    if (!dos_name(component)) {
+        return std::nullopt;
+    }
+    std::string result;
+    for (std::size_t i = 0; i < component.size();) {
+        const auto start = i;
+        const auto c = decode932(component, i);
+        const unsigned original = i - start == 1 ? static_cast<unsigned char>(component[start]) :
+            (static_cast<unsigned char>(component[start]) << 8) | static_cast<unsigned char>(component[start + 1]);
+        if (encode932(c) != original) {
+            return std::nullopt;
+        }
+        if (c < 0x80) {
+            result += static_cast<char>(c);
+        } else if (c < 0x800) {
+            result += static_cast<char>(0xc0 | (c >> 6));
+            result += static_cast<char>(0x80 | (c & 63));
+        } else {
+            result += static_cast<char>(0xe0 | (c >> 12));
+            result += static_cast<char>(0x80 | ((c >> 6) & 63));
+            result += static_cast<char>(0x80 | (c & 63));
+        }
+    }
+    return result;
+}
+
 std::optional<HostName> host_name(std::string_view raw) {
     if (raw.empty() || raw == "." || raw == "..") {
         return std::nullopt;

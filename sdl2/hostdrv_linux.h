@@ -27,6 +27,7 @@
 #include "hostdrv_metadata.h"
 
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -52,11 +53,31 @@ public:
         Handle &operator=(const Handle &) = delete;
         bool close_checked() noexcept;
         bool metadata(struct stat &st) const;
-        bool metadata(HostMetadata &info) const;
+        bool metadata(HostMetadata &info, bool writable = false) const;
         bool same_object(const Handle &other) const;
     };
 
-    static std::optional<LinuxRoot> select(const std::string &path);
+    static std::optional<LinuxRoot> select(const std::string &path, bool writable = false);
+    static constexpr unsigned uncertain = 0x10000;
+    bool writable() const { return writable_; }
+    bool capacity_rw(std::uint64_t &total, std::uint64_t &available) const;
+    std::optional<Handle> checked_parent(std::string_view path, const Handle &expected) const;
+    static std::optional<Handle> checked_file(const Handle &parent, const std::string &leaf,
+                                              const Handle &expected, unsigned access);
+    static unsigned create(const Handle &parent, const std::string &leaf, unsigned access,
+                           bool readonly, std::optional<Handle> &file, std::optional<Handle> &pin);
+    static unsigned mkdir(const Handle &parent, const std::string &leaf, std::optional<Handle> &pin);
+    static unsigned remove(const Handle &parent, const std::string &leaf, const Handle &expected, bool directory);
+    unsigned rename(const Handle &parent, const std::string &leaf, const Handle &expected,
+                    const Handle &destination, const std::string &new_leaf);
+    static bool can_set_readonly(const Handle &file);
+    static unsigned set_readonly(const Handle &file, bool readonly);
+    // Native time only. Wire admission and DOS civil-time conversion are separate.
+    static unsigned set_mtime(const Handle &file, std::time_t time);
+    static unsigned set_length(const Handle &file, std::uint32_t length);
+    static unsigned write(const Handle &file, std::uint32_t offset, const void *data,
+                          std::uint16_t count, std::uint16_t &actual);
+    static unsigned flush(const Handle &file);
     // Empty path is the selected root. Every other path is resolved in one
     // openat2 call from that root, not from any previously discovered child.
     std::optional<Handle> resolve(std::string_view raw_path, int *error = nullptr) const;
@@ -90,6 +111,8 @@ private:
     Handle root_;
     Handle proc_fds_;
     dev_t device_;
+    bool writable_ = false;
+    bool logged_rename_unsupported_ = false;
 };
 
 } // namespace hostdrv

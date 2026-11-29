@@ -60,11 +60,15 @@ Namespace::Directory *Namespace::directory(const PlatformRoot::Handle &pin, std:
     if (!current || !current->same_object(pin)) {
         return nullptr;
     }
-    directories_.push_back({std::move(*current), {}});
+    directories_.push_back({std::move(*current), {}
+#ifdef __linux__
+                            , {}
+#endif
+    });
     return &directories_.back();
 }
 
-Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
+Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKeys *keys) {
     struct Candidate {
         HostName name;
         Entry entry;
@@ -77,6 +81,14 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
     }
     std::sort(scan.begin(), scan.end(), [](const auto &a, const auto &b) { return a.raw_name < b.raw_name; });
     std::vector<Candidate> staged;
+    RawKeys raw_keys;
+#ifdef __linux__
+    const auto automatically_reserved = [&](const DosName &name) {
+        return dir.retired.count(name) != 0;
+    };
+#else
+    const auto automatically_reserved = [](const DosName &) { return false; };
+#endif
     std::map<std::uint64_t, std::vector<std::size_t>> by_inode;
     for (std::size_t i = 0; i < scan.size(); ++i) {
         auto &entry = scan[i];
@@ -87,6 +99,9 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
         if (!name) {
             continue;
         }
+        if (keys && name->folded) {
+            raw_keys.emplace(*name->folded, entry.raw_name);
+        }
         int reason;
         auto pin = root_.resolve_entry(append(raw, entry.raw_name), dir.pin, &reason);
         if (!pin) {
@@ -96,7 +111,11 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
             return io;
         }
         HostMetadata info {};
-        if (!pin->metadata(info) || info.id != entry.inode) {
+        if (!(
+#ifdef __linux__
+                root_.writable() ? rw_metadata(*pin, info) :
+#endif
+                pin->metadata(info)) || info.id != entry.inode) {
             return io;
         }
         // The file can grow between authorization and the metadata sample.
@@ -148,6 +167,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
     // Reserve all native names in raw byte order before allocating aliases.
     for (auto &next : staged) {
         if (next.issued.empty() && next.name.native && !dir.entries.count(*next.name.native) &&
+            !automatically_reserved(*next.name.native) &&
             added.insert(*next.name.native).second) {
             next.issued = *next.name.native;
         }
@@ -163,7 +183,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
             if (!alias) {
                 return io;
             }
-            if (!dir.entries.count(*alias) && added.insert(*alias).second) {
+            if (!dir.entries.count(*alias) && !automatically_reserved(*alias) && added.insert(*alias).second) {
                 next.issued = *alias;
             }
         } while (next.issued.empty());
@@ -183,6 +203,9 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
         replacement.try_emplace(old.first, std::nullopt);
     }
     dir.entries.swap(replacement);
+    if (keys) {
+        keys->swap(raw_keys);
+    }
     issued_ += added.size();
     return ok;
 }
@@ -237,7 +260,11 @@ Namespace::Error Namespace::describe(const Location &location, Item &item) const
     // Earlier namespace scans never authorize a later pathname access.
     const auto current = location.parent ? root_.resolve_entry(location.raw, location.parent->pin) : root_.resolve("");
     HostMetadata info {};
-    if (!current || !current->same_object(*location.pin) || !current->metadata(info)) {
+    if (!current || !current->same_object(*location.pin) || !(
+#ifdef __linux__
+            root_.writable() ? rw_metadata(*current, info) :
+#endif
+            current->metadata(info))) {
         return io;
     }
     const auto sep = location.raw.rfind('/');
@@ -303,5 +330,67 @@ Namespace::Error Namespace::open(std::string_view path, std::optional<PlatformRo
     file = std::move(opened);
     return ok;
 }
+
+#ifdef __linux__
+bool Namespace::rw_metadata(const PlatformRoot::Handle &handle, HostMetadata &info) {
+    return handle.metadata(info, true);
+}
+
+unsigned Namespace::parent_for(std::string_view path, Target &target) {
+    Location loc;
+    const auto status = locate(path, loc);
+    if (status != ok) {
+        return status == missing ? bad_path : status;
+    }
+    target.parent = root_.checked_parent(loc.raw, *loc.pin);
+    if (!target.parent) {
+        return bad_path;
+    }
+    target.dir = directory(*loc.pin, loc.raw);
+    if (!target.dir) {
+        return io;
+    }
+    return refresh(*target.dir, loc.raw, &target.raw_keys);
+}
+
+unsigned Namespace::target_for(std::string_view path, Target &target) {
+    auto parts = dos_path(path);
+    if (!parts || parts->empty()) {
+        return denied;
+    }
+    const auto offset = dos_leaf_offset(path);
+    target.spelling = path.substr(offset);
+    target.key = std::move(parts->back());
+    return parent_for(path.substr(0, offset ? offset - 1 : 0), target);
+}
+
+bool Namespace::collision(const Target &target, const std::string &fold, const Entry *except) {
+    const auto keys = target.raw_keys.equal_range(fold);
+    return std::any_of(keys.first, keys.second, [&](const auto &raw) {
+        return !except || raw.second != except->raw;
+    });
+}
+
+bool Namespace::room_for_binding() const {
+    return issued_ < max_issued;
+}
+
+bool Namespace::retire(Directory &dir, const DosName &key) {
+    if (dir.retired.count(key)) {
+        return true;
+    }
+    if (retired_ == max_issued) {
+        return false;
+    }
+    dir.retired.insert(key);
+    ++retired_;
+    return true;
+}
+
+void Namespace::free_binding(Directory &dir, const DosName &key) {
+    dir.entries.erase(key);
+    --issued_;
+}
+#endif
 
 } // namespace hostdrv

@@ -37,6 +37,9 @@ using DosName = std::string;
 // Reject malformed encoding, illegal names and byte lengths over 8+3.
 std::optional<DosName> dos_name(std::string_view component);
 std::optional<std::vector<DosName>> dos_path(std::string_view path);
+// Last component boundary, after validation, without splitting DBCS trail bytes.
+std::size_t dos_leaf_offset(std::string_view path);
+std::optional<std::string> host_spelling(std::string_view component);
 
 struct HostName {
     std::optional<std::string> folded; // full raw basename; for case-only continuity
