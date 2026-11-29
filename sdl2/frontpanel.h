@@ -47,6 +47,8 @@ void frontpanel_fdd_access(UINT drv);
 /* M146: a SASI/SCSI block access; sxsi drives 0x00/0x01 are SASI1/SASI2. */
 void frontpanel_hdd_access(UINT drv);
 BOOL frontpanel_sasi_lit(UINT unit, UINT32 now);
+void frontpanel_td2_access(UINT slot);
+BOOL frontpanel_td2_lit(UINT slot, UINT32 now);
 /* Raw latch for the shared mode classifier; renderers use mode_lit. */
 BOOL frontpanel_raw_mode_lit(UINT num);
 BOOL frontpanel_mode_lit(UINT num);

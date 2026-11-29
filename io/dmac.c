@@ -4,6 +4,7 @@
 #include "iocore.h"
 #include "sound.h"
 #include "sasiio.h"
+#include "td2va.h"
 
 #include "iocoreva.h"
 
@@ -32,6 +33,8 @@ static const DMAPROC dmaproc[] = {
     {fdc_datawrite, fdc_dataread, fdc_dmafunc},    // 2DD
     {sasi_datawrite, sasi_dataread, sasi_dmafunc}, // SASI
     {dma_dummyout, dma_dummyin, dma_dummyproc},    // SCSI
+    {td2va_dmaout_int, td2va_dmain_int, td2va_dmafunc_int}, // 2TD internal
+    {td2va_dmaout_ext, td2va_dmain_ext, td2va_dmafunc_ext}, // 2TD external
 };
 
 // ----

@@ -56,6 +56,8 @@ const OEMCHAR np2version[] = OEMTEXT(VAEGREL_DISPLAY);
 #define PCBASEMULTIPLE PCCORE_STANDARD_MULTIPLE
 
 NP2CFG np2cfg = {.KEY_MODE = 0,
+                 .td2_drives = 2,
+                 .td2_auto = 1,
                  .XSHIFT = 0,
                  .BTN_RAPID = 0,
                  .BTN_MODE = 0,

@@ -35,6 +35,8 @@ enum {
 	NEVENT_FDCSTATE = 31,
 	NEVENT_GENTIMER2 = 32, /* 8214-mode 600 Hz general timer 2 */
 	NEVENT_CMT = 33,       /* cassette tape byte clock (vaeg extension) */
+	NEVENT_TD2INT = 34,    /* M174: 2TD internal controller */
+	NEVENT_TD2EXT = 35,    /* M174: 2TD external controller */
 
 	NEVENT_FLAMES2 = 47,
 	NEVENT_MAXEVENTS,

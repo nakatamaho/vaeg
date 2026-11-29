@@ -44,6 +44,7 @@ enum {
 	FRONTPANEL_DRIVES = 2,
 	FRONTPANEL_MODES = 3,
 	FRONTPANEL_SASI = 2, /* SASI1 and SASI2 (sxsi drives 0x00, 0x01) */
+	FRONTPANEL_TD2 = 2,  /* M174: 2TD internal and external */
 	/* how long one sector access keeps the lamp lit */
 	FRONTPANEL_ACCESS_MS = 120
 };
@@ -54,6 +55,8 @@ static struct {
 	BOOL accessed[FRONTPANEL_DRIVES];
 	UINT32 sasi_tick[FRONTPANEL_SASI];
 	BOOL sasi_accessed[FRONTPANEL_SASI];
+	UINT32 td2_tick[FRONTPANEL_TD2];
+	BOOL td2_accessed[FRONTPANEL_TD2];
 } panel;
 
 void frontpanel_set_modeled(UINT num, BOOL on) {
@@ -81,6 +84,20 @@ BOOL frontpanel_sasi_lit(UINT unit, UINT32 now) {
 		return FALSE;
 	}
 	return ((UINT32)(now - panel.sasi_tick[unit]) < FRONTPANEL_ACCESS_MS) ? TRUE : FALSE;
+}
+
+void frontpanel_td2_access(UINT slot) {
+	if (slot < FRONTPANEL_TD2) {
+		panel.td2_tick[slot] = SDL_GetTicks();
+		panel.td2_accessed[slot] = TRUE;
+	}
+}
+
+BOOL frontpanel_td2_lit(UINT slot, UINT32 now) {
+	if ((slot >= FRONTPANEL_TD2) || !panel.td2_accessed[slot]) {
+		return FALSE;
+	}
+	return ((UINT32)(now - panel.td2_tick[slot]) < FRONTPANEL_ACCESS_MS) ? TRUE : FALSE;
 }
 
 BOOL frontpanel_raw_mode_lit(UINT num) {

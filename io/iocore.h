@@ -18,6 +18,7 @@ typedef void (*IOCBFN)(void);
 #include "emsio.h"
 #include "hfplus.h"
 #include "vab.h"
+#include "td2va.h"
 #include "fdc.h"
 #include "mouseif.h"
 #include "np2sysp.h"

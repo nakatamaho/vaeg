@@ -630,6 +630,23 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 			                       &options->sasi_path[drive], error, error_size) != SUCCESS) {
 				return (FAILURE);
 			}
+		} else if ((!strcmp(argument, "--2td1")) || (!strcmp(argument, "--2td2"))) {
+			const int drive = argument[5] - '1';
+
+			value = option_value(argc, argv, &position, argument, error, error_size);
+			if (value == NULL) {
+				return (FAILURE);
+			}
+			if (parse_media(argument, value, &options->td2_mode[drive],
+			                &options->td2_path[drive], error, error_size) != SUCCESS) {
+				return (FAILURE);
+			}
+		} else if (!strcmp(argument, "--2td-drives")) {
+			value = option_value(argc, argv, &position, argument, error, error_size);
+			if ((value == NULL) || (value[0] < '0') || (value[0] > '2') || (value[1] != '\0')) {
+				return (set_error(error, error_size, "--2td-drives accepts 0, 1 or 2", value));
+			}
+			options->td2_drives = (UINT)(value[0] - '0') + 1;
 		} else if (!strcmp(argument, "--hostfat-dir")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
 			if ((value == NULL) || (value[0] == '\0')) {

@@ -49,6 +49,7 @@
 #include "recording/recording_runtime.h"
 #include "recording/recording_osd_snapshot.h"
 #include "frontpanel.h"
+#include "io/td2va.h"
 #include "machine_status.h"
 #include "winutf.h"
 
@@ -2300,8 +2301,8 @@ static BOOL scrnmng_update_window_size(void) {
 }
 
 /* The simple front panel: a dark bar with the drive and mode lamps; the
- * second row (M146) has the SASI1/SASI2 access lamps under FD1, lit in the
- * mode lamps' green. */
+ * second row (M146) has the access lamps of the attached 2TD drives (M174)
+ * and SASI1/SASI2 from under FDD1, lit in the mode lamps' green. */
 static void scrnmng_draw_simple_panel_state(const SDL_Rect *bar, BOOL recording, BOOL finalizing,
                                             UINT64 ticks, UINT64 clock) {
 	static const char *const mode_labels[3] = {"V1", "V2", "V3"};
@@ -2336,10 +2337,10 @@ static void scrnmng_draw_simple_panel_state(const SDL_Rect *bar, BOOL recording,
 		Uint8 cb;
 
 		/* Preserve the complete REC/timer/lock group in portrait windows. */
-		if (i >= 2 && i < 5 && recording_x < bar->x + 272 * s) {
+		if (i >= 2 && i < 5 && recording_x < bar->x + 288 * s) {
 			continue;
 		}
-		if (drive && x + 40 * s > recording_x - 4 * s) {
+		if (drive && x + 48 * s > recording_x - 4 * s) {
 			continue;
 		}
 		if (i == 2) {
@@ -2350,10 +2351,13 @@ static void scrnmng_draw_simple_panel_state(const SDL_Rect *bar, BOOL recording,
 			x = bar->x + bar->w - 8 * s - (2 * (4 * 8 * s + 4 * s + 12 * s) + 12 * s);
 		}
 		if (drive) {
+			/* M174: FDD1/FDD2, as in the FDD menu; their lamps line up
+			 * with 2TD1/2TD2 on the second row */
 			text[0] = 'F';
 			text[1] = 'D';
-			text[2] = (char)('1' + i);
-			text[3] = '\0';
+			text[2] = 'D';
+			text[3] = (char)('1' + i);
+			text[4] = '\0';
 			lit = frontpanel_drive_lit((UINT)i, now);
 			if (frontpanel_drive_is_2hd((UINT)i)) {
 				cr = 60;
@@ -2391,8 +2395,26 @@ static void scrnmng_draw_simple_panel_state(const SDL_Rect *bar, BOOL recording,
 		}
 		x += r.w + ((drive && bar->w < 344 * s) ? 4 : 12) * s;
 	}
-	/* M146: second row, from FD1's column. */
+	/* M146: second row, from FDD1's column; M174 puts the attached 2TD
+	 * drives first, then SASI1/SASI2. */
 	x = bar->x + 8 * s;
+	for (i = 0; i < (int)td2va_drives(); i++) {
+		const int row = FRONTPANEL_SIMPLE_ROW_HEIGHT * s;
+		const char *const td2_labels[2] = {"2TD1", "2TD2"};
+
+		scrnmng_draw_text_glyphs(x, bar->y + row + 4 * s, s, td2_labels[i], label);
+		x += 4 * 8 * s + 4 * s;
+		r.x = x;
+		r.y = bar->y + row + 5 * s;
+		r.w = 12 * s;
+		r.h = 6 * s;
+		if (frontpanel_td2_lit((UINT)i, now)) {
+			scrnmng_panel_fill(&r, 120, 255, 130);
+		} else {
+			scrnmng_panel_fill(&r, 52, 60, 52);
+		}
+		x += r.w + 12 * s;
+	}
 	for (i = 0; i < 2; i++) {
 		const int row = FRONTPANEL_SIMPLE_ROW_HEIGHT * s;
 		const char *const sasi_labels[2] = {"SASI1", "SASI2"};
@@ -2506,35 +2528,39 @@ BOOL scrnmng_simple_panel_selftest(int width, const char *out_path, char *proble
 	scrnmng_draw_simple_panel(&bar);
 	SDL_RenderPresent(renderer);
 	px = (const Uint32 *)surface->pixels;
-	/* lamps start after their label: FD1 at 36, FD2 at 88, V1 at 148 (+16 gap) */
-	SDL_GetRGB(px[(8 * s) * (surface->pitch / 4) + (8 + 24 + 4 + 6) * s], surface->format, &r, &g,
+	/* lamps start after their label: FDD1 at 44, FDD2 at 104, V1 at 164 (+16 gap) */
+	SDL_GetRGB(px[(8 * s) * (surface->pitch / 4) + (8 + 32 + 4 + 6) * s], surface->format, &r, &g,
 	           &b);
 	if ((r + g + b) < 250) {
 		SDL_snprintf(problem, size, "simple panel drive 1 lamp is not lit");
 		ok = FALSE;
 	}
-	SDL_GetRGB(px[(8 * s) * (surface->pitch / 4) + (148 + 6) * s], surface->format, &r, &g, &b);
+	SDL_GetRGB(px[(8 * s) * (surface->pitch / 4) + (164 + 6) * s], surface->format, &r, &g, &b);
 	if (ok && ((r + g + b) > 250)) {
 		SDL_snprintf(problem, size, "simple panel V1 lamp is lit");
 		ok = FALSE;
 	}
-	/* M146: second row, SASI1 lamp at 52 and SASI2 at 120, green while
-	 * accessed and dim otherwise. */
+	/* M146/M174: second row, the attached 2TD lamps first (2TD1 at 44,
+	 * 2TD2 at 104), then SASI1 and SASI2 (at 52 and 120, moved right by
+	 * 60 per 2TD drive); green while accessed and dim otherwise. */
 	{
-		static const int sasi_x[2] = {52, 120};
 		const UINT32 now = SDL_GetTicks();
+		const UINT td2 = td2va_drives();
 		UINT unit;
 
-		for (unit = 0; unit < 2 && ok; unit++) {
-			const BOOL lit = frontpanel_sasi_lit(unit, now);
+		for (unit = 0; unit < td2 + 2 && ok; unit++) {
+			const BOOL is_td2 = unit < td2;
+			const UINT index = is_td2 ? unit : unit - td2;
+			const int lamp_x = is_td2 ? (int)(44 + 60 * index) : (int)(52 + 60 * td2 + 68 * index);
+			const BOOL lit = is_td2 ? frontpanel_td2_lit(index, now) : frontpanel_sasi_lit(index, now);
 
 			SDL_GetRGB(px[((FRONTPANEL_SIMPLE_ROW_HEIGHT + 8) * s) * (surface->pitch / 4) +
-			              (sasi_x[unit] + 6) * s],
+			              (lamp_x + 6) * s],
 			           surface->format, &r, &g, &b);
 			if (lit ? ((r != 120) || (g != 255) || (b != 130))
 			        : ((r != 52) || (g != 60) || (b != 52))) {
-				SDL_snprintf(problem, size, "simple panel SASI%u lamp is not %s", unit + 1,
-				             lit ? "lit green" : "dim");
+				SDL_snprintf(problem, size, "simple panel %s%u lamp is not %s",
+				             is_td2 ? "2TD" : "SASI", index + 1, lit ? "lit green" : "dim");
 				ok = FALSE;
 			}
 		}

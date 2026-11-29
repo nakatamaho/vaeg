@@ -3088,7 +3088,7 @@ static int test_runtime_speed(void) {
 	char text[256], normal[256];
 	UINT i;
 	ZeroMemory(&status, sizeof(status));
-	milstr_ncpy(status.machine, "PC-88VA2", sizeof(status.machine));
+	milstr_ncpy(status.machine, "PC-88VA2/3", sizeof(status.machine));
 	milstr_ncpy(status.mode, "V2H", sizeof(status.mode));
 	status.cpu_hz = 8000000;
 	status.sgp_hz = 8000000;
@@ -3109,7 +3109,7 @@ static int test_runtime_speed(void) {
 	machine_status_speed_line(text, sizeof(text), &status,
 	                          VAEG_DISPINFO_CPU_CLOCK | VAEG_DISPINFO_FPS, 300, 480, &speed, TRUE,
 	                          FALSE, 2);
-	if (strstr(text, "相当") || strstr(text, "PC-88VA2") || !strstr(text, "8.0倍"))
+	if (strstr(text, "相当") || strstr(text, "PC-88VA2/3") || !strstr(text, "8.0倍"))
 		return fail("runtime speed", "M143_COMPACT");
 	machine_status_speed_line(text, sizeof(text), &status, VAEG_DISPINFO_FPS, 300, 480, &speed,
 	                          TRUE, TRUE, 0);
@@ -6992,7 +6992,7 @@ static int test_machine_status(void) {
 		BOOL high;
 		BOOL sgp;
 	} cases[] = {
-	    {"", "PC-88VA2", "V2S", FALSE, FALSE, TRUE},
+	    {"", "PC-88VA2/3", "V2S", FALSE, FALSE, TRUE},
 	    {"pc-8801mh", "PC-8801MH", "V2H", FALSE, TRUE, FALSE},
 	    {"PC-8801MA", "PC-8801MA", "V2H", FALSE, TRUE, FALSE},
 	    {"PC-8801mkIISR", "PC-8801mkIISR", "V2", FALSE, FALSE, FALSE},
@@ -7044,7 +7044,7 @@ static int test_machine_status(void) {
 			goto done;
 		}
 		if (i == 0 && (status.cpu_hz != 1996800 || status.base_hz != 3993600 ||
-		               strcmp(text, "PC-88VA2 | V2S | CPU 2MHz | SGP 8MHz | CRT 15kHz | 60.0FPS"))) {
+		               strcmp(text, "PC-88VA2/3 | V2S | CPU 2MHz | SGP 8MHz | CRT 15kHz | 60.0FPS"))) {
 			problem = "nominal clock or short English status";
 			goto done;
 		}
@@ -7221,6 +7221,13 @@ static int test_front_panel(void) {
 	if ((problem == NULL) && (!frontpanel_sasi_lit(0, now) || frontpanel_sasi_lit(0, now + 1000) ||
 	                          frontpanel_sasi_lit(2, now))) {
 		problem = "SASI lamp timing";
+	}
+	/* M174: the 2TD lamps light per slot and go out after the access time */
+	frontpanel_td2_access(1);
+	now = SDL_GetTicks();
+	if ((problem == NULL) && (!frontpanel_td2_lit(1, now) || frontpanel_td2_lit(1, now + 1000) ||
+	                          frontpanel_td2_lit(2, now))) {
+		problem = "2TD lamp timing";
 	}
 	if ((problem == NULL) &&
 	    (frontpanel_mode_lit(0) || !frontpanel_mode_lit(1) || frontpanel_mode_lit(2))) {
@@ -10652,6 +10659,68 @@ static int test_tsp_attribute_modes(void) {
 	return (SUCCESS);
 }
 
+/* M174: TD2_Auto forces the setup menu's 2TD drive count (B1FC7h bits
+ * 2-1) and the checksum; off, or without the BIOS signature, the record is
+ * left alone. */
+static int test_td2_bios_sync(void) {
+	const UINT8 saved_auto = np2cfg.td2_auto;
+	BYTE saved_record[16];
+	BYTE before[16];
+	const char *problem = NULL;
+	UINT automatic, valid, stored, drives, i;
+
+	memcpy(saved_record, backupmem + 0x1fc0, sizeof(saved_record));
+	for (automatic = 0; automatic < 2; automatic++) {
+		np2cfg.td2_auto = (UINT8)automatic;
+		for (valid = 0; valid < 2; valid++) {
+			for (stored = 0; stored < 3; stored++) {
+				for (drives = 0; drives < 4; drives++) {
+					BYTE sum = 0;
+					memset(backupmem + 0x1fc0, 0, sizeof(before));
+					backupmem[0x1fc6] = 0x79;
+					backupmem[0x1fc7] = (BYTE)(0xa1 | (stored << 1));
+					if (valid) {
+						backupmem[0x1fc8] = 0x4b;
+						backupmem[0x1fc9] = 0x5a;
+						backupmem[0x1fca] = 0x4d;
+					}
+					memcpy(before, backupmem + 0x1fc0, sizeof(before));
+					bkupmemva_sync_td2(drives);
+					if (!automatic || !valid) {
+						if (memcmp(before, backupmem + 0x1fc0, sizeof(before))) {
+							problem = automatic ? "changed a record without the BIOS signature"
+							                    : "changed the setup value with TD2_Auto off";
+							goto done;
+						}
+						if (bkupmemva_get_td2() != (valid ? (int)stored : -1)) {
+							problem = "getter disagrees with the stored drive count";
+							goto done;
+						}
+						continue;
+					}
+					for (i = 0; i < 8; i++) {
+						sum = (BYTE)(sum + backupmem[0x1fc0 + i]);
+					}
+					if ((bkupmemva_get_td2() != (int)((drives > 2) ? 2 : drives)) ||
+					    ((backupmem[0x1fc7] & ~0x06) != 0xa1) ||
+					    (backupmem[0x1fcd] != (BYTE)(sum + 0x80))) {
+						problem = "forced drive count, other bits or checksum wrong";
+						goto done;
+					}
+				}
+			}
+		}
+	}
+done:
+	memcpy(backupmem + 0x1fc0, saved_record, sizeof(saved_record));
+	np2cfg.td2_auto = saved_auto;
+	if (problem != NULL) {
+		return fail("2TD BIOS drive count", problem);
+	}
+	fprintf(stderr, "selftest: 2TD BIOS drive count ok\n");
+	return SUCCESS;
+}
+
 /* M103h/M131: the V1/V2 memory switch, checksum and VA H/S identification. */
 static int test_88speed_identification(void) {
 	const NP2CFG saved_cfg = np2cfg;
@@ -12592,6 +12661,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88speed_identification() != SUCCESS) {
+			return FAILURE;
+		}
+		if (test_td2_bios_sync() != SUCCESS) {
 			return FAILURE;
 		}
 		if (test_v1v2_memory_switch() != SUCCESS) {

@@ -318,6 +318,12 @@ typedef struct {
 	BOOL scsi[7];
 	char saved_scsi[7][MAX_PATH];
 	char applied_scsi[7][MAX_PATH];
+	BOOL td2[2];
+	char saved_td2[2][MAX_PATH];
+	char applied_td2[2][MAX_PATH];
+	BOOL td2_drives;
+	UINT8 saved_td2_drives;
+	UINT8 applied_td2_drives;
 } CLI_SAVED_CONFIG;
 
 static UINT framecnt;
@@ -342,6 +348,7 @@ static void usage(const char *progname) {
 	printf("\t--tape path         --tape-save path  (V1/V2 cassette: .cmt/.t88, or zip/7z/lzh\n"
 	       "\t                    holding one, in; raw out)\n");
 	printf("\t--sasi1 path|none   --sasi2 path|none\n");
+	printf("\t--2td-drives 0|1|2  --2td1 path|none  --2td2 path|none (VA2/VA3 2TD)\n");
 	printf("\t--scsi0 path|none   --scsi1 path|none\n");
 	printf("\t--scsi2 path|none   --scsi3 path|none\n");
 	printf("\t--scsi4 path|none   --scsi5 path|none   --scsi6 path|none\n");
@@ -1237,6 +1244,15 @@ static void save_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *s
 			             sizeof(saved->saved_scsi[drive]));
 		}
 	}
+	for (drive = 0; drive < 2; drive++) {
+		saved->td2[drive] = options->td2_mode[drive] != VAEG_CLI_MEDIA_UNSET;
+		if (saved->td2[drive]) {
+			file_cpyname(saved->saved_td2[drive], np2cfg.td2img[drive],
+			             sizeof(saved->saved_td2[drive]));
+		}
+	}
+	saved->td2_drives = options->td2_drives != 0;
+	saved->saved_td2_drives = np2cfg.td2_drives;
 }
 
 static void apply_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *saved) {
@@ -1351,6 +1367,22 @@ static void apply_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *
 			             sizeof(saved->applied_scsi[drive]));
 		}
 	}
+	for (drive = 0; drive < 2; drive++) {
+		if (saved->td2[drive]) {
+			if (options->td2_mode[drive] == VAEG_CLI_MEDIA_PATH) {
+				file_cpyname(np2cfg.td2img[drive], options->td2_path[drive],
+				             sizeof(np2cfg.td2img[drive]));
+			} else {
+				np2cfg.td2img[drive][0] = '\0';
+			}
+			file_cpyname(saved->applied_td2[drive], np2cfg.td2img[drive],
+			             sizeof(saved->applied_td2[drive]));
+		}
+	}
+	if (saved->td2_drives) {
+		np2cfg.td2_drives = (UINT8)(options->td2_drives - 1);
+		saved->applied_td2_drives = np2cfg.td2_drives;
+	}
 }
 
 static void update_applied_display(CLI_SAVED_CONFIG *saved) {
@@ -1461,6 +1493,15 @@ static void restore_cli_config(const VAEG_CLI_OPTIONS *options, const CLI_SAVED_
 			file_cpyname(np2cfg.scsihdd[drive], saved->saved_scsi[drive],
 			             sizeof(np2cfg.scsihdd[drive]));
 		}
+	}
+	for (drive = 0; drive < 2; drive++) {
+		if (saved->td2[drive] && !strcmp(np2cfg.td2img[drive], saved->applied_td2[drive])) {
+			file_cpyname(np2cfg.td2img[drive], saved->saved_td2[drive],
+			             sizeof(np2cfg.td2img[drive]));
+		}
+	}
+	if (saved->td2_drives && (np2cfg.td2_drives == saved->applied_td2_drives)) {
+		np2cfg.td2_drives = saved->saved_td2_drives;
 	}
 }
 

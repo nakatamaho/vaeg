@@ -103,6 +103,25 @@ void bkupmemva_sync_bootdisk(BOOL fixed_disk) {
 }
 
 /*
+ * 2TD drives (M174): B1FC7h bits 2-1 are the setup menu's 大容量FDの
+ * ドライブ数, which INT B9h AH=00h reads (1 = one drive, 2 = two, else
+ * none). With TD2_Auto on (the default) vaeg keeps them in step with
+ * TD2_Drives at every reset, like the RAM size; with it off they keep what
+ * the setup menu stored. Only a record carrying the BIOS signature is
+ * changed.
+ */
+void bkupmemva_sync_td2(UINT drives) {
+	if (!np2cfg.td2_auto) {
+		return;
+	}
+	if ((backupmem[0x1fc8] != 0x4b) || (backupmem[0x1fc9] != 0x5a) || (backupmem[0x1fca] != 0x4d)) {
+		return;
+	}
+	backupmem[0x1fc7] = (BYTE)((backupmem[0x1fc7] & (BYTE)~0x06) | ((drives > 2 ? 2 : drives) << 1));
+	bkupmemva_update_checksum();
+}
+
+/*
  * V1/V2 speed (H/S): B1FC5h bit 1, 1 = H (high speed). The VA2 ROM writes
  * B1FC5h to port 1C6h at reset (F000:12E4); bit 1 becomes port 1C9h bit 5,
  * which the ROM's IN 6Eh trap (F000:1BB5) reports as the PC-8801FH clock
@@ -128,6 +147,15 @@ void bkupmemva_sync_88speed(BOOL standard) {
  * port 1C6h at reset (F000:12E4) and reflects in port 150h and in memory
  * switch MS27 (IN 31h bit 7). Takes effect at the next reset.
  */
+/* The setup menu's 2TD drive count (0-3 as stored), or -1 without a BIOS
+ * record. */
+int bkupmemva_get_td2(void) {
+	if ((backupmem[0x1fc8] != 0x4b) || (backupmem[0x1fc9] != 0x5a) || (backupmem[0x1fca] != 0x4d)) {
+		return -1;
+	}
+	return (backupmem[0x1fc7] >> 1) & 3;
+}
+
 BOOL bkupmemva_get_88v1(void) {
 	return (backupmem[0x1fc5] & 0x01) ? TRUE : FALSE;
 }

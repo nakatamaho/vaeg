@@ -15,7 +15,9 @@ enum {
 	DMADEV_2HD = 1,
 	DMADEV_2DD = 2,
 	DMADEV_SASI = 3,
-	DMADEV_SCSI = 4
+	DMADEV_SCSI = 4,
+	DMADEV_TD2INT = 5, /* M174: 2TD internal controller (1F0h) */
+	DMADEV_TD2EXT = 6  /* M174: 2TD external controller (1E0h) */
 };
 
 #if defined(BYTESEX_LITTLE)

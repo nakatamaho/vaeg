@@ -170,6 +170,9 @@ typedef struct {
 	const char *sasi_path[2];
 	UINT scsi_mode[7];
 	const char *scsi_path[7];
+	UINT td2_mode[2];          /* M174: --2td1 internal, --2td2 external */
+	const char *td2_path[2];
+	UINT td2_drives;           /* M174: --2td-drives N, 0 = unset, else N + 1 */
 	const char *hostfat_path;
 	const char *roms_path;
 	const char *extra_machine; /* M113: --extra-machine model directory */
