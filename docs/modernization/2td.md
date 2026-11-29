@@ -133,8 +133,8 @@ makes it a data disk and `SYS C:` a system disk.
 - With the VA2 ROM and PC-Engine 1.1: the setup screen shows the configured
   drive count; `FORMAT C:` reports 9,297,920 bytes total and usable; after
   `SYS C:` the machine boots from the 2TD drive with no floppy and the 2TD
-  drive is A:. With two drives the internal drive is D: and lists the system
-  disk made on it.
+  drive is A:. With two drives (booted from a floppy) the internal drive is
+  C: and lists the system disk made on it, and the external drive is D:.
 - With the VA2 ROM and PC-Engine 1.1 booted from a floppy: a 2HD (PC-98
   1.25 MB) disk and a synthetic 640 KB 2DD disk in the 2TD drive list with
   `DIR`, and `TYPE` reads a file; `COPY` to the drive stops with the
