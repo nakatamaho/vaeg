@@ -46,6 +46,15 @@
 ;                            window 0..7 and after a set of 7nEEh writes to
 ;                            window 0, put at C0000h with 153h untouched
 ;                            (left unmapped at the end)
+;   EMJPROBE XMAP [b]        v3, writes, interrupts off: markers at bank b's
+;                            8000:0000 and 8400:0000 (default b = 8), then
+;                            every page 0..3FF through window 0 at C0000h
+;                            (153h to the bus slot): which pages show them;
+;                            the bank bytes are written back
+;   EMJPROBE PAGES           v3, writes, interrupts off: a tag in each page
+;                            3FF..0 through window 0 at C0000h, read back
+;                            0..3FF: the ranges of pages that keep their own
+;                            tag (capacity, aliasing); the bytes are restored
 ;
 ; Register model being tested (a working hypothesis that this probe is
 ; meant to confirm or refute): board slot n
@@ -91,8 +100,16 @@ start:		cld
 		call	do_tbank
 		jmp	finish
 .m6:		cmp	al, 6
-		jne	.usage
+		jne	.m7
 		call	do_reg
+		jmp	finish
+.m7:		cmp	al, 7
+		jne	.m8
+		call	do_xmap
+		jmp	finish
+.m8:		cmp	al, 8
+		jne	.usage
+		call	do_pages
 		jmp	finish
 .usage:		mov	si, s_usage
 		call	copystr
@@ -158,8 +175,16 @@ parse:		mov	si, 81h
 		mov	byte [mode], 5
 		jmp	.args
 .nott:		cmp	al, 'R'
-		jne	.bad
+		jne	.notr
 		mov	byte [mode], 6
+		jmp	.args
+.notr:		cmp	al, 'X'
+		jne	.notx
+		mov	byte [mode], 7
+		jmp	.args
+.notx:		cmp	al, 'P'
+		jne	.bad
+		mov	byte [mode], 8
 .args:		lodsb				; rest of the mode word
 		cmp	al, ' '
 		je	.nums
@@ -772,6 +797,254 @@ do_reg:		call	setbase
 		jmp	copystr
 
 ; ---------------------------------------------------------------------------
+; Window 0 of board 0 at C0000h with 153h on the bus slot (interrupts must
+; be off); winoff puts 153h back.
+winon:		mov	byte [arg0], 0
+		call	setbase
+		mov	dx, PORT_SMBC
+		in	al, dx
+		mov	[smbc_orig], al
+		and	al, 0F0h
+		out	dx, al
+		mov	dx, [base]
+		xor	al, al
+		out	dx, al
+		inc	dx
+		mov	al, 0C0h
+		out	dx, al
+		ret
+
+winoff:		call	unmap
+		mov	dx, PORT_SMBC
+		mov	al, [smbc_orig]
+		out	dx, al
+		ret
+
+; AX = page (0..3FFh): 7nEEh <- AX | 8000h
+mapw:		push	dx
+		push	ax
+		mov	dx, [base]
+		add	dx, 1000h
+		or	ah, 80h
+		out	dx, ax
+		pop	ax
+		pop	dx
+		ret
+
+; XMAP: where bank b's first two 16 KB pieces appear in the EMS page space.
+do_xmap:	mov	al, 8
+		cmp	byte [nargs], 1
+		jb	.b
+		mov	al, [arg0]
+.b:		mov	[bank], al
+		mov	[pat_x+3], al
+		mov	[pat_y+3], al
+		mov	si, s_xmap
+		call	copystr
+		mov	al, [bank]
+		call	hexbyte
+		mov	si, s_crlf
+		call	copystr
+		mov	word [nx], 0
+		mov	word [ny], 0
+		push	es
+		cli
+		call	winon
+		mov	al, [bank]
+		call	selbank
+		mov	ax, 8000h
+		mov	es, ax
+		mov	bx, save_a
+		call	save4
+		mov	si, pat_x
+		call	put4
+		mov	ax, 8400h
+		mov	es, ax
+		mov	bx, save_b
+		call	save4
+		mov	si, pat_y
+		call	put4
+		mov	ax, 0C000h
+		mov	es, ax
+		xor	cx, cx
+.page:		mov	ax, cx
+		call	mapw
+		mov	bx, rd_u
+		call	save4
+		mov	si, rd_u
+		mov	bx, pat_x
+		call	eq4
+		jne	.noty
+		mov	bx, [nx]
+		cmp	bx, 8
+		jae	.cnt_x
+		shl	bx, 1
+		mov	[lx+bx], cx
+.cnt_x:		inc	word [nx]
+.noty:		mov	si, rd_u
+		mov	bx, pat_y
+		call	eq4
+		jne	.next
+		mov	bx, [ny]
+		cmp	bx, 8
+		jae	.cnt_y
+		shl	bx, 1
+		mov	[ly+bx], cx
+.cnt_y:		inc	word [ny]
+.next:		inc	cx
+		cmp	cx, 400h
+		jb	.page
+		call	winoff
+		mov	ax, 8000h
+		mov	es, ax
+		mov	si, save_a
+		call	put4
+		mov	ax, 8400h
+		mov	es, ax
+		mov	si, save_b
+		call	put4
+		xor	al, al
+		call	selbank
+		sti
+		pop	es
+		mov	si, s_x0
+		mov	bx, lx
+		mov	cx, [nx]
+		call	plist
+		mov	si, s_x1
+		mov	bx, ly
+		mov	cx, [ny]
+		jmp	plist
+
+; label SI, count CX, up to 8 words at BX
+plist:		call	copystr
+		mov	ax, cx
+		call	hexword
+		mov	si, s_at
+		call	copystr
+		cmp	cx, 8
+		jbe	.l0
+		mov	cx, 8
+.l0:		jcxz	.end
+.l:		mov	ax, [bx]
+		call	hexword
+		mov	al, ' '
+		stosb
+		add	bx, 2
+		loop	.l
+.end:		mov	si, s_crlf
+		jmp	copystr
+
+; PAGES: tag(p) = p xor 0A5C3h at C000:0000 of page p, written 3FF..0 so
+; that an aliased page ends with the lowest page's tag.
+do_pages:	mov	si, s_pages
+		call	copystr
+		push	es
+		cli
+		call	winon
+		mov	ax, 0C000h
+		mov	es, ax
+		mov	cx, 3FFh
+.w:		mov	ax, cx
+		call	mapw
+		mov	bx, cx
+		shl	bx, 1
+		mov	ax, [es:0]
+		mov	[pbuf+bx], ax
+		mov	ax, cx
+		xor	ax, 0A5C3h
+		mov	[es:0], ax
+		dec	cx
+		jns	.w
+		xor	cx, cx			; read back: bit per page in pbits
+.r:		mov	ax, cx
+		call	mapw
+		mov	ax, cx
+		xor	ax, 0A5C3h
+		cmp	ax, [es:0]
+		jne	.rn
+		mov	bx, cx
+		push	cx
+		and	cl, 7
+		mov	al, 1
+		shl	al, cl
+		pop	cx
+		push	cx
+		mov	cl, 3
+		shr	bx, cl
+		pop	cx
+		or	[pbits+bx], al
+.rn:		inc	cx
+		cmp	cx, 400h
+		jb	.r
+		xor	cx, cx			; restore ascending
+.rs:		mov	ax, cx
+		call	mapw
+		mov	bx, cx
+		shl	bx, 1
+		mov	ax, [pbuf+bx]
+		mov	[es:0], ax
+		inc	cx
+		cmp	cx, 400h
+		jb	.rs
+		call	winoff
+		sti
+		pop	es
+		; ranges of good pages
+		xor	cx, cx
+		xor	dx, dx			; count
+		mov	byte [inrun], 0
+.g:		cmp	cx, 400h
+		je	.gend
+		call	pbit
+		jz	.bad
+		inc	dx
+		cmp	byte [inrun], 0
+		jne	.gn
+		mov	byte [inrun], 1
+		mov	ax, cx
+		call	hexword
+		mov	al, '-'
+		stosb
+		jmp	.gn
+.bad:		cmp	byte [inrun], 0
+		je	.gn
+		mov	byte [inrun], 0
+		mov	ax, cx
+		dec	ax
+		call	hexword
+		mov	al, ' '
+		stosb
+.gn:		inc	cx
+		jmp	.g
+.gend:		cmp	byte [inrun], 0
+		je	.cnt
+		mov	ax, 3FFh
+		call	hexword
+.cnt:		mov	si, s_pgood
+		call	copystr
+		mov	ax, dx
+		call	hexword
+		mov	si, s_crlf
+		jmp	copystr
+
+; ZF clear if page CX kept its tag
+pbit:		push	bx
+		push	cx
+		mov	bx, cx
+		and	cl, 7
+		mov	al, 1
+		shl	al, cl
+		pop	cx
+		push	cx
+		mov	cl, 3
+		shr	bx, cl
+		pop	cx
+		test	[pbits+bx], al
+		pop	bx
+		ret
+
+; ---------------------------------------------------------------------------
 ; F000:FFFE: FFFFh PC-88VA, FFFEh PC-88VA2/VA3, FFFDh PC-88VA + VA-91
 machine:	push	es
 		mov	ax, 0F000h
@@ -822,12 +1095,12 @@ hexnib:		and	al, 0Fh
 		ret
 
 ; ---------------------------------------------------------------------------
-title		db	'EMJPROBE (M176) v2: EMJ-series EMS board in the bus slot', 13, 10, 0
+title		db	'EMJPROBE (M176) v3: EMJ-series EMS board in the bus slot', 13, 10, 0
 m_va		db	'PC-88VA ', 0
 m_va2		db	'PC-88VA2/VA3 ', 0
 m_va91		db	'PC-88VA + PC-88VA-91 ', 0
 m_unknown	db	'unknown machine ', 0
-s_usage		db	'usage: EMJPROBE | EMJPROBE ID n | EMJPROBE WIN n [ss] [pp] | EMJPROBE BANK [b] | EMJPROBE TBANK [b] | EMJPROBE REG n', 13, 10, 0
+s_usage		db	'usage: EMJPROBE | EMJPROBE ID n | EMJPROBE WIN n [ss] [pp] | EMJPROBE BANK [b] | EMJPROBE TBANK [b] | EMJPROBE REG n | EMJPROBE XMAP [b] | EMJPROBE PAGES', 13, 10, 0
 s_scan		db	'SCAN (reads only)', 13, 10, 0
 s_152		db	'152h=', 0
 s_153		db	' 153h=', 0
@@ -873,11 +1146,19 @@ s_tnowr		db	'NO-WRITE the marker did not stay', 13, 10, 0
 s_tlost		db	'LOST bank b lost the marker', 13, 10, 0
 s_reg		db	'REG base=', 0
 s_rsel		db	'6nEE after select 0..7: ', 0
+s_xmap		db	'XMAP b=', 0
+s_x0		db	'8000:0000 of bank b in pages, count ', 0
+s_x1		db	'8400:0000 of bank b in pages, count ', 0
+s_at		db	': ', 0
+s_pages		db	'PAGES good ranges: ', 0
+s_pgood		db	' count ', 0
 s_crlf		db	13, 10, 0
 fname		db	'EMJPROBE.TXT', 0
 pat_a		db	'EMJa'
 pat_b		db	'EMJb'
 pat_k		db	'EMJk'
+pat_x		db	'EMx', 0
+pat_y		db	'EMy', 0
 regvals		dw	0000h, 8000h, 8001h, 8002h, 8004h, 8007h, 8008h, 8010h
 		dw	8040h, 8080h, 8100h, 8200h, 80FFh, 0001h, 0007h, 01FFh
 		dw	4000h, 0000h, 0FFFFh
@@ -900,4 +1181,12 @@ rd_b0		times 4 db 0
 rd_a1		times 4 db 0
 rd_b1		times 4 db 0
 rd_u		times 4 db 0
+nx		dw	0
+ny		dw	0
+lx		times 8 dw 0
+ly		times 8 dw 0
+inrun		db	0
+		align	2
+pbits		times 128 db 0
+pbuf		times 1024 dw 0
 outbuf:

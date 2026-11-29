@@ -43,6 +43,8 @@ msdos4-va.2 release files, `EMJPROBE.COM`, `README.TXT` from
 | `EMJPROBE WIN n [ss] [pp]` | Sets 153h's system memory bank to the bus slot, window 0 at ss00h (default C0), maps pages pp and pp+1 (default 40h, 41h), writes `EMJa`/`EMJb`, reads them back and unmapped, restores the bytes and 153h |
 | `EMJPROBE BANK [b]` | Reads only, interrupts off: 9000:0000 before, with bank b (default 8) through 10ECh = FFh / 00ECh = b, and after 10ECh = 00ECh = 00h |
 | `EMJPROBE TBANK [b]` | Writes, interrupts off: saves 9000:0000 in bank 0 and bank b, writes `EMJk` in bank b, reads it back from bank 0 and bank b, writes both banks' bytes back; reports PASS (switched), NO-SWITCH, NO-WRITE or LOST |
+| `EMJPROBE XMAP [b]` | Writes, interrupts off: markers at 8000:0000 and 8400:0000 of bank b (default 8), then every page 0..3FFh through window 0 at C0000h (153h on the bus slot); lists the pages that show each marker; writes the bank bytes back |
+| `EMJPROBE PAGES` | Writes, interrupts off: tag `p xor A5C3h` in the first word of pages 3FFh..0, read back 0..3FFh; prints the ranges of pages that kept their own tag and their count; restores every word |
 | `EMJPROBE REG n` | Board n: 6nEEh read back after selecting windows 0..7, then window 0 at C0h (153h untouched) and a fixed list of 7nEEh words, each followed by reads of 6nEEh and 7nEEh; ends unmapped |
 
 The register model under test is recorded in

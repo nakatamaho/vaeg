@@ -29,6 +29,18 @@ Version 2 adds (run after the four above):
    looks at bank 0 and bank 8, then writes the original bytes of both
    back. Other bank: EMJPROBE TBANK 9.
 
+Version 3 adds:
+
+7. EMJPROBE XMAP
+   Writes, with interrupts off: markers at 8000:0000 and 8400:0000 in
+   bank 8, then looks through EMS pages 0..3FF (window 0 at C0000h) for
+   them, and writes the bank bytes back. Other bank: EMJPROBE XMAP 9.
+8. EMJPROBE PAGES
+   Writes, with interrupts off: a tag in the first word of every EMS
+   page 3FF..0, reads them back and lists the pages that kept their own
+   tag; every word is written back.
+
 If the machine hangs, power it off; nothing is written outside the EMS
-pages 40/41 (restored), 4 bytes at 9000:0000 (TBANK, restored) and the
-board's registers.
+pages 40/41 (restored), 4 bytes at 9000:0000 (TBANK, restored), 8 bytes
+in the selected bank (XMAP, restored), the first word of each EMS page
+(PAGES, restored) and the board's registers.
