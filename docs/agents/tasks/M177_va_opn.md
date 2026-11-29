@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M177 — VA の OPN モードで OPNA と誤認される
 
-Status: **IN PROGRESS; G177 human gate PENDING.**
+Status: **G177 human gate PASSED (2026-11-29); merge pending the integration-campaign decision.**
 Branch: `milestone/m177-va-opn`（origin/main `272a07a7` から）; commit prefix
 `M177:`.
 
@@ -64,3 +64,12 @@ OPN の構成では、ポート 45h でレジスタ 10h〜FFh を読むと 00h �
 G177: 保守者が MinGW ビルドで、OPN の構成で症状のあったソフトを動かし、
 効果音が鳴ること・ハングしないことを確かめる。あわせて OPNA の構成で
 これまでどおり鳴ること、標準の確認（V3 で起動、同梱デモ、OS の起動）。
+
+### G177 記録
+
+- 2026-11-29: 保守者が **G177 合格** と判定。対象は
+  `7b2a821c443dae2eea0b473a13d7630ff3bdd78c` の静的 MinGW ビルド
+  （`vaeg.exe` SHA-256
+  `af956c02cc0477b56f7072fac8a15e88cee929b1560af86305780a738069cf5f`、
+  Linux の MinGW クロス、トラック `m177`）。
+- 統合検査（メディア／デモの回帰、画面の自動テスト）: 保守者の判断待ち。
