@@ -89,10 +89,49 @@ struct Exchange {
             capacity = 8;
             hostdrv_put16(packet.data() + HD_COUNT, capacity);
         }
+        switch (op) {
+        case HD_WRITE:
+            input = 1;
+            capacity = 2;
+            hostdrv_put16(packet.data() + HD_COUNT, 1);
+            packet[HD_HEADER] = 'Z';
+            break;
+        case HD_LOCK_RANGE:
+            input = 10;
+            hostdrv_put32(packet.data() + HD_HEADER + 4, 1);
+            hostdrv_put16(packet.data() + HD_HEADER + 8, 1);
+            break;
+        case HD_REAP_LOCKS:
+            input = 2;
+            hostdrv_put16(packet.data() + HD_HEADER, 1);
+            break;
+        case HD_SPACE_RW:
+            capacity = 16;
+            break;
+        case HD_OPEN_ACTION:
+            packet[HD_HEADER + input++] = 0x12;
+            capacity = 1;
+            break;
+        case HD_RENAME:
+            packet[HD_HEADER + input++] = 'Q';
+            hostdrv_put16(packet.data() + HD_PATH2, 1);
+            break;
+        case HD_SET_TIME:
+            hostdrv_put16(packet.data() + HD_DATE, 0x2821);
+            break;
+        default:
+            break;
+        }
         hostdrv_put16(packet.data() + HD_INPUT, input);
         hostdrv_put16(packet.data() + HD_CAPACITY, capacity);
         const auto request = packet;
         const auto result = hostdrv_exchange(&busy, packet.data(), service.dispatch, &service);
+        if (op >= HD_WRITE) {
+            check(hostdrv_request_valid(request.data()), "RW_FIXTURE_INVALID");
+            check(result == (HD_REPLY_BASE | HD_BAD_PACKET), "RW_OPCODE_ACCEPTED_ON_RO");
+            check(packet == request && !busy, "RO_REJECTION_WROTE_RAM_OR_LEFT_BUSY");
+            return 0x100 + HD_BAD_PACKET;
+        }
         if (result == HD_REPLY_BASE + HD_BUSY) {
             check(packet == request, "BUSY_WROTE_RAM");
             return 0x100 + HD_BUSY;
@@ -124,6 +163,7 @@ int main() {
     Exchange x;
     check(x.service.bind_lifecycle(), "BIND_LIFECYCLE");
     check(x.call(HD_QUERY) == 21 && x.service.enable(root.string()) && x.call(HD_QUERY) == 0, "QUERY");
+    check(x.word(HD_CAPS) == HD_CAP_RO, "CAP_READONLY");
     x.generation = x.dword(HD_GENERATION);
     check(x.call(HD_STAT, "A.TXT") == 21 && x.call(HD_ATTACH) == 0 && x.service.guarded(), "ATTACH");
     check(x.call(HD_ATTACH) == 0x100 + HD_BUSY && !x.service.load_uninstalled({100, 100}), "RESIDENT_GUARD");
@@ -136,6 +176,14 @@ int main() {
     check(x.call(HD_OPEN, "A.TXT", 0x10) == 0, "OPEN_EXCLUSIVE");
     const auto file = x.dword(HD_TOKEN);
     const auto serial = x.word(HD_SERIAL);
+    for (unsigned op = HD_WRITE; op <= HD_REVOKE_RW; ++op) {
+        const bool path_op = op == HD_OPEN_ACTION || (op >= HD_MKDIR && op <= HD_SET_ATTR);
+        const bool file_op = op == HD_WRITE || op == HD_SET_LENGTH || op == HD_FLUSH ||
+                             op == HD_SET_TIME || op == HD_LOCK_RANGE;
+        x.call(op, path_op ? "A.TXT" : "", 0, file_op ? file : 0);
+    }
+    check(x.service.guarded() && x.call(HD_READ, {}, 0, file) == 0 && x.payload() == "abcdef",
+          "RO_REJECTION_CHANGED_SESSION_OR_DATA");
     check(x.call(HD_OPEN, "A.TXT") == 32, "SHARING");
     check(x.call(HD_READ, {}, 0, file, 2) == 0 && x.payload() == "cdef", "POSITIONED_READ");
     check(x.call(HD_READ, {}, 0, file, 6) == 0 && x.payload().empty(), "EOF");

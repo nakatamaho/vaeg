@@ -140,7 +140,9 @@ bool Service::load_uninstalled(Marks saved) {
 
 unsigned Service::dispatch(void *context, const std::uint8_t *req, std::uint8_t *reply) {
     auto &service = *static_cast<Service *>(context);
-    if (!hostdrv_request_valid(req)) {
+    // This read-only service must not publish even an error packet for a
+    // write-profile opcode. Enable admission only with a proven write grant.
+    if (req[HD_OPCODE] >= HD_WRITE || !hostdrv_request_valid(req)) {
         return HD_BAD_PACKET;
     }
     hostdrv_response_init(reply, req, 0);
