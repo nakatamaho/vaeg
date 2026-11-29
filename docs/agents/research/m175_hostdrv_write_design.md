@@ -525,3 +525,12 @@ amendment returns to the decision checkpoint before implementation.
   the host user does not own (and no `CAP_FOWNER`) is refused at `OPEN`
   with 5, as M173 already does for reads. Test the real non-owner refusal
   at `OPEN`; test the `SET_TIME` `EPERM` -> 5 mapping by fault injection.
+- **No startup write probe.** Write opt-in must not create anything in the
+  granted root. At startup check only side-effect-free prerequisites
+  (strict `openat2` available on the root). If `renameat2(RENAME_NOREPLACE)`
+  later fails with `EINVAL`/`ENOSYS`, that rename returns 5 (no fallback)
+  and the service logs once that no-replace rename is unsupported here.
+- **`SET_TIME` before the timestamp capability.** While capability bit
+  `0004h` is not advertised, a well-formed `SET_TIME` on the current
+  generation completes with DOS error 1 and no backend call. The guest
+  never sends `SET_TIME` unless the bit is advertised.
