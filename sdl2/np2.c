@@ -2354,6 +2354,10 @@ int main(int argc, char **argv) {
 		milstr_ncpy(np2cfg.extra_machine, options.extra_machine, sizeof(np2cfg.extra_machine));
 		np2cfg.boot_mode = BOOTMODE_V1V2;
 		extra_machine_v1 = profile.v2 ? 0 : 1;
+		if (!profile.high) {
+			/* M180: as the menu does, a model without H runs at S. */
+			np2cfg.v1v2_standard = 1;
+		}
 	}
 	if (options.smoke) {
 		smoke_configure_va((cli_model != NULL) ? cli_model : str_VA2);
