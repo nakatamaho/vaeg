@@ -29,6 +29,7 @@
 #include "machine/keystat.h"
 
 #include "bmsio.h"
+#include "io/emjva.h"
 
 #include <string.h>
 
@@ -87,6 +88,7 @@ enum {
 	STATFLAG_FM,
 	STATFLAG_MEM,
 	STATFLAG_BMS,
+	STATFLAG_EMJ,
 	STATFLAG_SUBCPU,
 	STATFLAG_HOSTFAT,
 	STATFLAG_HOSTDRV,
@@ -1446,6 +1448,101 @@ static int flagload_bms(STFLAGH sfh, const SFENTRY *tbl) {
 	return STATFLAG_SUCCESS;
 }
 
+// ---- M176: EMJ-4000 EMS board
+
+enum {
+	EMJ_STATE_HEADER_SIZE = 40
+};
+
+static BOOL emj_state_header_valid(const BYTE *wire, UINT32 size) {
+	const UINT32 bytes = wire[0] ? (UINT32)EMJ_BYTES : 0;
+	UINT i;
+
+	if (wire[0] > 1 || wire[1] > 0x0f || wire[2] > 0x0f || wire[3] >= EMJ_WINDOWS ||
+	    wire[6] || wire[7] || LOADINTELDWORD(wire + 32) != bytes ||
+	    LOADINTELDWORD(wire + 36) != 0 || size != EMJ_STATE_HEADER_SIZE + bytes)
+		return FALSE;
+	if (wire[0] && !emjva_valid_sw2(wire[2]))
+		return FALSE;
+	for (i = 0; i < 8 + 16; i++) {
+		if (!wire[0] && wire[8 + i])
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static int flagcheck_emj(STFLAGH sfh, const SFENTRY *tbl) {
+	BYTE wire[EMJ_STATE_HEADER_SIZE];
+	if (sfh->hdr.ver != tbl->ver) {
+		statflag_seterr(sfh, "M176_EMJ_VERSION");
+		return STATFLAG_FAILURE;
+	}
+	if (statflag_read(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS ||
+	    !emj_state_header_valid(wire, sfh->hdr.size)) {
+		statflag_seterr(sfh, "M176_EMJ_PAYLOAD");
+		return STATFLAG_FAILURE;
+	}
+	return STATFLAG_SUCCESS;
+}
+
+static int flagsave_emj(STFLAGH sfh, const SFENTRY *tbl) {
+	BYTE wire[EMJ_STATE_HEADER_SIZE] = {0};
+	const BOOL enabled = emjva_enabled && (emjva.mem != NULL);
+	UINT i;
+	(void)tbl;
+	wire[0] = enabled ? 1 : 0;
+	if (enabled) {
+		wire[1] = emjva.r.sw1;
+		wire[2] = emjva.r.sw2;
+		wire[3] = emjva.r.sel;
+		wire[4] = emjva.r.bankon;
+		wire[5] = emjva.r.bank;
+		for (i = 0; i < EMJ_WINDOWS; i++) {
+			wire[8 + i] = emjva.r.winseg[i];
+			STOREINTELWORD(wire + 16 + i * 2, emjva.r.map[i]);
+		}
+		STOREINTELDWORD(wire + 32, (UINT32)EMJ_BYTES);
+	}
+	if (!emj_state_header_valid(wire, sizeof(wire) + (enabled ? EMJ_BYTES : 0))) {
+		statflag_seterr(sfh, "M176_EMJ_LIVE_STATE");
+		return STATFLAG_FAILURE;
+	}
+	if (statflag_write(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS)
+		return STATFLAG_FAILURE;
+	return enabled ? statflag_write(sfh, emjva.mem, EMJ_BYTES) : STATFLAG_SUCCESS;
+}
+
+static int flagload_emj(STFLAGH sfh, const SFENTRY *tbl) {
+	BYTE wire[EMJ_STATE_HEADER_SIZE];
+	BYTE *memory = NULL;
+	EMJREGS regs;
+	UINT i;
+	if (sfh->hdr.ver != tbl->ver || statflag_read(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS ||
+	    !emj_state_header_valid(wire, sfh->hdr.size))
+		return STATFLAG_FAILURE;
+	if (wire[0]) {
+		memory = (BYTE *)_MALLOC(EMJ_BYTES, "EMJ state RAM");
+		if (!memory || statflag_read(sfh, memory, EMJ_BYTES) != STATFLAG_SUCCESS) {
+			if (memory)
+				_MFREE(memory);
+			return STATFLAG_FAILURE;
+		}
+	}
+	ZeroMemory(&regs, sizeof(regs));
+	regs.sw1 = wire[1];
+	regs.sw2 = wire[2];
+	regs.sel = wire[3];
+	regs.bankon = wire[4];
+	regs.bank = wire[5];
+	for (i = 0; i < EMJ_WINDOWS; i++) {
+		regs.winseg[i] = wire[8 + i];
+		regs.map[i] = LOADINTELWORD(wire + 16 + i * 2);
+	}
+	/* emjvacfg remains the user's next-reset preference. */
+	emjva_restore(wire[0] ? TRUE : FALSE, &regs, memory);
+	return STATFLAG_SUCCESS;
+}
+
 // ---- FD sub system CPU
 
 static int flagsave_subsystemcpu(STFLAGH sfh, const SFENTRY *tbl) {
@@ -1782,6 +1879,10 @@ int statsave_save_checked(const char *filename, char *error, int error_size) {
 			ret |= flagsave_bms(&sffh->sfh, tbl);
 			break;
 
+		case STATFLAG_EMJ:
+			ret |= flagsave_emj(&sffh->sfh, tbl);
+			break;
+
 		case STATFLAG_SUBCPU:
 			ret |= flagsave_subsystemcpu(&sffh->sfh, tbl);
 			break;
@@ -1976,6 +2077,11 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 					bms_seen = TRUE;
 					ret |= flagcheck_bms(&sffh->sfh, tbl);
 				}
+				break;
+
+			case STATFLAG_EMJ:
+				/* Optional: files from before M176 have no board. */
+				ret |= flagcheck_emj(&sffh->sfh, tbl);
 				break;
 
 			case STATFLAG_DISK:
@@ -2247,6 +2353,10 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 
 			case STATFLAG_BMS:
 				ret |= flagload_bms(&sffh->sfh, tbl);
+				break;
+
+			case STATFLAG_EMJ:
+				ret |= flagload_emj(&sffh->sfh, tbl);
 				break;
 
 			case STATFLAG_SUBCPU:
