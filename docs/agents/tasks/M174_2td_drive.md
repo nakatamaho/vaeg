@@ -25,7 +25,9 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Status: **COMPLETE; G174 human gate PASSED**（保守者、2026-11-29 記録、
 ゲートビルド `85635df1`）。マージ前の 2 つの検査（メディア／デモの回帰、
-画面の自動テスト）は保守者が実行を指示した。自作 MS-DOS 4.0 プログラムに
+画面の自動テスト）は保守者の指示で実行し、マージ候補 `bcc30b2c` で合格
+（[報告](../reports/m174_integration_qa.md)、レイアウトは APPROVAL_REQUIRED）。
+main へ `--no-ff` でマージ（`bcc30b2c`）。自作 MS-DOS 4.0 プログラムに
 よる INT B9H の確認は保守者の判断で後日に回した。リリースは未承認。
 確認結果:
 
