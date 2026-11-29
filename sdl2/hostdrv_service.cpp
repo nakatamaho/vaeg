@@ -602,8 +602,11 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
         if (moving && !entry) {
             return 2;
         }
-        if (moving && (entry->info.directory || is_open(entry->info))) {
+        if (moving && entry->info.directory) {
             return 5;
+        }
+        if (moving && is_open(entry->info)) {
+            return 32;
         }
         auto &dest = moving ? dst : src;
         const bool same = moving && src.dir == dst.dir && src.key == dst.key;

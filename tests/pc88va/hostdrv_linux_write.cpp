@@ -391,7 +391,7 @@ int main(int argc, char **argv) {
     const auto reader = x.token();
     check(x.call(HD_OPEN, "A.TXT", 0x30) == 32 && x.call(HD_OPEN, "A.TXT", 0) == 32,
           "SYMMETRIC_AND_COMPAT_SHARING");
-    check(x.call(HD_UNLINK, "A.TXT") == 5 && x.rename("A.TXT", "Z.TXT") == 5 &&
+    check(x.call(HD_UNLINK, "A.TXT") == 5 && x.rename("A.TXT", "Z.TXT") == 32 &&
           x.call(HD_SET_ATTR, "A.TXT", 0, 0, 0, {}, 0x21) == 5, "OPEN_PATH_MUTATION_DENIED");
     check(x.lock(reader, 8, 2, 0x1234) == 0 && x.lock(fd, 9, 2, 0x5678) == 33 &&
           x.lock(reader, 8, 2, 0x5678, 1) == 33, "LOCK_OVERLAP_AND_PSP");
@@ -499,6 +499,11 @@ int main(int argc, char **argv) {
           fs::exists(root / "P1.TXT") && fs::exists(root / "P2.TXT") && x.batch("P?      TXT") == 5 &&
           x.call(HD_FIND_NEXT, {}, 0, snapshot, 2) == 0 && x.packet[HD_HEADER + 1] == '3' &&
           x.action("P3.TXT", 0x10) == 0 && x.close(x.token()) == 0 && x.close(fd) == 0, "WILDCARD_BATCH_AND_SNAPSHOT");
+    check(x.call(HD_UNLINK, "P2.TXT") == 5 && x.rename("P2.TXT", "RO.TXT") == 0 &&
+          fs::status(root / "RO.TXT").permissions() == fs::perms::owner_read &&
+          contents(root / "RO.TXT") == "readonly" && !fs::exists(root / "P2.TXT") &&
+          x.action("P2.TXT", 0x10) == 0 && x.close(x.token()) == 0 && x.call(HD_UNLINK, "P2.TXT") == 0,
+          "READONLY_RENAME_PRESERVES_MODE_AND_FREES_NAME");
     check(x.batch("??      TXT") == 0 && !fs::exists(root / "ソ.TXT"), "WILDCARD_DBCS_PAIR");
     check(x.call(HD_MKDIR, "BATCH") == 0, "BATCH_ALL_DIRECTORY");
     std::ofstream(root / "BATCH" / "NOEXT") << "no extension";
