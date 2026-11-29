@@ -37,8 +37,9 @@ wins (notably `SPACE`, which returns eight bytes, not sixteen).
 | (a) Opt-in | Require `--hostdrv-dir PATH --hostdrv-write` on the same invocation. The explicit flag is consent; no confirmation dialog. Log one line that the session is writable, showing the folder. Authority is session-only, never serialized or replayed on reset/load. Without `--hostdrv-write` the session behaves exactly as M173 shipped. |
 | (b) DOS times | Persist `5701h` timestamps from the marked SFT at commit or last close, through the open authorized handle (`futimens` / `SetFileInformationByHandle`). Use local civil time, DOS range and two-second granularity. Stage 2 must confirm the exact SFT marker and behavior with a DOS trace before enabling. Data writes without `5701h` leave host mtime to the OS. |
 | (c) Wildcards | Support wildcard delete in the DOS namespace using the same `MetaCompare` matcher as find-first, never a host glob. Delete each regular, non-read-only, non-open match and use the result rules below (file not found when nothing matched). Reject wildcard rename with access denied before lookup or mutation. |
+| (f) FCB delete/rename | Maintainer decision 2026-11-29, amending G172(a) for the write phase. MS-DOS 4.0 COMMAND issues `DEL`/`ERASE` through FCB delete (21h/13h, `CMD/COMMAND/TUCODE.ASM:57–126`) and `REN` through FCB rename (21h/17h, `CMD/COMMAND/TCMD1B.ASM`). On a writable session allow both; they reach the redirector as `1113h`/`1111h` with no open-FCB/SFT state. Apply exactly the handle rules: anchored operations, open-file refusal, the wildcard delete batch of (c), wildcard rename denied before lookup. Read-only sessions deny both as M173 does. FCB make (16h), record/sequential/random/block writes and all other FCB mutations stay denied; FCB read/search behavior is unchanged. |
 | (d) Platforms | Linux first, then Windows on local NTFS. macOS write mode remains disabled. |
-| (e) Threat model | The guest is untrusted; other host processes belong to the user and are trusted, as with Samba or VirtualBox shared folders. An ordinary user folder is sufficient. Containment means the guest cannot name, create or reach anything outside the root. Use pinned, handle-relative operations; the guest cannot create links, reparse points or device names. A trusted host process moving a directory out of the root during a mutation can cause the effect to land in the moved directory; this residual risk is accepted. Keep FCBs read-only and deny delete, rename and attribute changes by name on files open by the guest; allow content/length changes through the guest's own authorized handle. Reject special files and links encountered in the tree as M173 does. |
+| (e) Threat model | The guest is untrusted; other host processes belong to the user and are trusted, as with Samba or VirtualBox shared folders. An ordinary user folder is sufficient. Containment means the guest cannot name, create or reach anything outside the root. Use pinned, handle-relative operations; the guest cannot create links, reparse points or device names. A trusted host process moving a directory out of the root during a mutation can cause the effect to land in the moved directory; this residual risk is accepted. Keep FCB create and FCB writes denied (see (f)) and deny delete, rename and attribute changes by name on files open by the guest; allow content/length changes through the guest's own authorized handle. Reject special files and links encountered in the tree as M173 does. |
 
 Retain M173's profile/exclusivity checks and private Windows command-line
 path handling. No default path or silent fallback on writable startup
@@ -141,8 +142,8 @@ DOS can remap these across its public API, so trace carry, AX and 59h.
 | `110A` | 21h/5Ch, `DOS/LOCK.ASM:86–132,184–210`; ES:DI, original AX in BX (BL 0/1), DS:DX dword start and length, CX=1 | No SFT/CDS changes. Overlap with another token or invalid unlock: 33; bad subfunction 1. Reject zero/overflow range (33); no extended lock ABI. |
 | `110C` | 21h/36h, `DOS/DINFO.ASM:41–68`; THISCDS | AL sectors/unit, AH media ID per M173, BX total units, CX sector size, DX free units. No SFT/CDS updates; preserve DOS failure mapping. |
 | `110E`, `110F` | 21h/43h, `DOS/FINFO.ASM:47–100,203–215`; path and, for set, pushed attr word low byte | Set does not rewrite CDS or unrelated SFTs; reject unavailable/structural bit changes (5). Get returns AX attr, CX time, DX date, BX:DI high:low size as before; missing leaf 2. |
-| `1111` | 21h/56h rename, `DOS/RENAME.ASM:113–141`; WFP and REN_WFP | No SFT/CDS edits. Reject wildcard in either path before lookup, directory rename, protected files and collisions (5); absent file 2, open source 32. FCB routes denied below. |
-| `1113` | 21h/41h delete, `DOS/DELETE.ASM:116–143`; WFP and, for wildcard, `SATTRIB` | No SFT/CDS edits. Single name: absent file 2, protected/nonregular 5, open target 32. Wildcard: use the batch result rules below. FCB routes denied before lookup. |
+| `1111` | 21h/56h rename, `DOS/RENAME.ASM:113–141`; WFP and REN_WFP | No SFT/CDS edits. Reject wildcard in either path before lookup, directory rename, protected files and collisions (5); absent file 2, open source 32. FCB rename (17h) is accepted under (f) with the same rules; a wildcard FCB rename is denied before lookup. |
+| `1113` | 21h/41h delete, `DOS/DELETE.ASM:116–143`; WFP and, for wildcard, `SATTRIB` | No SFT/CDS edits. Single name: absent file 2, protected/nonregular 5, open target 32. Wildcard: use the batch result rules below. FCB delete (13h) is accepted under (f) and is the route by which stock `DEL *.*` reaches the batch. |
 | `1116` | Open existing (3Dh or equivalent), `DOS/OPEN.ASM:63–173`; pushed mode, THISSFT, SATTRIB | Allocate SFT as below; no new state on failure. 2 absent, 4 table/serial exhausted, 12 mode, 32 share. FCB normalization unchanged. |
 | `1117`, `1118` | `DOS/FILE.ASM:450–475,590–624`, `DOS/CREATE.ASM:85–103,114–162,273–280`; 3Ch create, 5Bh exclusive and 5Ah temp-create use the create path. Pushed AX low byte attrs, AH=0 truncate allowed / AH=1 truncate forbidden; THISSFT/WFP | For owned `1117h`, choose `12h`/`10h` and initialize SFT. 80 for exclusive collision, 4/5/32/39 as appropriate. `1118h` is the direct/UNC branch, not exclusive-create; chain. DOS temp name retries are DOS policy, not transport retries. |
 | `111D` | Process end, `DOS/ABORT.ASM:54–96`; DOS has processed JFNs first | Preserve M173 search and FCB cleanup; release exiting PSP locks, never flush/close a surviving SFT solely by opener PSP. Chain the broadcast. |
@@ -170,10 +171,11 @@ return the known count and retain a reportable error; for zero-count change
 return the mapped failure without claiming the length rolled back. No
 artificial INT 24 or retry. Verify mode bits against the actual caller.
 
-FCB write support is **out of scope** under G172(a). Reject FCB make,
-delete, rename and record writes, even with write capability; use SFT FCB
+FCB file writes stay **out of scope** under G172(a); FCB delete and rename
+are allowed under decision (f). Reject FCB make and record writes, even with
+write capability; use SFT FCB
 bit on file verbs and original DOS function (`USER_IN_AX` AH, including
-13h/16h/17h) on create/path verbs before mutation. Retain DOS's FCB read,
+16h) on create verbs before mutation; 13h/17h follow (f). Retain DOS's FCB read,
 search, eviction and abort semantics; test sequential, random and block
 write denial (DOS may reject before `1109h`) without hiding errors as zero
 progress. See `DOS/FCBIO.ASM:116–132,267–298,817–867,1005–1009`,
@@ -224,7 +226,7 @@ regular file, run the same anchored identity, permission and open-file checks
 as for a single-name delete. Never delete a directory, link, special file,
 read-only entry or guest-open file. Skip protected/open matches and continue;
 successfully deleted bindings become tombstones. Do not re-enumerate or roll
-back a completed deletion. FCB delete remains denied.
+back a completed deletion. FCB delete reaches this batch under (f).
 
 For a valid parent, return DOS 2 if no visible name matched; return 5 if
 names matched but all were skipped by policy; return success if at least one
@@ -236,15 +238,12 @@ some deletions completed; a lost/uncertain completion revokes as below.
 Neither failure rolls back completed deletions. Trace public carry, AX and
 `59h` on the redirector path, which returns directly to DOS from `1113h`.
 
-**DOS front-door conflict:** `$UNLINK` (`DOS/FILE.ASM:355–378`) rejects
-meta characters with path not found before dispatching to the redirector.
-COMMAND's ordinary `DEL`/`ERASE` uses FCB delete
-(`CMD/COMMAND/TUCODE.ASM:57–126`), which this milestone must deny. Therefore
-host wildcard delete support does not by itself make stock `DEL *.*` work.
-Test the wildcard batch via synthetic owned `1113h` and wire fixtures, and
-trace the shell and `41h` separately. Any guest-visible wildcard entry
-point that needs a DOS or shell change returns to the maintainer for a
-decision; do not quietly enable FCB mutations or claim the shell path works.
+**DOS entry points:** `$UNLINK` (`DOS/FILE.ASM:355–378`) rejects meta
+characters with path not found before dispatching to the redirector, so
+handle delete (41h) only ever sends single names. COMMAND's `DEL`/`ERASE`
+uses FCB delete (`CMD/COMMAND/TUCODE.ASM:57–126`), which decision (f)
+allows; stock `DEL *.*` is therefore in scope and a guest gate item. Stage 2
+traces the original AH from `USER_IN_AX`, carry, AX and `59h` on both routes.
 DOS may also reject wildcard rename before `1111h` (`DOS/FILE.ASM:400–425`);
 access denied before lookup is the redirector contract for calls it receives.
 
@@ -430,7 +429,7 @@ pass. No integration campaign is implied.
 | ABI and protocol | First extend synthetic CDS/SFT and dispatcher fixtures: ownership, pushed AX/AH, SFT refs/mode/size/pos/saved CX, action matrix, 1120h chain/no-result, auto-commit, FCB denial, PSP teardown and inheritance, chunk/count/carry/59h. Paired valid/one-mutation negatives for lengths/ranges/options/caps/stale generation and lost/unmatched replies; assert backend effects, no replay and revocation. | Run same common fixtures in build profile; NTFS service transport and real reply/effect checks, not compile-only coverage. |
 | Create and exclusive create | CTest action/side-effect matrix including existing object, exhaustion before mutation, protected files and read-access create. Guest 3Ch/5Bh/5Ah/6C00h traces. | NTFS `FILE_CREATE`, closed/pending destination and sharing cases with fixture. |
 | Write, zero-count change and full disk | Unit tests for no progress, partial bytes and errors across chunks, lock intersections and zero-count shrink/extension with zeros; real bounded volume/quota fixture to force full; guest 40h and DOS extended error checks. | Same injected and real local NTFS quota/full fixture; if quota/full cannot be induced, mark that check NOT RUN, not replaced by injection. |
-| Mkdir/rmdir; delete/rename | CTest root/empty/nonempty/collision/no-replace, alias tombstones, snapshot stability and case-only rename. Wildcard delete: `*.*`, `?`, padded names, DBCS matching, aliases, no match, all skipped, mixed eligible/read-only/open/nonregular, definite I/O failure after progress and ambiguous completion. Prove wildcard rename is denied before lookup on either operand. Trace guest `MD`/`RD`, `DEL`/`REN`, wildcard carry/AX/59h and resulting namespace. | Same on NTFS with disposition completion, same-directory case-only behavior, conflict/not-empty and no-replace checks. |
+| Mkdir/rmdir; delete/rename | CTest root/empty/nonempty/collision/no-replace, alias tombstones, snapshot stability and case-only rename. Wildcard delete: `*.*`, `?`, padded names, DBCS matching, aliases, no match, all skipped, mixed eligible/read-only/open/nonregular, definite I/O failure after progress and ambiguous completion. Prove wildcard rename is denied before lookup on either operand. Guest (FCB routes per (f)): `DEL X`, `DEL *.*` and `DEL *.TXT` over mixed eligible/read-only/open files, `REN A B`, `REN *.A *.B` denied before lookup, FCB make and record writes still denied; trace `MD`/`RD`, original AH, wildcard carry/AX/59h and resulting namespace. | Same on NTFS with disposition completion, same-directory case-only behavior, conflict/not-empty and no-replace checks. |
 | Attr/time limits | Attribute readback and no-effect negatives, guest `ATTRIB`. Before enabling time persistence, trace `5700h`/`5701h`, `sf_flags`/packed pair entering `1107h` and nonfinal/final `1106h`, same-value sets, writes before/after `5701h`, repeat commits and rearming; check on-host mtime after commit and final close. Cover invalid packed dates, DOS range/two-second precision, DST, atime unchanged, read-access rights, failure and sync ordering; verify ordinary writes leave host mtime to the OS. | Repeat supported time and attr cases on NTFS using handle-based updates, preserving other fields. |
 | Guest containment and stale identities | Test traversal, special/device names, symlinks/hard links already present, cross-mount paths and unsupported primitives; assert outside sentinel unchanged. Replace/remove leaf before reauthorization and verify stale bindings cannot authorize a replacement. Include legal DOS Japanese names, DBCS trail-byte separator, collisions and alias pin exhaustion. A concurrent trusted host move after pinning is documented residual risk, not a Linux gate check. | Maintainer-side local NTFS fixture: reparse/junction, hard-link, stream and stale leaf rejection, effective ancestor no-delete sharing and pre-existing competing handles. Verify policy refusal on unsupported access/provider and validate raw spelling/ID and Japanese round trip. |
 | Guest file use and capacity | VA and VA2: `COPY` in both directions with byte comparison, in-place edit and reopen, DOS-created Japanese names, `DIR`/36h capacity at normal/capped/full cases, no `CHKDSK` dependency. | Run equivalent guest checks on writable Windows build and perform required G175 Windows operations; do not infer VA/VA2 guest coverage from host tests. |
@@ -472,5 +471,4 @@ amendment returns to the decision checkpoint before implementation.
   these dynamic results from the static call sites.
 - Prove `5701h` marker ownership and same-value detection on the actual
   SFT paths before enabling the timestamp bit. Verify wildcard pattern and
-  result mapping in fixtures, trace the DOS front-door conflict, and resolve
-  any required guest-visible wildcard entry point with the maintainer.
+  result mapping in fixtures and through stock `DEL *.*` (FCB delete).
