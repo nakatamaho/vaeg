@@ -705,23 +705,53 @@ int main(int argc, char **argv) {
     sync_error = EIO;
     check(x.call(HD_FLUSH, {}, 0, timed) == 31 && x.call(HD_FLUSH, {}, 0, timed) == 0 &&
           syncs == synced + 2 && times == time_calls + 1, "TIME_DIRTY_SYNC_RETRIES_WITHOUT_REPLAY");
-    check(set_time(2024, 3, 10, 2, 30, 0) == 5 && times == time_calls + 1, "TIME_DST_GAP");
-    check(set_time(2024, 11, 3, 1, 30, 0) == 5 && times == time_calls + 1, "TIME_DST_FOLD");
-    check(set_time(2100, 2, 29, 0, 0, 0) == 5 && times == time_calls + 1, "TIME_INVALID_DATE");
-    check(set_time(2000, 7, 1, 1, 2, 60) == 5 && times == time_calls + 1, "TIME_INVALID_SECONDS");
+    int capture[2];
+    check(pipe(capture) == 0, "TIME_LOG_PIPE");
+    const int saved_stderr = dup(STDERR_FILENO);
+    check(saved_stderr >= 0 && dup2(capture[1], STDERR_FILENO) >= 0 && close(capture[1]) == 0,
+          "TIME_LOG_CAPTURE");
+    const auto mtime_is = [&](std::time_t expected) {
+        return stat((root / "X2.BIN").c_str(), &stamp) == 0 &&
+               stamp.st_mtim.tv_sec == expected && stamp.st_mtim.tv_nsec == 0;
+    };
+    check(set_time(2024, 3, 10, 2, 30, 0) == 0 && times == time_calls + 1 && mtime_is(962427724),
+          "TIME_DST_GAP_NO_EFFECT");
+    check(set_time(2100, 2, 29, 0, 0, 0) == 0 && times == time_calls + 1 && mtime_is(962427724),
+          "TIME_INVALID_DATE_NO_EFFECT");
+    check(set_time(2000, 7, 1, 1, 2, 60) == 0 && times == time_calls + 1 && mtime_is(962427724),
+          "TIME_INVALID_SECONDS_NO_EFFECT");
+    check(x.call(HD_SET_TIME, {}, 0, timed, 0) == 0 && times == time_calls + 1 && mtime_is(962427724),
+          "TIME_ZERO_DATE_NO_EFFECT");
     time_error = EPERM;
-    check(set_time(2000, 7, 1, 1, 2, 6) == 5 && !time_error &&
-          stat((root / "X2.BIN").c_str(), &stamp) == 0 && stamp.st_mtim.tv_sec == 962427724,
+    check(set_time(2000, 7, 1, 1, 2, 6) == 0 && !time_error && times == time_calls + 2 && mtime_is(962427724),
           "TIME_EPERM_NO_EFFECT");
+    check(set_time(2024, 11, 3, 1, 30, 0) == 0 && times == time_calls + 3 && mtime_is(1730611800),
+          "TIME_DST_FOLD_EARLIER");
     check(set_time(1980, 1, 1, 0, 0, 0) == 0 && stat((root / "X2.BIN").c_str(), &stamp) == 0 &&
           stamp.st_mtim.tv_sec == 315550800, "TIME_DOS_MINIMUM");
     if (sizeof(std::time_t) > 4) {
         check(set_time(2107, 12, 31, 23, 59, 58) == 0 && stat((root / "X2.BIN").c_str(), &stamp) == 0 &&
               stamp.st_mtim.tv_sec == INT64_C(4354837198), "TIME_DOS_MAXIMUM");
     } else {
-        check(set_time(2107, 12, 31, 23, 59, 58) == 5, "TIME_UNREPRESENTABLE_MAXIMUM");
+        check(set_time(2107, 12, 31, 23, 59, 58) == 0 && mtime_is(315550800),
+              "TIME_UNREPRESENTABLE_MAXIMUM_NO_EFFECT");
     }
     check(x.close(timed) == 0 && x.close(timed) == 6, "TIME_FINAL_SYNC_AND_TOKEN_CONSUMPTION");
+    check(x.call(HD_OPEN, "X2.BIN", 0x40) == 0, "TIME_READ_ACCESS_OPEN");
+    const auto read_token = x.token();
+    const auto before_touch = times;
+    const auto before_touch_sync = syncs;
+    check(x.call(HD_SET_TIME, {}, 0, read_token, 0x28e10841) == 0 && times == before_touch + 1 &&
+          mtime_is(962427722) && x.close(read_token) == 0 && syncs == before_touch_sync + 1,
+          "TIME_READ_ACCESS_TOUCH_AND_SYNC");
+    check(dup2(saved_stderr, STDERR_FILENO) >= 0 && close(saved_stderr) == 0, "TIME_LOG_RESTORE");
+    std::string time_log;
+    char log_buf[128];
+    for (ssize_t n; (n = read(capture[0], log_buf, sizeof(log_buf))) > 0;) {
+        time_log.append(log_buf, n);
+    }
+    check(close(capture[0]) == 0 && time_log == "HOSTDRV: could not apply an explicit DOS timestamp\n",
+          "TIME_LOG_ONCE_WITHOUT_FILENAME");
 
     auto backend = hostdrv::LinuxRoot::select(root.string(), true);
     check(backend.has_value(), "TIME_BACKEND_SETUP");

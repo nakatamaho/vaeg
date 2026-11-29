@@ -715,16 +715,10 @@ hd_send_close:
     call hd_apply_time
     cmp byte [hd_latched], 0
     jne hd_close_ambiguous
-    push ax                     ; close consumes the token even on time error
-    mov al, 5
+    mov al, 5                    ; CLOSE flushes and consumes the token
     call hd_prepare_file
     call hd_submit
-    pop dx
     jc hd_close_ambiguous
-    test dx, dx
-    jz .done
-    mov ax, dx
-.done:
     ret
 hd_close_ambiguous:
     mov byte [hd_latched], 1
@@ -848,8 +842,9 @@ hd_file_commit:
     jmp hd_return_error
 
 ; Read the explicitly marked pair, never infer intent from its value.
-; The caller has checked SFT identity. On success consume the marker now,
-; even if the subsequent sync fails; that failure retries only the sync.
+; The caller has checked SFT identity. Any definite reply consumes the
+; best-effort time, independently of the subsequent sync. At DOS_ABORT
+; the retired row denotes an SFT whose fields must be left to DOS.
 hd_apply_time:
     xor ax, ax
     test byte [hd_writable], 4
@@ -869,9 +864,10 @@ hd_apply_time:
     mov ax, [es:di+0fh]
     mov [hd_packet+48], ax
     call hd_submit
-    test ax, ax
-    jnz .restore
+    jc .restore
     mov bx, [hd_file_row]
+    test byte [bx+10], HD_FILE_RETIRED
+    jnz .restore
     les di, [bx]
     and word [es:di+5], 0bfffh
 .restore:
@@ -879,8 +875,8 @@ hd_apply_time:
 .done:
     ret
 
-; Disk reset has no result. Leave definite failures pending and continue
-; with other files; abandon the sweep on ambiguous transport failure.
+; Disk reset has no result. Continue after definite time replies; abandon
+; the sweep on ambiguous transport failure.
 hd_sweep_times:
     test byte [hd_writable], 4
     jz .done
@@ -913,8 +909,8 @@ hd_sweep_times:
 
 hd_flush_file:
     call hd_apply_time
-    test ax, ax
-    jnz .done
+    cmp byte [hd_latched], 0     ; ambiguous transport already revoked the session
+    jne .fault
     mov al, 12h
     call hd_prepare_file
     call hd_submit
@@ -931,6 +927,9 @@ hd_flush_file:
 .restore:
     pop es
 .done:
+    ret
+.fault:
+    mov ax, 31
     ret
 
 hd_submit_fstat:

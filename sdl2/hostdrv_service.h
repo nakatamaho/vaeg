@@ -91,6 +91,7 @@ private:
     std::uint32_t next_token_ = 0;
     bool attached_ = false;
     bool writable_ = false;
+    bool time_warning_logged_ = false;
 };
 
 } // namespace hostdrv

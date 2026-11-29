@@ -36,7 +36,7 @@ a u64 followed by eight zero bytes; keep that layout byte for byte).
 | Decision | Accepted contract |
 |---|---|
 | (a) Opt-in | Require `--hostdrv-dir PATH --hostdrv-write` on the same invocation. The explicit flag is consent; no confirmation dialog. Log one line that the session is writable, showing the folder. Authority is session-only, never serialized or replayed on reset/load. Without `--hostdrv-write` the session behaves exactly as M173 shipped. |
-| (b) DOS times | Persist `5701h` timestamps from the marked SFT at commit or last close, through the open authorized handle (`futimens` / `SetFileInformationByHandle`). Use local civil time, DOS range and two-second granularity. Stage 2 must confirm the exact SFT marker and behavior with a DOS trace before enabling. Data writes without `5701h` leave host mtime to the OS. |
+| (b) DOS times | Persist `5701h` timestamps from the marked SFT at commit or last close, through the open authorized handle (`futimens` / `SetFileInformationByHandle`). Use local civil time, DOS range and two-second granularity; application is best effort and never fails a DOS close or commit. Stage 2 must confirm the exact SFT marker and behavior with a DOS trace before enabling. Data writes without `5701h` leave host mtime to the OS. |
 | (c) Wildcards | Support wildcard delete in the DOS namespace using the same `MetaCompare` matcher as find-first, never a host glob. Delete each regular, non-read-only, non-open match and use the result rules below (file not found when nothing matched). Reject wildcard rename with access denied before lookup or mutation. |
 | (f) FCB delete/rename | Maintainer decision 2026-11-29, amending G172(a) for the write phase. MS-DOS 4.0 COMMAND issues `DEL`/`ERASE` through FCB delete (21h/13h, `CMD/COMMAND/TUCODE.ASM:57–126`) and `REN` through FCB rename (21h/17h, `CMD/COMMAND/TCMD1B.ASM`). On a writable session allow both; they reach the redirector as `1113h`/`1111h` with no open-FCB/SFT state. Apply exactly the handle rules: anchored operations, open-file refusal, the wildcard delete batch of (c), wildcard rename denied before lookup. Read-only sessions deny both as M173 does. FCB make (16h), record/sequential/random/block writes and all other FCB mutations stay denied; FCB read/search behavior is unchanged. |
 | (d) Platforms | Linux first, then Windows on local NTFS. macOS write mode remains disabled. |
@@ -139,8 +139,8 @@ DOS can remap these across its public API, so trace carry, AX and 59h.
 | INT 2Fh AX | DOS caller and inputs | Required output and additional failures |
 |---|---|---|
 | `1101`, `1103` | 21h/3Ah rmdir, 39h mkdir; `DOS/DIRCALL.ASM:79–90,306–317`; THISCDS, WFP, CURR_DIR_END | No SFT/CDS changes; deny root, nonempty or protected directory, collisions (5; current directory 16 where identified). No recursive removal. |
-| `1106` | Close (including abort and FCB eviction), `DOS/CLOSE.ASM:54–90`, `DOS/HANDLE.ASM:131–152`, `DOS/FCBIO.ASM:762–778`; ES:DI SFT | FCB close copies the FCB size/date into the SFT and sets `sf_close_nodate` on every close (`DOS/FCBIO.ASM:221–229`); on an FCB SFT neither `sf_size` nor the marker is taken as a change. Retire precisely one reference even on error. Apply pending DOS time and flush dirty data on final live close, then consume token regardless of flush result; report first error (FCB cleanup retains M173's error 6 rule). Nonfinal close is not a commit. Detached close retires refs locally. |
-| `1107` | Commit via 68h / DOS_COMMIT, `DOS/CLOSE.ASM:349–366`; ES:DI SFT | Apply pending DOS time and flush owned token; retain reference, size and position. Preserve dirty state on failed flush; 21 if detached. RO unchanged. |
+| `1106` | Close (including abort and FCB eviction), `DOS/CLOSE.ASM:54–90`, `DOS/HANDLE.ASM:131–152`, `DOS/FCBIO.ASM:762–778`; ES:DI SFT | FCB close copies the FCB size/date into the SFT and sets `sf_close_nodate` on every close (`DOS/FCBIO.ASM:221–229`); on an FCB SFT neither `sf_size` nor the marker is taken as a change. Retire precisely one reference even on error. Attempt pending DOS time on final live close, then flush and consume the token regardless of the time result; report the first data, flush or close error (FCB cleanup retains M173's error 6 rule). Nonfinal close is not a commit. Detached close retires refs locally. |
+| `1107` | Commit via 68h / DOS_COMMIT, `DOS/CLOSE.ASM:349–366`; ES:DI SFT | Attempt pending DOS time, then flush the owned token regardless of the time result; retain reference, size and position. Preserve dirty state on failed flush; 21 if detached. RO unchanged. |
 | `1108`, `1109` | DOS read/write, `DOS/DISK.ASM:124–192,422–502`; ES:DI SFT, DMAADD, CX | Preserve ES:DI; return CX actual, advance position only by actual bytes, update size on write; CX=0 on error without progress. For input CX=0 to write, set size to position and leave position unchanged. Errors include 5 access, 6 token, 33 lock, 39 no-progress full. No fabricated cluster pointers. |
 | `110A` | 21h/5Ch, `DOS/LOCK.ASM:86–132,184–210`; ES:DI, original AX in BX (BL 0/1), DS:DX dword start and length, CX=1 | No SFT/CDS changes. Overlap with another token or invalid unlock: 33; bad subfunction 1. Reject zero/overflow range (33); no extended lock ABI. |
 | `110C` | 21h/36h, `DOS/DINFO.ASM:41–68`; THISCDS | AL sectors/unit, AH media ID per M173, BX total units, CX sector size, DX free units. No SFT/CDS updates; preserve DOS failure mapping. |
@@ -149,10 +149,10 @@ DOS can remap these across its public API, so trace carry, AX and 59h.
 | `1113` | 21h/41h delete, `DOS/DELETE.ASM:116–143`; WFP and `SATTRIB` (single name and wildcard) | No SFT/CDS edits. Single name: honor `SATTRIB` (41h uses hidden+system, `DOS/FILE.ASM:366–367`; normal FCB delete 0, extended FCB its attribute byte, `DOS/MACRO2.ASM:154–160`), so a hidden/system file not covered is absent (2); protected/nonregular 5; open target 5 (as local DOS with SHARE, which skips it; `DOS/DELETE.ASM`). Wildcard: use the batch result rules below. FCB delete (13h) is accepted under (f) and is the route by which stock `DEL *.*` reaches the batch. |
 | `1116` | Open existing (3Dh or equivalent), `DOS/OPEN.ASM:63–173`; pushed mode, THISSFT, SATTRIB | Allocate SFT as below; no new state on failure. 2 absent, 4 table/serial exhausted, 12 mode, 32 share. FCB normalization unchanged. |
 | `1117`, `1118` | `DOS/FILE.ASM:450–475,590–624`, `DOS/CREATE.ASM:85–103,114–162,273–280`; 3Ch create, 5Bh exclusive and 5Ah temp-create use the create path. Pushed AX low byte attrs, AH=0 truncate allowed / AH=1 truncate forbidden; THISSFT/WFP | For owned `1117h`, choose `12h`/`10h` and initialize SFT. 80 for exclusive collision, 4/5/32/39 as appropriate. `1118h` is the direct/UNC branch, not exclusive-create; chain. DOS temp name retries are DOS policy, not transport retries. |
-| `111D` | Process end, `DOS/ABORT.ASM:54–132`; DOS has processed JFNs first | Preserve M173 search and FCB cleanup and release exiting PSP locks. In RW, commit and release each remaining live ordinary HOSTDRV token whose SFT PID and UID match the exiting process. Leave its SFT fields to DOS. Chain the broadcast without reporting a result. |
+| `111D` | Process end, `DOS/ABORT.ASM:54–132`; DOS has processed JFNs first | Preserve M173 search and FCB cleanup and release exiting PSP locks. In RW, attempt any marked DOS time, then flush and release each remaining live ordinary HOSTDRV token whose SFT PID and UID match the exiting process. Leave all its SFT fields, including 4000h, to DOS. Chain the broadcast without reporting a result. |
 | `1120` | DOS disk reset (21h/0Dh), `DOS/MISC.ASM:220–249`; global, no owned path/SFT | Sweep live dirty tokens in RW, then chain with original context; read-only just chains. DOS explicitly has no error return; retain flush errors on affected tokens for subsequent commit/final close, no INT 24 or machine reset. |
 | `1121` | EOF seek on selected modes, `DOS/HANDLE.ASM:502–539`; ES:DI and signed CX:DX displacement | Refresh size by token, return DX:AX position for DOS to store; no write/extend. Check range; DOS-local EOF seeks may see cached size unless updated as below. |
-| `112D` | 57h extended attrs, `DOS/HANDLE.ASM:578–623`, `DOS/EXTATTR.ASM` | Read-only: unchanged M173 query and set denial. Writable: `5702h`/`5703h` return size 2 or a zero entry count and size 2; with `CX=1`, local DOS returns success without updating anything. `5704h` succeeds on a valid handle without reading the list, changing the SFT or sending a wire request. `5701h` does not call this verb. |
+| `112D` | 57h extended attrs, `DOS/HANDLE.ASM:578–623`, `DOS/EXTATTR.ASM` | Read-only: unchanged M173 query and set denial. Writable: `5702h`/`5703h` return size 2 or a zero entry count and size 2; with `CX=1`, local DOS returns success without updating anything. `5704h` succeeds on a valid handle without reading the list, changing the SFT or sending a wire request. `5701h` does not call this verb; its SFT marker is handled at sync, best effort, including for read-access handles in writable sessions. |
 | `112E` | 6C00h, `DOS/FILE.ASM:668–755,761–832`, `DOS/OPEN.ASM:129–139,163–175`, `DOS/CREATE.ASM:115–124,151–152`; THISSFT/mode, WFP, pushed attrs, EXTOPEN_FLAG, saved user frame | Snapshot action before modifying anything, validate saved frame, publish O and saved USER_CX action 1/2/3 only on success (DOS clears EXTOPEN_ON). Invalid action 1, missing 2, existing with fail action 80, access 5, sharing 32. Keep M173 no-XA behavior and no UNC ownership. |
 
 On open/create initialize mode (preserve DOS FCB and inheritance bits),
@@ -206,8 +206,11 @@ Therefore HOSTDRV itself must:
   CX=0), clear `devid_file_clean` (40h) and `sf_close_nodate` (4000h), like
   local DOS: a write after `5701h` cancels the explicit time and the host
   OS stamps the modification;
-- on a successful `1107h`, set 40h again (and clear 4000h after applying it);
-- leave 4000h set by `5701h` untouched until commit or final close.
+- on a successful `1107h`, set 40h again; consume 4000h on a definite
+  `SET_TIME` reply, before sync;
+- leave 4000h set by `5701h` untouched until a sync boundary or a later
+  successful data change. At `111Dh` DOS owns the SFT, so release the token
+  without clearing its marker.
 Synthetic fixtures that call `1107h` directly do not prove this; stage 2
 must drive 68h through DOS (`DOS_COMMIT`) after writes and after `5701h`.
 
@@ -215,7 +218,7 @@ At `1107h` and final `1106h`, detect the explicit-time mark on the owned
 non-FCB SFT and send its packed pair, including a same-value set. Do not
 infer intent from a pair difference or the dirty bit alone. Preserve the
 pending DOS pair through ordinary metadata refresh; data or length changes
-alone leave mtime to the host OS. After successful `SET_TIME`, consume the
+alone leave mtime to the host OS. After a definite `SET_TIME` reply, consume the
 marker without marking unsynced data clean; a definite sync failure retains
 flush state, not a replay of `SET_TIME`. Stage 2 must trace marker ownership,
 consumption and rearming after commit, including writes before and after
@@ -226,16 +229,17 @@ there is a proven observation path; pair comparison is not a substitute.
 Apply mtime only via the open authorized handle (`futimens` with unchanged
 atime / `SetFileInformationByHandle` with `FileBasicInfo` and other fields
 unchanged). Decode the packed local civil time at two-second granularity
-in the DOS range 1980–2107. Reject invalid, nonexistent, ambiguous or
-unrepresentable conversions; do not silently clamp. A read-access SFT does
-not itself confer host metadata write authority; use the authorized handle
-or report 5. Required right per backend: Linux `futimens` with explicit
-times needs file ownership (or `CAP_FOWNER`), not just write access;
-NTFS needs `FILE_WRITE_ATTRIBUTES` on the handle. Map `EPERM`/`EACCES`/
-access denied to 5 at commit/close (the token is still consumed on close).
-Test a writable file owned by another user on Linux. Order: data writes, `SET_TIME`, then `FLUSH`; last close
-consumes the token even on failure. Report definite failures; never retry
-an ambiguous reply.
+in the DOS range 1980–2107. Choose the earlier instant in an ambiguous
+fold; do not clamp invalid, nonexistent or unrepresentable times. In a
+writable session, attempt the update through the authorized handle even
+for a read-access SFT. Linux `futimens` with explicit times needs file
+ownership (or `CAP_FOWNER`); NTFS needs `FILE_WRITE_ATTRIBUTES` on the
+handle. If conversion or the host call fails, leave mtime unchanged,
+acknowledge the best-effort step, and warn at most once per session without
+a guest filename. Order: data writes, `SET_TIME`, then `FLUSH` (`CLOSE`
+includes the final flush and release). Definite time failures never skip
+flush or close and are not DOS-visible. Loss of transport integrity still
+latches/revokes the session; never retry an ambiguous reply.
 
 ### Wildcard delete
 
@@ -524,7 +528,9 @@ amendment returns to the decision checkpoint before implementation.
 - **`O_NOATIME` and non-owned files.** Keep mandatory `O_NOATIME`. A file
   the host user does not own (and no `CAP_FOWNER`) is refused at `OPEN`
   with 5, as M173 already does for reads. Test the real non-owner refusal
-  at `OPEN`; test the `SET_TIME` `EPERM` -> 5 mapping by fault injection.
+  at `OPEN`; inject `EPERM` from `futimens` to check best-effort success
+  and no mtime change (initially specified as DOS error 5, superseded in
+  stage 2b).
 - **No startup write probe.** Write opt-in must not create anything in the
   granted root. At startup check only side-effect-free prerequisites
   (strict `openat2` available on the root). If `renameat2(RENAME_NOREPLACE)`
@@ -619,15 +625,18 @@ amendment returns to the decision checkpoint before implementation.
 
 - **Linux explicit timestamps.** Writable QUERY advertises `0006h`. The
   TSR submits the packed SFT pair only on explicit `4000h`, on an owned
-  ordinary SFT. Successful `SET_TIME` consumes the mark before sync;
-  a definite time error leaves it pending on a still-open SFT, while a
-  definite sync error does not replay the timestamp. Final close still
-  retires the token on error. `1120h` checks the live SFT identities before
-  applying pending times, then sends the token-zero flush and chains the
-  original DOS frame regardless of definite errors. Older cap `0002h`
-  hosts still get data-only sync. Cap `0001h` is unchanged.
-- The Linux service round-trips the local civil fields, rejects invalid or
-  ambiguous times, and uses `futimens` on the checked write-authorized
-  fd with `UTIME_OMIT` for atime. It marks successful metadata changes
-  dirty even for a same-value set. Access or ownership errors map to DOS
-  5; ordinary writes do not submit a timestamp.
+  ordinary SFT. `1120h` checks the live SFT identities before applying
+  pending times, sends the token-zero flush, and chains the original DOS
+  frame regardless of definite errors. Older cap `0002h` hosts still get
+  data-only sync. Cap `0001h` is unchanged.
+- **Review correction: time application is best effort.** Local DOS stores
+  the packed pair without making close depend on its validity. COMMAND
+  COPY calls `5701h` with the source time in `CMD/COMMAND/COPY.ASM`, then
+  closes the destination (`DODCLOSE`); a close error reaches
+  `xa_cleanup_err` and `DestDelete`. A zero date or host time/permission
+  mismatch must not remove a successfully written destination. Linux
+  therefore warns once and acknowledges failed time application; valid
+  changes (including same-value sets) mark the checked fd dirty, with
+  `UTIME_OMIT` for atime. The TSR consumes the marker on definite replies
+  and proceeds to sync, even if a peer reports a time error. `111Dh`
+  submits the marked pair and releases the token without editing the SFT.

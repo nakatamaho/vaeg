@@ -31,6 +31,7 @@ extern "C" {
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <limits>
@@ -98,7 +99,7 @@ bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
                local.tm_min == wanted.tm_min && local.tm_sec == wanted.tm_sec;
     };
     // mktime normalizes invalid input, including spring-forward gaps. Accept
-    // only an exact round trip, and reject both occurrences of a folded time.
+    // only exact round trips, preferring the earlier instant in a fold.
     bool found = false;
     for (int dst : {-1, 0, 1}) {
         auto input = wanted;
@@ -110,10 +111,9 @@ bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
             !localtime_r(&candidate, &local) || !matches(local)) {
             continue;
         }
-        if (found && candidate != out) {
-            return false;
+        if (!found || candidate < out) {
+            out = candidate;
         }
-        out = candidate;
         found = true;
     }
     if (!found) {
@@ -126,8 +126,9 @@ bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
     if (!localtime_r(&out, &local)) {
         return false;
     }
+    const auto base = std::int64_t(out);
     for (int days : {-2, -1, 1, 2}) {
-        const auto probe64 = std::int64_t(out) + days * 86400;
+        const auto probe64 = base + days * 86400;
         if (probe64 > std::numeric_limits<std::time_t>::max() ||
             probe64 < std::numeric_limits<std::time_t>::min()) {
             continue;
@@ -137,14 +138,14 @@ bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
         if (!localtime_r(&probe, &nearby) || nearby.tm_gmtoff == local.tm_gmtoff) {
             continue;
         }
-        const auto alternate64 = std::int64_t(out) + local.tm_gmtoff - nearby.tm_gmtoff;
+        const auto alternate64 = base + local.tm_gmtoff - nearby.tm_gmtoff;
         if (alternate64 > std::numeric_limits<std::time_t>::max() ||
             alternate64 < std::numeric_limits<std::time_t>::min()) {
             continue;
         }
         const auto alternate = static_cast<std::time_t>(alternate64);
-        if (localtime_r(&alternate, &nearby) && matches(nearby)) {
-            return false;
+        if (alternate < out && localtime_r(&alternate, &nearby) && matches(nearby)) {
+            out = alternate;
         }
     }
     return true;
@@ -191,6 +192,7 @@ bool Service::enable(const std::string &path, bool writable) {
     }
     names_.emplace(std::move(*root));
     writable_ = writable;
+    time_warning_logged_ = false;
     ++marks_.generation;
     return true;
 }
@@ -874,14 +876,14 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
     }
     if (req[HD_OPCODE] == HD_SET_TIME) {
         std::time_t time;
-        if (!file.access || !dos_civil_time(hostdrv_get16(req + HD_TIME), hostdrv_get16(req + HD_DATE), time)) {
-            return 5;
-        }
-        const auto error = LinuxRoot::set_mtime(*file.handle, time);
-        if (!error) {
+        if (dos_civil_time(hostdrv_get16(req + HD_TIME), hostdrv_get16(req + HD_DATE), time) &&
+            !LinuxRoot::set_mtime(*file.handle, time)) {
             file.dirty = true;
+        } else if (!time_warning_logged_) {
+            std::fputs("HOSTDRV: could not apply an explicit DOS timestamp\n", stderr);
+            time_warning_logged_ = true;
         }
-        return error;
+        return 0;
     }
     if (req[HD_OPCODE] == HD_LOCK_RANGE) {
         const auto start = hostdrv_get32(payload);
