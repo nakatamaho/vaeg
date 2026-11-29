@@ -234,6 +234,7 @@ M36–M41 archive status.
 | M175 | tasks/M175_hostdrv_write.md | HOSTDRV writes: mutation protocol, guest verbs and Linux/Windows write backends (opt-in); design amendment checkpoint first | **Assigned 2026-11-29; G175 human gate pending.** |
 | M176 | tasks/M176_emj4000s.md | One EMS board with NEC-compatible (08E1h-08E9h) or EMJ-compatible (Melco/Buffalo EMJ-4000, 6nEEh-7nEFh) I/O, capacity and board number; EMJPROBE hardware probe | **G176 PASSED (2026-11-29, build d559eafe); campaigns NOT_RUN (maintainer opted out); merged into main.** No release authorized. |
 | M177 | tasks/M177_va_opn.md | VA OPN (YM2203): register FFh and the FM registers no longer read back as on the OPNA, so software stops taking the OPN for an OPNA | **G177 PASSED (2026-11-29, build 7b2a821c); campaigns NOT_RUN (maintainer opted out); merged into main.** No release authorized. |
+| M178 | tasks/M178_sprite_demo.md | Sprite demo and benchmark for MS-DOS 4.0: TSP, CPU and SGP sprites (and both), 320x200/224 at 16/256/65536 colours, 8-64 dots, double buffer, motions, FPS and frame budget | **IN PROGRESS; G178 human gate PENDING.** No merge or release authorized. |
 | M99999 | tasks/M99999_readme_attribution.md | Record the maintained-fork attribution and original project link in the top-level README | **G99999 passed** (documentation check) |
 
 Historical parallel ID assignment: the [main-CPU role task](tasks/M139_upd780_or_upd9002_check.md)
