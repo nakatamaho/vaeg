@@ -39,6 +39,15 @@ Version 4: the window search of PC-98 software for this card (MISC EFh,
                                                   the search, minimal setup)
 14. Then:              GAPROBE SEARCH /INIT
 
+Version 5: the window with the card's write path open and 40E2h never
+written (v4's /INIT run echoed the last byte written at E000h with 40E1h =
+B2h, and the window test that also wrote 40E2h read FF).
+15. Cold boot, then:   GAPROBE WIN5               (minimal setup)
+16. Then:              GAPROBE WIN5 /INIT
+    Each 40E1h value (FAh, B2h) saves, writes 11 22 33 44 at E000:0000,
+    0004, 0100 and 1000, reads them back and writes the old bytes back.
+    WINDOW FOUND: the four read back as written. ECHO: all read 44.
+
 Options: /BANK=h   port 152h ROM0 bank released to the bus slot (default F)
          /R152=hh  port 152h value restored afterwards (default 00)
          /OFS=hhhh window offset (default 0200)   /A=hh /B=hh banks (00, 01)

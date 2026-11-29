@@ -39,6 +39,12 @@
 ;   GAPROBE SEARCH [/INIT]        identify, MISC EFh, 40E1h read-back check, then
 ;                                 for 40E1h = FAh, B2h (and /RELAY=): write and
 ;                                 compare 51h/15h at E000:0000 and E000:0004
+;   GAPROBE WIN5 [/INIT]          v5: identify, MISC EFh, the write path opened
+;                                 (SR02=0Fh SR04=0Eh SR07=01h GR01=GR03=00h
+;                                 GR05=40h GR06=05h GR08=FFh GR0B=2Dh), then for
+;                                 40E1h = FAh, B2h (and /RELAY=), 40E2h never
+;                                 written: save, write 11h/22h/33h/44h at
+;                                 E000:0000, 0004, 0100, 1000, read, restore
 ;
 ; Options: /BUS (baseline also reads E0000h released to the bus slot),
 ; /SET (SR07=01h GR05=40h GR06=05h GR0B=2Dh for the window, restored after),
@@ -165,7 +171,11 @@ start:		cld
 		jne	.m8
 		call	do_window
 		jmp	.done
-.m8:		call	do_search
+.m8:		cmp	al,8
+		jne	.m9
+		call	do_search
+		jmp	.done
+.m9:		call	do_win5
 .done:		mov	si,s_end
 		call	put_line
 		mov	bx,[handle]
@@ -1480,13 +1490,195 @@ search_one:	mov	[cur_val],al
 .say:		call	put_str
 		jmp	line_end
 
+; ---------------------------------------------------------------------------
+; WIN5 (v5): the planes' write path opened, 40E2h left alone, four
+; separate addresses so that a real window, an echo of the last bus write
+; and an empty slot (FFh) read differently.
+win5_regs	db	44h, 02h, 0fh		; port high byte, index, value
+		db	44h, 04h, 0eh
+		db	44h, 07h, 01h
+		db	4eh, 01h, 00h
+		db	4eh, 03h, 00h
+		db	4eh, 05h, 40h
+		db	4eh, 06h, 05h
+		db	4eh, 08h, 0ffh
+		db	4eh, 0bh, 2dh
+		db	0
+w5_ofs		dw	0000h, 0004h, 0100h, 1000h
+w5_pat		db	11h, 22h, 33h, 44h
+w5_save		times	4 db 0
+w5_read		times	4 db 0
+
+do_win5:	call	identify
+		cmp	byte [verdict],2
+		je	.go
+		mov	si,s_blocked
+		call	put_line
+		inc	byte [failures]
+		ret
+.go:		mov	dx,PORT_MISC_W
+		mov	al,0efh
+		call	p_out8
+		cmp	byte [opt_init],0
+		je	.regs
+		call	init_full
+.regs:		mov	si,s_w5_regs
+		call	put_line
+		mov	bx,win5_regs
+.r:		mov	dh,[bx]
+		or	dh,dh
+		jz	.list
+		mov	dl,0e0h
+		mov	al,[bx + 1]
+		mov	ah,[bx + 2]
+		push	bx
+		call	write_reg
+		pop	bx
+		add	bx,3
+		jmp	.r
+.list:		mov	al,0fah
+		call	win5_one
+		mov	al,0b2h
+		call	win5_one
+		cmp	byte [relay_given],0
+		je	.restore
+		mov	al,[opt_relay]
+		call	win5_one
+.restore:	mov	dx,40e1h
+		mov	al,0
+		call	p_out8
+		mov	si,s_w5_rest
+		call	put_line
+		mov	dx,PORT_SEQ_I		; saved: SR02 SR04 SR07 .. GR05 GR06 GR08 .. GR0B
+		mov	al,02h
+		mov	ah,[saved]
+		call	write_reg
+		mov	dx,PORT_SEQ_I
+		mov	al,04h
+		mov	ah,[saved + 1]
+		call	write_reg
+		mov	dx,PORT_SEQ_I
+		mov	al,07h
+		mov	ah,[saved + 2]
+		call	write_reg
+		mov	dx,PORT_GR_I
+		mov	al,05h
+		mov	ah,[saved + 4]
+		call	write_reg
+		mov	dx,PORT_GR_I
+		mov	al,06h
+		mov	ah,[saved + 5]
+		call	write_reg
+		mov	dx,PORT_GR_I
+		mov	al,08h
+		mov	ah,[saved + 6]
+		call	write_reg
+		mov	dx,PORT_GR_I
+		mov	al,0bh
+		mov	ah,[saved + 9]
+		jmp	write_reg
+
+; One 40E1h value AL (40E2h untouched).
+win5_one:	mov	[cur_val],al
+		mov	dx,40e1h
+		call	p_out8
+		mov	dx,40e1h
+		call	p_in8
+		mov	[rb1],al
+		call	bus_on
+		mov	al,0
+		call	gr09
+		push	es
+		mov	ax,0e000h
+		mov	es,ax
+		xor	bx,bx
+.save:		mov	si,[w5_ofs + bx]
+		shr	bx,1
+		mov	al,[es:si]
+		mov	[w5_save + bx],al
+		mov	al,[w5_pat + bx]
+		mov	[es:si],al
+		shl	bx,1
+		add	bx,2
+		cmp	bx,8
+		jb	.save
+		xor	bx,bx
+.read:		mov	si,[w5_ofs + bx]
+		shr	bx,1
+		mov	al,[es:si]
+		mov	[w5_read + bx],al
+		shl	bx,1
+		add	bx,2
+		cmp	bx,8
+		jb	.read
+		mov	bx,6			; restore, last first
+.back:		mov	si,[w5_ofs + bx]
+		shr	bx,1
+		mov	al,[w5_save + bx]
+		mov	[es:si],al
+		shl	bx,1
+		sub	bx,2
+		jns	.back
+		pop	es
+		mov	al,[saved + 7]
+		call	gr09
+		call	bus_off
+		call	flush_mem
+		mov	di,line
+		mov	si,s_sv
+		call	put_str
+		mov	al,[cur_val]
+		call	put_hex8
+		mov	si,s_sv2
+		call	put_str
+		mov	al,[rb1]
+		call	put_hex8
+		mov	si,s_w5a
+		call	put_str
+		mov	bx,w5_save
+		call	put4
+		mov	si,s_w5b
+		call	put_str
+		mov	bx,w5_read
+		call	put4
+		; verdict
+		mov	si,s_w5_win
+		mov	ax,[w5_read]
+		cmp	ax,2211h
+		jne	.notwin
+		mov	ax,[w5_read + 2]
+		cmp	ax,4433h
+		je	.say
+.notwin:	mov	si,s_w5_echo
+		cmp	word [w5_read],4444h
+		jne	.notecho
+		cmp	word [w5_read + 2],4444h
+		je	.say
+.notecho:	mov	si,s_w5_ff
+		cmp	word [w5_read],0ffffh
+		jne	.other
+		cmp	word [w5_read + 2],0ffffh
+		je	.say
+.other:		mov	si,s_w5_other
+.say:		call	put_str
+		jmp	line_end
+
+put4:		mov	cx,4
+.b:		call	put_space
+		mov	al,[bx]
+		call	put_hex8
+		inc	bx
+		loop	.b
+		ret
+
 cmp4:		mov	cx,4
 		repe	cmpsb
 		ret
 
 ; ---------------------------------------------------------------------------
-modes		dw	m_base, m_idw, m_idb, m_wr, m_wt, m_board, m_scan, m_search, 0
+modes		dw	m_base, m_idw, m_idb, m_wr, m_wt, m_board, m_scan, m_search, m_win5, 0
 m_search	db	'SEARCH', 0
+m_win5		db	'WIN5', 0
 m_board		db	'BOARD', 0
 m_scan		db	'SCAN', 0
 o_init		db	'INIT', 0
@@ -1528,7 +1720,7 @@ init_gr		db	00h, 00h, 01h, 00h, 02h, 00h, 03h, 00h, 04h, 00h, 05h, 40h
 		db	06h, 05h, 07h, 0fh, 08h, 0ffh, 09h, 00h, 0ah, 00h, 0bh, 2dh
 		db	0ffh, 0
 
-s_usage		db	'GAPROBE BASELINE [/BUS] | IDENTIFY-WORD | IDENTIFY-BYTE |',13,10
+s_usage		db	'GAPROBE BASELINE [/BUS] | IDENTIFY-WORD | IDENTIFY-BYTE | WIN5 [/INIT] |',13,10
 		db	'        WINDOW-READ [/SET] | WINDOW-TEST [/SET] [/WIN2] |',13,10
 		db	'        BOARD | SCAN | SEARCH',13,10
 		db	'options: /INIT /SR0F=hh /BOARD /WORD /BANK=h /R152=hh',13,10
@@ -1536,7 +1728,7 @@ s_usage		db	'GAPROBE BASELINE [/BUS] | IDENTIFY-WORD | IDENTIFY-BYTE |',13,10
 		db	'See README.TXT. Logs to GAPROBE.LOG.',13,10,'$'
 s_nolog		db	'GAPROBE.LOG could not be opened: screen only.',13,10,'$'
 s_logname	db	'GAPROBE.LOG', 0
-s_title		db	'GAPROBE M166 v4  ', 0
+s_title		db	'GAPROBE M166 v5  ', 0
 s_va		db	'PC-88VA', 0
 s_va2		db	'PC-88VA2/VA3', 0
 s_va91		db	'PC-88VA+VA-91', 0
@@ -1597,6 +1789,14 @@ s_sv2		db	' (reads ', 0
 s_sv3		db	') E000:0/4 51/15, 15/51 ->', 0
 s_found		db	'  WINDOW FOUND', 0
 s_none		db	'  no window', 0
+s_w5_regs	db	'-- WIN5: write path SR02 SR04 SR07 GR01 GR03 GR05 GR06 GR08 GR0B', 0
+s_w5_rest	db	'-- WIN5: SR02 SR04 SR07 GR05 GR06 GR08 GR0B restored (GR01 GR03 left 00)', 0
+s_w5a		db	') E000:0/4/100/1000 before', 0
+s_w5b		db	' wrote 11 22 33 44 read', 0
+s_w5_win	db	'  WINDOW FOUND', 0
+s_w5_echo	db	'  ECHO (all read 44: the last bus write)', 0
+s_w5_ff		db	'  no window (FF)', 0
+s_w5_other	db	'  OTHER', 0
 s_board		db	'== BOARD: reads only', 0
 s_board_p	db	'-- board ports 40E1h-5FE1h', 0
 s_init		db	'-- /INIT: SR00-SR1F, CR00-CR1B, GR00-GR0B (40E1h only by /RELAY)', 0
