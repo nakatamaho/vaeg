@@ -67,6 +67,88 @@ query_ok:
     mov word [hd_packet+38], 1
     ret
 
+query_rw:
+    call query
+    mov word [generate], query_rw_ok
+    ret
+query_rw_ok:
+    call query_ok
+    mov word [hd_packet+38], 2
+    ret
+
+open_action:
+    mov cx, 5
+    xor dx, dx
+    mov al, 13h
+    call hd_prepare
+    mov word [hd_packet+22], 1
+    mov word [hd_packet+26], 2
+    mov word [hd_packet+28], 1
+    mov word [hd_packet+64], 1041h   ; 'A', exclusive create
+    mov word [generate], action_ok
+    ret
+action_ok:
+    call open_ok
+    mov word [hd_packet+36], 1
+    mov byte [hd_packet+64], 2
+    ret
+
+write:
+    mov cx, 5
+    xor dx, dx
+    mov al, 10h
+    call hd_prepare
+    mov word [hd_packet+12], 1
+    mov word [hd_packet+16], 41
+    mov word [hd_packet+20], 8
+    mov word [hd_packet+26], 8
+    mov word [hd_packet+28], 2
+    mov word [generate], write_ok
+    ret
+write_ok:
+    mov word [hd_packet+34], 8
+    mov word [hd_packet+36], 2
+    mov word [hd_packet+40], 49
+    mov word [hd_packet+64], 0
+    ret
+write_short:
+    call write
+    mov word [generate], short_ok
+    ret
+short_ok:
+    call write_ok
+    mov word [hd_packet+34], 4
+    mov word [hd_packet+40], 45
+    mov word [hd_packet+64], 39
+    ret
+
+set_length:
+    mov cx, 5
+    xor dx, dx
+    mov al, 11h
+    call hd_prepare
+    mov word [hd_packet+12], 1
+    mov word [hd_packet+16], 48
+    mov word [generate], length_ok
+    ret
+length_ok:
+    mov word [hd_packet+40], 48
+    ret
+
+space_rw:
+    mov cx, 5
+    xor dx, dx
+    mov al, 1ch
+    call hd_prepare
+    mov word [hd_packet+28], 16
+    mov word [generate], space_rw_ok
+    ret
+space_rw_ok:
+    call space_ok
+    mov word [hd_packet+64], 10
+    mov word [hd_packet+72], 10
+    ret
+
 open:
     mov cx, 5
     xor dx, dx
@@ -141,10 +223,13 @@ fail:
     int 21h
 
 ; Each row starts from a passing fixture and flips one bit.
-; Case IDs are ASCII A–L in table order.
+; Case IDs start at ASCII A in table order.
 cases dw query,2, query,4, query,6, query,8, query,38
       dw open,12, open,45, open,50, open_denied,40
-      dw read,34, read,36, space,72, 0
+      dw read,34, read,36, space,72
+      dw query_rw,38, open_action,64, open_action,36
+      dw write,40, write,64, write,34, write_short,65
+      dw set_length,40, space_rw,72, 0
 setup dw 0
 mutation dw 0
 next_case dw 0
@@ -154,5 +239,6 @@ pass_text db 'HDREPLY PASS',13,10,'$'
 fail_text db 'HDREPLY FAIL ','$'
 
 %include 'hdwire.inc'
+%define HD_VALIDATE_RW_QUERY
 %include 'hdpacket.inc'
 hd_packet times 4160 db 0

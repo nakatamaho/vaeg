@@ -70,6 +70,12 @@ hd_snapshot:
     cld
     mov ax, [hd_packet+4]
     mov [hd_expected_verb], ax
+    cmp ah, 13h
+    jne .header
+    mov si, [hd_packet+22]
+    mov al, [hd_packet+64+si]
+    mov [hd_expected_action], al
+.header:
     mov si, hd_packet
     mov di, hd_reply_header
     mov cx, 32
@@ -109,17 +115,32 @@ hd_validate:
     mov [hd_reply_header+10], cx
     or ax, cx
     jz .bad
-    mov word [hd_reply_header+38], 1
+    mov ax, [hd_packet+38]
+    cmp ax, 1                        ; M173 read-only
+    je .caps
+%ifdef HD_VALIDATE_RW_QUERY
+    cmp ax, 2                        ; writable, no explicit times
+    jne .bad
+%else
+    jmp .bad                        ; retain read-only attach until verbs are enabled
+%endif
+.caps:
+    mov [hd_reply_header+38], ax
     jmp .length
 .token:
     cmp bl, 3                        ; OPEN
+    je .serial
+    cmp bl, 13h                      ; OPEN_ACTION
     jne .search_token
+.serial:
     mov ax, [hd_packet+50]
     test ax, ax
     jz .bad
     mov [hd_reply_header+50], ax
 .search_token:
     cmp bl, 3
+    je .new_token
+    cmp bl, 13h
     je .new_token
     cmp bl, 6                        ; FIND_FIRST
     jne .result
@@ -131,6 +152,12 @@ hd_validate:
     or ax, cx
     jz .bad
 .result:
+    cmp bl, 10h                      ; WRITE
+    je .write
+    cmp bl, 11h                      ; SET_LENGTH
+    je .length_change
+    cmp bl, 13h                      ; OPEN_ACTION
+    je .action
     cmp bl, 4                        ; READ
     jne .space
     mov dx, [hd_packet+34]
@@ -138,7 +165,78 @@ hd_validate:
     ja .bad
     mov [hd_reply_header+34], dx
     jmp .length
+.write:
+    mov ax, [hd_packet+34]
+    test ax, ax
+    jz .bad
+    cmp ax, [hd_reply_header+20]
+    ja .bad
+    mov [hd_reply_header+34], ax
+    mov dx, [hd_packet+64]
+    jne .short_write                ; MOV does not change the count comparison
+    test dx, dx
+    jnz .bad
+    jmp .write_size
+.short_write:
+    test dx, dx
+    jz .bad
+    test dh, dh
+    jnz .bad
+    mov si, .status_codes
+.terminal:
+    cmp dl, [si]
+    je .write_size
+    inc si
+    cmp byte [si], 0
+    jne .terminal
+    jmp .bad
+.write_size:
+    add ax, [hd_reply_header+16]
+    mov cx, [hd_reply_header+18]
+    adc cx, 0
+    cmp word [hd_packet+42], 8000h
+    jae .bad
+    cmp [hd_packet+42], cx
+    jb .bad
+    ja .write_copy
+    cmp [hd_packet+40], ax
+    jb .bad
+.write_copy:
+    mov ax, [hd_packet+40]
+    mov cx, [hd_packet+42]
+    mov dx, 2
+    jmp .copy_size
+.length_change:
+    mov ax, [hd_reply_header+16]
+    mov cx, [hd_reply_header+18]
+.copy_size:
+    mov [hd_reply_header+40], ax
+    mov [hd_reply_header+42], cx
+    jmp .length
+.action:
+    mov al, [hd_expected_action]
+    mov ah, [hd_packet+64]
+    cmp ah, 2
+    je .created
+    and al, 0fh
+    cmp ah, 1
+    je .action_ok
+    cmp ah, 3
+    jne .bad
+    dec ah
+.action_ok:
+    cmp al, ah
+    jne .bad
+    jmp .action_metadata
+.created:
+    test al, 10h
+    jz .bad
+.action_metadata:
+    mov dx, 1
+    jmp .metadata
 .space:
+    cmp bl, 1ch                      ; SPACE_RW
+    je .space_rw
     cmp bl, 2                        ; SPACE
     jne .find
     mov dx, 16
@@ -147,6 +245,19 @@ hd_validate:
     or ax, [hd_packet+76]
     or ax, [hd_packet+78]
     jnz .bad
+    jmp .length
+.space_rw:
+    mov si, 70
+.space_word:
+    mov ax, [hd_packet+si+8]
+    cmp ax, [hd_packet+si]
+    ja .bad
+    jb .space_ok
+    sub si, 2
+    cmp si, 64
+    jae .space_word
+.space_ok:
+    mov dx, 16
     jmp .length
 .find:
     cmp bl, 6
@@ -177,6 +288,8 @@ hd_validate:
     je .bad
     jmp .copy_metadata
 .directory:
+    cmp bl, 13h
+    je .bad
     cmp bl, 3
     je .bad
     cmp bl, 8
@@ -207,4 +320,5 @@ hd_validate:
     ret
 .status_codes db 1,2,3,4,5,6,12,17,18,21,31,32,33,39,80,0
 
+hd_expected_action db 0
 hd_reply_header times 64 db 0
