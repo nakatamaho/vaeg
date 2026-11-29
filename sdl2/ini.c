@@ -41,6 +41,7 @@
 #include "mouseifva.h"
 #include "bmsio.h"
 #include "emsio.h"
+#include "emjva.h"
 #include "hfplus.h"
 #include "kbdmap.h"
 #include "recording/recording.h"
@@ -388,6 +389,8 @@ static const INITBL iniitem[] = {
     {"Use_BMS_", INITYPE_BOOL, &bmsiocfg.enabled, 0},
     {"BMS_Port", INITYPE_HEX16, &bmsiocfg.port, 0},
     {"BMS_Size", INITYPE_UINT8, &bmsiocfg.numbanks, 0},
+    {"EMS_IO__", INITYPE_UINT8, &emjvacfg.io, 0},
+    {"EMJ_SW1_", INITYPE_HEX8, &emjvacfg.sw1, 0},
 
     {"FDD1FILE", INITYPE_STR, np2oscfg.fdd_image[0], MAX_PATH},
     {"FDD2FILE", INITYPE_STR, np2oscfg.fdd_image[1], MAX_PATH},
@@ -558,6 +561,16 @@ void initload(void) {
 		bmsiocfg.numbanks = BMSIO_DEFAULT_BANKS;
 	}
 	bmsiocfg.portmask = BMSIO_PORT_MASK;
+	if (emjvacfg.io > EMSVA_IO_EMJ) {
+		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid EMS_IO__=%u; using %u", emjvacfg.io,
+		            EMSVA_IO_NEC);
+		emjvacfg.io = EMSVA_IO_NEC;
+	}
+	if (emjvacfg.sw1 > 0x0f) {
+		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid EMJ_SW1_=%02x; using %x", emjvacfg.sw1,
+		            EMJVA_DEFAULT_SW1);
+		emjvacfg.sw1 = EMJVA_DEFAULT_SW1;
+	}
 	if (!vaeg_sound_rate_valid(np2cfg.samplingrate)) {
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid SampleHz=%u; using %u",
 		            np2cfg.samplingrate, VAEG_SOUND_RATE_DEFAULT);

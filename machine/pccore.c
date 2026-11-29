@@ -35,6 +35,7 @@
 
 #include "bmsio.h"
 #include "emsio.h"
+#include "emjva.h"
 #include "bkupmemva.h"
 #include "sysportva.h"
 
@@ -509,6 +510,7 @@ void pccore_reset(void) {
 	}
 	sgp_configure_speed();
 	bmsio_set();
+	emjva_set();
 	keystat_setlockedkey(np2cfg.lockedkey);
 	nevent_allreset();
 

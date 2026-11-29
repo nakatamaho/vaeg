@@ -29,6 +29,7 @@
 #include "machine/keystat.h"
 
 #include "bmsio.h"
+#include "io/emjva.h"
 
 #include <string.h>
 
@@ -87,6 +88,7 @@ enum {
 	STATFLAG_FM,
 	STATFLAG_MEM,
 	STATFLAG_BMS,
+	STATFLAG_EMJ,
 	STATFLAG_SUBCPU,
 	STATFLAG_HOSTFAT,
 	STATFLAG_HOSTDRV,
@@ -1446,6 +1448,77 @@ static int flagload_bms(STFLAGH sfh, const SFENTRY *tbl) {
 	return STATFLAG_SUCCESS;
 }
 
+// ---- M176: the EMS board's I/O style and EMJ-compatible registers
+// (its memory is the EXTMEM section)
+
+enum {
+	EMJ_STATE_SIZE = 32
+};
+
+static BOOL emj_state_valid(const BYTE *wire, UINT32 size) {
+	UINT i;
+
+	if (size != EMJ_STATE_SIZE || wire[0] > EMSVA_IO_EMJ || wire[1] > 0x0f ||
+	    wire[2] >= EMJ_WINDOWS || wire[3])
+		return FALSE;
+	for (i = 28; i < EMJ_STATE_SIZE; i++) {
+		if (wire[i])
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static int flagcheck_emj(STFLAGH sfh, const SFENTRY *tbl) {
+	BYTE wire[EMJ_STATE_SIZE];
+	if (sfh->hdr.ver != tbl->ver) {
+		statflag_seterr(sfh, "M176_EMJ_VERSION");
+		return STATFLAG_FAILURE;
+	}
+	if (sfh->hdr.size != EMJ_STATE_SIZE ||
+	    statflag_read(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS ||
+	    !emj_state_valid(wire, sfh->hdr.size)) {
+		statflag_seterr(sfh, "M176_EMJ_PAYLOAD");
+		return STATFLAG_FAILURE;
+	}
+	return STATFLAG_SUCCESS;
+}
+
+static int flagsave_emj(STFLAGH sfh, const SFENTRY *tbl) {
+	BYTE wire[EMJ_STATE_SIZE] = {0};
+	UINT i;
+	(void)tbl;
+	wire[0] = emsva_io;
+	wire[1] = emjva.r.sw1;
+	wire[2] = emjva.r.sel;
+	for (i = 0; i < EMJ_WINDOWS; i++) {
+		wire[4 + i] = emjva.r.winseg[i];
+		STOREINTELWORD(wire + 12 + i * 2, emjva.r.map[i]);
+	}
+	if (!emj_state_valid(wire, sizeof(wire))) {
+		statflag_seterr(sfh, "M176_EMJ_LIVE_STATE");
+		return STATFLAG_FAILURE;
+	}
+	return statflag_write(sfh, wire, sizeof(wire));
+}
+
+static int flagload_emj(STFLAGH sfh, const SFENTRY *tbl) {
+	BYTE wire[EMJ_STATE_SIZE];
+	UINT i;
+	if (sfh->hdr.ver != tbl->ver || sfh->hdr.size != EMJ_STATE_SIZE ||
+	    statflag_read(sfh, wire, sizeof(wire)) != STATFLAG_SUCCESS ||
+	    !emj_state_valid(wire, sfh->hdr.size))
+		return STATFLAG_FAILURE;
+	/* emjvacfg remains the user's next-reset preference. */
+	emsva_io = wire[0];
+	emjva.r.sw1 = wire[1];
+	emjva.r.sel = wire[2];
+	for (i = 0; i < EMJ_WINDOWS; i++) {
+		emjva.r.winseg[i] = wire[4 + i];
+		emjva.r.map[i] = LOADINTELWORD(wire + 12 + i * 2);
+	}
+	return STATFLAG_SUCCESS;
+}
+
 // ---- FD sub system CPU
 
 static int flagsave_subsystemcpu(STFLAGH sfh, const SFENTRY *tbl) {
@@ -1782,6 +1855,10 @@ int statsave_save_checked(const char *filename, char *error, int error_size) {
 			ret |= flagsave_bms(&sffh->sfh, tbl);
 			break;
 
+		case STATFLAG_EMJ:
+			ret |= flagsave_emj(&sffh->sfh, tbl);
+			break;
+
 		case STATFLAG_SUBCPU:
 			ret |= flagsave_subsystemcpu(&sffh->sfh, tbl);
 			break;
@@ -1976,6 +2053,11 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 					bms_seen = TRUE;
 					ret |= flagcheck_bms(&sffh->sfh, tbl);
 				}
+				break;
+
+			case STATFLAG_EMJ:
+				/* Optional: files from before M176 keep the current I/O setting. */
+				ret |= flagcheck_emj(&sffh->sfh, tbl);
 				break;
 
 			case STATFLAG_DISK:
@@ -2247,6 +2329,10 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 
 			case STATFLAG_BMS:
 				ret |= flagload_bms(&sffh->sfh, tbl);
+				break;
+
+			case STATFLAG_EMJ:
+				ret |= flagload_emj(&sffh->sfh, tbl);
 				break;
 
 			case STATFLAG_SUBCPU:

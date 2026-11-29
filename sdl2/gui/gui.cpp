@@ -82,6 +82,7 @@
 #include "beep.h"
 #include "bmsio.h"
 #include "emsio.h"
+#include "emjva.h"
 #include "ini.h"
 #include "machine/pccore.h"
 #include "machine/timing.h"
@@ -355,6 +356,8 @@ struct GuiState {
 	bool ems_config_request = false;
 	bool pending_ems_enabled = false;
 	int pending_ems_megabytes = EMSIO_DEFAULT_MEGABYTES;
+	int pending_ems_io = EMSVA_IO_NEC;
+	int pending_ems_sw1 = EMJVA_DEFAULT_SW1;
 	bool custom_size_open = false;
 	bool custom_size_request = false;
 	bool custom_size_integer = true;
@@ -1811,6 +1814,8 @@ static void open_ems_config_dialog(void) {
 	g_gui.pending_ems_enabled = np2cfg.EXTMEM != 0;
 	/* M146: a disabled board offers the smallest valid capacity, not 0 */
 	g_gui.pending_ems_megabytes = (np2cfg.EXTMEM != 0) ? np2cfg.EXTMEM : EMSIO_MIN_MEGABYTES;
+	g_gui.pending_ems_io = (emjvacfg.io == EMSVA_IO_EMJ) ? EMSVA_IO_EMJ : EMSVA_IO_NEC;
+	g_gui.pending_ems_sw1 = emjvacfg.sw1 & 0x0f;
 	g_gui.ems_config_open = true;
 	g_gui.ems_config_request = true;
 }
@@ -1818,10 +1823,15 @@ static void open_ems_config_dialog(void) {
 static void apply_ems_config_dialog(void) {
 	const UINT8 megabytes =
 	    g_gui.pending_ems_enabled ? static_cast<UINT8>(g_gui.pending_ems_megabytes) : 0;
-	const bool changed = np2cfg.EXTMEM != megabytes;
+	const UINT8 io = static_cast<UINT8>(g_gui.pending_ems_io);
+	const UINT8 sw1 = static_cast<UINT8>(g_gui.pending_ems_sw1 & 0x0f);
+	const bool changed =
+	    (np2cfg.EXTMEM != megabytes) || (emjvacfg.io != io) || (emjvacfg.sw1 != sw1);
 
 	if (changed) {
 		np2cfg.EXTMEM = megabytes;
+		emjvacfg.io = io;
+		emjvacfg.sw1 = sw1;
 		sysmng_update(SYS_UPDATECFG);
 		reset_guest();
 	}
@@ -1831,36 +1841,50 @@ static void apply_ems_config_dialog(void) {
 
 static void draw_ems_config_dialog(void) {
 	if (g_gui.ems_config_request) {
-		ImGui::OpenPopup("EMS Board##ems-config");
+		ImGui::OpenPopup("EMS ボード##ems-config");
 		g_gui.ems_config_request = false;
 	}
 	if (!g_gui.ems_config_open) {
 		return;
 	}
-	prepare_dialog(26.875f, 15.625f, ImGuiCond_Appearing);
-	if (ImGui::BeginPopupModal("EMS Board##ems-config", &g_gui.ems_config_open,
+	prepare_dialog(33.0f, 21.0f, ImGuiCond_Appearing);
+	if (ImGui::BeginPopupModal("EMS ボード##ems-config", &g_gui.ems_config_open,
 	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		const bool capacity_valid =
 		    !g_gui.pending_ems_enabled || ((g_gui.pending_ems_megabytes >= EMSIO_MIN_MEGABYTES) &&
 		                                   (g_gui.pending_ems_megabytes <= EMSIO_MAX_MEGABYTES));
 
-		ImGui::Checkbox("Use EMS Board", &g_gui.pending_ems_enabled);
+		static const char *io_styles[] = {"NEC 互換（08E1H〜08E9H）",
+		                                  "EMJ 互換（6nEEH〜7nEFH、メルコ EMJ-4000 など）"};
+		static const char *boards[] = {"0", "1", "2", "3", "4", "5", "6", "7",
+		                               "8", "9", "A", "B", "C", "D", "E", "F"};
+
+		ImGui::Checkbox("EMS ボードを使う", &g_gui.pending_ems_enabled);
 		ImGui::BeginDisabled(!g_gui.pending_ems_enabled);
 		ImGui::SetNextItemWidth(step_input_width(10));
-		ImGui::InputInt("Installed memory (MB)", &g_gui.pending_ems_megabytes, 1, 1);
+		ImGui::InputInt("容量 (MB)", &g_gui.pending_ems_megabytes, 1, 1);
+		ImGui::SetNextItemWidth(320.0f);
+		ImGui::Combo("I/O", &g_gui.pending_ems_io, io_styles,
+		             static_cast<int>(std::size(io_styles)));
+		ImGui::BeginDisabled(g_gui.pending_ems_io != EMSVA_IO_EMJ);
+		ImGui::SetNextItemWidth(80.0f);
+		ImGui::Combo("ボード番号 (SW1)", &g_gui.pending_ems_sw1, boards,
+		             static_cast<int>(std::size(boards)));
+		ImGui::EndDisabled();
 		ImGui::EndDisabled();
 		if (capacity_valid && g_gui.pending_ems_enabled) {
-			ImGui::Text("Capacity: %dMB", g_gui.pending_ems_megabytes);
+			ImGui::Text("容量: %dMB", g_gui.pending_ems_megabytes);
 		} else if (!capacity_valid) {
-			ImGui::Text("Capacity must be between %dMB and %dMB.", EMSIO_MIN_MEGABYTES,
+			ImGui::Text("容量は %dMB から %dMB までです。", EMSIO_MIN_MEGABYTES,
 			            EMSIO_MAX_MEGABYTES);
 		} else {
-			ImGui::TextUnformatted("Capacity: disabled");
+			ImGui::TextUnformatted("容量: 使わない");
 		}
 		ImGui::Separator();
-		ImGui::TextWrapped("Applying a change resets the guest and discards "
-		                   "current EMS contents. EMMVA also requires a compatible guest EMM "
-		                   "manager.");
+		ImGui::TextWrapped("EMJ 互換では、ボード番号 n が I/O 6nEEH〜7nEFH を決めます。"
+		                   "ページフレームは I/O 153H が拡張スロットを選んでいるときだけ見えます。");
+		ImGui::TextWrapped("変更するとリセットし、EMS の内容は消えます。"
+		                   "ゲスト側に、選んだ I/O に合う EMS ドライバが必要です。");
 
 		const float button_width = 88.0f;
 		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - (button_width * 2.0f + 8.0f));

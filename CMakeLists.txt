@@ -331,6 +331,8 @@ set(VAEG_CORE_SOURCES
     io/bmsio.c
     io/dmac.c
     io/emsio.c
+    io/emj.c
+    io/emjva.c
     io/hfplus.c
     io/td2.c
     io/td2img.c
@@ -1209,6 +1211,13 @@ if(VAEG_ENABLE_TESTS)
     target_compile_features(vaeg_td2_test PRIVATE c_std_99)
     add_test(NAME vaeg_td2 COMMAND vaeg_td2_test)
     set_tests_properties(vaeg_td2 PROPERTIES LABELS "romless;td2;disk")
+
+    # M176: the EMJ-4000 EMS board model.
+    add_executable(vaeg_emj_test tests/emj/model.c io/emj.c)
+    target_include_directories(vaeg_emj_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/io")
+    target_compile_features(vaeg_emj_test PRIVATE c_std_99)
+    add_test(NAME vaeg_emj COMMAND vaeg_emj_test)
+    set_tests_properties(vaeg_emj PROPERTIES LABELS "romless;emj;memory")
 
     # M150: the PC-8801-17 Video Art Board model.
     add_executable(vaeg_vab_test tests/vab/model.c io/vab.c)

@@ -34,6 +34,7 @@
 #include "va91.h"
 #include "bmsio.h"
 #include "emsio.h"
+#include "io/emjva.h"
 #include "io/vab.h"
 #include "io/sysportva.h"
 
@@ -298,6 +299,12 @@ static BOOL ems_page_frame_active(UINT32 address) {
 	        (address < 0x0d0000) && (sysm_bank() == 0));
 }
 
+/* M176: the EMS board's EMJ-compatible windows, also in the bus slot only;
+ * they take precedence over the NEC-style frame of the same board. */
+static BOOL emj_sysm(UINT32 address, BYTE **ptr) {
+	return ((sysm_bank() == 0) && emjva_sysm(address, ptr));
+}
+
 static void ems_page_frame_write(UINT32 address, REG8 value) {
 	CPU_EMSPTR[(address >> 14) & 3][LOW14(address)] = (BYTE)value;
 }
@@ -398,6 +405,14 @@ static void MEMCALL bms_wt_va(UINT32 address, REG8 value) {
 }
 
 static void MEMCALL sysm_wt(UINT32 address, REG8 value) {
+	BYTE *emj;
+
+	if (emj_sysm(address, &emj)) {
+		if (emj != NULL) {
+			*emj = (BYTE)value;
+		}
+		return;
+	}
 	if (ems_page_frame_active(address)) {
 		ems_page_frame_write(address, value);
 		return;
@@ -488,7 +503,10 @@ static void MEMCALL bmsw_wt_va(UINT32 address, REG16 value) {
 }
 
 static void MEMCALL sysmw_wt(UINT32 address, REG16 value) {
-	if (ems_page_frame_active(address) || ems_page_frame_active(address + 1)) {
+	BYTE *emj;
+
+	if (emj_sysm(address, &emj) || emj_sysm(address + 1, &emj) ||
+	    ems_page_frame_active(address) || ems_page_frame_active(address + 1)) {
 		sysm_wt(address, (REG8)value);
 		sysm_wt(address + 1, (REG8)(value >> 8));
 		return;
@@ -569,6 +587,11 @@ static REG8 MEMCALL bms_rd_va(UINT32 address) {
 }
 
 static REG8 MEMCALL sysm_rd(UINT32 address) {
+	BYTE *emj;
+
+	if (emj_sysm(address, &emj)) {
+		return ((emj != NULL) ? *emj : 0xff);
+	}
 	if (ems_page_frame_active(address)) {
 		return (ems_page_frame_read(address));
 	}
@@ -711,7 +734,10 @@ static REG16 MEMCALL bmsw_rd_va(UINT32 address) {
 }
 
 static REG16 MEMCALL sysmw_rd(UINT32 address) {
-	if (ems_page_frame_active(address) || ems_page_frame_active(address + 1)) {
+	BYTE *emj;
+
+	if (emj_sysm(address, &emj) || emj_sysm(address + 1, &emj) ||
+	    ems_page_frame_active(address) || ems_page_frame_active(address + 1)) {
 		return ((REG16)(sysm_rd(address) | (sysm_rd(address + 1) << 8)));
 	}
 	return (sysmword_read[sysm_bank()](address));

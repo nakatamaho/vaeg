@@ -3,6 +3,7 @@
 #include "machine/pccore.h"
 #include "iocore.h"
 #include "iocoreva.h"
+#include "emjva.h"
 
 // ---- I/O
 
@@ -54,7 +55,8 @@ void emsio_bind(void) {
 	for (i = 0; i < 4; i++) {
 		CPU_SETEMM(i, emsio.addr[i]);
 	}
-	if (emsio.maxmem) {
+	/* M176: the same board answers either here or at the EMJ ports. */
+	if (emsio.maxmem && (emsva_io == EMSVA_IO_NEC)) {
 		iocore_attachout(0x08e1, emsio_o08e1);
 		iocore_attachout(0x08e3, emsio_o08e1);
 		iocore_attachout(0x08e5, emsio_o08e1);
