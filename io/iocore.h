@@ -45,6 +45,8 @@ extern _UPD4990 uPD4990;
 /* Register an exact port in the native VA 16-bit I/O address space. */
 BOOL iocore_attachout(UINT port, IOOUT func);
 BOOL iocore_attachinp(UINT port, IOINP func);
+/* The handler bound to a port now (to chain a second device on it). */
+IOOUT iocore_getout(UINT port);
 
 void iocore_create(void);
 void iocore_destroy(void);
