@@ -82,6 +82,7 @@
 #include "beep.h"
 #include "bmsio.h"
 #include "emsio.h"
+#include "emjva.h"
 #include "ini.h"
 #include "machine/pccore.h"
 #include "machine/timing.h"
@@ -355,6 +356,11 @@ struct GuiState {
 	bool ems_config_request = false;
 	bool pending_ems_enabled = false;
 	int pending_ems_megabytes = EMSIO_DEFAULT_MEGABYTES;
+	bool emj_config_open = false;
+	bool emj_config_request = false;
+	bool pending_emj_enabled = false;
+	int pending_emj_sw1 = EMJVA_DEFAULT_SW1;
+	int pending_emj_sw2 = 1; /* index into kEmjFunctions */
 	bool custom_size_open = false;
 	bool custom_size_request = false;
 	bool custom_size_integer = true;
@@ -1717,6 +1723,105 @@ static void apply_bms_config_dialog(void) {
 	}
 	g_gui.bms_config_open = false;
 	ImGui::CloseCurrentPopup();
+}
+
+/* M176: Melco/Buffalo EMJ-4000 (4 MB). SW2 settings the model knows. */
+static const struct {
+	UINT8 sw2;
+	const char *label;
+} kEmjFunctions[] = {
+    {0x4, "4: EMS only"},
+    {0x5, "5: bank + EMS, 512KB main memory"},
+    {0x6, "6: bank + EMS, 384KB main memory"},
+    {0x7, "7: bank + EMS, 128KB main memory"},
+    {0xc, "C: EMS only (lever on)"},
+    {0xd, "D: bank + EMS"},
+};
+
+static void open_emj_config_dialog(void) {
+	g_gui.pending_emj_enabled = emjvacfg.enabled != FALSE;
+	g_gui.pending_emj_sw1 = emjvacfg.sw1 & 0x0f;
+	g_gui.pending_emj_sw2 = 1;
+	for (int i = 0; i < static_cast<int>(std::size(kEmjFunctions)); i++) {
+		if (kEmjFunctions[i].sw2 == emjvacfg.sw2) {
+			g_gui.pending_emj_sw2 = i;
+		}
+	}
+	g_gui.emj_config_open = true;
+	g_gui.emj_config_request = true;
+}
+
+static void apply_emj_config_dialog(void) {
+	const BOOL enabled = g_gui.pending_emj_enabled ? TRUE : FALSE;
+	const UINT8 sw1 = static_cast<UINT8>(g_gui.pending_emj_sw1 & 0x0f);
+	const UINT8 sw2 = kEmjFunctions[g_gui.pending_emj_sw2].sw2;
+	const bool changed =
+	    (emjvacfg.enabled != enabled) || (emjvacfg.sw1 != sw1) || (emjvacfg.sw2 != sw2);
+
+	if (changed) {
+		emjvacfg.enabled = enabled;
+		emjvacfg.sw1 = sw1;
+		emjvacfg.sw2 = sw2;
+		sysmng_update(SYS_UPDATECFG);
+		reset_guest();
+	}
+	g_gui.emj_config_open = false;
+	ImGui::CloseCurrentPopup();
+}
+
+static void draw_emj_config_dialog(void) {
+	if (g_gui.emj_config_request) {
+		ImGui::OpenPopup("EMJ-4000 EMS Board##emj-config");
+		g_gui.emj_config_request = false;
+	}
+	if (!g_gui.emj_config_open) {
+		return;
+	}
+	prepare_dialog(28.0f, 17.8125f, ImGuiCond_Appearing);
+	if (ImGui::BeginPopupModal("EMJ-4000 EMS Board##emj-config", &g_gui.emj_config_open,
+	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
+		static const char *boards[] = {"0", "1", "2", "3", "4", "5", "6", "7",
+		                               "8", "9", "A", "B", "C", "D", "E", "F"};
+		const char *functions[std::size(kEmjFunctions)];
+		for (size_t i = 0; i < std::size(kEmjFunctions); i++) {
+			functions[i] = kEmjFunctions[i].label;
+		}
+		const bool valid =
+		    (g_gui.pending_emj_sw1 >= 0) && (g_gui.pending_emj_sw1 < 16) &&
+		    (g_gui.pending_emj_sw2 >= 0) &&
+		    (g_gui.pending_emj_sw2 < static_cast<int>(std::size(kEmjFunctions)));
+
+		ImGui::Checkbox("Use EMJ-4000 (4MB)", &g_gui.pending_emj_enabled);
+		ImGui::BeginDisabled(!g_gui.pending_emj_enabled);
+		ImGui::SetNextItemWidth(80.0f);
+		ImGui::Combo("SW1 BOARD NO.", &g_gui.pending_emj_sw1, boards,
+		             static_cast<int>(std::size(boards)));
+		ImGui::SetNextItemWidth(280.0f);
+		ImGui::Combo("SW2 FUNCTION SEL.", &g_gui.pending_emj_sw2, functions,
+		             static_cast<int>(std::size(functions)));
+		ImGui::EndDisabled();
+		ImGui::Separator();
+		ImGui::TextWrapped("Ports 6nEEH/6nEFH/7nEEH/7nEFH (n = SW1). Bank + EMS uses "
+		                   "00ECH/10ECH for 128KB banks at 80000H-9FFFFH. EMS windows "
+		                   "appear only while port 153H selects the bus slot.");
+		ImGui::TextWrapped("Applying a change resets the guest and discards the board's "
+		                   "contents.");
+
+		const float button_width = 88.0f;
+		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - (button_width * 2.0f + 8.0f));
+		ImGui::BeginDisabled(!valid);
+		if (ImGui::Button("OK", ImVec2(button_width, 0.0f))) {
+			apply_emj_config_dialog();
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel", ImVec2(button_width, 0.0f)) ||
+		    ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			g_gui.emj_config_open = false;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
 }
 
 static void draw_bms_config_dialog(void) {
@@ -4509,6 +4614,9 @@ static void draw_machine_config_menu(void) {
 	}
 	if (ImGui::MenuItem("EMS ボード…", nullptr, np2cfg.EXTMEM != 0)) {
 		open_ems_config_dialog();
+	}
+	if (ImGui::MenuItem("EMJ-4000 EMS ボード…", nullptr, emjvacfg.enabled != FALSE)) {
+		open_emj_config_dialog();
 	}
 	// M149: Digital Arts HyPER-FRAME+ (C bus, 640x400 24-bit frame
 	// buffer). The ports stay attached; with the board off they answer
@@ -7912,6 +8020,7 @@ void gui_draw(void) {
 	draw_configure_dialog();
 	draw_hostfat_error_dialog();
 	draw_bms_config_dialog();
+	draw_emj_config_dialog();
 	draw_ems_config_dialog();
 	draw_custom_size_dialog();
 	draw_native_crt_settings();
