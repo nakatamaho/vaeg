@@ -55,9 +55,8 @@ layout: media byte E9H, 512-byte sectors, FAT12 with two 7-sector FATs,
 976 root entries, 4KB clusters, data from logical sector 76, 2270 clusters
 (9,297,920 bytes, the figure the PC-88VA2/3 user's guide shows).
 
-Which controller is internal is inferred from the DMA assignment in the VA3
-report cited below; its INT0/INT1 naming is the other way round and remains
-open.
+Which controller is internal is a guess; vaeg takes the 1E0H unit (see
+the guessed parts below).
 
 ### What vaeg does
 
@@ -79,9 +78,17 @@ open.
   submenu has 2TD…, and the front panel's second row has 2TD1/2TD2 lamps before SASI1/SASI2.
 - The VA (VA1) ROM has no INT B9H, so VA sessions attach nothing. The
   PC-88VA-22 path for VA/VA2 (two drives on one controller) is not modelled.
-- 2DD/2HD media in the 2TD drive (the uPD765 mode) is left for a later
-  milestone: in that mode the controller does not answer and the ROM times
-  out.
+- 3.5" 2DD/2HD media: the 2TD drive reads them and cannot write them.
+  In the 2DD/2HD mode (control latch bit 7; bit 6 = 2HD) the controller is
+  a uPD765 on the same two ports: SPECIFY, SENSE DRIVE STATUS,
+  RECALIBRATE, SEEK, SENSE INTERRUPT STATUS, READ DATA and READ ID; WRITE
+  and FORMAT end with ST1 NW (not writable), as the ROM refuses writes in
+  that mode anyway. The slots take ordinary D88 images (media 00H/10H
+  2DD, 20H 2HD), always read-only; the menu marks them "2DD 読み取り専用"
+  or "2HD 読み取り専用". The ROM's BD driver tries 2TD, 2HD, then 2DD and
+  reads the FAT ID byte, so MS-DOS 2DD/2HD disks show up as BD drives.
+  A density mismatch (2HD media in the 2DD mode and the reverse, or
+  2DD/2HD media in the 2TD mode) reads as a missing address mark.
 - Guessed: which unit is the VA3's internal drive. The ROM boots only from
   BD0, and with both units present BD0 is the 1E0H unit; its descriptor
   also comes first with flag 00H (the 1F0H one has FFH). Taking 1E0H as
@@ -119,7 +126,10 @@ makes it a data disk and `SYS C:` a system disk.
 
 - `vaeg_td2` (`tests/td2/model.c`): image indexing with single-mutation
   negatives, every command, the result positions the ROM checks, write
-  protect, terminal count.
+  protect, terminal count; ordinary 2DD/2HD D88 images and the uPD765
+  side (ST3, seek and sense, multi-sector reads ended by terminal count,
+  end of cylinder, not found, density mismatch, refused writes, READ ID,
+  protocol switch).
 - With the VA2 ROM and PC-Engine 1.1: the setup screen shows the configured
   drive count; `FORMAT C:` reports 9,297,920 bytes total and usable; after
   `SYS C:` the machine boots from the 2TD drive with no floppy and the 2TD

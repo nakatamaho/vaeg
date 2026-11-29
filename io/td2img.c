@@ -84,18 +84,39 @@ void td2img_make_blank(uint8_t *buf, const char *label) {
 
 TD2IMGRESULT td2img_open(TD2IMG *img, uint8_t *buf, size_t size) {
 	unsigned track;
+	unsigned tracks = TD2IMG_TRACKS;
+	size_t header = TD2IMG_HEADER_BYTES;
+	uint8_t media;
 
 	memset(img, 0, sizeof(*img));
-	if (size < TD2IMG_HEADER_BYTES) {
+	if (size < 0x20) {
 		return TD2IMG_E_SHORT;
 	}
-	if (buf[0x1b] != TD2IMG_MEDIA) {
-		return TD2IMG_E_MEDIA;
+	media = buf[0x1b];
+	if ((media == TD2IMG_MEDIA_2D) || (media == TD2IMG_MEDIA_2DD) || (media == TD2IMG_MEDIA_2HD)) {
+		/* An ordinary D88: 164 entries, or fewer when the first track
+		 * starts earlier (some writers use 160). */
+		uint32_t first;
+		tracks = TD2IMG_D88_TRACKS;
+		header = TD2IMG_D88_HEADER_BYTES;
+		if (size < 0x24) {
+			return TD2IMG_E_SHORT;
+		}
+		first = get32(buf + 0x20);
+		if ((first >= 0x20 + 4) && (first < header)) {
+			header = first;
+			tracks = (unsigned)((first - 0x20) / 4);
+		}
+	} else if (media != TD2IMG_MEDIA) {
+		return (size < TD2IMG_HEADER_BYTES) ? TD2IMG_E_SHORT : TD2IMG_E_MEDIA;
+	}
+	if (size < header) {
+		return TD2IMG_E_SHORT;
 	}
 	if (get32(buf + 0x1c) != size) {
 		return TD2IMG_E_SIZE;
 	}
-	for (track = 0; track < TD2IMG_TRACKS; track++) {
+	for (track = 0; track < tracks; track++) {
 		uint32_t pos = get32(buf + 0x20 + track * 4);
 		unsigned count = 0;
 		unsigned declared = 0;
@@ -103,7 +124,7 @@ TD2IMGRESULT td2img_open(TD2IMG *img, uint8_t *buf, size_t size) {
 		if (pos == 0) {
 			continue; /* unformatted track */
 		}
-		if ((pos < TD2IMG_HEADER_BYTES) || (pos >= size)) {
+		if ((pos < header) || (pos >= size)) {
 			return TD2IMG_E_TRACK_OFFSET;
 		}
 		do {
@@ -144,15 +165,22 @@ TD2IMGRESULT td2img_open(TD2IMG *img, uint8_t *buf, size_t size) {
 	}
 	img->buf = buf;
 	img->size = size;
-	img->protect = (buf[0x1a] & TD2IMG_PROTECT_BIT) ? 1 : 0;
+	img->media = media;
+	img->tracks = tracks;
+	/* the drive cannot write 2DD/2HD media */
+	img->protect = ((buf[0x1a] & TD2IMG_PROTECT_BIT) || (media != TD2IMG_MEDIA)) ? 1 : 0;
 	return TD2IMG_OK;
+}
+
+int td2img_is_2td(const TD2IMG *img) {
+	return img->media == TD2IMG_MEDIA;
 }
 
 TD2IMGRESULT td2img_find(const TD2IMG *img, unsigned track, uint8_t c, uint8_t h, uint8_t r,
                          uint8_t n, const TD2IMGSECTOR **sector) {
 	unsigned i;
 
-	if (track >= TD2IMG_TRACKS) {
+	if (track >= img->tracks) {
 		return TD2IMG_E_RANGE;
 	}
 	for (i = 0; i < img->count[track]; i++) {
@@ -167,7 +195,7 @@ TD2IMGRESULT td2img_find(const TD2IMG *img, unsigned track, uint8_t c, uint8_t h
 
 TD2IMGRESULT td2img_at(const TD2IMG *img, unsigned track, unsigned index,
                        const TD2IMGSECTOR **sector) {
-	if (track >= TD2IMG_TRACKS) {
+	if (track >= img->tracks) {
 		return TD2IMG_E_RANGE;
 	}
 	if (index >= img->count[track]) {
@@ -178,6 +206,9 @@ TD2IMGRESULT td2img_at(const TD2IMG *img, unsigned track, unsigned index,
 }
 
 void td2img_set_protect(TD2IMG *img, int protect) {
+	if (!td2img_is_2td(img)) {
+		protect = 1; /* read-only media */
+	}
 	img->protect = protect ? 1 : 0;
 	if (img->buf != NULL) {
 		if (protect) {

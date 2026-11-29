@@ -39,9 +39,11 @@
  *   4, 5 drive 0/1 control (bits 7-6 media, bit 1 clears the change
  *     latch, bit 0 motor)
  *   6, 7 drive 0/1 state (bit 0 write protect, bit 1 media changed)
- * Only the 2TD mode is modelled: in the 2DD/2HD mode the controller does
- * not answer and the ROM times out. Plain C99; the host supplies the
- * interrupt line, the DMA request, the timer and the disk images. */
+ * In the 2DD/2HD mode (latch bit 7 set; bit 6 picks 2HD) ports 2 and 3
+ * are a uPD765's main status and data registers and the drive reads
+ * ordinary 3.5" 2DD/2HD D88 images; it cannot write them (the ROM refuses
+ * writes in that mode too). Plain C99; the host supplies the interrupt
+ * line, the DMA request, the timer and the disk images. */
 
 #include <stdint.h>
 
@@ -64,7 +66,10 @@ enum {
 	TD2_E_NOT_FOUND = 0x04,
 	TD2_E_NOT_READY = 0x08,
 	TD2_E_EQUIPMENT = 0x10,
-	TD2_E_DATA_CRC = 0x20
+	TD2_E_DATA_CRC = 0x20,
+
+	TD2_FDC_MAX_COMMAND = 9,
+	TD2_FDC_MAX_RESULTS = 7
 };
 
 typedef struct {
@@ -95,6 +100,25 @@ typedef struct {
 	uint8_t cylinder;
 } TD2DRIVE;
 
+/* The uPD765-compatible side (2DD/2HD mode). */
+typedef struct {
+	uint8_t event;   /* what the host timer ends: 0 none, 1 seek, 2 execution */
+	uint8_t command; /* first command byte */
+	uint8_t bytes[TD2_FDC_MAX_COMMAND];
+	uint8_t nbytes;
+	uint8_t expected;
+	uint8_t executing; /* CB without RQM: execution phase */
+	uint8_t results[TD2_FDC_MAX_RESULTS];
+	uint8_t nresults;
+	uint8_t rpos;
+	uint8_t seeking;     /* bit per drive: seek running (MSR bits 0-1) */
+	uint8_t pending;     /* bit per drive: seek ended, not yet sensed */
+	uint8_t seek_st0[2]; /* ST0 kept for SENSE INTERRUPT STATUS */
+	uint8_t seek_target[2];
+	uint8_t seek_drive;
+	uint8_t eot, n, head, st0, st1;
+} TD2FDC;
+
 typedef struct {
 	TD2HOST host;
 	uint8_t latch;  /* port 1 */
@@ -115,9 +139,10 @@ typedef struct {
 	uint8_t error;
 	uint8_t tc; /* terminal count seen: stop after this byte */
 	uint16_t pos;
-	uint8_t buffer[TD2IMG_SECTOR_BYTES];
+	uint8_t buffer[TD2IMG_MAX_SECTOR_BYTES];
 	unsigned length;
 	TD2DRIVE drive_state[TD2_DRIVES];
+	TD2FDC fdc;
 } TD2CTL;
 
 #ifdef __cplusplus

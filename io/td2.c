@@ -81,8 +81,10 @@ static TD2IMG *image(TD2CTL *ctl, unsigned drive) {
 }
 
 static int compat_mode(const TD2CTL *ctl) {
-	return (ctl->latch & 0xc0) != 0;
+	return (ctl->latch & 0x80) != 0;
 }
+
+static void fdc_reset(TD2CTL *ctl);
 
 static int drive_ready(TD2CTL *ctl, unsigned drive) {
 	return image(ctl, drive) != NULL;
@@ -113,6 +115,7 @@ void td2_reset(TD2CTL *ctl) {
 	drq(ctl, 0);
 	irq(ctl, 0);
 	clear_command(ctl);
+	fdc_reset(ctl);
 	ctl->latch = 0;
 	for (i = 0; i < TD2_DRIVES; i++) {
 		ctl->drive_state[i].control = 0;
@@ -194,6 +197,9 @@ static uint8_t locate(TD2CTL *ctl, const TD2IMGSECTOR **sector) {
 	if (img == NULL) {
 		return TD2_E_NOT_READY;
 	}
+	if (!td2img_is_2td(img)) {
+		return TD2_E_MISSING_AM; /* 2DD/2HD media in the 2TD mode */
+	}
 	if ((track >= TD2IMG_TRACKS) ||
 	    (td2img_find(img, track, ctl->c, ctl->h, ctl->r, 2, sector) != TD2IMG_OK)) {
 		return TD2_E_NOT_FOUND;
@@ -271,7 +277,7 @@ static void start_read_id(TD2CTL *ctl) {
 	ctl->error = 0;
 	if (img == NULL) {
 		ctl->error = TD2_E_NOT_READY;
-	} else if (td2img_at(img, track, 0, &sector) != TD2IMG_OK) {
+	} else if (!td2img_is_2td(img) || (td2img_at(img, track, 0, &sector) != TD2IMG_OK)) {
 		ctl->error = TD2_E_MISSING_AM;
 	}
 	if (ctl->error) {
@@ -326,10 +332,450 @@ static void start_command(TD2CTL *ctl, uint8_t value) {
 	ctl->nparams = 0;
 }
 
+/* ---- 2DD/2HD mode: a uPD765-compatible controller ---- */
+
+enum {
+	FDC_SPECIFY = 0x03,
+	FDC_SENSE_DRIVE = 0x04,
+	FDC_WRITE = 0x05,
+	FDC_READ = 0x06,
+	FDC_RECALIBRATE = 0x07,
+	FDC_SENSE_INT = 0x08,
+	FDC_WRITE_DELETED = 0x09,
+	FDC_READ_ID = 0x0a,
+	FDC_READ_DELETED = 0x0c,
+	FDC_FORMAT = 0x0d,
+	FDC_SEEK = 0x0f,
+
+	ST0_ABNORMAL = 0x40,
+	ST0_INVALID = 0x80,
+	ST0_SEEK_END = 0x20,
+	ST0_NOT_READY = 0x08,
+	ST1_END_OF_CYLINDER = 0x80,
+	ST1_NOT_WRITABLE = 0x02,
+	ST1_NO_DATA = 0x04,
+	ST1_MISSING_AM = 0x01,
+	ST3_WRITE_PROTECT = 0x40,
+	ST3_READY = 0x20,
+	ST3_TRACK0 = 0x10,
+	ST3_TWO_SIDE = 0x08
+};
+
+static unsigned fdc_length(uint8_t command) {
+	switch (command & 0x1f) {
+	case FDC_SPECIFY:
+	case FDC_SEEK:
+		return 3;
+	case FDC_SENSE_DRIVE:
+	case FDC_RECALIBRATE:
+	case FDC_READ_ID:
+		return 2;
+	case FDC_SENSE_INT:
+		return 1;
+	case FDC_FORMAT:
+		return 6;
+	case 0x02: /* READ TRACK */
+	case FDC_WRITE:
+	case FDC_READ:
+	case FDC_WRITE_DELETED:
+	case FDC_READ_DELETED:
+	case 0x11: /* SCAN EQUAL */
+	case 0x19: /* SCAN LOW OR EQUAL */
+	case 0x1d: /* SCAN HIGH OR EQUAL */
+		return 9;
+	default:
+		return 0; /* invalid */
+	}
+}
+
+/* The latch picks the density: 80h 2DD, C0h 2HD. */
+static int fdc_media_matches(const TD2CTL *ctl, const TD2IMG *img) {
+	if (ctl->latch & 0x40) {
+		return img->media == TD2IMG_MEDIA_2HD;
+	}
+	return (img->media == TD2IMG_MEDIA_2DD) || (img->media == TD2IMG_MEDIA_2D);
+}
+
+static uint8_t fdc_unit(const TD2CTL *ctl) {
+	return (uint8_t)(ctl->fdc.bytes[1] & 0x07); /* head << 2 | drive */
+}
+
+static void fdc_results(TD2CTL *ctl, const uint8_t *values, unsigned count, int interrupt) {
+	unsigned i;
+
+	drq(ctl, 0);
+	ctl->phase = TD2_PHASE_RESULT;
+	ctl->fdc.executing = 0;
+	ctl->fdc.nbytes = 0;
+	ctl->fdc.nresults = 0;
+	for (i = 0; (i < count) && (i < TD2_FDC_MAX_RESULTS); i++) {
+		ctl->fdc.results[ctl->fdc.nresults++] = values[i];
+	}
+	ctl->fdc.rpos = 0;
+	if (interrupt) {
+		irq(ctl, 1);
+	}
+}
+
+/* ST0 ST1 ST2 C H R N, after an execution phase. */
+static void fdc_finish(TD2CTL *ctl, uint8_t st0, uint8_t st1, uint8_t st2) {
+	uint8_t r[7];
+
+	r[0] = (uint8_t)(st0 | (fdc_unit(ctl) & 0x07));
+	r[1] = st1;
+	r[2] = st2;
+	r[3] = ctl->c;
+	r[4] = ctl->h;
+	r[5] = ctl->r;
+	r[6] = ctl->fdc.n;
+	fdc_results(ctl, r, 7, 1);
+}
+
+enum {
+	FDC_EVENT_NONE = 0,
+	FDC_EVENT_SEEK = 1,
+	FDC_EVENT_EXEC = 2
+};
+
+static void fdc_schedule_exec(TD2CTL *ctl) {
+	ctl->phase = TD2_PHASE_EXEC;
+	ctl->fdc.event = FDC_EVENT_EXEC;
+	schedule(ctl, T_COMMAND_US);
+}
+
+static void fdc_fail_later(TD2CTL *ctl, uint8_t st0, uint8_t st1) {
+	ctl->error = 1;
+	ctl->fdc.st0 = st0;
+	ctl->fdc.st1 = st1;
+	fdc_schedule_exec(ctl);
+}
+
+static TD2IMG *fdc_image(TD2CTL *ctl, unsigned drive) {
+	return (drive < TD2_DRIVES) ? image(ctl, drive) : NULL;
+}
+
+/* Find and load the sector (c, h, r, n) on the current cylinder; ST1 on a
+ * failure, else 0. */
+static uint8_t fdc_load(TD2CTL *ctl) {
+	unsigned drive = ctl->fdc.bytes[1] & 3u;
+	TD2IMG *img = fdc_image(ctl, drive);
+	const TD2IMGSECTOR *sector = NULL;
+	unsigned track = (unsigned)ctl->drive_state[drive].cylinder * 2u + ctl->fdc.head;
+	unsigned length = 128u << (ctl->fdc.n & 7u);
+
+	if ((img == NULL) || !fdc_media_matches(ctl, img) || (track >= img->tracks) ||
+	    (img->count[track] == 0)) {
+		return ST1_MISSING_AM;
+	}
+	if ((length > TD2IMG_MAX_SECTOR_BYTES) ||
+	    (td2img_find(img, track, ctl->c, ctl->h, ctl->r, ctl->fdc.n, &sector) != TD2IMG_OK) ||
+	    (sector->length != length)) {
+		return ST1_NO_DATA;
+	}
+	memcpy(ctl->buffer, img->buf + sector->data, length);
+	ctl->pos = 0;
+	ctl->length = length;
+	access(ctl, drive);
+	return 0;
+}
+
+static void fdc_start_read(TD2CTL *ctl) {
+	unsigned drive = ctl->fdc.bytes[1] & 3u;
+	uint8_t st1;
+
+	ctl->fdc.head = (uint8_t)((ctl->fdc.bytes[1] >> 2) & 1u);
+	ctl->c = ctl->fdc.bytes[2];
+	ctl->h = ctl->fdc.bytes[3];
+	ctl->r = ctl->fdc.bytes[4];
+	ctl->fdc.n = ctl->fdc.bytes[5];
+	ctl->fdc.eot = ctl->fdc.bytes[6];
+	ctl->pos = 0;
+	ctl->length = 0;
+	ctl->error = 0;
+	ctl->fdc.executing = 1;
+	if (fdc_image(ctl, drive) == NULL) {
+		fdc_fail_later(ctl, (uint8_t)(ST0_ABNORMAL | ST0_NOT_READY), 0);
+		return;
+	}
+	st1 = fdc_load(ctl);
+	if (st1) {
+		fdc_fail_later(ctl, ST0_ABNORMAL, st1);
+		return;
+	}
+	ctl->phase = TD2_PHASE_DMA_IN;
+	drq(ctl, 1);
+}
+
+/* The next sector after (c, h, r): without multi-track the cylinder ends
+ * at EOT and the position becomes (c + 1, h, 1). Returns 1 at that end. */
+static int fdc_advance(TD2CTL *ctl) {
+	if (ctl->r < ctl->fdc.eot) {
+		ctl->r++;
+		return 0;
+	}
+	ctl->r = 1;
+	if ((ctl->fdc.command & 0x80) && (ctl->fdc.head == 0)) {
+		ctl->fdc.head = 1;
+		ctl->h = 1;
+		return 0;
+	}
+	if (ctl->fdc.command & 0x80) {
+		ctl->h = 0;
+	}
+	ctl->c++;
+	return 1;
+}
+
+static void fdc_sector_done(TD2CTL *ctl) {
+	int end = fdc_advance(ctl);
+	uint8_t st1;
+
+	if (ctl->tc) {
+		return; /* stop_at_tc ends the command */
+	}
+	if (end) {
+		/* the DMA count ran past the cylinder */
+		drq(ctl, 0);
+		fdc_fail_later(ctl, ST0_ABNORMAL, ST1_END_OF_CYLINDER);
+		return;
+	}
+	st1 = fdc_load(ctl);
+	if (st1) {
+		drq(ctl, 0);
+		fdc_fail_later(ctl, ST0_ABNORMAL, st1);
+	}
+}
+
+static void fdc_start_read_id(TD2CTL *ctl) {
+	unsigned drive = ctl->fdc.bytes[1] & 3u;
+	TD2IMG *img = fdc_image(ctl, drive);
+	const TD2IMGSECTOR *sector = NULL;
+	unsigned track =
+	    (unsigned)ctl->drive_state[drive & 1u].cylinder * 2u + ((ctl->fdc.bytes[1] >> 2) & 1u);
+
+	ctl->fdc.executing = 1;
+	ctl->c = 0;
+	ctl->h = 0;
+	ctl->r = 0;
+	ctl->fdc.n = 0;
+	if (img == NULL) {
+		fdc_fail_later(ctl, (uint8_t)(ST0_ABNORMAL | ST0_NOT_READY), 0);
+		return;
+	}
+	if (!fdc_media_matches(ctl, img) || (track >= img->tracks) ||
+	    (td2img_at(img, track, 0, &sector) != TD2IMG_OK)) {
+		fdc_fail_later(ctl, ST0_ABNORMAL, ST1_MISSING_AM);
+		return;
+	}
+	ctl->c = sector->c;
+	ctl->h = sector->h;
+	ctl->r = sector->r;
+	ctl->fdc.n = sector->n;
+	ctl->error = 0;
+	access(ctl, drive);
+	fdc_schedule_exec(ctl);
+}
+
+static void fdc_start_seek(TD2CTL *ctl, unsigned target) {
+	unsigned drive = ctl->fdc.bytes[1] & 3u;
+	unsigned from = (drive < TD2_DRIVES) ? ctl->drive_state[drive].cylinder : 0;
+	unsigned distance = (target > from) ? target - from : from - target;
+
+	ctl->fdc.seek_drive = (uint8_t)drive;
+	ctl->fdc.seek_target[drive & 1u] = (uint8_t)target;
+	ctl->fdc.seek_st0[drive & 1u] = (uint8_t)(ST0_SEEK_END | (ctl->fdc.bytes[1] & 0x07));
+	ctl->fdc.seeking |= (uint8_t)(1u << drive);
+	ctl->fdc.nbytes = 0;
+	ctl->phase = TD2_PHASE_IDLE; /* the command phase is free again */
+	ctl->fdc.event = FDC_EVENT_SEEK;
+	schedule(ctl, T_SEEK_SETTLE_US + distance * T_SEEK_PER_CYLINDER_US);
+}
+
+static void fdc_execute(TD2CTL *ctl) {
+	uint8_t command = ctl->fdc.command;
+	unsigned drive = ctl->fdc.bytes[1] & 3u;
+	uint8_t r[2];
+
+	ctl->tc = 0;
+	switch (command & 0x1f) {
+	case FDC_SPECIFY:
+		ctl->fdc.nbytes = 0;
+		ctl->phase = TD2_PHASE_IDLE;
+		break;
+	case FDC_SENSE_DRIVE: {
+		TD2IMG *img = fdc_image(ctl, drive);
+		r[0] = (uint8_t)(fdc_unit(ctl) | ST3_TWO_SIDE);
+		if (img != NULL) {
+			r[0] |= ST3_READY;
+			if (img->protect) {
+				r[0] |= ST3_WRITE_PROTECT;
+			}
+		}
+		if ((drive < TD2_DRIVES) && (ctl->drive_state[drive].cylinder == 0)) {
+			r[0] |= ST3_TRACK0;
+		}
+		fdc_results(ctl, r, 1, 0);
+		break;
+	}
+	case FDC_SENSE_INT: {
+		unsigned d;
+		for (d = 0; d < TD2_DRIVES; d++) {
+			if (ctl->fdc.pending & (1u << d)) {
+				ctl->fdc.pending &= (uint8_t)~(1u << d);
+				ctl->fdc.seeking &= (uint8_t)~(1u << d);
+				r[0] = ctl->fdc.seek_st0[d];
+				r[1] = ctl->drive_state[d].cylinder;
+				if (ctl->fdc.pending == 0) {
+					irq(ctl, 0);
+				}
+				fdc_results(ctl, r, 2, 0);
+				return;
+			}
+		}
+		r[0] = ST0_INVALID;
+		fdc_results(ctl, r, 1, 0);
+		break;
+	}
+	case FDC_RECALIBRATE:
+		fdc_start_seek(ctl, 0);
+		break;
+	case FDC_SEEK:
+		fdc_start_seek(ctl, ctl->fdc.bytes[2]);
+		break;
+	case FDC_READ:
+	case FDC_READ_DELETED:
+		fdc_start_read(ctl);
+		break;
+	case FDC_READ_ID:
+		fdc_start_read_id(ctl);
+		break;
+	case FDC_WRITE:
+	case FDC_WRITE_DELETED:
+	case FDC_FORMAT:
+		/* the drive cannot write 2DD/2HD media */
+		ctl->c = ctl->fdc.bytes[2];
+		ctl->h = ctl->fdc.bytes[3];
+		ctl->r = ctl->fdc.bytes[4];
+		ctl->fdc.n = ctl->fdc.bytes[5];
+		ctl->fdc.executing = 1;
+		if (fdc_image(ctl, drive) == NULL) {
+			fdc_fail_later(ctl, (uint8_t)(ST0_ABNORMAL | ST0_NOT_READY), 0);
+		} else {
+			fdc_fail_later(ctl, ST0_ABNORMAL, ST1_NOT_WRITABLE);
+		}
+		break;
+	default:
+		/* READ TRACK and SCAN are not used by the ROM */
+		ctl->c = ctl->fdc.bytes[2];
+		ctl->h = ctl->fdc.bytes[3];
+		ctl->r = ctl->fdc.bytes[4];
+		ctl->fdc.n = ctl->fdc.bytes[5];
+		ctl->fdc.executing = 1;
+		fdc_fail_later(ctl, ST0_ABNORMAL, ST1_MISSING_AM);
+		break;
+	}
+}
+
+static void fdc_event(TD2CTL *ctl, uint8_t event) {
+	switch (event) {
+	case FDC_EVENT_SEEK: {
+		unsigned drive = ctl->fdc.seek_drive & 1u;
+		if (fdc_image(ctl, ctl->fdc.seek_drive) == NULL) {
+			ctl->fdc.seek_st0[drive] |= (uint8_t)(ST0_ABNORMAL | ST0_NOT_READY);
+		} else {
+			ctl->drive_state[drive].cylinder = ctl->fdc.seek_target[drive];
+			access(ctl, drive);
+		}
+		ctl->fdc.pending |= (uint8_t)(1u << drive);
+		irq(ctl, 1);
+		break;
+	}
+	case FDC_EVENT_EXEC:
+		if (ctl->error) {
+			fdc_finish(ctl, ctl->fdc.st0, ctl->fdc.st1, 0);
+		} else {
+			/* stopped by terminal count inside a sector: the position
+			 * still moves past it */
+			if ((ctl->pos != 0) && (ctl->pos < ctl->length)) {
+				(void)fdc_advance(ctl);
+			}
+			fdc_finish(ctl, 0, 0, 0);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+static uint8_t fdc_status(const TD2CTL *ctl) {
+	uint8_t busy = (uint8_t)(ctl->fdc.seeking & 0x03);
+
+	if (ctl->fdc.rpos < ctl->fdc.nresults) {
+		return (uint8_t)(0xd0 | busy); /* RQM, DIO, CB */
+	}
+	if (ctl->fdc.executing) {
+		return (uint8_t)(0x10 | busy);
+	}
+	if (ctl->fdc.nbytes != 0) {
+		return (uint8_t)(0x90 | busy);
+	}
+	return (uint8_t)(0x80 | busy);
+}
+
+static uint8_t fdc_read_data(TD2CTL *ctl) {
+	uint8_t value;
+
+	if (ctl->fdc.rpos >= ctl->fdc.nresults) {
+		return 0xff;
+	}
+	if (ctl->fdc.rpos == 0) {
+		uint8_t first = ctl->fdc.command & 0x1f;
+		if ((first != FDC_SENSE_INT) || (ctl->fdc.pending == 0)) {
+			irq(ctl, 0);
+		}
+	}
+	value = ctl->fdc.results[ctl->fdc.rpos++];
+	if (ctl->fdc.rpos >= ctl->fdc.nresults) {
+		ctl->fdc.nresults = 0;
+		ctl->fdc.rpos = 0;
+		ctl->phase = TD2_PHASE_IDLE;
+	}
+	return value;
+}
+
+static void fdc_write_data(TD2CTL *ctl, uint8_t value) {
+	if ((ctl->fdc.rpos < ctl->fdc.nresults) || ctl->fdc.executing) {
+		return; /* not in the command phase */
+	}
+	if (ctl->fdc.nbytes == 0) {
+		ctl->fdc.command = value;
+		ctl->fdc.expected = (uint8_t)fdc_length(value);
+		if (ctl->fdc.expected == 0) {
+			uint8_t r = ST0_INVALID;
+			fdc_results(ctl, &r, 1, 0);
+			return;
+		}
+	}
+	ctl->fdc.bytes[ctl->fdc.nbytes++] = value;
+	if (ctl->fdc.nbytes >= ctl->fdc.expected) {
+		fdc_execute(ctl);
+	}
+}
+
+static void fdc_reset(TD2CTL *ctl) {
+	memset(&ctl->fdc, 0, sizeof(ctl->fdc));
+}
+
 void td2_event(TD2CTL *ctl) {
 	uint8_t rest[6];
 	unsigned drive = ctl->drive & 1u;
 
+	if (ctl->fdc.event != FDC_EVENT_NONE) {
+		uint8_t event = ctl->fdc.event;
+		ctl->fdc.event = FDC_EVENT_NONE;
+		fdc_event(ctl, event);
+		return;
+	}
 	if (ctl->phase != TD2_PHASE_EXEC) {
 		return;
 	}
@@ -405,6 +851,9 @@ static void stop_at_tc(TD2CTL *ctl) {
 	if (ctl->tc && ((ctl->phase == TD2_PHASE_DMA_IN) || (ctl->phase == TD2_PHASE_DMA_OUT))) {
 		drq(ctl, 0);
 		ctl->phase = TD2_PHASE_EXEC;
+		if (compat_mode(ctl)) {
+			ctl->fdc.event = FDC_EVENT_EXEC;
+		}
 		schedule(ctl, T_COMMAND_US);
 	}
 	ctl->tc = 0;
@@ -417,7 +866,9 @@ uint8_t td2_dma_in(TD2CTL *ctl) {
 		return 0xff;
 	}
 	value = ctl->buffer[ctl->pos++];
-	if (ctl->pos >= ctl->length) {
+	if ((ctl->pos >= ctl->length) && compat_mode(ctl)) {
+		fdc_sector_done(ctl);
+	} else if (ctl->pos >= ctl->length) {
 		if (ctl->command == CMD_READ_ID) {
 			drq(ctl, 0);
 			ctl->phase = TD2_PHASE_EXEC;
@@ -488,7 +939,7 @@ uint8_t td2_read(TD2CTL *ctl, unsigned index) {
 		return ctl->latch;
 	case 2:
 		if (compat_mode(ctl)) {
-			return 0x00;
+			return fdc_status(ctl);
 		}
 		if (ctl->rpos < ctl->nresults) {
 			return ctl->results[ctl->rpos++];
@@ -496,7 +947,7 @@ uint8_t td2_read(TD2CTL *ctl, unsigned index) {
 		return 0xff;
 	case 3:
 		if (compat_mode(ctl)) {
-			return 0x00;
+			return fdc_read_data(ctl);
 		}
 		return ctl->status;
 	case 4:
@@ -524,12 +975,15 @@ void td2_write(TD2CTL *ctl, unsigned index, uint8_t value) {
 	switch (index) {
 	case 1: {
 		uint8_t rising = (uint8_t)(value & (uint8_t)~ctl->latch);
+		uint8_t protocol = (uint8_t)((value ^ ctl->latch) & 0x80);
 		ctl->latch = value;
-		if (rising & 0x02) {
-			/* controller reset pulse (guess) */
+		if ((rising & 0x02) || protocol) {
+			/* controller reset pulse (guess); a change between the 2TD
+			 * and the 2DD/2HD protocol also starts afresh */
 			drq(ctl, 0);
 			irq(ctl, 0);
 			clear_command(ctl);
+			fdc_reset(ctl);
 		}
 		break;
 	}
@@ -540,6 +994,7 @@ void td2_write(TD2CTL *ctl, unsigned index, uint8_t value) {
 		break;
 	case 3:
 		if (compat_mode(ctl)) {
+			fdc_write_data(ctl, value);
 			break;
 		}
 		if (value == ACK) {

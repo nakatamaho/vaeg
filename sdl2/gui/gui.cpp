@@ -5180,8 +5180,14 @@ static void draw_td2_mount_state(int slot) {
 		return;
 	}
 	const std::string file = display_file_name(path);
-	ImGui::Text("%s: %s%s", label, file.c_str(),
-	            td2va_protected(static_cast<UINT>(slot)) ? " (書込禁止)" : "");
+	const char *media = td2va_media_name(static_cast<UINT>(slot));
+	if ((media != nullptr) && (std::strcmp(media, "2TD") != 0)) {
+		// M174: 3.5" 2DD/2HD media, which the 2TD drive only reads
+		ImGui::Text("%s: %s (%s 読み取り専用)", label, file.c_str(), media);
+	} else {
+		ImGui::Text("%s: %s%s", label, file.c_str(),
+		            td2va_protected(static_cast<UINT>(slot)) ? " (書込禁止)" : "");
+	}
 	if (ImGui::IsItemHovered()) {
 		ImGui::SetTooltip("%s", path);
 	}

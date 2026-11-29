@@ -35,6 +35,10 @@
  * status, 5 reserved bytes, data length) followed by the data. A zero
  * table entry is an unformatted track. See docs/modernization/2td.md.
  *
+ * The 2TD drive also reads 3.5" 2DD and 2HD media (it cannot write them),
+ * so ordinary D88 images (media 00h/10h 2DD, 20h 2HD; up to 164 tracks)
+ * open as well. They are always write-protected here.
+ *
  * This module only works on a memory copy of the image; reading and
  * writing the host file is the caller's job. Plain C99 so that it can be
  * tested on its own. */
@@ -48,6 +52,12 @@ enum {
 	TD2IMG_SECTOR_BYTES = 512,
 	TD2IMG_MAX_SECTORS = 64, /* sectors indexed per track */
 	TD2IMG_MEDIA = 0x50,
+	TD2IMG_MEDIA_2D = 0x00,
+	TD2IMG_MEDIA_2DD = 0x10,
+	TD2IMG_MEDIA_2HD = 0x20,
+	TD2IMG_D88_TRACKS = 164,
+	TD2IMG_D88_HEADER_BYTES = 0x20 + TD2IMG_D88_TRACKS * 4,
+	TD2IMG_MAX_SECTOR_BYTES = 1024, /* N = 3, the largest a 2HD uses */
 	TD2IMG_HEADER_BYTES = 0x20 + TD2IMG_TRACKS * 4,
 	TD2IMG_SECTOR_HEADER_BYTES = 16,
 	TD2IMG_PROTECT_BIT = 0x10
@@ -57,7 +67,7 @@ enum {
 typedef enum {
 	TD2IMG_OK = 0,
 	TD2IMG_E_SHORT = 1,        /* smaller than the header */
-	TD2IMG_E_MEDIA = 2,        /* media type is not 50h */
+	TD2IMG_E_MEDIA = 2,        /* media type is not 50h, 00h, 10h or 20h */
 	TD2IMG_E_SIZE = 3,         /* header size field differs from the image */
 	TD2IMG_E_TRACK_OFFSET = 4, /* a track offset points outside the image */
 	TD2IMG_E_SECTOR = 5,       /* a sector header or its data is truncated */
@@ -78,6 +88,8 @@ typedef struct {
 	uint8_t *buf;
 	size_t size;
 	int protect;
+	uint8_t media;   /* TD2IMG_MEDIA (2TD) or a D88 2DD/2HD media type */
+	unsigned tracks; /* entries in the track-offset table */
 	uint8_t count[TD2IMG_TRACKS];
 	TD2IMGSECTOR sector[TD2IMG_TRACKS][TD2IMG_MAX_SECTORS];
 } TD2IMG;
@@ -102,6 +114,9 @@ TD2IMGRESULT td2img_find(const TD2IMG *img, unsigned track, uint8_t c, uint8_t h
 /* The index-th sector of a track in recorded order (for READ ID). */
 TD2IMGRESULT td2img_at(const TD2IMG *img, unsigned track, unsigned index,
                        const TD2IMGSECTOR **sector);
+
+/* 1 for a 2TD image, 0 for a 2DD/2HD one (read-only media). */
+int td2img_is_2td(const TD2IMG *img);
 
 /* Sets or clears the header's write-protect bit in the memory copy. */
 void td2img_set_protect(TD2IMG *img, int protect);

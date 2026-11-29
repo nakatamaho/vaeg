@@ -69,6 +69,7 @@ UINT td2va_drives(void);
 BOOL td2va_insert(UINT slot, const OEMCHAR *path);
 void td2va_eject(UINT slot);
 const OEMCHAR *td2va_path(UINT slot);
+const char *td2va_media_name(UINT slot);
 BOOL td2va_protected(UINT slot);
 
 /* creates a blank (factory-state) 2TD image; FALSE if path exists */

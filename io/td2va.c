@@ -107,8 +107,8 @@ static TD2IMG *host_image(void *user, unsigned drive) {
 static void host_written(void *user, unsigned drive, uint32_t offset, uint32_t length) {
 	TD2VASLOT *s = &slots[(UINT)(uintptr_t)user];
 	(void)drive;
-	if (s->fh == FILEH_INVALID) {
-		return;
+	if ((s->fh == FILEH_INVALID) || !td2img_is_2td(&s->img)) {
+		return; /* 2DD/2HD media are read-only */
 	}
 	if ((file_seek(s->fh, (long)offset, FSEEK_SET) != (long)offset) ||
 	    (file_write(s->fh, s->buf + offset, length) != length)) {
@@ -338,6 +338,21 @@ const OEMCHAR *td2va_path(UINT slot) {
 		return NULL;
 	}
 	return slots[slot].path;
+}
+
+/* 2TD, 2DD or 2HD (the drive reads 3.5" 2DD/2HD media); NULL when empty. */
+const char *td2va_media_name(UINT slot) {
+	if ((slot >= TD2VA_SLOTS) || !slots[slot].inserted) {
+		return NULL;
+	}
+	switch (slots[slot].img.media) {
+	case TD2IMG_MEDIA:
+		return "2TD";
+	case TD2IMG_MEDIA_2HD:
+		return "2HD";
+	default:
+		return "2DD";
+	}
 }
 
 BOOL td2va_protected(UINT slot) {
