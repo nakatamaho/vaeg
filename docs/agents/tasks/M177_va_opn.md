@@ -51,7 +51,7 @@ OPN の構成では、ポート 45h でレジスタ 10h〜FFh を読むと 00h �
 
 ## 確認
 
-- selftest `va-opn-id`: OPN でレジスタ FFh・10h・B0h が 00h、SSG の
+- CTest 179/179。selftest `va-opn-id`: OPN でレジスタ FFh・10h・B0h が 00h、SSG の
   レジスタは読み戻せる、OPNA でレジスタ FFh が 01h。修正前の動作では
   `va-opn-id` で失敗する。
 
