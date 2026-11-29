@@ -665,3 +665,22 @@ These are host fixture results, not G175 acceptance.
   `UTIME_OMIT` for atime. The TSR consumes the marker on definite replies
   and proceeds to sync, even if a peer reports a time error. `111Dh`
   submits the marked pair and releases the token without editing the SFT.
+- **Guest results (maintainer-approved wording, 2026-11-29).** On VA and
+  VA2 in the Japanese MS-DOS 4.0 VA guest, stock COMMAND copied files both
+  to and from writable HOSTDRV with byte-identical destinations. EDLIN
+  edit/save/re-edit, reuse of a deleted name, DOS-created Japanese
+  filenames, mixed wildcard deletion, and bounded-volume disk-full
+  reporting passed. Explicit `5701h` timestamps persisted on Linux after
+  DOS commit and final close; a write without `5701h` kept the
+  host-generated mtime. After the best-effort timestamp correction, stock
+  COPY kept a byte-identical destination for a source dated `0000h`, a
+  normal COPY preserved the source time, and `3D00h`/`5701h`/`3Eh` updated
+  mtime without changing the file bytes on both models. Earlier lifecycle
+  checks showed warm firmware entry and a debugger-injected CPU shutdown
+  request revoked live writable handles and retained the save guard on
+  both models; VA2 also returned to DOS and refused regrant. VA post-entry
+  guest regrant remains inconclusive. The read-only repeat passed the
+  focused handle and injected FCB suites, directory and naming checks,
+  live changes, profile and drive-exhaustion refusals, full reset and
+  save/load guards on both models; the exhaustive M173 repeat and Windows
+  write acceptance remain open.
