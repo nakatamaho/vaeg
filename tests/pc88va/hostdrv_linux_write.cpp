@@ -211,6 +211,24 @@ void cli(const fs::path &root) {
           log == "HOSTDRV: writable session for " + path + "\n", "ONE_LOG_LINE_WITH_ROOT_AND_NO_PROBE");
 }
 
+void retirement_fixture(const fs::path &root) {
+    check(fs::create_directory(root), "RETIREMENT_ROOT");
+    Exchange x;
+    check(x.attach(root), "RETIREMENT_ATTACH");
+    // Fill all but one slot without holding thousands of pins at once.
+    for (unsigned start = 0; start < 8191; start += 128) {
+        for (unsigned i = start; i < std::min(start + 128, 8191u); ++i) {
+            check(bool(std::ofstream(root / ("F" + std::to_string(i)))), "RETIREMENT_FILL");
+        }
+        check(x.batch("???????????") == 0 && fs::is_empty(root), "RETIREMENT_BATCH");
+    }
+    std::ofstream(root / "WRONG") << "regular";
+    std::ofstream(root / "VALID") << "delete";
+    check(x.call(HD_RMDIR, "WRONG") == 5 && contents(root / "WRONG") == "regular", "RETIREMENT_RMDIR_NO_EFFECT");
+    check(x.call(HD_UNLINK, "VALID") == 0 && !fs::exists(root / "VALID"), "RETIREMENT_LAST_SLOT_REUSABLE");
+    check(x.call(HD_UNLINK, "WRONG") == 4 && contents(root / "WRONG") == "regular", "RETIREMENT_CAPACITY_PROVEN");
+}
+
 int mount_fixture(const fs::path &root) {
     const auto dir = root / "MOUNT";
     check(fs::create_directory(dir), "REAL_MOUNT_DIRECTORY");
@@ -365,6 +383,7 @@ int main(int argc, char **argv) {
         return mount_fixture(root);
     }
     cli(root);
+    retirement_fixture(scratch.path / "retirement");
     const auto outside = scratch.path / "outside";
     std::ofstream(outside) << "sentinel";
     Exchange x;

@@ -106,7 +106,8 @@ private:
     static bool rw_metadata(const PlatformRoot::Handle &handle, HostMetadata &info);
     static bool collision(const Target &target, const std::string &fold, const Entry *except);
     bool room_for_binding() const;
-    bool retire(Directory &dir, const DosName &key);
+    bool reserve_retirement(const Directory &dir, const DosName &key, std::set<DosName> &pending) const;
+    void retire(Directory &dir, const DosName &key, std::set<DosName> &pending);
     void free_binding(Directory &dir, const DosName &key);
     std::size_t retired_ = 0;
 #endif

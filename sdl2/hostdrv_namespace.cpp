@@ -388,16 +388,23 @@ bool Namespace::room_for_binding() const {
     return issued_ < max_issued;
 }
 
-bool Namespace::retire(Directory &dir, const DosName &key) {
+bool Namespace::reserve_retirement(const Directory &dir, const DosName &key, std::set<DosName> &pending) const {
     if (dir.retired.count(key)) {
         return true;
     }
-    if (retired_ == max_issued) {
+    if (pending.size() == max_issued - retired_) {
         return false;
     }
-    dir.retired.insert(key);
-    ++retired_;
+    pending.insert(key);
     return true;
+}
+
+void Namespace::retire(Directory &dir, const DosName &key, std::set<DosName> &pending) {
+    auto node = pending.extract(key);
+    if (!node.empty()) {
+        dir.retired.insert(std::move(node));
+        ++retired_;
+    }
 }
 
 void Namespace::free_binding(Directory &dir, const DosName &key) {

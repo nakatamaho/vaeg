@@ -544,6 +544,9 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
     const std::string_view path2(payload + path.size(), hostdrv_get16(req + HD_PATH2));
     const auto attr = hostdrv_get16(req + HD_ATTR);
     Namespace::Target src, dst;
+    // Allocate retirement nodes up front, but only publish them on effect
+    // or ambiguity. Unused reservations are discarded even on batch failure.
+    std::set<DosName> pending;
     if (op == HD_RENAME && (!dos_path(path) || !dos_path(path2))) {
         return 5; // including wildcard rename, before either lookup
     }
@@ -567,7 +570,7 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
             }
             matched = true;
             if (!entry.info.directory && !(entry.info.attributes & 1) && !is_open(entry.info)) {
-                if (!names_->retire(*src.dir, binding.first)) {
+                if (!names_->reserve_retirement(*src.dir, binding.first, pending)) {
                     return 4;
                 }
                 batch.push_back(&binding.first);
@@ -580,6 +583,9 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
         for (const auto *key : batch) {
             const auto &entry = *src.dir->entries.find(*key)->second;
             const auto error = LinuxRoot::remove(*src.parent, entry.raw, entry.pin, false);
+            if (!error || error == LinuxRoot::uncertain) {
+                names_->retire(*src.dir, *key, pending);
+            }
             if (error == 5) {
                 continue;
             }
@@ -634,10 +640,14 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
             reserved.try_emplace(dest.key);
         }
         if (moving) {
-            if (!same && !names_->retire(*src.dir, src.key)) {
+            if (!same && !names_->reserve_retirement(*src.dir, src.key, pending)) {
                 return 4;
             }
-            if (const auto error = names_->root_.rename(*src.parent, entry->raw, entry->pin, *dst.parent, *raw)) {
+            const auto error = names_->root_.rename(*src.parent, entry->raw, entry->pin, *dst.parent, *raw);
+            if (!same && (!error || error == LinuxRoot::uncertain)) {
+                names_->retire(*src.dir, src.key, pending);
+            }
+            if (error) {
                 return error;
             }
             entry->raw = std::move(*raw);
@@ -691,10 +701,13 @@ unsigned Service::namespace_rw(const std::uint8_t *req) {
         }
         return LinuxRoot::flush(*file) ? LinuxRoot::uncertain : 0;
     }
-    if (!names_->retire(*src.dir, src.key)) {
+    if (!names_->reserve_retirement(*src.dir, src.key, pending)) {
         return 4;
     }
     const auto result = LinuxRoot::remove(*src.parent, entry->raw, entry->pin, op == HD_RMDIR);
+    if (!result || result == LinuxRoot::uncertain) {
+        names_->retire(*src.dir, src.key, pending);
+    }
     if (!result) {
         names_->free_binding(*src.dir, src.key);
     }
