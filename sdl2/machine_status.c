@@ -80,7 +80,9 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	if (status == NULL)
 		return;
 	memset(status, 0, sizeof(*status));
-	name = pccore.model_va == PCMODEL_VA1 ? "PC-88VA" : "PC-88VA2";
+	/* M174: the VA2 ROM drives the VA3's 2TD drives as well, so the two
+	 * models are one in vaeg. */
+	name = pccore.model_va == PCMODEL_VA1 ? "PC-88VA" : "PC-88VA2/3";
 	if (np2cfg.extra_machine[0]) {
 		name = extrarom_machine_name(np2cfg.extra_machine);
 		if (name == NULL)
@@ -89,7 +91,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 			high = profile.high;
 	}
 	snprintf(status->machine, sizeof(status->machine), "%s", name);
-	status->has_sgp = strcmp(name, "PC-88VA") == 0 || strcmp(name, "PC-88VA2") == 0;
+	status->has_sgp = strcmp(name, "PC-88VA") == 0 || strcmp(name, "PC-88VA2/3") == 0;
 	status->compatible = memoryva_88_mode != 0;
 	status->mode_id = machine_status_mode();
 	switch (status->mode_id) {

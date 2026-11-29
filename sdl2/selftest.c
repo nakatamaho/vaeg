@@ -3088,7 +3088,7 @@ static int test_runtime_speed(void) {
 	char text[256], normal[256];
 	UINT i;
 	ZeroMemory(&status, sizeof(status));
-	milstr_ncpy(status.machine, "PC-88VA2", sizeof(status.machine));
+	milstr_ncpy(status.machine, "PC-88VA2/3", sizeof(status.machine));
 	milstr_ncpy(status.mode, "V2H", sizeof(status.mode));
 	status.cpu_hz = 8000000;
 	status.sgp_hz = 8000000;
@@ -3109,7 +3109,7 @@ static int test_runtime_speed(void) {
 	machine_status_speed_line(text, sizeof(text), &status,
 	                          VAEG_DISPINFO_CPU_CLOCK | VAEG_DISPINFO_FPS, 300, 480, &speed, TRUE,
 	                          FALSE, 2);
-	if (strstr(text, "相当") || strstr(text, "PC-88VA2") || !strstr(text, "8.0倍"))
+	if (strstr(text, "相当") || strstr(text, "PC-88VA2/3") || !strstr(text, "8.0倍"))
 		return fail("runtime speed", "M143_COMPACT");
 	machine_status_speed_line(text, sizeof(text), &status, VAEG_DISPINFO_FPS, 300, 480, &speed,
 	                          TRUE, TRUE, 0);
@@ -6992,7 +6992,7 @@ static int test_machine_status(void) {
 		BOOL high;
 		BOOL sgp;
 	} cases[] = {
-	    {"", "PC-88VA2", "V2S", FALSE, FALSE, TRUE},
+	    {"", "PC-88VA2/3", "V2S", FALSE, FALSE, TRUE},
 	    {"pc-8801mh", "PC-8801MH", "V2H", FALSE, TRUE, FALSE},
 	    {"PC-8801MA", "PC-8801MA", "V2H", FALSE, TRUE, FALSE},
 	    {"PC-8801mkIISR", "PC-8801mkIISR", "V2", FALSE, FALSE, FALSE},
@@ -7044,7 +7044,7 @@ static int test_machine_status(void) {
 			goto done;
 		}
 		if (i == 0 && (status.cpu_hz != 1996800 || status.base_hz != 3993600 ||
-		               strcmp(text, "PC-88VA2 | V2S | CPU 2MHz | SGP 8MHz | CRT 15kHz | 60.0FPS"))) {
+		               strcmp(text, "PC-88VA2/3 | V2S | CPU 2MHz | SGP 8MHz | CRT 15kHz | 60.0FPS"))) {
 			problem = "nominal clock or short English status";
 			goto done;
 		}

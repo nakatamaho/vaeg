@@ -8545,7 +8545,7 @@ static BOOL runtime_speed_layout_selftest(void) {
 	} else {
 		ImGui::NewFrame();
 		VAEG_MACHINE_STATUS status = {};
-		std::strcpy(status.machine, "PC-88VA2");
+		std::strcpy(status.machine, "PC-88VA2/3");
 		std::strcpy(status.mode, "V2H");
 		status.cpu_hz = status.sgp_hz = 7987200;
 		status.has_sgp = TRUE;
