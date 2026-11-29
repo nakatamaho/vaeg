@@ -102,7 +102,7 @@ land.
   unchanged atime and creation time, and a real flush attempt.
 - **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
   [Stage 3 notes](../agents/research/m175_hostdrv_write_design.md#stage-3-implementation-notes),
-  [3e4fc6b7](https://github.com/maho/vaeg/commit/3e4fc6b71b9ee4ca4638955399f2be09855aff38).
+  [3e4fc6b7](https://github.com/nakatamaho/vaeg/commit/3e4fc6b71b9ee4ca4638955399f2be09855aff38).
 
 ### M175 — NTFS writable HOSTDRV lost ancestor pins and masked host errors
 
@@ -123,7 +123,7 @@ land.
   and the production mapper's quota/full codes.
 - **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
   [Stage 3 notes](../agents/research/m175_hostdrv_write_design.md#stage-3-implementation-notes),
-  [3e4fc6b7](https://github.com/maho/vaeg/commit/3e4fc6b71b9ee4ca4638955399f2be09855aff38).
+  [3e4fc6b7](https://github.com/nakatamaho/vaeg/commit/3e4fc6b71b9ee4ca4638955399f2be09855aff38).
 
 ### M175 — NTFS short aliases passed HOSTDRV's raw spelling check
 
