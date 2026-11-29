@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M177 — VA の OPN モードで OPNA と誤認される
 
-Status: **G177 human gate PASSED (2026-11-29); merge pending the integration-campaign decision.**
+Status: **G177 human gate PASSED (2026-11-29); integration campaigns NOT_RUN (maintainer opted out); merged into main.**
 Branch: `milestone/m177-va-opn`（origin/main `272a07a7` から）; commit prefix
 `M177:`.
 
@@ -72,4 +72,8 @@ G177: 保守者が MinGW ビルドで、OPN の構成で症状のあったソフ
   （`vaeg.exe` SHA-256
   `af956c02cc0477b56f7072fac8a15e88cee929b1560af86305780a738069cf5f`、
   Linux の MinGW クロス、トラック `m177`）。
-- 統合検査（メディア／デモの回帰、画面の自動テスト）: 保守者の判断待ち。
+- 統合検査（2026-11-29、保守者の判断）: メディア／デモの回帰
+  **NOT_RUN（保守者が省略）**、画面の自動テスト **NOT_RUN（保守者が省略）**。
+- 合格後、マージ前に保守者の指示で、ビルドに宣言する元のマイルストーンを
+  `M173-dev` から `M177-dev` に直した（`cmake/release_identity.cmake`、表示用の
+  情報だけ。リリース識別のテスト 4 件合格）。
