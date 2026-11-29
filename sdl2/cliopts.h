@@ -174,6 +174,7 @@ typedef struct {
 	const char *td2_path[2];
 	UINT td2_drives;           /* M174: --2td-drives N, 0 = unset, else N + 1 */
 	const char *hostfat_path;
+	const char *hostdrv_path;
 	const char *roms_path;
 	const char *extra_machine; /* M113: --extra-machine model directory */
 	const char *config_path;
