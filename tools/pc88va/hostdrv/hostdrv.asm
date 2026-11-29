@@ -345,6 +345,9 @@ hd_submit_status:
 hd_disk_reset:
     cmp byte [hd_latched], 0
     jne .chain
+    call hd_sweep_times
+    cmp byte [hd_latched], 0
+    jne .chain
     mov al, 12h                  ; FLUSH with token zero
     call hd_session_prepare
     call hd_submit
@@ -678,10 +681,9 @@ options_done:
     mov dx, [hd_packet+10]
     mov [hd_generation], cx
     mov [hd_generation+2], dx
-    cmp word [hd_packet+38], 2
-    jne .attach
-    mov byte [hd_writable], 1
-.attach:
+    mov al, [hd_packet+38]
+    and al, 6
+    mov [hd_writable], al
     mov al, 0ah
     call hd_prepare
     call hd_submit

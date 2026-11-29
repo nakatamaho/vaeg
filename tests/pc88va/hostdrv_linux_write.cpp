@@ -96,7 +96,7 @@ struct Exchange {
         hostdrv_put16(packet.data() + HD_SEQUENCE, ++seq);
         hostdrv_put32(packet.data() + HD_GENERATION, op == HD_QUERY ? 0 : generation);
         hostdrv_put32(packet.data() + HD_TOKEN, token);
-        hostdrv_put32(packet.data() + HD_OFFSET, offset);
+        hostdrv_put32(packet.data() + HD_OFFSET, op == HD_SET_TIME ? 0 : offset);
         hostdrv_put16(packet.data() + HD_OPTIONS, options);
         hostdrv_put16(packet.data() + HD_ATTR, attr);
         hostdrv_put16(packet.data() + HD_PATH, path.size());
@@ -132,7 +132,8 @@ struct Exchange {
             capacity = 11;
             break;
         case HD_SET_TIME:
-            hostdrv_put16(packet.data() + HD_DATE, 0x2821);
+            hostdrv_put16(packet.data() + HD_TIME, offset);
+            hostdrv_put16(packet.data() + HD_DATE, offset >> 16);
             break;
         default:
             break;
@@ -170,7 +171,7 @@ struct Exchange {
         return call(HD_LOCK_RANGE, {}, options, token, 0, {bytes, sizeof bytes});
     }
     bool attach(const fs::path &root) {
-        if (!service.enable(root.string(), true) || call(HD_QUERY) || word(HD_CAPS) != HD_CAP_RW) {
+        if (!service.enable(root.string(), true) || call(HD_QUERY) || word(HD_CAPS) != (HD_CAP_RW | HD_CAP_TIME)) {
             return false;
         }
         generation = dword(HD_GENERATION);
@@ -529,7 +530,6 @@ int main(int argc, char **argv) {
     const auto calls = writes;
     check(x.write(fd, 5, "123") == 0 && x.word(HD_ACTUAL) == 2 && x.word(HD_HEADER) == 31 &&
           x.dword(HD_SIZE) == 7 && writes == calls + 1 && fs::file_size(root / "A.TXT") == 7, "SHORT_NO_REPLAY");
-    check(x.call(HD_SET_TIME, {}, 0, fd) == 1 && !times, "TIME_CAPABILITY_OFF");
     check(x.call(HD_FLUSH, {}, 0, fd) == 31 && x.call(HD_FLUSH, {}, 0, fd) == 0, "PARTIAL_FAULT_DEFERRED");
     check(x.write(fd, 5, "z") == 0 && x.action("D.TXT", 0x12) == 0, "SECOND_DIRTY_PREPARE");
     auto second = x.token();
@@ -681,6 +681,47 @@ int main(int argc, char **argv) {
     }
     check(x.action("CROWDED\\NEW", 0x10) == 31 && !fs::exists(root / "CROWDED" / "NEW"),
           "INCOMPLETE_SCAN_REFUSES_MUTATION");
+
+    // Explicit POSIX TZ rules keep these tests independent of the system tzdata.
+    check(setenv("TZ", "EST5EDT,M3.2.0/2,M11.1.0/2", 1) == 0, "TIME_ZONE_SETUP");
+    tzset();
+    check(x.call(HD_OPEN, "X2.BIN", 0x42) == 0, "TIME_OPEN");
+    const auto timed = x.token();
+    const auto set_time = [&](unsigned year, unsigned month, unsigned day, unsigned hour,
+                              unsigned minute, unsigned seconds) {
+        const auto date = ((year - 1980) << 9) | (month << 5) | day;
+        const auto clock = (hour << 11) | (minute << 5) | (seconds / 2);
+        return x.call(HD_SET_TIME, {}, 0, timed, (date << 16) | clock);
+    };
+    struct stat old_stamp {}, stamp {};
+    check(stat((root / "X2.BIN").c_str(), &old_stamp) == 0, "TIME_STAT_BASELINE");
+    check(set_time(2000, 7, 1, 1, 2, 4) == 0 && stat((root / "X2.BIN").c_str(), &stamp) == 0 &&
+          stamp.st_mtim.tv_sec == 962427724 && stamp.st_mtim.tv_nsec == 0 &&
+          stamp.st_atim.tv_sec == old_stamp.st_atim.tv_sec && stamp.st_atim.tv_nsec == old_stamp.st_atim.tv_nsec,
+          "TIME_SUMMER_LOCAL_AND_ATIME");
+    const auto time_calls = times;
+    check(set_time(2000, 7, 1, 1, 2, 4) == 0 && times == time_calls + 1, "TIME_SAME_VALUE_IS_EXPLICIT");
+    const auto synced = syncs;
+    sync_error = EIO;
+    check(x.call(HD_FLUSH, {}, 0, timed) == 31 && x.call(HD_FLUSH, {}, 0, timed) == 0 &&
+          syncs == synced + 2 && times == time_calls + 1, "TIME_DIRTY_SYNC_RETRIES_WITHOUT_REPLAY");
+    check(set_time(2024, 3, 10, 2, 30, 0) == 5 && times == time_calls + 1, "TIME_DST_GAP");
+    check(set_time(2024, 11, 3, 1, 30, 0) == 5 && times == time_calls + 1, "TIME_DST_FOLD");
+    check(set_time(2100, 2, 29, 0, 0, 0) == 5 && times == time_calls + 1, "TIME_INVALID_DATE");
+    check(set_time(2000, 7, 1, 1, 2, 60) == 5 && times == time_calls + 1, "TIME_INVALID_SECONDS");
+    time_error = EPERM;
+    check(set_time(2000, 7, 1, 1, 2, 6) == 5 && !time_error &&
+          stat((root / "X2.BIN").c_str(), &stamp) == 0 && stamp.st_mtim.tv_sec == 962427724,
+          "TIME_EPERM_NO_EFFECT");
+    check(set_time(1980, 1, 1, 0, 0, 0) == 0 && stat((root / "X2.BIN").c_str(), &stamp) == 0 &&
+          stamp.st_mtim.tv_sec == 315550800, "TIME_DOS_MINIMUM");
+    if (sizeof(std::time_t) > 4) {
+        check(set_time(2107, 12, 31, 23, 59, 58) == 0 && stat((root / "X2.BIN").c_str(), &stamp) == 0 &&
+              stamp.st_mtim.tv_sec == INT64_C(4354837198), "TIME_DOS_MAXIMUM");
+    } else {
+        check(set_time(2107, 12, 31, 23, 59, 58) == 5, "TIME_UNREPRESENTABLE_MAXIMUM");
+    }
+    check(x.close(timed) == 0 && x.close(timed) == 6, "TIME_FINAL_SYNC_AND_TOKEN_CONSUMPTION");
 
     auto backend = hostdrv::LinuxRoot::select(root.string(), true);
     check(backend.has_value(), "TIME_BACKEND_SETUP");

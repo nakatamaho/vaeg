@@ -712,10 +712,19 @@ hd_retire_slot:
 hd_send_close:
     cmp byte [hd_latched], 0
     jne hd_close_ambiguous
+    call hd_apply_time
+    cmp byte [hd_latched], 0
+    jne hd_close_ambiguous
+    push ax                     ; close consumes the token even on time error
     mov al, 5
     call hd_prepare_file
     call hd_submit
+    pop dx
     jc hd_close_ambiguous
+    test dx, dx
+    jz .done
+    mov ax, dx
+.done:
     ret
 hd_close_ambiguous:
     mov byte [hd_latched], 1
@@ -838,9 +847,74 @@ hd_file_commit:
     mov ax, 21
     jmp hd_return_error
 
-; Time capability is not advertised: leave DOS's explicit time marker
-; pending rather than acknowledging an explicit timestamp we didn't apply.
+; Read the explicitly marked pair, never infer intent from its value.
+; The caller has checked SFT identity. On success consume the marker now,
+; even if the subsequent sync fails; that failure retries only the sync.
+hd_apply_time:
+    xor ax, ax
+    test byte [hd_writable], 4
+    jz .done
+    push es
+    mov bx, [hd_file_row]
+    les di, [bx]
+    test byte [es:di+3], 80h
+    jnz .restore
+    test word [es:di+5], 4000h
+    jz .restore
+    mov al, 19h
+    call hd_prepare_file
+    les di, [bx]
+    mov ax, [es:di+0dh]
+    mov [hd_packet+46], ax
+    mov ax, [es:di+0fh]
+    mov [hd_packet+48], ax
+    call hd_submit
+    test ax, ax
+    jnz .restore
+    mov bx, [hd_file_row]
+    les di, [bx]
+    and word [es:di+5], 0bfffh
+.restore:
+    pop es
+.done:
+    ret
+
+; Disk reset has no result. Leave definite failures pending and continue
+; with other files; abandon the sweep on ambiguous transport failure.
+hd_sweep_times:
+    test byte [hd_writable], 4
+    jz .done
+    push es
+    mov bx, hd_files
+.next:
+    cmp word [bx+8], 0
+    je .skip
+    test byte [bx+10], HD_FILE_RETIRED
+    jnz .skip
+    les di, [bx]
+    cmp word [es:di], 0
+    jle .skip
+    call hd_file_identity
+    jc .skip
+    mov [hd_file_row], bx
+    push bx
+    call hd_apply_time
+    pop bx
+    cmp byte [hd_latched], 0
+    jne .restore
+.skip:
+    add bx, HD_FILE_ROW
+    cmp bx, hd_files+HD_FILE_MAX*HD_FILE_ROW
+    jb .next
+.restore:
+    pop es
+.done:
+    ret
+
 hd_flush_file:
+    call hd_apply_time
+    test ax, ax
+    jnz .done
     mov al, 12h
     call hd_prepare_file
     call hd_submit

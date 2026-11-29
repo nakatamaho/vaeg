@@ -79,6 +79,78 @@ bool dos_metadata(std::uint8_t *out, const HostMetadata &st, bool hidden, bool w
     return true;
 }
 
+#ifdef __linux__
+bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
+    std::tm wanted {};
+    wanted.tm_year = 80 + (date >> 9);
+    wanted.tm_mon = int((date >> 5) & 15) - 1;
+    wanted.tm_mday = date & 31;
+    wanted.tm_hour = clock >> 11;
+    wanted.tm_min = (clock >> 5) & 63;
+    wanted.tm_sec = (clock & 31) * 2;
+    if (wanted.tm_mon < 0 || wanted.tm_mon > 11 || wanted.tm_mday == 0 ||
+        wanted.tm_hour > 23 || wanted.tm_min > 59 || wanted.tm_sec > 58) {
+        return false;
+    }
+    const auto matches = [&wanted](const std::tm &local) {
+        return local.tm_year == wanted.tm_year && local.tm_mon == wanted.tm_mon &&
+               local.tm_mday == wanted.tm_mday && local.tm_hour == wanted.tm_hour &&
+               local.tm_min == wanted.tm_min && local.tm_sec == wanted.tm_sec;
+    };
+    // mktime normalizes invalid input, including spring-forward gaps. Accept
+    // only an exact round trip, and reject both occurrences of a folded time.
+    bool found = false;
+    for (int dst : {-1, 0, 1}) {
+        auto input = wanted;
+        input.tm_isdst = dst;
+        errno = 0;
+        const auto candidate = std::mktime(&input);
+        std::tm local {};
+        if ((candidate == std::time_t(-1) && errno) ||
+            !localtime_r(&candidate, &local) || !matches(local)) {
+            continue;
+        }
+        if (found && candidate != out) {
+            return false;
+        }
+        out = candidate;
+        found = true;
+    }
+    if (!found) {
+        return false;
+    }
+    // A political offset change can fold time without changing tm_isdst.
+    // Look on both sides for the offsets of the adjacent civil days, then
+    // test the alternate instant with the same exact round-trip rule.
+    std::tm local {};
+    if (!localtime_r(&out, &local)) {
+        return false;
+    }
+    for (int days : {-2, -1, 1, 2}) {
+        const auto probe64 = std::int64_t(out) + days * 86400;
+        if (probe64 > std::numeric_limits<std::time_t>::max() ||
+            probe64 < std::numeric_limits<std::time_t>::min()) {
+            continue;
+        }
+        const auto probe = static_cast<std::time_t>(probe64);
+        std::tm nearby {};
+        if (!localtime_r(&probe, &nearby) || nearby.tm_gmtoff == local.tm_gmtoff) {
+            continue;
+        }
+        const auto alternate64 = std::int64_t(out) + local.tm_gmtoff - nearby.tm_gmtoff;
+        if (alternate64 > std::numeric_limits<std::time_t>::max() ||
+            alternate64 < std::numeric_limits<std::time_t>::min()) {
+            continue;
+        }
+        const auto alternate = static_cast<std::time_t>(alternate64);
+        if (localtime_r(&alternate, &nearby) && matches(nearby)) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 } // namespace
 
 bool Service::bind_lifecycle() {
@@ -177,7 +249,7 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
     case HD_QUERY:
         if (names_) {
             hostdrv_put32(reply + HD_GENERATION, marks_.generation);
-            hostdrv_put16(reply + HD_CAPS, writable_ ? HD_CAP_RW : HD_CAP_RO);
+            hostdrv_put16(reply + HD_CAPS, writable_ ? (HD_CAP_RW | HD_CAP_TIME) : HD_CAP_RO);
             status = 0;
         }
         break;
@@ -738,8 +810,6 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
         return open_rw(req, reply);
     case HD_MKDIR: case HD_RMDIR: case HD_UNLINK: case HD_RENAME: case HD_SET_ATTR:
         return namespace_rw(req);
-    case HD_SET_TIME:
-        return 1; // no explicit time capability until DOS marker ownership is verified
     case HD_REVOKE_RW:
         revoke();
         return 0;
@@ -778,7 +848,7 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
             return first;
         }
         break;
-    case HD_CLOSE: case HD_READ: case HD_FSTAT: case HD_WRITE: case HD_SET_LENGTH: case HD_LOCK_RANGE:
+    case HD_CLOSE: case HD_READ: case HD_FSTAT: case HD_WRITE: case HD_SET_LENGTH: case HD_SET_TIME: case HD_LOCK_RANGE:
         break;
     default:
         return operate(req, reply);
@@ -801,6 +871,17 @@ unsigned Service::operate_rw(const std::uint8_t *req, std::uint8_t *reply) {
     }
     if (req[HD_OPCODE] == HD_FLUSH) {
         return flush(file);
+    }
+    if (req[HD_OPCODE] == HD_SET_TIME) {
+        std::time_t time;
+        if (!file.access || !dos_civil_time(hostdrv_get16(req + HD_TIME), hostdrv_get16(req + HD_DATE), time)) {
+            return 5;
+        }
+        const auto error = LinuxRoot::set_mtime(*file.handle, time);
+        if (!error) {
+            file.dirty = true;
+        }
+        return error;
     }
     if (req[HD_OPCODE] == HD_LOCK_RANGE) {
         const auto start = hostdrv_get32(payload);

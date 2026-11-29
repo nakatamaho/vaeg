@@ -83,7 +83,7 @@ Unused header fields are zero; response cap is exact as in M173.
 | `16 UNLINK` | Both options carry the masked DOS `SATTRIB` in the attributes field (hidden/system eligibility). Options 0: P. Options 1: canonical parent path D (empty for root), then 11-byte padded DOS pattern; path length = length of D, count = 11, attributes = masked `SATTRIB` as for `FIND_FIRST` | P or D+11 / 0 | none |
 | `17 RENAME` | P then Q | P+Q / 0 | none; never replaces a destination |
 | `18 SET_ATTR` | P, attributes word (low byte only) | P / 0 | none |
-| `19 SET_TIME` | T, packed time and date words | 0 / 0 | none; unsupported until bit 2 is enabled |
+| `19 SET_TIME` | T, packed time and date words | 0 / 0 | none; requires capability bit 2 |
 | `1A LOCK_RANGE` | T, options 0 acquire / 1 release; payload start u32, length u32, owner PSP u16 | 10 / 0 | none |
 | `1B REAP_LOCKS` | token zero; payload exiting owner PSP u16 | 2 / 0 | none; releases that PSP's locks, not files |
 | `1C SPACE_RW` | no extra fields | 0 / 16 | total and caller-available byte counts as two u64s |
@@ -584,7 +584,8 @@ amendment returns to the decision checkpoint before implementation.
   when sync reports a definite error. There is no broadcast result. The
   resident fixture models the subsequent DOS scan; the Linux fixture checks
   actual token/lock release and the final sync.
-- **Timestamp capability stays off.** The TSR does not send `SET_TIME`.
+- **Timestamp capability at the initial write-verb checkpoint.** At that
+  checkpoint the TSR did not send `SET_TIME`.
   Successful writes clear both marks; a successful commit with no explicit
   DOS time pending marks the SFT clean. The explicit mark is not consumed
   by a data-only flush. No runtime `5701h` trace is established here.
@@ -614,5 +615,19 @@ amendment returns to the decision checkpoint before implementation.
   zero-count write and commit, and writable reply validation. NASM build
   checks do not establish the complete DOS caller/action matrix, COMMAND
   and FCB behavior, or the reset and save/load flows with a live guest TSR.
-  Those runtime checks, timestamp persistence and Windows write acceptance
-  remain open.
+  This was the initial write-verb checkpoint, not a stage 2b acceptance.
+
+- **Linux explicit timestamps.** Writable QUERY advertises `0006h`. The
+  TSR submits the packed SFT pair only on explicit `4000h`, on an owned
+  ordinary SFT. Successful `SET_TIME` consumes the mark before sync;
+  a definite time error leaves it pending on a still-open SFT, while a
+  definite sync error does not replay the timestamp. Final close still
+  retires the token on error. `1120h` checks the live SFT identities before
+  applying pending times, then sends the token-zero flush and chains the
+  original DOS frame regardless of definite errors. Older cap `0002h`
+  hosts still get data-only sync. Cap `0001h` is unchanged.
+- The Linux service round-trips the local civil fields, rejects invalid or
+  ambiguous times, and uses `futimens` on the checked write-authorized
+  fd with `UTIME_OMIT` for atime. It marks successful metadata changes
+  dirty even for a same-value set. Access or ownership errors map to DOS
+  5; ordinary writes do not submit a timestamp.

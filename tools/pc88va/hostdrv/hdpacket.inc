@@ -143,6 +143,8 @@ hd_validate:
     je .caps
 %ifdef HD_VALIDATE_RW_QUERY
     cmp ax, 2                        ; writable, no explicit times
+    je .caps
+    cmp ax, 6                        ; writable, explicit times
     jne .bad
 %else
     jmp .bad                        ; retain read-only attach until verbs are enabled
