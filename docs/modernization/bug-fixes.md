@@ -35,6 +35,57 @@ land.
 
 ## Maintenance Rules
 
+### M171 — Multiboot checks depended on English DOS messages
+
+- **Symptom/scope:** The builder could abort after a successful `SYS C: /P`
+  when DOS printed the preparation confirmation in Japanese. Its `CHKDSK`
+  and default DOS boot checks also depended on English captions.
+- **Demonstrated cause:** The builder matched localized messages instead of
+  checking the prepared state, allocation totals, or DOS boot banner.
+- **Correction:** Verify the D5 state, parked capture, and four empty
+  placeholders before running the second PC-Engine install. Compare
+  `CHKDSK` totals with the FAT and check the DOS banner after timeout.
+- **Verification:** A synthetic prepared volume and caption-free summary
+  pass. A single nonempty placeholder or incorrect free allocation count
+  fails with `D5_PREPARE_SLOT` or `GUEST_CHKDSK`, respectively.
+- **Milestone/task/commit:** [M171 task](../agents/tasks/M171_sasi_multiboot_disk.md),
+  [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
+  [644cb202](https://github.com/nakatamaho/vaeg/commit/644cb202f9c27a5003c245244de1adf66ed610de),
+  [5e938728](https://github.com/nakatamaho/vaeg/commit/5e93872864b067e7a93f1947710f31f3c296609f).
+
+### M171 — Host-inserted SASI multiboot files had blank dates
+
+- **Symptom/scope:** DOS directory listings could show blank dates for the
+  multiboot builder's host-inserted utilities and startup files.
+- **Demonstrated cause:** The root entry writer zero-filled the FAT write
+  date/time fields and the final validator did not check them.
+- **Correction:** Copy the source directory timestamps for DOS utilities;
+  use caller-file modification time or build-local start time for startup
+  files. Reject invalid or changed timestamps in the final HDI.
+- **Verification:** Synthetic tests check source timestamp preservation,
+  startup timestamps, and rejection of a single zero-date mutation.
+- **Milestone/task/commit:** [M171 task](../agents/tasks/M171_sasi_multiboot_disk.md),
+  [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
+  [c48d4004](https://github.com/nakatamaho/vaeg/commit/c48d400432863e600b9297ac8ed2c8238b84f55e).
+
+### M171 — SASI multiboot validation could miss a skipped menu or stale root slot
+
+- **Symptom/scope:** The SASI multiboot builder could accept a DOS fallback
+  as a successful menu timeout. Adding a startup file could also expose a
+  stale root entry that was hidden behind the FAT end marker.
+- **Demonstrated cause:** The timeout check inspected only the final screen
+  and whether the HDI changed. Root insertion overwrote the end marker
+  without replacing it, and validation reused the cached root entries.
+- **Correction:** Require the menu and expected boot in the same no-input
+  run. Move the end marker when inserting and reparse the final image bytes
+  before publishing.
+- **Verification:** Synthetic tests reject a DOS prompt without an earlier
+  menu with `GUEST_TIMEOUT_MENU` and check that insertion followed by a
+  fresh parse keeps a stale duplicate entry hidden.
+- **Milestone/task/commit:** [M171 task](../agents/tasks/M171_sasi_multiboot_disk.md),
+  [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
+  [b518ef1c](https://github.com/nakatamaho/vaeg/commit/b518ef1ceb948479620d95d81d5cd7cffabcbae8).
+
 ### M170 — US preset lacked a dedicated guest FULLWIDTH key
 
 - **Symptom/scope:** The US keyboard preset could not send a dedicated
