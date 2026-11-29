@@ -12766,6 +12766,44 @@ static int opn_backend_produces_audio(UINT backend, REG8 channels, UINT flags) {
 	return (FAILURE);
 }
 
+/* M177: the VA's YM2203 has no ID register: software that reads FFh to
+ * find an OPNA must get 01h only from the OPNA board. */
+static REG8 va_sound_read(REG8 reg) {
+	iocore_out8(0x44, reg);
+	return (iocore_inp8(0x45));
+}
+
+static int test_va_opn_id_register(void) {
+	int result = SUCCESS;
+
+	iocore_create();
+	if (iocore_build() != SUCCESS) {
+		return (fail("va-opn-id", "iocore build failed"));
+	}
+	fmboard_reset(FMBOARD_VA_OPN);
+	fmboard_bind();
+	if ((va_sound_read(0xff) != 0x00) || (va_sound_read(0x10) != 0x00) ||
+	    (va_sound_read(0xb0) != 0x00)) {
+		result = fail("va-opn-id", "OPN answered with an OPNA ID or an FM register");
+	}
+	iocore_out8(0x44, 0x08);
+	iocore_out8(0x45, 0x0c);
+	if ((result == SUCCESS) && (va_sound_read(0x08) != 0x0c)) {
+		result = fail("va-opn-id", "OPN SSG register read-back failed");
+	}
+	iocore_create();
+	if ((result == SUCCESS) && (iocore_build() == SUCCESS)) {
+		fmboard_reset(FMBOARD_VA_OPNA);
+		fmboard_bind();
+		if (va_sound_read(0xff) != 0x01) {
+			result = fail("va-opn-id", "OPNA ID register did not read 01h");
+		}
+	}
+	sound_reset();
+	fmboard_reset(FMBOARD_VA_OPN);
+	return (result);
+}
+
 static int test_opn_backends(void) {
 	BOOL saved_sound_enabled;
 
@@ -13003,6 +13041,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_opn_backends() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_va_opn_id_register() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (!gui_state_load_result_selftest())
