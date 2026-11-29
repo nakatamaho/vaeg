@@ -12804,6 +12804,45 @@ static int test_va_opn_id_register(void) {
 	return (result);
 }
 
+/* M179: CSM on the NP2 generator: a timer A overflow with register 27h =
+ * 80h keys channel 3's slots on, and one generated step later they follow
+ * register 28h again (here: off). */
+static int test_np2_csm(void) {
+	const UINT saved_backend = opngen_getbackend();
+	SINT32 pcm[8];
+	int result = SUCCESS;
+	UINT i;
+
+	opngen_setbackend(OPN_BACKEND_NP2);
+	opngen_reset();
+	opngen_setcfg(3, OPN_MONORAL | 0x007);
+	program_opn_test_voice();
+	opngen_keyon(0, 0x00);
+	opngen_keyon(2, 0x02);
+	opngen_setcontrol(0, 0x27, 0x80);
+	opngen_timerover(0);
+	for (i = 0; i < 4; i++) {
+		if (opnch[2].slot[i].env_mode != EM_ATTACK) {
+			result = fail("np2-csm", "timer A in CSM mode did not key channel 3 on");
+		}
+	}
+	ZeroMemory(pcm, sizeof(pcm));
+	opngen_getpcm(NULL, pcm, NELEMENTS(pcm) / 2);
+	for (i = 0; (result == SUCCESS) && (i < 4); i++) {
+		if (opnch[2].slot[i].env_mode != EM_RELEASE) {
+			result = fail("np2-csm", "the CSM key-on outlived one step");
+		}
+	}
+	opngen_setcontrol(0, 0x27, 0x00);
+	opngen_timerover(0);
+	if ((result == SUCCESS) && (opnch[2].slot[0].env_mode != EM_RELEASE)) {
+		result = fail("np2-csm", "timer A keyed channel 3 on outside CSM mode");
+	}
+	opngen_setbackend(saved_backend);
+	opngen_reset();
+	return (result);
+}
+
 static int test_opn_backends(void) {
 	BOOL saved_sound_enabled;
 
@@ -13123,6 +13162,9 @@ int vaeg_selftest_run(void) {
 		}
 		if (test_fm_irq_edge() != SUCCESS) {
 			return FAILURE;
+		}
+		if (test_np2_csm() != SUCCESS) {
+			return (FAILURE);
 		}
 		if (test_va_opn_id_register() != SUCCESS) {
 			return (FAILURE);

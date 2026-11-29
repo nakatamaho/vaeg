@@ -572,15 +572,16 @@ void opngen_setreg(REG8 chbase, REG8 reg, REG8 value) {
 	ymfm_opn_setreg(chbase, reg, rawvalue);
 }
 
-void opngen_keyon(UINT chnum, REG8 value) {
+BOOL opngen_csmoff;
+
+/* The NP2 generator's key on/off of channel chnum's slots (value bits 7-4),
+ * without a sound sync or the ymfm backend. */
+static void np2_keyon(UINT chnum, REG8 value) {
 	OPNCH *ch;
 	OPNSLOT *slot;
 	REG8 bit;
 	UINT i;
 
-	sound_sync();
-	opngen.keyreg[chnum] = value;
-	opngen.playing++;
 	ch = opnch + chnum;
 	ch->playing |= value >> 4;
 	slot = ch->slot;
@@ -611,9 +612,32 @@ void opngen_keyon(UINT chnum, REG8 value) {
 		slot++;
 		bit <<= 1;
 	}
+}
+
+void opngen_keyon(UINT chnum, REG8 value) {
+	sound_sync();
+	opngen.keyreg[chnum] = value;
+	opngen.playing++;
+	np2_keyon(chnum, value);
 	ymfm_opn_keyon(chnum, value);
 }
 
+/*
+ * M179: CSM. A timer A overflow with register 27h bits 7-6 = 10 keys the
+ * four slots of channel 3 on for one sample (the caller has synced the
+ * stream to the overflow). The NP2 generator keys them on here and, after
+ * its next step, back to what register 28h holds (opngen_csm_release).
+ */
 void opngen_timerover(UINT timer) {
+	if ((timer == 0) && (opnch[2].extop == 0x80) && (opngen_getbackend() == OPN_BACKEND_NP2)) {
+		opngen.playing++;
+		np2_keyon(2, 0xf2);
+		opngen_csmoff = TRUE;
+	}
 	ymfm_opn_timerover(timer);
+}
+
+void opngen_csm_release(void) {
+	opngen_csmoff = FALSE;
+	np2_keyon(2, (REG8)(opngen.keyreg[2] & 0xf0));
 }
