@@ -135,6 +135,10 @@ makes it a data disk and `SYS C:` a system disk.
   `SYS C:` the machine boots from the 2TD drive with no floppy and the 2TD
   drive is A:. With two drives the internal drive is D: and lists the system
   disk made on it.
+- With the VA2 ROM and PC-Engine 1.1 booted from a floppy: a 2HD (PC-98
+  1.25 MB) disk and a synthetic 640 KB 2DD disk in the 2TD drive list with
+  `DIR`, and `TYPE` reads a file; `COPY` to the drive stops with the
+  write-protect message and the image file is unchanged.
 
 ## Hardware Summary
 
