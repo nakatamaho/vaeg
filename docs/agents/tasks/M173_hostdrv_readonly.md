@@ -115,6 +115,8 @@ only; GUI and persistence follow later). No write verbs.
 
 ## Gate record
 
+Merged to `main` with `--no-ff` at [2f6148b0](https://github.com/nakatamaho/vaeg/commit/2f6148b01252f1a14fb91a5e38451283f718ad36).
+
 **COMPLETE; G173 human gate PASSED on 2026-11-29.** Gate build `0d12f41a` (Windows static MinGW, SHA-256 `5dfedf20…`). The maintainer ran the interactive Windows checklist with an NTFS host folder and an MS-DOS 4.0 VA boot disk.
 
 On VA and VA2: read access (`DIR`, `TYPE`, `COPY`, Japanese names and aliases), live addition and removal, write denial and `/U` removal.
