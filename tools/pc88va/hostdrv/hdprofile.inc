@@ -22,7 +22,9 @@
 ; DS must be CS. The caller must enforce explicit /VAEG opt-in, exclude
 ; callbacks, and own the bounce buffer before constructing the request.
 
-; MS-DOS 4.0 VA profile (FreeDOS-88VA/MS-DOS msdos4-va.2).
+; MS-DOS 4.0 VA profile (FreeDOS-88VA/MS-DOS msdos4-va.3 and current
+; release/msdos-va): active and system CP932. The msdos4-va.2 system
+; code page is CP437, so HOSTDRV refuses that profile by design.
 ; See docs/agents/research/m172_hostdrv_design.md for source/linked layout.
 ; This is a structural compatibility check, not authentication of DOS.
 ; Transient only: no DOS API calls from a resident INT 2Fh handler.

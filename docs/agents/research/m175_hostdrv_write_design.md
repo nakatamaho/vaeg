@@ -588,12 +588,13 @@ amendment returns to the decision checkpoint before implementation.
   Successful writes clear both marks; a successful commit with no explicit
   DOS time pending marks the SFT clean. The explicit mark is not consumed
   by a data-only flush. No runtime `5701h` trace is established here.
-- **Profile contract discrepancy (static).** The `msdos4-va.2` tag's
-  `DOS/DOSMES.ASM` initializes `ccSysCodePage` to 437; `DOS/GETSET.ASM`'s
-  `$GetSetCdPg` returns that system field in DX separately from the active
-  page in BX. M173's `check_install_nls` requires 932 in both registers.
-  The install predicate remains unchanged pending a profile decision.
-  ROM-free validation is not VA/VA2 guest acceptance.
+- **Supported DOS profile (static).** MS-DOS 4.0 VA from `msdos4-va.3`
+  or current `release/msdos-va` supplies the Japan NLS defaults in the
+  `PC88VA` branch of `DOS/DOSMES.ASM`. M173's unchanged `check_install_nls`
+  requires active and system CP932: `DOS/GETSET.ASM`'s `$GetSetCdPg`
+  returns the active page in BX and the system page in DX. The older
+  `msdos4-va.2` tag initializes the system page to CP437 and is refused
+  by design, even if the active page is CP932.
 - **Checkpoint coverage.** The focused Release CTest set passed 22/22.
   The port-free `HDTEAR` and `HDREPLY` fixtures also executed successfully.
   This covers the post-broadcast SFT scan, ownership, searches, locks,
