@@ -24,7 +24,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 # M175 — HOSTDRV writes: mutation protocol, guest verbs and host backends
 
-**Status: stage 1 design amendment ready for maintainer decisions (a)–(e).**
+**Status: stage 1 decisions recorded; stage 2 (Linux) next.**
 [Stage 1 design amendment](../research/m175_hostdrv_write_design.md).
 Assigned 2026-11-29 by the maintainer after G173 passed; branch
 `milestone/m175-hostdrv-write` from `main` (`20443d6e`). This milestone
@@ -48,7 +48,7 @@ is the M172 design's **write milestone** (item 3 of its split).
    to the design document:
    - wire opcodes and packet layouts for create, exclusive create, write,
      truncate (zero-count write), commit, delete, rename, mkdir, rmdir,
-     set attributes and (if in scope) set times; the version/capability
+     set attributes and set times; the version/capability
      bit that a read-only service advertises;
    - per-verb DOS semantics (INT 2FH AH=11H function, SFT fields DOS
      expects updated, error codes), with kernel source references;
@@ -69,6 +69,9 @@ is the M172 design's **write milestone** (item 3 of its split).
    Stop after this stage and report. Implementation starts only after the
    maintainer decides (a)–(e).
 2. **Linux write backend and guest verbs**, with synthetic and guest tests.
+   Trace the SFT time marker before enabling timestamp persistence. Verify
+   wildcard delete in host/redirector fixtures and trace the DOS front-door
+   conflict in the amendment without enabling FCB mutations.
 3. **Windows write backend** on the NTFS model of M173, with the local
    NTFS fixture run by the maintainer side.
 
