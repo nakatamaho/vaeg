@@ -173,18 +173,23 @@ void n80_crtc_advance_machine(SINT32 machine_clocks) {
 }
 
 /*
- * M180: at S the main CPU of a PC-8801 family machine loses a fixed share
- * of the time to bus waits, N80_CRTC_BUS_SHARE (per mille), whatever it
- * executes and whether the display or the text DMA runs: CPU-timed loops in
- * main RAM and GVRAM drawing slow alike, by the same factor (about 1.37)
- * with the display stopped and with the DMA stopped. The waits are spread
- * evenly over the frame, one slot per text byte (rows x (columns + 2 x
- * attribute pairs)), so that CPU-timed tones keep a steady pitch; a pause in
- * VRTC would make them warble at the frame rate. The CPU is charged, at its
- * next bus cycle, for the slots that started since its last one. 270
- * matches at 15 kHz and at 24 kHz.
+ * M180: at S the main CPU of a PC-8801 family machine loses a share of the
+ * time to bus waits, whatever it executes: CPU-timed loops in main RAM and
+ * GVRAM drawing slow alike. The waits are spread evenly over the frame, one
+ * slot per text byte (rows x (columns + 2 x attribute pairs)), so that
+ * CPU-timed tones keep a steady pitch; a pause in VRTC would make them
+ * warble at the frame rate. The CPU is charged, at its next bus cycle, for
+ * the slots that started since its last one.
+ *
+ * M181: the share depends on whether the CRTC displays text with its DMA
+ * (upd3301_display_active): N80_CRTC_BUS_SHARE (27%, a loop 1.37 times as
+ * long) while it does, N80_CRTC_BUS_SHARE_STOPPED (16%, 1.19 times) after
+ * software has stopped it, as games and demos drawing only graphics do
+ * (a CRTC reset left unrestarted). Both are reference values, the same at
+ * 15 kHz and 24 kHz; see docs/modernization/pc8801-s-mode-waits.md.
  */
 #define N80_CRTC_BUS_SHARE 270u
+#define N80_CRTC_BUS_SHARE_STOPPED 160u
 
 /* Slots started in the frame up to phase (device time). */
 static uint64_t bus_slots(uint64_t phase, uint64_t slot, uint64_t count) {
@@ -231,7 +236,9 @@ UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
 	}
 	/* Device time (4 MHz clocks x 1e6, here x 1e3) to machine clocks, the
 	 * remainder carried. */
-	n80_crtc_bus_carry += slots * (slot / 1000u) * N80_CRTC_BUS_SHARE * pccore.realclock;
+	n80_crtc_bus_carry += slots * (slot / 1000u) *
+	                      (upd3301_display_active(c) ? N80_CRTC_BUS_SHARE : N80_CRTC_BUS_SHARE_STOPPED) *
+	                      pccore.realclock;
 	slots = n80_crtc_bus_carry / (1000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
 	n80_crtc_bus_carry %= 1000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
 	return (UINT32)slots;

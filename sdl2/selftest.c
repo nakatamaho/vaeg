@@ -12864,8 +12864,8 @@ static int test_88_beep_unipolar(void) {
 
 /*
  * M180: at S the PC-8801's main CPU loses 27% of the time to bus waits
- * (n80_crtc_bus_stall), spread over the frame, also with the text DMA
- * stopped; the VA loses nothing.
+ * (n80_crtc_bus_stall), spread over the frame; the VA loses nothing.
+ * M181: 16% once the text display stops, with the DMA or the CRTC.
  */
 static int test_88_bus_share(void) {
 	const BOOL saved_mode = memoryva_88_mode;
@@ -12875,6 +12875,7 @@ static int test_88_bus_share(void) {
 	const char *problem = NULL;
 	UINT64 frame;
 	UINT64 expected;
+	UINT64 stopped;
 	UINT64 total;
 	UINT32 half;
 	int i;
@@ -12884,6 +12885,7 @@ static int test_88_bus_share(void) {
 	memoryva_pc8001 = FALSE;
 	n80_crtc_reset(); /* 80 columns, 25 rows, 20 attribute pairs, 15 kHz */
 	n80_crtc.dma_started = 1;
+	n80_crtc.display_started = 1;
 	frame = (UINT64)pccore.realclock * upd3301_cycle_us(&n80_crtc) / 1000000u;
 	expected = frame * 270 / 1000; /* 27.0% of the frame */
 	(void)n80_crtc_bus_stall(0);
@@ -12897,12 +12899,18 @@ static int test_88_bus_share(void) {
 	half = n80_crtc_bus_stall((SINT32)(frame + frame / 2));
 	if (!problem && ((UINT64)half + expected / 50 < expected / 2 || (UINT64)half > expected / 2 + expected / 50))
 		problem = "M180_BUS_NOT_SPREAD";
+	stopped = frame * 160 / 1000; /* 16.0% of the frame */
 	n80_crtc.dma_started = 0;
-	half = n80_crtc_bus_stall((SINT32)(frame * 2 + frame / 2));
-	if (!problem && ((UINT64)half + expected / 50 < expected || (UINT64)half > expected + expected / 50))
-		problem = "M180_BUS_DMA_STOPPED_FREE";
+	total = n80_crtc_bus_stall((SINT32)(frame * 3 + frame / 2));
+	if (!problem && (total + stopped / 50 < stopped * 2 || total > stopped * 2 + stopped / 50))
+		problem = "M181_BUS_DMA_STOPPED_SHARE";
+	n80_crtc.dma_started = 1;
+	n80_crtc.display_started = 0; /* a CRTC reset left unrestarted */
+	total = n80_crtc_bus_stall((SINT32)(frame * 5 + frame / 2));
+	if (!problem && (total + stopped / 50 < stopped * 2 || total > stopped * 2 + stopped / 50))
+		problem = "M181_BUS_DISPLAY_STOPPED_SHARE";
 	memoryva_pc8801 = FALSE; /* the VA */
-	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 4)) != 0)
+	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 6)) != 0)
 		problem = "M180_BUS_VA_CHARGED";
 	n80_crtc_reset();
 	n80_crtc = saved_crtc;
