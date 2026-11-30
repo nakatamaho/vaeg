@@ -95,6 +95,27 @@ land.
 - **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
   [92111073](https://github.com/nakatamaho/vaeg/commit/921110731342d874839326d3432c1c54831fc0cb).
 
+### M180 — The PC-8801's VRTC came too often when interrupts ended a slice
+
+- **Symptom/scope:** On PC-8801/8001 family models with the independent
+  uPD3301 (since M144a), software that writes the 8214 status port E4h in
+  its interrupt handlers got VRTC interrupts more often than the frame
+  rate and ran too fast; at S the bus and GVRAM waits, placed by the
+  device's time, moved with it.
+- **Demonstrated cause:** The device was advanced by the drop of
+  `CPU_REMCLOCK` over a slice. `nevent_forceexit` (the E4h write) and
+  `nevent_set` end the slice early by lowering `CPU_BASECLOCK` and
+  `CPU_REMCLOCK` together, so the clocks left unrun were counted as run.
+- **Correction:** The slice records `CPU_BASECLOCK - CPU_REMCLOCK` at its
+  start (`pccore_slice_begin`) and counts the clocks run from it
+  (`pccore_slice_elapsed`).
+- **Verification:** The device's time follows the guest time, VRTC comes
+  once per frame at either monitor; selftest `slice-elapsed`
+  (`M180_SLICE_FORCEEXIT_COUNTED`) fails with the former count; CTest
+  179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [53acd4f4](https://github.com/nakatamaho/vaeg/commit/53acd4f4b746d43f696131bdd1f55045264953e0).
+
 ### M180 — 40-column text took odd-position attributes one cell late
 
 - **Symptom/scope:** On PC-8801 models in 40-column text, a character
