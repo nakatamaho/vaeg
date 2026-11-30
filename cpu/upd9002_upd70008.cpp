@@ -735,7 +735,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
 	std::uint32_t IFCALL Read8(std::uint32_t address) override {
-		DmaStall();
+		BusStall();
 		const SINT32 before = CPU_REMCLOCK;
 		const std::uint32_t value = upd9002_memoryread(address & CPU_ADRSMASK);
 		const SINT32 elapsed = before - CPU_REMCLOCK;
@@ -750,7 +750,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
 	void IFCALL Write8(std::uint32_t address, std::uint32_t data) override {
-		DmaStall();
+		BusStall();
 		const SINT32 before = CPU_REMCLOCK;
 		upd9002_memorywrite(address & CPU_ADRSMASK, static_cast<UINT8>(data));
 		const SINT32 elapsed = before - CPU_REMCLOCK;
@@ -769,7 +769,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			Cpu().IRQ(0, 0);
 			return pic8214_acknowledge_compat();
 		}
-		DmaStall();
+		BusStall();
 		const SINT32 before = CPU_REMCLOCK;
 		const UINT mask = N80DirectIO(static_cast<UINT8>(port), true) ? 0xff : 0xffff;
 		const UINT8 value = iocore_inp8(static_cast<UINT>(port & mask));
@@ -781,7 +781,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
 	void IFCALL Out(std::uint32_t port, std::uint32_t data) override {
-		DmaStall();
+		BusStall();
 		const SINT32 before = CPU_REMCLOCK;
 		const UINT mask = N80DirectIO(static_cast<UINT8>(port), false) ? 0xff : 0xffff;
 		iocore_out8(static_cast<UINT>(port & mask), static_cast<UINT8>(data));
@@ -793,14 +793,14 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 
   private:
 	// M180: on a PC-8801 family machine at S (not the VA, not the PC-8001
-	// family) a bus cycle that falls in a text DMA burst waits for its end
-	// (n80_crtc_dma_stall). The CPU's position in the frame is the time
-	// consumed in this slice, including the instruction in progress.
-	void DmaStall() {
+	// family) each bus cycle is charged the bus waits that fell since the
+	// last one (n80_crtc_bus_stall). The CPU's position in the frame is the
+	// time consumed in this slice, including the instruction in progress.
+	void BusStall() {
 		if (!main_upd780_active_ || !memoryva_pc8801 || memoryva_pc8001 || !pccore_88_standard()) {
 			return;
 		}
-		const UINT32 stall = n80_crtc_dma_stall(pccore_slice_elapsed(counter_.GetRemainclock()));
+		const UINT32 stall = n80_crtc_bus_stall(pccore_slice_elapsed(counter_.GetRemainclock()));
 		if (stall > 0) {
 			counter_.past_native(static_cast<std::int32_t>(stall));
 		}

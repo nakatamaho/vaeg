@@ -12863,11 +12863,11 @@ static int test_88_beep_unipolar(void) {
 }
 
 /*
- * M180: the PC-8801's text DMA takes 27% of the main CPU's time while
- * it runs (n80_crtc_dma_stall), spread over the frame, and nothing when it
- * is stopped.
+ * M180: at S the PC-8801's main CPU loses 27% of the time to bus waits
+ * (n80_crtc_bus_stall), spread over the frame, also with the text DMA
+ * stopped; the VA loses nothing.
  */
-static int test_88_text_dma_stall(void) {
+static int test_88_bus_share(void) {
 	const BOOL saved_mode = memoryva_88_mode;
 	const BOOL saved_8801 = memoryva_pc8801;
 	const BOOL saved_8001 = memoryva_pc8001;
@@ -12885,32 +12885,31 @@ static int test_88_text_dma_stall(void) {
 	n80_crtc_reset(); /* 80 columns, 25 rows, 20 attribute pairs, 15 kHz */
 	n80_crtc.dma_started = 1;
 	frame = (UINT64)pccore.realclock * upd3301_cycle_us(&n80_crtc) / 1000000u;
-	/* 27.0% of the frame */
-	expected = frame * 270 / 1000;
-	(void)n80_crtc_dma_stall(0);
+	expected = frame * 270 / 1000; /* 27.0% of the frame */
+	(void)n80_crtc_bus_stall(0);
 	total = 0;
 	for (i = 1; i <= 100; i++) {
-		total += n80_crtc_dma_stall((SINT32)(frame * i / 100));
+		total += n80_crtc_bus_stall((SINT32)(frame * i / 100));
 	}
 	if ((pccore.realclock == 0) || (total + expected / 100 < expected) || (total > expected + expected / 100))
-		problem = "M180_DMA_FRAME_SHARE";
-	/* Half a frame takes half the transfers, wherever it starts. */
-	half = n80_crtc_dma_stall((SINT32)(frame + frame / 2));
+		problem = "M180_BUS_FRAME_SHARE";
+	/* Half a frame takes half the share, wherever it starts. */
+	half = n80_crtc_bus_stall((SINT32)(frame + frame / 2));
 	if (!problem && ((UINT64)half + expected / 50 < expected / 2 || (UINT64)half > expected / 2 + expected / 50))
-		problem = "M180_DMA_NOT_SPREAD";
+		problem = "M180_BUS_NOT_SPREAD";
 	n80_crtc.dma_started = 0;
-	if (!problem && n80_crtc_dma_stall((SINT32)(frame * 3)) != 0)
-		problem = "M180_DMA_STOPPED_CHARGED";
+	half = n80_crtc_bus_stall((SINT32)(frame * 2 + frame / 2));
+	if (!problem && ((UINT64)half + expected / 50 < expected || (UINT64)half > expected + expected / 50))
+		problem = "M180_BUS_DMA_STOPPED_FREE";
 	memoryva_pc8801 = FALSE; /* the VA */
-	n80_crtc.dma_started = 1;
-	if (!problem && n80_crtc_dma_stall((SINT32)(frame * 4)) != 0)
-		problem = "M180_DMA_VA_CHARGED";
+	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 4)) != 0)
+		problem = "M180_BUS_VA_CHARGED";
 	n80_crtc_reset();
 	n80_crtc = saved_crtc;
 	memoryva_88_mode = saved_mode;
 	memoryva_pc8801 = saved_8801;
 	memoryva_pc8001 = saved_8001;
-	return problem ? fail("88-text-dma", problem) : SUCCESS;
+	return problem ? fail("88-bus-share", problem) : SUCCESS;
 }
 
 static int test_opn_backends(void) {
@@ -13236,7 +13235,7 @@ int vaeg_selftest_run(void) {
 		if (test_88_beep_unipolar() != SUCCESS) {
 			return (FAILURE);
 		}
-		if (test_88_text_dma_stall() != SUCCESS) {
+		if (test_88_bus_share() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_va_opn_id_register() != SUCCESS) {
