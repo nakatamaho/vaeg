@@ -91,8 +91,9 @@ int main(void) {
 				      "PC88_TEXT_POSITION_LIST");
 		}
 	}
-	/* Duplicate positions consume one pair per displayed cell, not a sorted
-	 * or catch-up walk. This also checks the 40-column skipped logical slots. */
+	/* Duplicate positions consume one pair per position, not a sorted or
+	 * catch-up walk. In 40-column mode the CRTC still runs 80 positions: the
+	 * odd ones are not displayed but take their pair (M180). */
 	c.reset[4] = 0x42;
 	ram[80] = ram[82] = ram[84] = 0;
 	ram[81] = 0x28;
@@ -103,7 +104,8 @@ int main(void) {
 		CHECK(pc88_text_decode_row(&c, &dma, &memory, 0, 0xe0, &out) == PC88_TEXT_OK,
 		      "PC88_TEXT_DUPLICATE_POSITIONS");
 		for (x = 0; x < out.count; x++)
-			CHECK(out.cells[x].color == (x < 2 ? x + 1 : 3), "PC88_TEXT_DUPLICATE_POSITIONS");
+			CHECK(out.cells[x].color == (width ? (x < 2 ? x + 1 : 3) : (x == 0 ? 1 : 3)),
+			      "PC88_TEXT_DUPLICATE_POSITIONS");
 	}
 	c.reset[4] = 0x41;
 	c.width80 = 1;

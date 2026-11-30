@@ -63,9 +63,10 @@ int pc88_text_decode_row(const UPD3301 *c, const PC88_TEXT_DMA *dma, const PC88_
 		color = 7;
 		secret = blink = reverse = graphic = 0;
 	}
-	for (i = 0; i < decoded.count; i++) {
-		const unsigned x = c->width80 ? i : i * 2;
-		PC88_TEXT_CELL *cell = &decoded.cells[i];
+	/* Attribute positions count 80 columns: in 40-column mode the odd
+	 * positions are not displayed but still take their pair (M180). */
+	for (unsigned x = 0; x < (c->width80 ? decoded.count : decoded.count * 2u); x++) {
+		PC88_TEXT_CELL *cell = &decoded.cells[c->width80 ? x : x / 2];
 		if (next < pairs) {
 			/* A nonzero first position is an end-position list; zero selects
 			 * start positions. Like RatchText, consume at most one pair per
@@ -88,6 +89,9 @@ int pc88_text_decode_row(const UPD3301 *c, const PC88_TEXT_DMA *dma, const PC88_
 					underline = attr & 32;
 				}
 			}
+		}
+		if (!c->width80 && (x & 1)) {
+			continue;
 		}
 		cell->character = (secret || (blink && upd3301_attribute_phase(c))) ? 0 : bytes[x];
 		cell->color = (uint8_t)color;
