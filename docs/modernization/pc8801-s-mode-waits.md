@@ -24,8 +24,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 # PC-8801 S-mode waits (M180)
 
 At S (4 MHz) the main CPU of a PC-8801 family machine is slower than its
-instruction times alone: it loses time to bus waits, and its GVRAM
-accesses wait while the display reads GVRAM. vaeg models both by time,
+instruction times alone: it loses time to bus waits, and while GVRAM is
+selected its memory accesses wait for the display. vaeg models both by time,
 from the CRTC frame, not by averaged per-access constants. Task:
 [`M180`](../agents/tasks/M180_8801_wait.md).
 
@@ -68,12 +68,17 @@ Function: `n80_crtc_bus_stall()` in `io/n80_crtc.c`.
 
 | Item | Model |
 |---|---|
-| When | the graphics are displayed (port 31h bit 3) and the access goes to GVRAM (a plane selected by ports 5Ch-5Eh, or the ALU) |
-| Display period | 16 clocks (4 MHz) per access (`N80_CRTC_GVRAM_WAIT16`) |
-| VRTC | none |
-| Other addresses | none, with GVRAM selected or not |
+| When | the graphics are displayed (port 31h bit 3) and GVRAM is selected in place of main RAM (a plane selected by ports 5Ch-5Eh, or the ALU) |
+| Which accesses | every memory read or write of the CPU, opcode fetches and main-RAM addresses included, not only those to GVRAM |
+| Display period, 15 kHz | 30 clocks (4 MHz) per access (`N80_CRTC_GVRAM_WAIT_DISPLAY`) |
+| Display period, 24 kHz | 16 clocks per access (`N80_CRTC_GVRAM_WAIT_HIRES`): the 200-line graphics are read on every other raster only |
+| VRTC | 3 clocks per access (`N80_CRTC_GVRAM_WAIT_VRTC`) |
+| GVRAM not selected | none |
 
-Functions: `memoryva_88_gvram_access()` in `memoryva/memoryva.c`,
+Code that draws with GVRAM selected slows down with it; code that runs with
+main RAM selected, such as CPU-timed tones and delay loops, does not.
+
+Functions: `memoryva_88_gvram_mapped()` in `memoryva/memoryva.c`,
 `n80_crtc_gvram_wait()` in `io/n80_crtc.c`.
 
 ## Frame timing
@@ -101,23 +106,23 @@ keeps its own pitch as the strongest component. The VA keeps its buzzer.
 
 - selftest `88-bus-share`: one frame takes 27%, half a frame half of it
   wherever it starts, the same with the DMA stopped, nothing on the VA.
-- selftest `88-gvram-wait`: 16 clocks in the display period, none in VRTC
-  or with the graphics off.
+- selftest `88-gvram-wait`: 30 clocks in the display period at 15 kHz, 16
+  at 24 kHz, 3 in VRTC, none with the graphics off.
 - selftest `88-beep`: 0/1 on the PC-8801, symmetric on the VA,
   free-running oscillator, silence when off.
 
 ## Status of the values
 
 None of these values was measured on a PC-8801. The 27% share, the
-16-clock GVRAM wait and the frame timings were chosen so that CPU-timed
+GVRAM waits (30, 16 and 3 clocks) and the frame timings were chosen so that CPU-timed
 sounds and speeds agree with the maintainer's memory of the plain
 PC-8801 at V1S; that memory is the only check so far. All of them are to
 be measured on the machines:
 
 - the bus-wait share, and whether it changes with the display or the text
   DMA stopped, and in VRTC;
-- the value of the GVRAM wait, and whether selecting GVRAM also slows
-  accesses to other addresses
+- the values of the GVRAM wait, whether the 24 kHz display halves it, and
+  whether selecting GVRAM slows every access as modelled
   ([issue #91](https://github.com/nakatamaho/vaeg/issues/91)).
 
 The PC-88VA's own V1S/V2S speed is a separate question

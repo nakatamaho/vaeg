@@ -736,7 +736,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 
 	std::uint32_t IFCALL Read8(std::uint32_t address) override {
 		BusStall();
-		GvramWait(address);
+		GvramWait();
 		const SINT32 before = CPU_REMCLOCK;
 		const std::uint32_t value = upd9002_memoryread(address & CPU_ADRSMASK);
 		const SINT32 elapsed = before - CPU_REMCLOCK;
@@ -752,7 +752,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 
 	void IFCALL Write8(std::uint32_t address, std::uint32_t data) override {
 		BusStall();
-		GvramWait(address);
+		GvramWait();
 		const SINT32 before = CPU_REMCLOCK;
 		upd9002_memorywrite(address & CPU_ADRSMASK, static_cast<UINT8>(data));
 		const SINT32 elapsed = before - CPU_REMCLOCK;
@@ -808,11 +808,11 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		}
 	}
 
-	// M180: a GVRAM access of that machine waits while the display reads
-	// GVRAM (n80_crtc_gvram_wait).
-	void GvramWait(std::uint32_t address) {
+	// M180: while GVRAM is selected, every memory access of that machine
+	// waits for the display (n80_crtc_gvram_wait).
+	void GvramWait() {
 		if (!main_upd780_active_ || !memoryva_pc8801 || memoryva_pc8001 || !pccore_88_standard() ||
-		    !memoryva_88_gvram_access(address & CPU_ADRSMASK)) {
+		    !memoryva_88_gvram_mapped()) {
 			return;
 		}
 		const UINT32 wait = n80_crtc_gvram_wait(pccore_slice_elapsed(counter_.GetRemainclock()));

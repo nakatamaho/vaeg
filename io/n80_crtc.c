@@ -38,7 +38,7 @@ static PC88_TEXT_MEMORY n80_crtc_text;
 static uint64_t n80_crtc_time;     /* M180: device time, 4 MHz clocks x 1e6 */
 static uint64_t n80_crtc_bus_last; /* n80_crtc_time at the last bus-wait charge */
 static uint64_t n80_crtc_bus_carry; /* charge remainder, machine clocks x 1e6 x 4 MHz */
-static uint64_t n80_crtc_gvram_carry; /* GVRAM wait remainder, machine clocks x 16 x 4 MHz */
+static uint64_t n80_crtc_gvram_carry; /* GVRAM wait remainder, machine clocks x 4 MHz */
 
 /* X88000's text window starts in the N-BASIC main RAM area; the guest
  * firmware normally rewrites port 64h during startup, so the power-on value
@@ -238,12 +238,16 @@ UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
 }
 
 /*
- * M180: while the graphics are displayed (port 31h bit 3) the display reads
- * GVRAM in the display period, and a CPU access to GVRAM then waits
- * N80_CRTC_GVRAM_WAIT16 (1/16 of a 4 MHz clock); in VRTC it does not wait.
- * Accesses to other addresses do not wait, with GVRAM selected or not.
+ * M180: while the graphics are displayed (port 31h bit 3) and GVRAM is
+ * selected in place of main RAM (a plane or the ALU), every memory access
+ * of the CPU waits, GVRAM or not: N80_CRTC_GVRAM_WAIT_DISPLAY 4 MHz clocks
+ * in the display period, N80_CRTC_GVRAM_WAIT_VRTC in VRTC. With the 24 kHz
+ * monitor the 200-line graphics are read on every other raster only, so
+ * the display period waits N80_CRTC_GVRAM_WAIT_HIRES on average.
  */
-#define N80_CRTC_GVRAM_WAIT16 256u
+#define N80_CRTC_GVRAM_WAIT_DISPLAY 30u
+#define N80_CRTC_GVRAM_WAIT_HIRES 16u
+#define N80_CRTC_GVRAM_WAIT_VRTC 3u
 
 UINT32 n80_crtc_gvram_wait(SINT32 pending_machine_clocks) {
 	const UPD3301 *c = &n80_crtc;
@@ -266,12 +270,13 @@ UINT32 n80_crtc_gvram_wait(SINT32 pending_machine_clocks) {
 	phase = cycle - ((pending < c->clock_remaining) ? (c->clock_remaining - pending)
 	                                                 : (cycle - (pending - c->clock_remaining) % cycle));
 	if (phase < sync) {
-		return 0; /* VRTC */
+		wait = N80_CRTC_GVRAM_WAIT_VRTC;
+	} else {
+		wait = c->hires ? N80_CRTC_GVRAM_WAIT_HIRES : N80_CRTC_GVRAM_WAIT_DISPLAY;
 	}
-	wait = N80_CRTC_GVRAM_WAIT16;
 	n80_crtc_gvram_carry += (uint64_t)wait * pccore.realclock;
-	wait = (unsigned)(n80_crtc_gvram_carry / (16u * (uint64_t)N80_CRTC_CLOCK_HZ));
-	n80_crtc_gvram_carry %= 16u * (uint64_t)N80_CRTC_CLOCK_HZ;
+	wait = (unsigned)(n80_crtc_gvram_carry / N80_CRTC_CLOCK_HZ);
+	n80_crtc_gvram_carry %= N80_CRTC_CLOCK_HZ;
 	return wait;
 }
 

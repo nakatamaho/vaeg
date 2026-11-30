@@ -883,8 +883,9 @@ static BOOL n88_gvram_ex_selected(UINT32 address) {
 	       n88_gvram_aperture(address);
 }
 
-/* M180: the access goes to GVRAM (a plane or the ALU). */
-BOOL memoryva_88_gvram_access(UINT32 address) {
+/* M180: GVRAM (a plane or the ALU) is selected in place of main RAM. */
+BOOL memoryva_88_gvram_mapped(void) {
+	const UINT32 address = n80_memory_model() ? 0x18000 : 0x1c000;
 	return n88_gvram_selected(address) || n88_gvram_ex_selected(address);
 }
 

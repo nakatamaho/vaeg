@@ -79,7 +79,8 @@ PC-8801-layout sets taken from the VA ROMs (`n88`, banks, `disk`, `kanji1`,
 
 ## S-mode waits (M180)
 
-At S the PC-8801 models (not the VA) run with bus waits and a GVRAM wait;
+At S the PC-8801 models (not the VA) run with bus waits and, while GVRAM
+is selected, a wait on every memory access;
 H, the VA and the PC-8001 family do not. See
 [PC-8801 S-mode waits](pc8801-s-mode-waits.md).
 
