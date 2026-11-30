@@ -106,8 +106,19 @@ keeps its own pitch as the strongest component. The VA keeps its buzzer.
 - selftest `88-beep`: 0/1 on the PC-8801, symmetric on the VA,
   free-running oscillator, silence when off.
 
-## Open questions
+## Status of the values
 
-The value of the GVRAM wait, and whether selecting GVRAM also slows
-accesses to other addresses, are to be measured on the machines
-([issue #91](https://github.com/nakatamaho/vaeg/issues/91)).
+None of these values was measured on a PC-8801. The 27% share, the
+16-clock GVRAM wait and the frame timings were chosen so that CPU-timed
+sounds and speeds agree with the maintainer's memory of the plain
+PC-8801 at V1S; that memory is the only check so far. All of them are to
+be measured on the machines:
+
+- the bus-wait share, and whether it changes with the display or the text
+  DMA stopped, and in VRTC;
+- the value of the GVRAM wait, and whether selecting GVRAM also slows
+  accesses to other addresses
+  ([issue #91](https://github.com/nakatamaho/vaeg/issues/91)).
+
+The PC-88VA's own V1S/V2S speed is a separate question
+([issue #92](https://github.com/nakatamaho/vaeg/issues/92)).
