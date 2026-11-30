@@ -34,6 +34,9 @@
 UPD3301 n80_crtc;
 PC88_TEXT_DMA n80_crtc_dma;
 static PC88_TEXT_MEMORY n80_crtc_text;
+static uint64_t n80_crtc_time;     /* M180: device time, 4 MHz clocks x 1e6 */
+static uint64_t n80_crtc_dma_last; /* n80_crtc_time at the last DMA charge */
+static uint64_t n80_crtc_dma_carry; /* charge remainder, machine clocks x 16 x 4 MHz */
 
 /* X88000's text window starts in the N-BASIC main RAM area; the guest
  * firmware normally rewrites port 64h during startup, so the power-on value
@@ -61,6 +64,9 @@ void n80_crtc_reset(void) {
 	upd3301_reset(&n80_crtc);
 	upd3301_clock_configure(&n80_crtc, N80_CRTC_CLOCK_HZ, 0);
 	pc88_text_dma_reset(&n80_crtc_dma, N80_CRTC_DMA_RESET_ADDRESS);
+	n80_crtc_time = 0;
+	n80_crtc_dma_last = 0;
+	n80_crtc_dma_carry = 0;
 	ZeroMemory(&n80_crtc_text, sizeof(n80_crtc_text));
 	n80_crtc_sync_width();
 }
@@ -142,12 +148,77 @@ void n80_crtc_advance_machine(SINT32 machine_clocks) {
 	/* Machine clocks run at pccore.realclock per second; the device counts
 	 * cycles at its own crystal. The absolute domain mapping (the 8801/8001
 	 * crystal versus the VA-derived machine clock) is pending qualification. */
+	n80_crtc_time += (UINT64)machine_clocks * N80_CRTC_CLOCK_HZ / pccore.realclock * 1000000u;
 	if (upd3301_advance(&n80_crtc,
 	                    (uint32_t)((UINT64)machine_clocks * N80_CRTC_CLOCK_HZ / pccore.realclock),
 	                    &crossed) &&
 	    crossed > 0) {
 		pic_setirq(2);
 	}
+}
+
+/*
+ * M180: the text DMA takes the main CPU's bus. While the CRTC's DMA is
+ * started, each frame transfers the rows' characters and attributes (rows x
+ * (columns + 2 x attribute pairs) bytes) one byte at a time, spread evenly
+ * over the frame; each transfer holds the bus for N80_CRTC_DMA_BYTE_TICKS16
+ * (1/16 of a 4 MHz clock), whatever the CPU is doing. The CPU is charged,
+ * at its next bus cycle, for the transfers that started since its last one.
+ * With 25 rows of 80 columns and 20 attribute pairs this takes about 27%
+ * of the time, for CPU-timed loops in main RAM and GVRAM drawing alike. A
+ * pause of the transfers in VRTC would make CPU-timed tones warble at the
+ * frame rate. Stopping the DMA (port 68h) removes the charge.
+ */
+#define N80_CRTC_DMA_BYTE_TICKS16 92u
+
+/* Transfers started in the frame up to phase (device time). */
+static uint64_t dma_slots(uint64_t phase, uint64_t slot, uint64_t count) {
+	const uint64_t n = (phase + slot - 1) / slot;
+	return (n < count) ? n : count;
+}
+
+UINT32 n80_crtc_dma_stall(SINT32 pending_machine_clocks) {
+	const UPD3301 *c = &n80_crtc;
+	uint64_t cycle;
+	uint64_t slot;
+	uint64_t count;
+	uint64_t pending;
+	uint64_t now;
+	uint64_t delta;
+	uint64_t phase;
+	uint64_t slots;
+
+	if (!n80_crtc_active() || !upd3301_clock_valid(c) || (pccore.realclock == 0)) {
+		return 0;
+	}
+	pending = (pending_machine_clocks > 0)
+	              ? (uint64_t)pending_machine_clocks * N80_CRTC_CLOCK_HZ / pccore.realclock * 1000000u
+	              : 0;
+	now = n80_crtc_time + pending;
+	delta = (now > n80_crtc_dma_last) ? (now - n80_crtc_dma_last) : 0;
+	n80_crtc_dma_last = now;
+	count = (uint64_t)upd3301_rows(c) * (upd3301_columns(c) + 2 * upd3301_attribute_pairs(c));
+	cycle = (uint64_t)c->clock_hz * upd3301_cycle_us(c);
+	if (!delta || !c->dma_started || !count || (cycle < count)) {
+		return 0;
+	}
+	slot = cycle / count;
+	/* The frame phase now; the device was advanced to the slice's start. */
+	pending %= cycle;
+	phase = cycle - ((pending < c->clock_remaining) ? (c->clock_remaining - pending)
+	                                                 : (cycle - (pending - c->clock_remaining) % cycle));
+	slots = (delta / cycle) * count;
+	delta %= cycle;
+	if (delta <= phase) {
+		slots += dma_slots(phase, slot, count) - dma_slots(phase - delta, slot, count);
+	} else {
+		slots += count - dma_slots(cycle - (delta - phase), slot, count) + dma_slots(phase, slot, count);
+	}
+	/* Device time to machine clocks, the remainder carried. */
+	n80_crtc_dma_carry += slots * N80_CRTC_DMA_BYTE_TICKS16 * pccore.realclock;
+	slots = n80_crtc_dma_carry / (16u * (uint64_t)N80_CRTC_CLOCK_HZ);
+	n80_crtc_dma_carry %= 16u * (uint64_t)N80_CRTC_CLOCK_HZ;
+	return (UINT32)slots;
 }
 
 void n80_crtc_notify_port30(BYTE dat) {

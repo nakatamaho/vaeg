@@ -12805,65 +12805,6 @@ static int test_va_opn_id_register(void) {
 }
 
 /* M180: the PC-8801 family's averaged S memory waits. */
-static int test_88_standard_wait(void) {
-	const BOOL saved_mode = memoryva_88_mode;
-	const BOOL saved_8801 = memoryva_pc8801;
-	const BOOL saved_v2 = memoryva_pc8801_v2;
-	const BOOL saved_8001 = memoryva_pc8001;
-	const UINT8 saved_plane = memoryva_88_plane;
-	const UINT8 saved_a = sysportva.a;
-	const UINT8 saved_40 = sysportva.port040;
-	const BYTE saved_ms = backupmem[0x1fc6];
-	const UINT8 saved_gvam = memoryva_88_alu.gvam;
-	const char *problem = NULL;
-
-	memoryva_88_mode = TRUE;
-	memoryva_pc8801 = TRUE;
-	memoryva_pc8801_v2 = FALSE;
-	memoryva_pc8001 = FALSE;
-	memoryva_88_alu.gvam = 0;
-	memoryva_88_plane = 3;
-	sysportva.a &= (UINT8)~0x20; /* S */
-	sysportva.port040 = 0;
-	if (memoryva_88_standard_wait(0x1000) != 63 || memoryva_88_standard_wait(0xf000) != 63)
-		problem = "M180_WAIT_V1_RAM";
-	memoryva_88_plane = 0;
-	if (!problem && memoryva_88_standard_wait(0x1000) != 740)
-		problem = "M180_WAIT_V1_GVRAM";
-	sysportva.port040 = 0x10;
-	if (!problem && memoryva_88_standard_wait(0xc000) != 143)
-		problem = "M180_WAIT_V1_GVRAM_PORT40";
-	sysportva.port040 = 0;
-	memoryva_88_plane = 3;
-	memoryva_pc8801_v2 = TRUE;
-	backupmem[0x1fc6] = 0x79; /* V2 */
-	if (!problem && (memoryva_88_standard_wait(0x1000) != 0 || memoryva_88_standard_wait(0xf000) != 23))
-		problem = "M180_WAIT_V2_RAM";
-	memoryva_88_plane = 1;
-	if (!problem && (memoryva_88_standard_wait(0x1000) != 0 || memoryva_88_standard_wait(0xc000) != 63))
-		problem = "M180_WAIT_V2_GVRAM";
-	backupmem[0x1fc6] = 0xf9; /* the same model in V1 */
-	if (!problem && memoryva_88_standard_wait(0x1000) != 740)
-		problem = "M180_WAIT_SR_V1";
-	sysportva.a |= 0x20; /* H */
-	if (!problem && memoryva_88_standard_wait(0x1000) != 0)
-		problem = "M180_WAIT_HIGH";
-	sysportva.a &= (UINT8)~0x20;
-	memoryva_pc8801 = FALSE; /* the VA */
-	if (!problem && memoryva_88_standard_wait(0x1000) != 0)
-		problem = "M180_WAIT_VA";
-	memoryva_88_mode = saved_mode;
-	memoryva_pc8801 = saved_8801;
-	memoryva_pc8801_v2 = saved_v2;
-	memoryva_pc8001 = saved_8001;
-	memoryva_88_plane = saved_plane;
-	sysportva.a = saved_a;
-	sysportva.port040 = saved_40;
-	backupmem[0x1fc6] = saved_ms;
-	memoryva_88_alu.gvam = saved_gvam;
-	return problem ? fail("88-standard-wait", problem) : SUCCESS;
-}
-
 /*
  * PC-8801 BEEP (M180): the non-VA PC-8801 gets the 0/1 AND of a free-running
  * 2.4 kHz oscillator and the BEEP bit; the VA keeps its symmetric buzzer.
@@ -12919,6 +12860,57 @@ static int test_88_beep_unipolar(void) {
 	memoryva_pc8801 = saved_8801;
 	memoryva_pc8001 = saved_8001;
 	return problem ? fail("88-beep", problem) : SUCCESS;
+}
+
+/*
+ * M180: the PC-8801's text DMA takes about 27% of the main CPU's time while
+ * it runs (n80_crtc_dma_stall), spread over the frame, and nothing when it
+ * is stopped.
+ */
+static int test_88_text_dma_stall(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UPD3301 saved_crtc = n80_crtc;
+	const char *problem = NULL;
+	UINT64 frame;
+	UINT64 expected;
+	UINT64 total;
+	UINT32 half;
+	int i;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	n80_crtc_reset(); /* 80 columns, 25 rows, 20 attribute pairs, 15 kHz */
+	n80_crtc.dma_started = 1;
+	frame = (UINT64)pccore.realclock * upd3301_cycle_us(&n80_crtc) / 1000000u;
+	/* 3000 transfers of 92/16 clocks at 4 MHz, in machine clocks */
+	expected = (UINT64)3000 * 92 * pccore.realclock / 16 / 3993600u;
+	(void)n80_crtc_dma_stall(0);
+	total = 0;
+	for (i = 1; i <= 100; i++) {
+		total += n80_crtc_dma_stall((SINT32)(frame * i / 100));
+	}
+	if ((pccore.realclock == 0) || (total + expected / 100 < expected) || (total > expected + expected / 100))
+		problem = "M180_DMA_FRAME_SHARE";
+	/* Half a frame takes half the transfers, wherever it starts. */
+	half = n80_crtc_dma_stall((SINT32)(frame + frame / 2));
+	if (!problem && ((UINT64)half + expected / 50 < expected / 2 || (UINT64)half > expected / 2 + expected / 50))
+		problem = "M180_DMA_NOT_SPREAD";
+	n80_crtc.dma_started = 0;
+	if (!problem && n80_crtc_dma_stall((SINT32)(frame * 3)) != 0)
+		problem = "M180_DMA_STOPPED_CHARGED";
+	memoryva_pc8801 = FALSE; /* the VA */
+	n80_crtc.dma_started = 1;
+	if (!problem && n80_crtc_dma_stall((SINT32)(frame * 4)) != 0)
+		problem = "M180_DMA_VA_CHARGED";
+	n80_crtc_reset();
+	n80_crtc = saved_crtc;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-text-dma", problem) : SUCCESS;
 }
 
 static int test_opn_backends(void) {
@@ -13241,10 +13233,10 @@ int vaeg_selftest_run(void) {
 		if (test_fm_irq_edge() != SUCCESS) {
 			return FAILURE;
 		}
-		if (test_88_standard_wait() != SUCCESS) {
+		if (test_88_beep_unipolar() != SUCCESS) {
 			return (FAILURE);
 		}
-		if (test_88_beep_unipolar() != SUCCESS) {
+		if (test_88_text_dma_stall() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_va_opn_id_register() != SUCCESS) {

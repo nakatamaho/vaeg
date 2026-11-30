@@ -106,7 +106,6 @@ extern BYTE memoryn80_fourth[0x2000];
 extern BOOL memoryn80_sr_present;
 /* M129: a PC-8801 model (not the PC-88VA/VA2 sets) started from extra/. */
 extern BOOL memoryva_pc8801;
-extern BOOL memoryva_pc8801_v2;
 extern char memoryva_n80_file[32]; /* file loaded, empty without a ROM */
 
 /*
@@ -126,7 +125,6 @@ extern BOOL textmem_dirty;
 /* Host-only physical span check under the native VA decoder. Callers must
  * establish native mode separately and validate guest ownership and aliases. */
 BOOL memoryva_native_mainram_span(UINT32 address, UINT32 length);
-UINT memoryva_88_standard_wait(UINT32 address);
 
 void MEMCALL upd9002_memorymap_va(void);
 void MEMCALL upd9002_memorywrite_va(UINT32 address, REG8 value);

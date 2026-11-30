@@ -986,6 +986,11 @@ static void pccore_hostdrv_bootstrap_entry(UINT32 address) {
 
 static SINT32 slice_remclock;
 
+/* M180: machine clocks run since the device clocks were last advanced. */
+SINT32 pccore_slice_elapsed(SINT32 remclock) {
+	return slice_remclock - remclock;
+}
+
 #if defined(VAEG_UPD9002_M42_TESTING)
 void upd9002_m42_process_cpu_reset_request(void) {
 	pccore_process_cpu_reset_request();
