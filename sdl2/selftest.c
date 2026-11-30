@@ -12913,6 +12913,31 @@ static int test_88_bus_share(void) {
 }
 
 /*
+ * M180: the clocks a slice has run are the guest clocks, not the drop of
+ * CPU_REMCLOCK: an event that ends the slice early (nevent_forceexit, as an
+ * 8214 E4h write does) must not count the clocks left unrun.
+ */
+static int test_slice_elapsed(void) {
+	const SINT32 saved_base = CPU_BASECLOCK;
+	const SINT32 saved_rem = CPU_REMCLOCK;
+	const char *problem = NULL;
+
+	CPU_BASECLOCK = 1000;
+	CPU_REMCLOCK = 1000;
+	pccore_slice_begin();
+	CPU_REMCLOCK -= 100;
+	if (pccore_slice_elapsed(CPU_REMCLOCK) != 100)
+		problem = "M180_SLICE_ELAPSED";
+	nevent_forceexit();
+	if (!problem && pccore_slice_elapsed(CPU_REMCLOCK) != 100)
+		problem = "M180_SLICE_FORCEEXIT_COUNTED";
+	CPU_BASECLOCK = saved_base;
+	CPU_REMCLOCK = saved_rem;
+	pccore_slice_begin();
+	return problem ? fail("slice-elapsed", problem) : SUCCESS;
+}
+
+/*
  * M180: with the graphics displayed, a GVRAM access of the PC-8801 waits 16
  * clocks (4 MHz) in the display period and nothing in VRTC or with the
  * graphics off.
@@ -13283,6 +13308,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88_gvram_wait() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_slice_elapsed() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_va_opn_id_register() != SUCCESS) {
