@@ -12864,6 +12864,63 @@ static int test_88_standard_wait(void) {
 	return problem ? fail("88-standard-wait", problem) : SUCCESS;
 }
 
+/*
+ * PC-8801 BEEP (M180): the non-VA PC-8801 gets the 0/1 AND of a free-running
+ * 2.4 kHz oscillator and the BEEP bit; the VA keeps its symmetric buzzer.
+ */
+static int test_88_beep_unipolar(void) {
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT saved_vol = beepcfg.vol;
+	_BEEP saved_beep;
+	SINT32 pcm[2 * 64];
+	SINT32 low;
+	SINT32 high;
+	UINT i;
+	int pass;
+	const char *problem = NULL;
+
+	saved_beep = beep;
+	beepcfg.vol = 2 << BEEPVOL_SHIFT;
+	for (pass = 0; pass < 2; pass++) {
+		memoryva_pc8801 = (pass == 0);
+		memoryva_pc8001 = FALSE;
+		beep.mode = 1;
+		beep.hz = 0x1000; /* a period of four samples */
+		beep.cnt = 0;
+		beep.lastenable = 1;
+		beep.events = 0;
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&beep, pcm, 64);
+		low = high = pcm[0];
+		for (i = 0; i < 64; i++) {
+			low = min(low, pcm[i * 2]);
+			high = max(high, pcm[i * 2]);
+		}
+		if ((pass == 0) && ((low != 0) || (high <= 0)))
+			problem = "M180_BEEP_PC8801_NOT_UNIPOLAR";
+		if ((pass == 1) && !problem && ((low >= 0) || (high <= 0)))
+			problem = "M180_BEEP_VA_NOT_SYMMETRIC";
+	}
+	memoryva_pc8801 = TRUE;
+	beep.lastenable = 0;
+	beep.events = 0;
+	beep.cnt = 0;
+	ZeroMemory(pcm, sizeof(pcm));
+	beep_getpcm(&beep, pcm, 16);
+	if (!problem && (beep.cnt != (UINT16)(16 * 4 * 0x1000)))
+		problem = "M180_BEEP_OSCILLATOR_NOT_FREE_RUNNING";
+	for (i = 0; i < 16 && !problem; i++) {
+		if (pcm[i * 2] != 0)
+			problem = "M180_BEEP_OFF_NOT_SILENT";
+	}
+	beep = saved_beep;
+	beepcfg.vol = saved_vol;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-beep", problem) : SUCCESS;
+}
+
 static int test_opn_backends(void) {
 	BOOL saved_sound_enabled;
 
@@ -13185,6 +13242,9 @@ int vaeg_selftest_run(void) {
 			return FAILURE;
 		}
 		if (test_88_standard_wait() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_88_beep_unipolar() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_va_opn_id_register() != SUCCESS) {
