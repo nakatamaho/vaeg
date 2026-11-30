@@ -57,6 +57,7 @@ void beep_eventreset(void);
 void beep_lheventset(int beep_low);
 void beep_oneventset(void);
 void beep_portsoundset(void);
+void beep_portsound_reset(void);
 
 void SOUNDCALL beep_getpcm(BEEP bp, SINT32 *pcm, UINT count);
 

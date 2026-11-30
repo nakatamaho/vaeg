@@ -24,6 +24,7 @@
  */
 #include "compiler.h"
 #include <errno.h>
+#include <math.h>
 #include <stddef.h>
 #if defined(_WIN32)
 #include <direct.h>
@@ -12892,6 +12893,110 @@ static int test_beep_clock_position(void) {
 }
 
 /*
+ * M181: the port sound (40h bit 7) is synthesised as band-limited steps.
+ * A square wave of 46.5 samples a period repeats every 93 samples: its own
+ * harmonics fall on the even multiples of rate / 93, the harmonics folded
+ * at the Nyquist frequency on the odd ones. Averaging the level over each
+ * sample leaves those about -29 dB below the tone; require -60 dB. The
+ * mean level is half the amplitude.
+ */
+static int test_88_portsound_bandlimit(void) {
+	enum { CHUNK = 128, SKIP = 512, BLOCKS = 40, SEGMENT = 93 * BLOCKS, TOTAL = SKIP + SEGMENT + CHUNK };
+	const UINT saved_vol = beepcfg.vol;
+	const SINT32 half_period = 23 * 65536 + 16384; /* 23.25 samples, in 1/65536 sample */
+	static SINT32 samples[TOTAL];
+	_BEEP saved_fbeep;
+	SINT32 pcm[2 * CHUNK];
+	SINT64 next_edge = 7 * 65536 + 12345; /* an arbitrary phase */
+	SINT32 amplitude;
+	double harmonic = 0.0;
+	double folded = 0.0;
+	double mean = 0.0;
+	const char *problem = NULL;
+	int enable = 0;
+	int filled = 0;
+	int j;
+	int i;
+
+	saved_fbeep = fbeep;
+	beepcfg.vol = 2 << BEEPVOL_SHIFT;
+	amplitude = (SINT32)((beepcfg.vol << 10) >> BEEPVOL_SHIFT);
+	ZeroMemory(&fbeep, sizeof(fbeep));
+	beep_portsound_reset();
+	while (filled + CHUNK <= TOTAL) {
+		const SINT64 start = (SINT64)filled * 65536;
+		const SINT64 end = start + (SINT64)CHUNK * 65536;
+		SINT64 previous = start;
+
+		fbeep.events = 0;
+		while ((next_edge < end) && (fbeep.events < BEEPEVENT_MAX)) {
+			enable ^= 1;
+			fbeep.event[fbeep.events].clock = (SINT32)(next_edge - previous);
+			fbeep.event[fbeep.events].enable = enable;
+			fbeep.events++;
+			previous = next_edge;
+			next_edge += half_period;
+		}
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&fbeep, pcm, CHUNK);
+		for (i = 0; i < CHUNK; i++) {
+			samples[filled + i] = pcm[i * 2];
+		}
+		filled += CHUNK;
+	}
+	for (i = 0; i < SEGMENT; i++) {
+		mean += samples[SKIP + i];
+	}
+	mean /= SEGMENT;
+	for (j = 1; j <= 46; j++) { /* up to the Nyquist frequency */
+		const double w = 2.0 * 3.14159265358979323846 * j / 93.0;
+		double re = 0.0;
+		double im = 0.0;
+		for (i = 0; i < SEGMENT; i++) {
+			const double v = samples[SKIP + i] - mean;
+			re += v * cos(w * i);
+			im += v * sin(w * i);
+		}
+		if (j & 1) {
+			folded += re * re + im * im;
+		} else {
+			harmonic += re * re + im * im;
+		}
+	}
+	if ((harmonic <= 0.0) || (folded > harmonic * 1e-6)) {
+		problem = "M181_PORTSOUND_ALIASING";
+	} else if (fabs(mean - amplitude / 2.0) > amplitude / 100.0) {
+		problem = "M181_PORTSOUND_LEVEL";
+	}
+	/* A falling edge lost between calls (as when a call is split and the
+	 * remaining events are dropped): the next edges still end at zero. */
+	if (!problem) {
+		beep_portsound_reset();
+		ZeroMemory(&fbeep, sizeof(fbeep));
+		fbeep.events = 1;
+		fbeep.event[0].clock = 10 * 65536;
+		fbeep.event[0].enable = 1;
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&fbeep, pcm, CHUNK);
+		fbeep.lastenable = 0; /* the fall was dropped */
+		fbeep.events = 2;
+		fbeep.event[0].clock = 5 * 65536;
+		fbeep.event[0].enable = 1;
+		fbeep.event[1].clock = 15 * 65536;
+		fbeep.event[1].enable = 0;
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&fbeep, pcm, CHUNK);
+		if ((pcm[(CHUNK - 1) * 2] > amplitude / 100) || (pcm[(CHUNK - 1) * 2] < -amplitude / 100)) {
+			problem = "M181_PORTSOUND_OFFSET";
+		}
+	}
+	beep_portsound_reset();
+	fbeep = saved_fbeep;
+	beepcfg.vol = saved_vol;
+	return problem ? fail("88-portsound", problem) : SUCCESS;
+}
+
+/*
  * M180: at S the PC-8801's main CPU loses 27% of the time to bus waits
  * (n80_crtc_bus_stall), spread over the frame; the VA loses nothing.
  * M181: 16% once the text display stops, with the DMA or the CRTC.
@@ -13354,6 +13459,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88_bus_share() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_88_portsound_bandlimit() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_beep_clock_position() != SUCCESS) {

@@ -92,6 +92,7 @@ void beep_reset(void) {
 	beep.mode = 1;
 	ZeroMemory(&fbeep, sizeof(fbeep));
 	fbeep.mode = 0;
+	beep_portsound_reset();
 }
 
 void beep_hzset(UINT16 cnt, UINT beepclock) {
