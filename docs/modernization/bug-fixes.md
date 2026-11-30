@@ -59,19 +59,57 @@ land.
 
 - **Symptom/scope:** On PC-8801 family models (not the VA) at S (4 MHz),
   code timed by the CPU, such as beeps made by a loop, played too high
-  and too fast.
+  and too fast, and programs timed by the CPU ran too fast.
 - **Demonstrated cause:** At S the main CPU's instruction times were only
-  converted to 4 MHz; the bus waits of a memory access (the text DMA
-  while the display runs, much more with GVRAM mapped) were missing.
-- **Correction:** `memoryva_88_standard_wait` gives each memory access of
-  the main CPU its wait (V1: 2 clocks displaying, 1 in VRTC; 30 and 3
-  with GVRAM; V2 less), averaged over a frame, charged in `Read8` and
-  `Write8`. The VA and H are unchanged.
+  converted to 4 MHz, without bus waits. CPU-timed loops run about 1.37
+  times slower than without waits, whatever they execute and with the
+  display or the text DMA stopped alike: a fixed share of the time, which
+  per-access waits cannot give (a first, frame-averaged per-access model,
+  7fda0e2b, matched one loop but not others and slowed GVRAM drawing about
+  threefold). GVRAM accesses wait further while the display reads GVRAM.
+- **Correction:** At S the main CPU loses 27% of the time to bus waits,
+  spread evenly over the CRTC frame and charged at each bus cycle
+  (`n80_crtc_bus_stall`), at both monitors and whatever the display and
+  the DMA do; with the graphics displayed, a GVRAM access in the display
+  period waits 16 clocks (`n80_crtc_gvram_wait`), none in VRTC. The VA, H
+  and the PC-8001 family are unchanged.
 - **Verification:** On the plain PC-8801 at V1S the beeps' pitch, the
   tunes' length and the intervals of the sounds match the maintainer's
-  reference; selftest `88-standard-wait`; CTest 179/179.
+  reference; selftests `88-bus-share` and `88-gvram-wait` with
+  single-mutation negatives; CTest 179/179.
 - **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
-  [7fda0e2b](https://github.com/nakatamaho/vaeg/commit/7fda0e2bf7847aa3ef7cbb7524c14dac92329005).
+  [b5e7813d](https://github.com/nakatamaho/vaeg/commit/b5e7813d66c088b2ba1553e1114b75d12019366d), [0ef82803](https://github.com/nakatamaho/vaeg/commit/0ef82803d7b88cd93a16d13d51a6e830e1217d5e), [e3dc053f](https://github.com/nakatamaho/vaeg/commit/e3dc053fcca8ba468b6b5e1721311fa92c67974c), [b49eee0a](https://github.com/nakatamaho/vaeg/commit/b49eee0a6dcd6c0fc530b446576ebe11d759e442) (replacing
+  [7fda0e2b](https://github.com/nakatamaho/vaeg/commit/7fda0e2bf7847aa3ef7cbb7524c14dac92329005)).
+
+### M180 — The PC-8801's VRTC came at the 15 kHz rate on a 24 kHz monitor
+
+- **Symptom/scope:** On PC-8801 models with the 24 kHz monitor, code timed
+  by VRTC ran about 13% too fast.
+- **Demonstrated cause:** The independent uPD3301 was always clocked with
+  the 15 kHz frame (16.02 ms); the firmware programs 25 rows of 16
+  rasters for 24 kHz (18.05 ms).
+- **Correction:** The device's frame follows the monitor (the DIP switch
+  and Monitor15kHz) once the model is known; the PC-8001 family keeps
+  15 kHz.
+- **Verification:** The 24 kHz frame reads 18.05 ms; CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [92111073](https://github.com/nakatamaho/vaeg/commit/921110731342d874839326d3432c1c54831fc0cb).
+
+### M180 — 40-column text took odd-position attributes one cell late
+
+- **Symptom/scope:** On PC-8801 models in 40-column text, a character
+  could show the colour of the attribute set for the position before it
+  (one character of a line white among cyan).
+- **Demonstrated cause:** The uPD3301 still runs 80 positions in
+  40-column mode. The row decoder walked only the displayed cells and took
+  at most one attribute pair per cell, so a pair at an odd position took
+  effect one cell late.
+- **Correction:** The decoder walks all 80 positions, one pair at most per
+  position, and displays the even ones.
+- **Verification:** The affected line shows in one colour; the text test's
+  duplicate-position case covers 40 columns; CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [99b98e30](https://github.com/nakatamaho/vaeg/commit/99b98e30cab78e1f7a6f54386e7dcc098e5e4865).
 
 ### M180 — `--extra-machine` started a model without H at H
 
