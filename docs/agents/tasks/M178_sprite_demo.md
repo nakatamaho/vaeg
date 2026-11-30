@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M178 — TSP・CPU・SGP のスプライトデモ（ベンチマークを兼ねる）
 
-Status: **G178 human gate PASSED (2026-11-29); merge pending the integration-campaign decision.**
+Status: **G178 human gate PASSED (2026-11-29); integration campaigns NOT_RUN (maintainer opted out); merged into main.**
 Branch: `milestone/m178-sprite-demo`（origin/main `3db39c29` から）; commit
 prefix `M178:`.
 
@@ -77,4 +77,5 @@ G178: 保守者が MinGW ビルドの vaeg（と、できれば実機）でデ�
 - 合格後、保守者の指示で配布ディスク `sprite-demo-msdos4.d88.xz` を
   `build-d88.py`（時刻固定・内容検査・xz の照合、`--check` で再現を確認）
   で作って同梱した。
-- 統合検査（メディア／デモの回帰、画面の自動テスト）: 保守者の判断待ち。
+- 統合検査（2026-11-30、保守者の判断）: メディア／デモの回帰
+  **NOT_RUN（保守者が省略）**、画面の自動テスト **NOT_RUN（保守者が省略）**。
