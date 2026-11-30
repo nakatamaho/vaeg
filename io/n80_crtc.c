@@ -38,6 +38,7 @@ static PC88_TEXT_MEMORY n80_crtc_text;
 static uint64_t n80_crtc_time;     /* M180: device time, 4 MHz clocks x 1e6 */
 static uint64_t n80_crtc_bus_last; /* n80_crtc_time at the last bus-wait charge */
 static uint64_t n80_crtc_bus_carry; /* charge remainder, machine clocks x 1e6 x 4 MHz */
+static uint64_t n80_crtc_gvram_carry; /* GVRAM wait remainder, machine clocks x 16 x 4 MHz */
 
 /* X88000's text window starts in the N-BASIC main RAM area; the guest
  * firmware normally rewrites port 64h during startup, so the power-on value
@@ -68,6 +69,7 @@ void n80_crtc_reset(void) {
 	n80_crtc_time = 0;
 	n80_crtc_bus_last = 0;
 	n80_crtc_bus_carry = 0;
+	n80_crtc_gvram_carry = 0;
 	ZeroMemory(&n80_crtc_text, sizeof(n80_crtc_text));
 	n80_crtc_sync_width();
 }
@@ -233,6 +235,44 @@ UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
 	slots = n80_crtc_bus_carry / (1000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
 	n80_crtc_bus_carry %= 1000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
 	return (UINT32)slots;
+}
+
+/*
+ * M180: while the graphics are displayed (port 31h bit 3) the display reads
+ * GVRAM in the display period, and a CPU access to GVRAM then waits
+ * N80_CRTC_GVRAM_WAIT16 (1/16 of a 4 MHz clock); in VRTC it does not wait.
+ * Accesses to other addresses do not wait, with GVRAM selected or not.
+ */
+#define N80_CRTC_GVRAM_WAIT16 256u
+
+UINT32 n80_crtc_gvram_wait(SINT32 pending_machine_clocks) {
+	const UPD3301 *c = &n80_crtc;
+	uint64_t cycle;
+	uint64_t sync;
+	uint64_t pending;
+	uint64_t phase;
+	unsigned wait;
+
+	if (!n80_crtc_active() || !(memoryva_88_port31 & 0x08) || !upd3301_clock_valid(c) ||
+	    (pccore.realclock == 0)) {
+		return 0;
+	}
+	cycle = (uint64_t)c->clock_hz * upd3301_cycle_us(c);
+	sync = (uint64_t)c->clock_hz * upd3301_sync_us(c);
+	pending = (pending_machine_clocks > 0)
+	              ? (uint64_t)pending_machine_clocks * N80_CRTC_CLOCK_HZ / pccore.realclock * 1000000u
+	              : 0;
+	pending %= cycle;
+	phase = cycle - ((pending < c->clock_remaining) ? (c->clock_remaining - pending)
+	                                                 : (cycle - (pending - c->clock_remaining) % cycle));
+	if (phase < sync) {
+		return 0; /* VRTC */
+	}
+	wait = N80_CRTC_GVRAM_WAIT16;
+	n80_crtc_gvram_carry += (uint64_t)wait * pccore.realclock;
+	wait = (unsigned)(n80_crtc_gvram_carry / (16u * (uint64_t)N80_CRTC_CLOCK_HZ));
+	n80_crtc_gvram_carry %= 16u * (uint64_t)N80_CRTC_CLOCK_HZ;
+	return wait;
 }
 
 void n80_crtc_notify_port30(BYTE dat) {

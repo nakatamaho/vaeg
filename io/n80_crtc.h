@@ -52,6 +52,8 @@ void n80_crtc_advance_machine(SINT32 machine_clocks);
 /* M180: machine clocks the main CPU waits for the bus at this moment,
  * pending_machine_clocks after the device's last advance. */
 UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks);
+/* M180: machine clocks a main-CPU access to GVRAM waits at this moment. */
+UINT32 n80_crtc_gvram_wait(SINT32 pending_machine_clocks);
 /* The compat CPU acknowledged the VRTC level: clear the device's vsync
  * request (X88000 DoInterrupt case 0x02). No effect on VA machines. */
 void n80_crtc_irq_acknowledge(void);

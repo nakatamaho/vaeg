@@ -12912,6 +12912,50 @@ static int test_88_bus_share(void) {
 	return problem ? fail("88-bus-share", problem) : SUCCESS;
 }
 
+/*
+ * M180: with the graphics displayed, a GVRAM access of the PC-8801 waits 16
+ * clocks (4 MHz) in the display period and nothing in VRTC or with the
+ * graphics off.
+ */
+static int test_88_gvram_wait(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_31 = memoryva_88_port31;
+	const UPD3301 saved_crtc = n80_crtc;
+	const char *problem = NULL;
+	UINT32 expected;
+	SINT32 display;
+	int i;
+	UINT32 total;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	n80_crtc_reset(); /* the frame starts with VRTC */
+	expected = (UINT32)(16u * pccore.realclock / 3993600u);
+	display = (SINT32)((UINT64)pccore.realclock * (upd3301_sync_us(&n80_crtc) + 1000u) / 1000000u);
+	memoryva_88_port31 = 0x08;
+	total = 0;
+	for (i = 0; i < 4; i++) {
+		total += n80_crtc_gvram_wait(display);
+	}
+	if ((pccore.realclock == 0) || (total < 4 * expected - 1) || (total > 4 * expected + 1))
+		problem = "M180_GVRAM_DISPLAY";
+	if (!problem && n80_crtc_gvram_wait(0) != 0)
+		problem = "M180_GVRAM_VRTC";
+	memoryva_88_port31 = 0;
+	if (!problem && n80_crtc_gvram_wait(display) != 0)
+		problem = "M180_GVRAM_GRAPHICS_OFF";
+	n80_crtc_reset();
+	n80_crtc = saved_crtc;
+	memoryva_88_port31 = saved_31;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-gvram-wait", problem) : SUCCESS;
+}
+
 static int test_opn_backends(void) {
 	BOOL saved_sound_enabled;
 
@@ -13236,6 +13280,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88_bus_share() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_88_gvram_wait() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_va_opn_id_register() != SUCCESS) {
