@@ -66,19 +66,23 @@ land.
   display or the text DMA stopped alike: a fixed share of the time, which
   per-access waits cannot give (a first, frame-averaged per-access model,
   7fda0e2b, matched one loop but not others and slowed GVRAM drawing about
-  threefold). GVRAM accesses wait further while the display reads GVRAM.
+  threefold). While GVRAM is selected, memory accesses wait further for
+  the display; waiting only on GVRAM addresses (b49eee0a) left the
+  main-RAM instructions of drawing code unwaited, and drawing ran too
+  fast.
 - **Correction:** At S the main CPU loses 27% of the time to bus waits,
   spread evenly over the CRTC frame and charged at each bus cycle
   (`n80_crtc_bus_stall`), at both monitors and whatever the display and
-  the DMA do; with the graphics displayed, a GVRAM access in the display
-  period waits 16 clocks (`n80_crtc_gvram_wait`), none in VRTC. The VA, H
-  and the PC-8001 family are unchanged.
+  the DMA do; with the graphics displayed and GVRAM selected, every memory
+  access waits 30 clocks in the display period (16 with the 24 kHz
+  monitor) and 3 in VRTC (`n80_crtc_gvram_wait`). The VA, H and the
+  PC-8001 family are unchanged.
 - **Verification:** On the plain PC-8801 at V1S the beeps' pitch, the
   tunes' length and the intervals of the sounds match the maintainer's
   reference; selftests `88-bus-share` and `88-gvram-wait` with
   single-mutation negatives; CTest 179/179.
 - **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
-  [b5e7813d](https://github.com/nakatamaho/vaeg/commit/b5e7813d66c088b2ba1553e1114b75d12019366d), [0ef82803](https://github.com/nakatamaho/vaeg/commit/0ef82803d7b88cd93a16d13d51a6e830e1217d5e), [e3dc053f](https://github.com/nakatamaho/vaeg/commit/e3dc053fcca8ba468b6b5e1721311fa92c67974c), [b49eee0a](https://github.com/nakatamaho/vaeg/commit/b49eee0a6dcd6c0fc530b446576ebe11d759e442) (replacing
+  [b5e7813d](https://github.com/nakatamaho/vaeg/commit/b5e7813d66c088b2ba1553e1114b75d12019366d), [0ef82803](https://github.com/nakatamaho/vaeg/commit/0ef82803d7b88cd93a16d13d51a6e830e1217d5e), [e3dc053f](https://github.com/nakatamaho/vaeg/commit/e3dc053fcca8ba468b6b5e1721311fa92c67974c), [b49eee0a](https://github.com/nakatamaho/vaeg/commit/b49eee0a6dcd6c0fc530b446576ebe11d759e442), [05b7d337](https://github.com/nakatamaho/vaeg/commit/05b7d337c9e07a72df2ecf8bb9202fc9d6b78ba9) (replacing
   [7fda0e2b](https://github.com/nakatamaho/vaeg/commit/7fda0e2bf7847aa3ef7cbb7524c14dac92329005)).
 
 ### M180 — The PC-8801's VRTC came at the 15 kHz rate on a 24 kHz monitor
