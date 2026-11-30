@@ -12863,7 +12863,7 @@ static int test_88_beep_unipolar(void) {
 }
 
 /*
- * M180: the PC-8801's text DMA takes about 27% of the main CPU's time while
+ * M180: the PC-8801's text DMA takes about a quarter of the main CPU's time while
  * it runs (n80_crtc_dma_stall), spread over the frame, and nothing when it
  * is stopped.
  */
@@ -12885,8 +12885,8 @@ static int test_88_text_dma_stall(void) {
 	n80_crtc_reset(); /* 80 columns, 25 rows, 20 attribute pairs, 15 kHz */
 	n80_crtc.dma_started = 1;
 	frame = (UINT64)pccore.realclock * upd3301_cycle_us(&n80_crtc) / 1000000u;
-	/* 3000 transfers of 92/16 clocks at 4 MHz, in machine clocks */
-	expected = (UINT64)3000 * 92 * pccore.realclock / 16 / 3993600u;
+	/* 3000 transfers of 104/16 clocks at 4 MHz, in machine clocks */
+	expected = (UINT64)3000 * 104 * pccore.realclock / 16 / 3993600u;
 	(void)n80_crtc_dma_stall(0);
 	total = 0;
 	for (i = 1; i <= 100; i++) {

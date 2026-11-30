@@ -30,6 +30,7 @@
 #include "memoryva.h"
 #include "cpu/upd9002/memory.h"
 #include "n80_crtc.h"
+#include "videova.h"
 
 UPD3301 n80_crtc;
 PC88_TEXT_DMA n80_crtc_dma;
@@ -140,11 +141,23 @@ void n80_crtc_bind(void) {
 	iocore_attachout(0x68, n80_crtc_o_dma_control);
 }
 
+/* M180: the PC-8801's frame follows the monitor (the DIP switch and
+ * Monitor15kHz): 24 kHz runs the 400-line timing. The PC-8001 family has
+ * 15 kHz only. The model is known only after the reset, so this is checked
+ * as the device runs. */
+static void n80_crtc_sync_monitor(void) {
+	const int hires = (memoryva_pc8801 && !memoryva_pc8001 && videova.crtmode) ? 1 : 0;
+	if (n80_crtc.hires != hires) {
+		upd3301_clock_configure(&n80_crtc, N80_CRTC_CLOCK_HZ, hires);
+	}
+}
+
 void n80_crtc_advance_machine(SINT32 machine_clocks) {
 	uint64_t crossed;
 	if (!n80_crtc_active() || machine_clocks <= 0 || pccore.realclock == 0) {
 		return;
 	}
+	n80_crtc_sync_monitor();
 	/* Machine clocks run at pccore.realclock per second; the device counts
 	 * cycles at its own crystal. The absolute domain mapping (the 8801/8001
 	 * crystal versus the VA-derived machine clock) is pending qualification. */
@@ -164,12 +177,13 @@ void n80_crtc_advance_machine(SINT32 machine_clocks) {
  * over the frame; each transfer holds the bus for N80_CRTC_DMA_BYTE_TICKS16
  * (1/16 of a 4 MHz clock), whatever the CPU is doing. The CPU is charged,
  * at its next bus cycle, for the transfers that started since its last one.
- * With 25 rows of 80 columns and 20 attribute pairs this takes about 27%
- * of the time, for CPU-timed loops in main RAM and GVRAM drawing alike. A
+ * With 25 rows of 80 columns and 20 attribute pairs at 24 kHz this takes
+ * about 27% of the time, for CPU-timed loops in main RAM and GVRAM drawing
+ * alike. A
  * pause of the transfers in VRTC would make CPU-timed tones warble at the
  * frame rate. Stopping the DMA (port 68h) removes the charge.
  */
-#define N80_CRTC_DMA_BYTE_TICKS16 92u
+#define N80_CRTC_DMA_BYTE_TICKS16 104u
 
 /* Transfers started in the frame up to phase (device time). */
 static uint64_t dma_slots(uint64_t phase, uint64_t slot, uint64_t count) {
