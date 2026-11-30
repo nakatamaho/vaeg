@@ -99,6 +99,31 @@ land.
 - **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
   [92111073](https://github.com/nakatamaho/vaeg/commit/921110731342d874839326d3432c1c54831fc0cb).
 
+### M180 — Sound broke up after a while and stayed broken
+
+- **Symptom/scope:** On every machine, after some time of normal-speed
+  running the sound broke up and stayed so (or, the other way, short
+  stretches were dropped); whether and when depended on the run.
+  Running at full speed for a moment and back cleared it.
+- **Demonstrated cause:** The emulation is paced by the host timer and the
+  audio device by its own clock, and nothing tied them together. The
+  buffered sound drifted until the device found less than a block; from
+  then on each block was padded with sound generated ahead of the
+  emulation, about four times a second. In a two-minute real-time run with
+  a disk audio device, padding started after about 40 s and recurred 80
+  times.
+- **Correction:** After each block the device takes, the frames still
+  buffered (negative when padded) are recorded; at normal speed the run
+  loop moves the emulation one frame early below a quarter of the reserve
+  and one frame late above three quarters (`sound_pacing_adjust`,
+  `vaeg_sound_pacing_step`).
+- **Verification:** The same run padded once, at start-up, and kept 1,600-
+  2,350 frames buffered, with no drop; `vaeg_sound_generation` covers the
+  thresholds with a single-mutation check (its assertions now run in
+  release builds); CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
+
 ### M180 — The PC-8801's VRTC came too often when interrupts ended a slice
 
 - **Symptom/scope:** On PC-8801/8001 family models with the independent
