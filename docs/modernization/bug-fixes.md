@@ -35,6 +35,26 @@ land.
 
 ## Maintenance Rules
 
+### M180 — PC-8801 BEEP melodies lost their pitch
+
+- **Symptom/scope:** On PC-8801 family models (not the VA), sounds made
+  by toggling BEEP (port 40h bit 5) at audio rates, such as short effect
+  sounds, sounded quite different: the pitch of the toggling was weak and
+  the 2.4 kHz oscillator's harmonics dominated.
+- **Demonstrated cause:** The shared rate generator drew a symmetric
+  (+1/-1) 2.4 kHz square restarted at every BEEP change. The PC-8801
+  speaker takes the 0/1 AND of a free-running oscillator and BEEP, whose
+  strongest component is the toggling's own pitch (share of the
+  fundamental 0.002–0.27 before, 0.28–0.30 after).
+- **Correction:** `rategenerator88` in `sound/beepg.c` draws that 0/1
+  signal from a free-running oscillator for the non-VA PC-8801. The VA is
+  unchanged.
+- **Verification:** selftest `88-beep` (unipolar on the PC-8801, symmetric
+  on the VA, free-running oscillator, silence when off, a single-mutation
+  negative); CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [098e6638](https://github.com/nakatamaho/vaeg/commit/098e6638e601254bd9beac42c83a8fff236c387e).
+
 ### M180 — The PC-8801 family ran too fast at S
 
 - **Symptom/scope:** On PC-8801 family models (not the VA) at S (4 MHz),
