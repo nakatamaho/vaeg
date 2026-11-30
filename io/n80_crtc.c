@@ -37,7 +37,7 @@ PC88_TEXT_DMA n80_crtc_dma;
 static PC88_TEXT_MEMORY n80_crtc_text;
 static uint64_t n80_crtc_time;     /* M180: device time, 4 MHz clocks x 1e6 */
 static uint64_t n80_crtc_dma_last; /* n80_crtc_time at the last DMA charge */
-static uint64_t n80_crtc_dma_carry; /* charge remainder, machine clocks x 16 x 4 MHz */
+static uint64_t n80_crtc_dma_carry; /* charge remainder, machine clocks x 1e6 x 4 MHz */
 
 /* X88000's text window starts in the N-BASIC main RAM area; the guest
  * firmware normally rewrites port 64h during startup, so the power-on value
@@ -174,16 +174,15 @@ void n80_crtc_advance_machine(SINT32 machine_clocks) {
  * M180: the text DMA takes the main CPU's bus. While the CRTC's DMA is
  * started, each frame transfers the rows' characters and attributes (rows x
  * (columns + 2 x attribute pairs) bytes) one byte at a time, spread evenly
- * over the frame; each transfer holds the bus for N80_CRTC_DMA_BYTE_TICKS16
- * (1/16 of a 4 MHz clock), whatever the CPU is doing. The CPU is charged,
- * at its next bus cycle, for the transfers that started since its last one.
- * With 25 rows of 80 columns and 20 attribute pairs at 24 kHz this takes
- * about 27% of the time, for CPU-timed loops in main RAM and GVRAM drawing
- * alike. A
- * pause of the transfers in VRTC would make CPU-timed tones warble at the
- * frame rate. Stopping the DMA (port 68h) removes the charge.
+ * over the frame; each transfer holds the bus, whatever the CPU is doing,
+ * for N80_CRTC_DMA_SHARE (per mille) of its share of the frame. The CPU is
+ * charged, at its next bus cycle, for the transfers that started since its
+ * last one. 270 matches CPU-timed loops in main RAM and GVRAM drawing alike,
+ * at 15 kHz and at 24 kHz. A pause of the transfers in VRTC would make
+ * CPU-timed tones warble at the frame rate. Stopping the DMA (port 68h)
+ * removes the charge.
  */
-#define N80_CRTC_DMA_BYTE_TICKS16 104u
+#define N80_CRTC_DMA_SHARE 270u
 
 /* Transfers started in the frame up to phase (device time). */
 static uint64_t dma_slots(uint64_t phase, uint64_t slot, uint64_t count) {
@@ -228,10 +227,11 @@ UINT32 n80_crtc_dma_stall(SINT32 pending_machine_clocks) {
 	} else {
 		slots += count - dma_slots(cycle - (delta - phase), slot, count) + dma_slots(phase, slot, count);
 	}
-	/* Device time to machine clocks, the remainder carried. */
-	n80_crtc_dma_carry += slots * N80_CRTC_DMA_BYTE_TICKS16 * pccore.realclock;
-	slots = n80_crtc_dma_carry / (16u * (uint64_t)N80_CRTC_CLOCK_HZ);
-	n80_crtc_dma_carry %= 16u * (uint64_t)N80_CRTC_CLOCK_HZ;
+	/* Device time (4 MHz clocks x 1e6, here x 1e3) to machine clocks, the
+	 * remainder carried. */
+	n80_crtc_dma_carry += slots * (slot / 1000u) * N80_CRTC_DMA_SHARE * pccore.realclock;
+	slots = n80_crtc_dma_carry / (1000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
+	n80_crtc_dma_carry %= 1000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
 	return (UINT32)slots;
 }
 
