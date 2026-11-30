@@ -77,6 +77,12 @@ N-ROM startup route (below); that route name does not identify the BASIC subtype
 PC-8801-layout sets taken from the VA ROMs (`n88`, banks, `disk`, `kanji1`,
 `kanji2`, `font`, `jisyo`; no N-BASIC).
 
+## S-mode waits (M180)
+
+At S the PC-8801 models (not the VA) run with bus waits and a GVRAM wait;
+H, the VA and the PC-8001 family do not. See
+[PC-8801 S-mode waits](pc8801-s-mode-waits.md).
+
 ## PC-8001 family (M114)
 
 The PC-8001, PC-8001mkII and PC-8001mkIISR use the N-ROM route of the VA2's
