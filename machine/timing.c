@@ -61,6 +61,10 @@ UINT timing_addspan(UINT32 span) {
 	return (timing.cnt);
 }
 
+UINT timing_getspeed(void) {
+	return timing.speed;
+}
+
 void timing_setcount(UINT value) {
 	timing.cnt = value;
 }

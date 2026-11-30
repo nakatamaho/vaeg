@@ -49,6 +49,12 @@ UINT vaeg_sound_generate_s32_stereo(
 /* Return the exact legacy look-ahead fill count for a reserved stream tail. */
 UINT vaeg_sound_lookahead_frames(UINT remain_frames, UINT reserve_frames);
 
+/* Frames by which the emulation should move against real time, from the
+ * frames still buffered after the device took a block (negative: frames
+ * the device had to be given beyond the emulation): +1 run a frame early,
+ * -1 a frame late, 0 keep the pace. */
+int vaeg_sound_pacing_step(long margin_frames, UINT reserve_frames);
+
 /* Saturate S32 scalar samples to S16, or clear the requested bytes if source is absent. */
 UINT vaeg_sound_pack_s16_or_silence(
 	SINT16 *destination, UINT destination_bytes, const SINT32 *source, UINT source_samples);

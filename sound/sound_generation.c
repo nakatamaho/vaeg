@@ -57,6 +57,19 @@ UINT vaeg_sound_lookahead_frames(UINT remain_frames, UINT reserve_frames) {
 	return remain_frames - reserve_frames;
 }
 
+int vaeg_sound_pacing_step(long margin_frames, UINT reserve_frames) {
+	if (reserve_frames == 0) {
+		return 0;
+	}
+	if (margin_frames < (long)(reserve_frames / 4u)) {
+		return 1;
+	}
+	if (margin_frames > (long)(reserve_frames - reserve_frames / 4u)) {
+		return -1;
+	}
+	return 0;
+}
+
 UINT vaeg_sound_pack_s16_or_silence(
 	SINT16 *destination, UINT destination_bytes, const SINT32 *source, UINT source_samples) {
 	UINT count;

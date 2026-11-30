@@ -21,6 +21,7 @@
  * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
  */
+#undef NDEBUG /* the checks must run in release builds too */
 #include <assert.h>
 #include <string.h>
 
@@ -130,6 +131,18 @@ static void test_reserved_lookahead(void) {
 	assert(vaeg_sound_lookahead_frames(UINT_MAX, 1u) == UINT_MAX - 1u);
 }
 
+static void test_pacing_step(void) {
+	assert(vaeg_sound_pacing_step(-100, 4410u) == 1);
+	assert(vaeg_sound_pacing_step(0, 4410u) == 1);
+	assert(vaeg_sound_pacing_step(1101, 4410u) == 1);
+	assert(vaeg_sound_pacing_step(1102, 4410u) == 0);
+	assert(vaeg_sound_pacing_step(2205, 4410u) == 0);
+	assert(vaeg_sound_pacing_step(3308, 4410u) == 0);
+	assert(vaeg_sound_pacing_step(3309, 4410u) == -1);
+	assert(vaeg_sound_pacing_step(4410, 4410u) == -1);
+	assert(vaeg_sound_pacing_step(-5, 0u) == 0);
+}
+
 static void test_pack_and_no_source_silence(void) {
 	const SINT32 source[] = {-40000, -32768, 32767, 40000, 123};
 	SINT16 destination[5] = {111, 222, 333, 444, 555};
@@ -155,6 +168,7 @@ static void test_pack_and_no_source_silence(void) {
 int main(void) {
 	test_generation();
 	test_reserved_lookahead();
+	test_pacing_step();
 	test_pack_and_no_source_silence();
 	return 0;
 }

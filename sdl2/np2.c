@@ -1983,6 +1983,19 @@ static BOOL runloop(BOOL smoke, BOOL pacelog_enabled, BOOL detect_screen, BOOL h
 				}
 				framecnt++;
 				cnt = timing_getcount();
+				/* Keep the audio buffer between padding and dropping: move
+				 * the emulation a frame against real time when the device
+				 * found too little or too much buffered (normal speed only). */
+				if (timing_getspeed() == 100) {
+					const int pace = sound_pacing_adjust();
+					if (pace > 0) {
+						cnt++;
+						timing_setcount(cnt);
+					} else if ((pace < 0) && (cnt > 0)) {
+						cnt--;
+						timing_setcount(cnt);
+					}
+				}
 				pacelog_update(&pacelog, pacelog_enabled, 0, 0, cnt);
 				if (framecnt > cnt) {
 					waitcnt = framecnt;
