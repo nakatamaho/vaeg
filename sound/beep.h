@@ -47,6 +47,7 @@ void beep_deinitialize(void);
 void beep_setvol(UINT vol);
 void beep_setlevel(UINT level);
 void beep_changeclock(void);
+SINT32 beep_clocks_to_position(SINT32 clocks);
 
 void beep_reset(void);
 void beep_hzset(UINT16 cnt, UINT beepclock);

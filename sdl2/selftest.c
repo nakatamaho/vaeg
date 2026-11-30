@@ -12863,6 +12863,35 @@ static int test_88_beep_unipolar(void) {
 }
 
 /*
+ * M181: machine clocks convert to sample positions without truncating the
+ * ratio: a second of clocks is a second of samples, and a frame of clocks
+ * lands within 1/65536 sample of its exact position.
+ */
+static int test_beep_clock_position(void) {
+	const UINT saved_rate = beepcfg.rate;
+	const UINT32 saved_clock = pccore.realclock;
+	const char *problem = NULL;
+	SINT64 frame_exact;
+	SINT32 position;
+
+	beepcfg.rate = 22050;
+	pccore.realclock = 7987200;
+	position = beep_clocks_to_position((SINT32)pccore.realclock);
+	if ((position < 22050 * 65536 - 1) || (position > 22050 * 65536 + 1)) {
+		problem = "M181_BEEP_CLOCK_POSITION";
+	}
+	/* an 18.05 ms frame: 144169.96 clocks, 398.0 samples */
+	frame_exact = (SINT64)144170 * 22050 * 65536 / 7987200;
+	position = beep_clocks_to_position(144170);
+	if (!problem && ((position < frame_exact - 1) || (position > frame_exact + 1))) {
+		problem = "M181_BEEP_CLOCK_POSITION_FRAME";
+	}
+	beepcfg.rate = saved_rate;
+	pccore.realclock = saved_clock;
+	return problem ? fail("beep-clock-position", problem) : SUCCESS;
+}
+
+/*
  * M180: at S the PC-8801's main CPU loses 27% of the time to bus waits
  * (n80_crtc_bus_stall), spread over the frame; the VA loses nothing.
  * M181: 16% once the text display stops, with the DMA or the CRTC.
@@ -13325,6 +13354,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88_bus_share() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_beep_clock_position() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_88_gvram_wait() != SUCCESS) {

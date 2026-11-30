@@ -72,6 +72,20 @@ void beep_changeclock(void) {
 	beepcfg.samplebase = (1 << 16) * rate / hz;
 }
 
+/*
+ * M181: machine clocks to sample positions, in 1/65536 sample. The former
+ * samplebase truncated (1 << 16) * rate / clock to an integer (180 for
+ * 180.92 at 22050 Hz and 7.9872 MHz): edges drifted 0.5% early through
+ * each sound_sync() interval and jumped back at the next, a sawtooth at
+ * the frame rate that put sidebands beside every harmonic of a tone.
+ */
+SINT32 beep_clocks_to_position(SINT32 clocks) {
+	if (pccore.realclock == 0) {
+		return 0;
+	}
+	return (SINT32)(((SINT64)clocks * (SINT64)beepcfg.rate * 65536) / (SINT64)pccore.realclock);
+}
+
 void beep_reset(void) {
 	beep_changeclock();
 	ZeroMemory(&beep, sizeof(beep));
@@ -118,7 +132,7 @@ static void beep_streamevent(BEEP bp, int enable) {
 			clock = CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK;
 			evt = bp->event + bp->events;
 			bp->events++;
-			evt->clock = (clock - bp->clock) * beepcfg.samplebase;
+			evt->clock = beep_clocks_to_position(clock - bp->clock);
 			evt->enable = enable;
 			bp->clock = clock;
 		}
@@ -153,7 +167,7 @@ static void beep_eventset(void) {
 			clock = CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK;
 			evt = beep.event + beep.events;
 			beep.events++;
-			evt->clock = (clock - beep.clock) * beepcfg.samplebase;
+			evt->clock = beep_clocks_to_position(clock - beep.clock);
 			evt->enable = enable;
 			beep.clock = clock;
 		}
