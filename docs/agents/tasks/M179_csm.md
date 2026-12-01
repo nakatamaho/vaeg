@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M179 — CSM モードの音が低い（ymfm）、NP2 で CSM が鳴らない
 
-Status: **IN PROGRESS; G179 human gate PENDING.**
+Status: **G179 PASSED (2026-12-01, build 1db54c57); merge pending.**
 Branch: `milestone/m179-csm`（origin/main `3db39c29` から）; commit prefix
 `M179:`.
 
@@ -67,3 +67,11 @@ CSM モード（レジスタ 27h のビット 7-6 = 10）では、タイマー A
 G179: 保守者が MinGW ビルドで、ymfm と NP2 の両方で CSM の声（症状の
 あったソフトの最初の声）が正しい高さで鳴ることを、VA と VA2 で確かめる。
 ほかの音が変わらないこと、標準の確認。
+
+### G179 記録
+
+- 2026-12-01: 保守者が **G179 合格** と判定。対象は
+  `1db54c5766dc78b4b445c71695e427c1c72daae1` の静的 MinGW ビルド
+  （`vaeg.exe` SHA-256
+  `6d441888c35e9d81cdd260c9c5f4824e8888adfb7eedc1b7010b0d9766d57494`、
+  Linux の MinGW クロス、トラック `m179`）。
