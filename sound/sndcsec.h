@@ -8,11 +8,24 @@
 
 #else
 
+#if defined(SNDCSEC_PTHREAD)
+#include <pthread.h>
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#if defined(WIN32) || defined(_WIN32_WCE)
+#if defined(SNDCSEC_PTHREAD)
+
+extern pthread_mutex_t sndcsec;
+
+#define SNDCSEC_INIT pthread_mutex_init(&sndcsec, NULL)
+#define SNDCSEC_TERM pthread_mutex_destroy(&sndcsec)
+#define SNDCSEC_ENTER pthread_mutex_lock(&sndcsec)
+#define SNDCSEC_LEAVE pthread_mutex_unlock(&sndcsec)
+
+#elif defined(WIN32) || defined(_WIN32_WCE)
 
 extern CRITICAL_SECTION sndcsec;
 

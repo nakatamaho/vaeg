@@ -272,6 +272,9 @@ BOOL sound_create(UINT rate, UINT ms) {
 	default:
 		return (FAILURE);
 	}
+	/* The device may call back as soon as it exists: the stream lock must
+	 * already be usable then. */
+	SNDCSEC_INIT;
 	samples = soundmng_create(rate, ms);
 	if (samples == 0) {
 		goto scre_err1;
@@ -293,7 +296,6 @@ BOOL sound_create(UINT rate, UINT ms) {
 	sndstream.samples = samples;
 	sndstream.reserve = reserve;
 
-	SNDCSEC_INIT;
 	streamreset();
 	return (SUCCESS);
 
@@ -301,6 +303,7 @@ scre_err2:
 	soundmng_destroy();
 
 scre_err1:
+	SNDCSEC_TERM;
 	return (FAILURE);
 }
 
@@ -660,13 +663,21 @@ static UINT pacing_seen;
 static UINT pacing_fill;
 
 int sound_pacing_adjust(void) {
-	const UINT generation = pacing_generation;
+	UINT generation;
+	long margin;
 
-	if ((sndstream.buffer == NULL) || (generation == pacing_seen)) {
+	if (sndstream.buffer == NULL) {
+		return 0;
+	}
+	SNDCSEC_ENTER;
+	generation = pacing_generation;
+	margin = pacing_margin;
+	SNDCSEC_LEAVE;
+	if (generation == pacing_seen) {
 		return 0;
 	}
 	pacing_seen = generation;
-	return vaeg_sound_pacing_step(pacing_margin, sndstream.reserve);
+	return vaeg_sound_pacing_step(margin, sndstream.reserve);
 }
 
 const SINT32 *sound_pcmlock(void) {
