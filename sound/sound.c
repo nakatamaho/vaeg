@@ -94,6 +94,21 @@ static void streamprepare(UINT samples) {
 	}
 }
 
+/* The audio callback covers an underrun with silence. Only the emulation
+ * thread runs the sound generators, at guest time, so their state is never
+ * touched from the callback thread. */
+static void streamfillsilence(UINT samples) {
+	UINT count;
+
+	count = min(sndstream.remain, samples);
+	if (count) {
+		ZeroMemory(sndstream.ptr, count * 2 * sizeof(SINT32));
+		sound_account_generated(count);
+		sndstream.ptr += count * 2;
+		sndstream.remain -= count;
+	}
+}
+
 static void sound_playback_append_locked(const SINT32 *source, UINT frames) {
 	UINT capacity;
 	UINT pending;
@@ -704,10 +719,7 @@ const SINT32 *sound_pcmlock(void) {
 #endif
 			{
 				pacing_fill = vaeg_sound_lookahead_frames(sndstream.remain, sndstream.reserve);
-				streamprepare(vaeg_sound_lookahead_frames(sndstream.remain,
-				                                           sndstream.reserve));
-				soundcfg.lastclock = CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK;
-				beep_eventreset();
+				streamfillsilence(pacing_fill);
 			}
 	} else {
 		locks--;
