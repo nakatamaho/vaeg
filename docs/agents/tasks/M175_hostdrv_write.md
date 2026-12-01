@@ -107,3 +107,5 @@ Gate feedback: a refused GUI state save now opens a modal dialog that
 names HOSTDRV and asks for `HOSTDRV /VAEG /U` (`f254e697`, Windows
 static MinGW SHA-256 `07322afc…`). Integration campaigns NOT_RUN. No
 release authorized.
+
+Merged to `main` with `--no-ff` at [839cce7f](https://github.com/nakatamaho/vaeg/commit/839cce7f9888db3776f393dd4d6ce774673eb114).
