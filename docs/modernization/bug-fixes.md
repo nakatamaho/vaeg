@@ -35,6 +35,34 @@ land.
 
 ## Maintenance Rules
 
+### M182 — The audio callback and the emulation wrote the sound stream at once
+
+- **Symptom/scope:** SDL builds: after an audio underrun, for example while
+  the window is being moved, the sound stream could be written past its
+  buffer, corrupting the heap and crashing.
+- **Demonstrated cause:** The SDL builds never defined `SOUND_CRITICAL`,
+  so `SNDCSEC_ENTER`/`SNDCSEC_LEAVE` were empty. The SDL audio callback
+  (`sound_pcmlock`/`sound_pcmunlock`) and the emulation thread
+  (`sound_sync`/`streamprepare`) updated `sndstream.ptr` and
+  `sndstream.remain` concurrently; a lost update leaves them inconsistent
+  and the next generation writes past the buffer. On an underrun the
+  callback also ran every sound generator on its own thread. ThreadSanitizer
+  reports these races.
+- **Correction:** `sdl2/compiler.h` defines `SOUND_CRITICAL` with a POSIX
+  mutex on every SDL platform (`SNDCSEC_PTHREAD` in `sound/sndcsec.h`),
+  initialized before the audio device opens; the pacing counters are read
+  under it. `sound_pcmlock` covers an underrun with counted silence
+  (`streamfillsilence`) instead of running the generators, and no longer
+  moves `soundcfg.lastclock`.
+- **Verification:** ThreadSanitizer reports 228 races before and none
+  after; selftest `sound-stream-lock` (single-mutation negatives
+  `M182_SNDCSEC_EMPTY`, `M182_UNDERRUN_GENERATED`,
+  `M182_UNDERRUN_NOT_SILENT`, `M182_UNDERRUN_NOT_FILLED`); CTest 184/184.
+  The link to Issue #93 is not demonstrated.
+- **Milestone/task/commit:** [M182 task](../agents/tasks/M182_sound_stream_lock.md),
+  [1390b4f7](https://github.com/nakatamaho/vaeg/commit/1390b4f7d439411450d9bd47f80f5e72d04920af),
+  [6cca7eab](https://github.com/nakatamaho/vaeg/commit/6cca7eab243d593958a152b9ddda1da2e43921fc).
+
 ### M181 — Beeps had frame-rate sidebands
 
 - **Symptom/scope:** On every machine, tones made with the beeper (port
