@@ -80,6 +80,7 @@
 #include "np2.h"
 #include "pacing.h"
 #include "sound.h"
+#include "sndcsec.h"
 #include "beep.h"
 #include "cmt.h"
 extern BEEPCFG beepcfg;
@@ -12864,6 +12865,91 @@ static int test_88_beep_unipolar(void) {
 }
 
 /*
+ * M182: the sound stream is shared by the emulation thread and the SDL audio
+ * callback. Its critical section is a real lock, and an underrun at the
+ * callback is covered with silence: no generator runs there and the guest
+ * sound clock is left alone.
+ */
+static UINT stream_lock_generator_calls;
+
+static void SOUNDCALL stream_lock_count_generator(void *hdl, SINT32 *pcm, UINT count) {
+	stream_lock_generator_calls++;
+	(void)hdl;
+	(void)pcm;
+	(void)count;
+}
+
+static int test_sound_stream_lock(void) {
+	const char *problem = NULL;
+	SOUNDSTREAMSTATE before;
+	SOUNDSTREAMSTATE after;
+	const SINT32 *pcm;
+	UINT32 saved_lastclock;
+	UINT fill;
+	UINT i;
+
+	soundmng_initialize();
+	commng_initialize();
+	pccore_init();
+	pccore_reset();
+	soundmng_stop();
+	if (sound_get_stream_state(&before) != SUCCESS) {
+		problem = "M182_STREAM_MISSING";
+	}
+#if !defined(SOUND_CRITICAL)
+	if (!problem) {
+		problem = "M182_SNDCSEC_EMPTY";
+	}
+#else
+	if (!problem) {
+		SNDCSEC_ENTER;
+		if (pthread_mutex_trylock(&sndcsec) != EBUSY) {
+			problem = "M182_SNDCSEC_NOT_EXCLUSIVE";
+		}
+		SNDCSEC_LEAVE;
+	}
+#endif
+	if (!problem) {
+		/* An empty stream: everything beyond the reserve is an underrun. */
+		sound_reset();
+		sound_streamregist(NULL, stream_lock_count_generator);
+		stream_lock_generator_calls = 0;
+		saved_lastclock = soundcfg.lastclock;
+		soundcfg.lastclock = saved_lastclock + 12345;
+		(void)sound_get_stream_state(&before);
+		fill = before.remain_samples - before.reserve_samples;
+		/* The stream lock is held from sound_pcmlock to sound_pcmunlock:
+		 * inspect the filled block in between, the counters after. */
+		pcm = sound_pcmlock();
+		if (pcm == NULL) {
+			problem = "M182_STREAM_MISSING";
+		} else {
+			for (i = 0; (i < fill * 2) && !problem; i++) {
+				if (pcm[i] != 0) {
+					problem = "M182_UNDERRUN_NOT_SILENT";
+				}
+			}
+			sound_pcmunlock(pcm);
+			(void)sound_get_stream_state(&after);
+			if (!problem && (stream_lock_generator_calls != 0)) {
+				problem = "M182_UNDERRUN_GENERATED";
+			}
+			if (!problem && (soundcfg.lastclock != saved_lastclock + 12345)) {
+				problem = "M182_UNDERRUN_MOVED_CLOCK";
+			}
+			if (!problem &&
+			    (after.generated_sample_count != before.generated_sample_count + fill)) {
+				problem = "M182_UNDERRUN_NOT_FILLED";
+			}
+		}
+		soundcfg.lastclock = saved_lastclock;
+		sound_reset();
+	}
+	pccore_term();
+	return problem ? fail("sound-stream-lock", problem) : SUCCESS;
+}
+
+/*
  * M181: machine clocks convert to sample positions without truncating the
  * ratio: a second of clocks is a second of samples, and a frame of clocks
  * lands within 1/65536 sample of its exact position.
@@ -13508,6 +13594,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_beep_clock_position() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_sound_stream_lock() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_88_gvram_wait() != SUCCESS) {
