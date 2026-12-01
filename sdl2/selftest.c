@@ -24,6 +24,7 @@
  */
 #include "compiler.h"
 #include <errno.h>
+#include <math.h>
 #include <stddef.h>
 #if defined(_WIN32)
 #include <direct.h>
@@ -12863,9 +12864,142 @@ static int test_88_beep_unipolar(void) {
 }
 
 /*
+ * M181: machine clocks convert to sample positions without truncating the
+ * ratio: a second of clocks is a second of samples, and a frame of clocks
+ * lands within 1/65536 sample of its exact position.
+ */
+static int test_beep_clock_position(void) {
+	const UINT saved_rate = beepcfg.rate;
+	const UINT32 saved_clock = pccore.realclock;
+	const char *problem = NULL;
+	SINT64 frame_exact;
+	SINT32 position;
+
+	beepcfg.rate = 22050;
+	pccore.realclock = 7987200;
+	position = beep_clocks_to_position((SINT32)pccore.realclock);
+	if ((position < 22050 * 65536 - 1) || (position > 22050 * 65536 + 1)) {
+		problem = "M181_BEEP_CLOCK_POSITION";
+	}
+	/* an 18.05 ms frame: 144169.96 clocks, 398.0 samples */
+	frame_exact = (SINT64)144170 * 22050 * 65536 / 7987200;
+	position = beep_clocks_to_position(144170);
+	if (!problem && ((position < frame_exact - 1) || (position > frame_exact + 1))) {
+		problem = "M181_BEEP_CLOCK_POSITION_FRAME";
+	}
+	beepcfg.rate = saved_rate;
+	pccore.realclock = saved_clock;
+	return problem ? fail("beep-clock-position", problem) : SUCCESS;
+}
+
+/*
+ * M181: the port sound (40h bit 7) is synthesised as band-limited steps.
+ * A square wave of 46.5 samples a period repeats every 93 samples: its own
+ * harmonics fall on the even multiples of rate / 93, the harmonics folded
+ * at the Nyquist frequency on the odd ones. Averaging the level over each
+ * sample leaves those about -29 dB below the tone; require -60 dB. The
+ * mean level is half the amplitude.
+ */
+static int test_88_portsound_bandlimit(void) {
+	enum { CHUNK = 128, SKIP = 512, BLOCKS = 40, SEGMENT = 93 * BLOCKS, TOTAL = SKIP + SEGMENT + CHUNK };
+	const UINT saved_vol = beepcfg.vol;
+	const SINT32 half_period = 23 * 65536 + 16384; /* 23.25 samples, in 1/65536 sample */
+	static SINT32 samples[TOTAL];
+	_BEEP saved_fbeep;
+	SINT32 pcm[2 * CHUNK];
+	SINT64 next_edge = 7 * 65536 + 12345; /* an arbitrary phase */
+	SINT32 amplitude;
+	double harmonic = 0.0;
+	double folded = 0.0;
+	double mean = 0.0;
+	const char *problem = NULL;
+	int enable = 0;
+	int filled = 0;
+	int j;
+	int i;
+
+	saved_fbeep = fbeep;
+	beepcfg.vol = 2 << BEEPVOL_SHIFT;
+	amplitude = (SINT32)((beepcfg.vol << 10) >> BEEPVOL_SHIFT);
+	ZeroMemory(&fbeep, sizeof(fbeep));
+	beep_portsound_reset();
+	while (filled + CHUNK <= TOTAL) {
+		const SINT64 start = (SINT64)filled * 65536;
+		const SINT64 end = start + (SINT64)CHUNK * 65536;
+		SINT64 previous = start;
+
+		fbeep.events = 0;
+		while ((next_edge < end) && (fbeep.events < BEEPEVENT_MAX)) {
+			enable ^= 1;
+			fbeep.event[fbeep.events].clock = (SINT32)(next_edge - previous);
+			fbeep.event[fbeep.events].enable = enable;
+			fbeep.events++;
+			previous = next_edge;
+			next_edge += half_period;
+		}
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&fbeep, pcm, CHUNK);
+		for (i = 0; i < CHUNK; i++) {
+			samples[filled + i] = pcm[i * 2];
+		}
+		filled += CHUNK;
+	}
+	for (i = 0; i < SEGMENT; i++) {
+		mean += samples[SKIP + i];
+	}
+	mean /= SEGMENT;
+	for (j = 1; j <= 46; j++) { /* up to the Nyquist frequency */
+		const double w = 2.0 * 3.14159265358979323846 * j / 93.0;
+		double re = 0.0;
+		double im = 0.0;
+		for (i = 0; i < SEGMENT; i++) {
+			const double v = samples[SKIP + i] - mean;
+			re += v * cos(w * i);
+			im += v * sin(w * i);
+		}
+		if (j & 1) {
+			folded += re * re + im * im;
+		} else {
+			harmonic += re * re + im * im;
+		}
+	}
+	if ((harmonic <= 0.0) || (folded > harmonic * 1e-6)) {
+		problem = "M181_PORTSOUND_ALIASING";
+	} else if (fabs(mean - amplitude / 2.0) > amplitude / 100.0) {
+		problem = "M181_PORTSOUND_LEVEL";
+	}
+	/* A falling edge lost between calls (as when a call is split and the
+	 * remaining events are dropped): the next edges still end at zero. */
+	if (!problem) {
+		beep_portsound_reset();
+		ZeroMemory(&fbeep, sizeof(fbeep));
+		fbeep.events = 1;
+		fbeep.event[0].clock = 10 * 65536;
+		fbeep.event[0].enable = 1;
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&fbeep, pcm, CHUNK);
+		fbeep.lastenable = 0; /* the fall was dropped */
+		fbeep.events = 2;
+		fbeep.event[0].clock = 5 * 65536;
+		fbeep.event[0].enable = 1;
+		fbeep.event[1].clock = 15 * 65536;
+		fbeep.event[1].enable = 0;
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&fbeep, pcm, CHUNK);
+		if ((pcm[(CHUNK - 1) * 2] > amplitude / 100) || (pcm[(CHUNK - 1) * 2] < -amplitude / 100)) {
+			problem = "M181_PORTSOUND_OFFSET";
+		}
+	}
+	beep_portsound_reset();
+	fbeep = saved_fbeep;
+	beepcfg.vol = saved_vol;
+	return problem ? fail("88-portsound", problem) : SUCCESS;
+}
+
+/*
  * M180: at S the PC-8801's main CPU loses 27% of the time to bus waits
- * (n80_crtc_bus_stall), spread over the frame, also with the text DMA
- * stopped; the VA loses nothing.
+ * (n80_crtc_bus_stall), spread over the frame; the VA loses nothing.
+ * M181: 16% once the text display stops, with the DMA or the CRTC.
  */
 static int test_88_bus_share(void) {
 	const BOOL saved_mode = memoryva_88_mode;
@@ -12875,6 +13009,7 @@ static int test_88_bus_share(void) {
 	const char *problem = NULL;
 	UINT64 frame;
 	UINT64 expected;
+	UINT64 stopped;
 	UINT64 total;
 	UINT32 half;
 	int i;
@@ -12884,6 +13019,7 @@ static int test_88_bus_share(void) {
 	memoryva_pc8001 = FALSE;
 	n80_crtc_reset(); /* 80 columns, 25 rows, 20 attribute pairs, 15 kHz */
 	n80_crtc.dma_started = 1;
+	n80_crtc.display_started = 1;
 	frame = (UINT64)pccore.realclock * upd3301_cycle_us(&n80_crtc) / 1000000u;
 	expected = frame * 270 / 1000; /* 27.0% of the frame */
 	(void)n80_crtc_bus_stall(0);
@@ -12897,12 +13033,18 @@ static int test_88_bus_share(void) {
 	half = n80_crtc_bus_stall((SINT32)(frame + frame / 2));
 	if (!problem && ((UINT64)half + expected / 50 < expected / 2 || (UINT64)half > expected / 2 + expected / 50))
 		problem = "M180_BUS_NOT_SPREAD";
+	stopped = frame * 160 / 1000; /* 16.0% of the frame */
 	n80_crtc.dma_started = 0;
-	half = n80_crtc_bus_stall((SINT32)(frame * 2 + frame / 2));
-	if (!problem && ((UINT64)half + expected / 50 < expected || (UINT64)half > expected + expected / 50))
-		problem = "M180_BUS_DMA_STOPPED_FREE";
+	total = n80_crtc_bus_stall((SINT32)(frame * 3 + frame / 2));
+	if (!problem && (total + stopped / 50 < stopped * 2 || total > stopped * 2 + stopped / 50))
+		problem = "M181_BUS_DMA_STOPPED_SHARE";
+	n80_crtc.dma_started = 1;
+	n80_crtc.display_started = 0; /* a CRTC reset left unrestarted */
+	total = n80_crtc_bus_stall((SINT32)(frame * 5 + frame / 2));
+	if (!problem && (total + stopped / 50 < stopped * 2 || total > stopped * 2 + stopped / 50))
+		problem = "M181_BUS_DISPLAY_STOPPED_SHARE";
 	memoryva_pc8801 = FALSE; /* the VA */
-	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 4)) != 0)
+	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 6)) != 0)
 		problem = "M180_BUS_VA_CHARGED";
 	n80_crtc_reset();
 	n80_crtc = saved_crtc;
@@ -13321,6 +13463,12 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88_bus_share() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_88_portsound_bandlimit() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_beep_clock_position() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_88_gvram_wait() != SUCCESS) {

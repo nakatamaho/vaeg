@@ -47,6 +47,7 @@ void beep_deinitialize(void);
 void beep_setvol(UINT vol);
 void beep_setlevel(UINT level);
 void beep_changeclock(void);
+SINT32 beep_clocks_to_position(SINT32 clocks);
 
 void beep_reset(void);
 void beep_hzset(UINT16 cnt, UINT beepclock);
@@ -56,6 +57,7 @@ void beep_eventreset(void);
 void beep_lheventset(int beep_low);
 void beep_oneventset(void);
 void beep_portsoundset(void);
+void beep_portsound_reset(void);
 
 void SOUNDCALL beep_getpcm(BEEP bp, SINT32 *pcm, UINT count);
 

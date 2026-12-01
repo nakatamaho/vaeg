@@ -21,13 +21,14 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 
-# PC-8801 S-mode waits (M180)
+# PC-8801 S-mode waits (M180, M181)
 
 At S (4 MHz) the main CPU of a PC-8801 family machine is slower than its
 instruction times alone: it loses time to bus waits, and while GVRAM is
 selected its memory accesses wait for the display. vaeg models both by time,
-from the CRTC frame, not by averaged per-access constants. Task:
-[`M180`](../agents/tasks/M180_8801_wait.md).
+from the CRTC frame, not by averaged per-access constants. Tasks:
+[`M180`](../agents/tasks/M180_8801_wait.md),
+[`M181`](../agents/tasks/M181_8801_port_sound.md).
 
 ## Scope
 
@@ -51,12 +52,12 @@ bridge (`cpu/upd9002_upd70008.cpp`).
 
 | Item | Model |
 |---|---|
-| Share | 27% of the time (`N80_CRTC_BUS_SHARE`, 270 per mille) |
-| When | always at S: whether the display runs or is stopped, and whether the text DMA (port 68h) runs or is stopped |
-| Spread | evenly over the CRTC frame, in one slot per text byte (rows x (columns + 2 x attribute pairs); 25 x 120 = 3000 for the usual screen); each slot holds the bus for 27% of its length |
+| Share, text displayed | 27% of the time (`N80_CRTC_BUS_SHARE`, 270 per mille) while the CRTC displays text with its DMA (`upd3301_display_active`: display started, port 68h channel enabled) |
+| Share, text stopped | 16% (`N80_CRTC_BUS_SHARE_STOPPED`, 160 per mille) once software has stopped it: a CRTC reset left unrestarted, as programs drawing only graphics do, or the DMA disabled (M181) |
+| Spread | evenly over the CRTC frame, in one slot per text byte (rows x (columns + 2 x attribute pairs); 25 x 120 = 3000 for the usual screen); each slot holds the bus for the share of its length |
 | Charge | at each bus cycle of the CPU (memory read or write, I/O), for the slots that started since its last one; the remainder carries |
-| Monitor | the same 27% at 24 kHz and at 15 kHz |
-| Effect | CPU-timed code runs about 1.37 times slower than without waits, whatever it executes |
+| Monitor | the same shares at 24 kHz and at 15 kHz |
+| Effect | CPU-timed code runs about 1.37 times slower than without waits with the text displayed, 1.19 times with it stopped, whatever it executes and wherever it is in memory |
 
 Evenly spread waits keep CPU-timed tones at a steady pitch. A pause of the
 waits in VRTC would make such tones warble at the frame rate, and a burst
@@ -102,25 +103,54 @@ free-running 2.4 kHz oscillator and BEEP (port 40h bit 5), a 0/1 signal
 (`rategenerator88` in `sound/beepg.c`). A melody played by toggling BEEP
 keeps its own pitch as the strongest component. The VA keeps its buzzer.
 
+The port sound (port 40h bit 7) drives the speaker directly with a 0/1
+level that software toggles, melodies included. Since M181 each edge is a
+band-limited step (a Blackman-windowed sinc cut at 0.40 of the sampling
+rate, 8 samples on each side, `portsound_generate` in `sound/beepg.c`).
+Averaging the level over each sample, as before, folded the square wave's
+harmonics above the Nyquist frequency back into the audible band about
+29 dB below the tone, heard as rough, out-of-tune noise; they are now
+about 70 dB below. The output is 8 samples late (0.36 ms at 22050 Hz).
+Each edge steps toward an absolute level (0 or the amplitude), so an edge
+lost at the end of a generation call cannot leave the level offset.
+
+The position of every beep edge (port sound and BEEP) in samples is
+computed from its CPU clock with a 64-bit ratio of sampling rate to clock
+(`beep_clocks_to_position` in `sound/beepc.c`). Before M181 the ratio was
+truncated to an integer in 1/65536 samples (180 instead of 180.92 at
+22050 Hz and 7.9872 MHz), so edges drifted about 0.5% early within each
+frame and jumped back at the next; that sawtooth added sidebands at the
+frame rate about 22 dB below every harmonic, heard as a muddy tone.
+
 ## Tests
 
 - selftest `88-bus-share`: one frame takes 27%, half a frame half of it
-  wherever it starts, the same with the DMA stopped, nothing on the VA.
+  wherever it starts, 16% with the DMA stopped and with the CRTC stopped,
+  nothing on the VA.
 - selftest `88-gvram-wait`: 30 clocks in the display period at 15 kHz, 16
   at 24 kHz, 3 in VRTC, none with the graphics off.
 - selftest `88-beep`: 0/1 on the PC-8801, symmetric on the VA,
   free-running oscillator, silence when off.
+- selftest `88-portsound`: a square wave of 46.5 samples a period on the
+  port sound folds less than -60 dB of its power at the Nyquist
+  frequency, its mean level is half the amplitude, and a fall lost at
+  the end of a call leaves no offset.
+- selftest `beep-clock-position`: clocks convert to sample positions
+  without the truncated ratio, over one call and over one frame.
 
 ## Status of the values
 
 None of these values was measured on a PC-8801. The 27% share, the
 GVRAM waits (30, 16 and 3 clocks) and the frame timings were chosen so that CPU-timed
 sounds and speeds agree with the maintainer's memory of the plain
-PC-8801 at V1S; that memory is the only check so far. All of them are to
-be measured on the machines:
+PC-8801 at V1S. The 16% share with the text stopped (M181) and the 27%
+share were checked against reference timings of one CPU-timed loop, with
+the text displayed and stopped, from a self-booting test disk that times
+it by its pitch (within 0.5%) and against VRTC. All of them are to be
+measured on the machines:
 
-- the bus-wait share, and whether it changes with the display or the text
-  DMA stopped, and in VRTC;
+- the bus-wait shares with the text displayed and stopped, and whether
+  they change in VRTC;
 - the values of the GVRAM wait, whether the 24 kHz display halves it, and
   whether selecting GVRAM slows every access as modelled
   ([issue #91](https://github.com/nakatamaho/vaeg/issues/91)).

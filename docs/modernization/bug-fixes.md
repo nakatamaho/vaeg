@@ -35,6 +35,63 @@ land.
 
 ## Maintenance Rules
 
+### M181 — Beeps had frame-rate sidebands
+
+- **Symptom/scope:** On every machine, tones made with the beeper (port
+  40h bit 7 and BEEP, bit 5) sounded muddy: each harmonic carried
+  sidebands at the frame rate.
+- **Demonstrated cause:** The ratio converting CPU clocks to sample
+  positions, `beepcfg.samplebase`, was truncated to an integer in 1/65536
+  samples (180 for 180.92 at 22050 Hz and 7.9872 MHz). Edges drifted
+  about 0.5% early within each sound_sync interval and jumped back at the
+  next, a sawtooth at the frame rate that left sidebands about 22 dB
+  below every harmonic.
+- **Correction:** `beep_clocks_to_position` in `sound/beepc.c` converts
+  with a 64-bit ratio.
+- **Verification:** selftest `beep-clock-position` (a second and a frame
+  of clocks, single-mutation negatives `M181_BEEP_CLOCK_POSITION` and
+  `M181_BEEP_CLOCK_POSITION_FRAME`); the sidebands are gone from the
+  generated tone; CTest 179/179.
+- **Milestone/task/commit:** [M181 task](../agents/tasks/M181_8801_port_sound.md),
+  [61d2b800](https://github.com/nakatamaho/vaeg/commit/61d2b800259da626bcbcddc86a00168b3fba1217).
+
+### M181 — The PC-8801 port sound folded its harmonics
+
+- **Symptom/scope:** On PC-8801 family models, melodies played by
+  toggling port 40h bit 7 sounded rough and slightly out of tune.
+- **Demonstrated cause:** The port sound averaged its 0/1 level over each
+  sample, so the square wave's harmonics above the Nyquist frequency
+  folded into the audible band about 29 dB below the tone.
+- **Correction:** `portsound_generate` in `sound/beepg.c` makes each edge
+  a band-limited step toward an absolute level (Blackman-windowed sinc
+  cut at 0.40 of the rate); folded power is about -70 dB. The output is
+  8 samples late. BEEP (bit 5) is unchanged.
+- **Verification:** selftest `88-portsound` (folded power, mean level and
+  offset after a lost edge, single-mutation negatives
+  `M181_PORTSOUND_ALIASING`, `M181_PORTSOUND_LEVEL`,
+  `M181_PORTSOUND_OFFSET`); CTest 179/179.
+- **Milestone/task/commit:** [M181 task](../agents/tasks/M181_8801_port_sound.md),
+  [49ee4d4b](https://github.com/nakatamaho/vaeg/commit/49ee4d4bc2b95d94a5a22525cc0cd6d92ea5f7b0).
+
+### M181 — The PC-8801 ran too slowly at S with the text display stopped
+
+- **Symptom/scope:** On PC-8801 family models at S, programs that reset
+  the CRTC and draw only graphics ran CPU-timed code, such as tones made
+  by a loop, about 1.15 times too low and slow.
+- **Demonstrated cause:** The M180 bus waits took 27% of the time whether
+  or not the CRTC displayed text with its DMA. With the text stopped,
+  reference timings of a CPU-timed loop on a self-booting test disk run
+  about 1.19 times slower than without waits, not 1.37; with it
+  displayed, 1.36.
+- **Correction:** `n80_crtc_bus_stall` takes 16%
+  (`N80_CRTC_BUS_SHARE_STOPPED`) unless `upd3301_display_active`.
+- **Verification:** the test disk's tone agrees with the reference within
+  0.5% displayed and 0.05% stopped; selftest `88-bus-share`
+  (single-mutation negatives `M181_BUS_DMA_STOPPED_SHARE`,
+  `M181_BUS_DISPLAY_STOPPED_SHARE`); CTest 179/179.
+- **Milestone/task/commit:** [M181 task](../agents/tasks/M181_8801_port_sound.md),
+  [3bbf60fc](https://github.com/nakatamaho/vaeg/commit/3bbf60fc68fe166058626a1b8fa2b6cb4ea8474a).
+
 ### M180 — PC-8801 BEEP melodies lost their pitch
 
 - **Symptom/scope:** On PC-8801 family models (not the VA), sounds made
