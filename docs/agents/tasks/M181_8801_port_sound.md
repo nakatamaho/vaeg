@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M181 — PC-8801 のポートの音（40h ビット 7）が濁り、低く遅い
 
-Status: **G181 PASSED (2026-12-01, build 47308c4c); merge pending.**
+Status: **G181 PASSED (2026-12-01, build 47308c4c); merged into main.**
 Branch: `milestone/m181-sing`（`milestone/m180-beep` の `e9eda72d` から）;
 commit prefix `M181:`. G180 の判定待ちの間に、保守者の指示で始めた。
 
