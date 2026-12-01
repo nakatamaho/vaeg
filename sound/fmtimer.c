@@ -26,6 +26,14 @@ void fmport_a(NEVENTITEM item) {
 
 	if (item->flag & NEVENT_SETEVENT) {
 		const BOOL irq_was_active = fmtimer_irqactive();
+		if ((fmtimer.reg & 0xc0) == 0x80) {
+			/* M179: in CSM mode each timer A overflow keys channel 3
+			 * on for one sample. The sound is otherwise generated in
+			 * batches (about a frame), which merged the key-ons of one
+			 * batch into one and lowered the CSM voice's pitch: bring the
+			 * stream up to now first. */
+			sound_sync();
+		}
 		opngen_timerover(0);
 		if (fmtimer.reg & 0x04) {
 			fmtimer.status |= 0x01;

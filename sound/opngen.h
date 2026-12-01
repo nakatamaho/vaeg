@@ -180,6 +180,9 @@ void opngen_setextch(UINT chnum, REG8 data);
 void opngen_setreg(REG8 chbase, REG8 reg, REG8 value);
 void opngen_keyon(UINT chnum, REG8 value);
 void opngen_timerover(UINT timer);
+/* M179: a CSM key-on of channel 3 waits for one generated step. */
+extern BOOL opngen_csmoff;
+void opngen_csm_release(void);
 
 void SOUNDCALL opngen_getpcm(void *hdl, SINT32 *buf, UINT count);
 void SOUNDCALL opngen_getpcmvr(void *hdl, SINT32 *buf, UINT count);

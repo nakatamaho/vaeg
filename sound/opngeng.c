@@ -120,6 +120,9 @@ void SOUNDCALL opngen_getpcm(void *hdl, SINT32 *pcm, UINT count) {
 					playing++;
 				}
 			}
+			if (opngen_csmoff) {
+				opngen_csm_release();
+			}
 			opngen.outdl += opngen.outdc;
 			opngen.outdr += opngen.outdc;
 			opngen.outdl >>= FMVOL_SFTBIT;
@@ -171,6 +174,9 @@ void SOUNDCALL opngen_getpcmvr(void *hdl, SINT32 *pcm, UINT count) {
 			opngen.outdr = 0;
 			for (i = 0; i < opngen.playchannels; i++) {
 				calcratechannel(fm + i);
+			}
+			if (opngen_csmoff) {
+				opngen_csm_release();
 			}
 			if (opncfg.vr_en) {
 				SINT32 tmpl;

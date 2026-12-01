@@ -229,6 +229,35 @@ land.
   S (`pccore_88_standard`); CTest 179/179.
 - **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
   [200a196c](https://github.com/nakatamaho/vaeg/commit/200a196c0fd3a71eec6137a472f48d35b51501d1).
+### M179 — CSM voices sounded too low under ymfm
+
+- **Symptom/scope:** With the ymfm backend, voices made with the OPN's CSM
+  mode (channel 3 keyed by timer A) sounded lower than they should, on
+  the PC-88VA and PC-88VA2 models.
+- **Demonstrated cause:** Timer A's overflow keyed channel 3 on for one
+  sample at its CPU time, but the sound stream was generated in batches
+  (register writes, frame ends) and was not synced first: the key-ons of
+  one batch merged into one, so fewer pulses were heard than the timer
+  gave.
+- **Correction:** In CSM mode `fmport_a` syncs the stream before the
+  key-on, so each key-on starts its own sample.
+- **Verification:** With the stream fully generated, a counting build saw
+  none of a CSM voice's key-ons merged after the change (before: about one
+  in six); CTest 179/179.
+- **Milestone/task/commit:** [M179 task](../agents/tasks/M179_csm.md),
+  [78e44018](https://github.com/nakatamaho/vaeg/commit/78e44018beabe77019595763148f287027a7da4a).
+
+### M179 — The NP2 generator had no CSM
+
+- **Symptom/scope:** With the NP2 backend, CSM voices were silent.
+- **Demonstrated cause:** Timer A overflows were passed to the ymfm
+  backend only; the NP2 generator never keyed channel 3 for CSM.
+- **Correction:** In CSM mode the overflow keys channel 3's slots on in
+  the NP2 generator and, after one generated step, returns them to what
+  register 28h holds.
+- **Verification:** selftest `np2-csm`; CTest 179/179.
+- **Milestone/task/commit:** [M179 task](../agents/tasks/M179_csm.md),
+  [cf259a63](https://github.com/nakatamaho/vaeg/commit/cf259a63cb929edf6918caca813688e27da52bc0).
 
 ### M177 — The VA's OPN answered with the OPNA ID
 
