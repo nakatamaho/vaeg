@@ -27,6 +27,7 @@
 #include "io/hostdrv_lifecycle.h"
 #include "io/hostdrv_wire.h"
 
+#include <cstdio>
 #include <new>
 
 #ifdef _WIN32
@@ -40,7 +41,12 @@ hostdrv::Service session;
 bool bound;
 }
 
-int vaeg_hostdrv_session_start(const char *path, int argc, char **argv) {
+int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv) {
+#if !defined(__linux__) && !defined(_WIN32)
+    if (writable) {
+        return 0;
+    }
+#endif
     if (bound || !path || !session.bind_lifecycle()) {
         return 0;
     }
@@ -64,14 +70,30 @@ int vaeg_hostdrv_session_start(const char *path, int argc, char **argv) {
         std::string native(length, '\0');
         const bool enabled = length > 1 &&
             WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, native.data(), length, nullptr, nullptr) == length &&
-            (native.pop_back(), session.enable(native));
+            (native.pop_back(), session.enable(native, writable != 0));
 #else
         (void)argc;
         (void)argv;
-        const bool enabled = session.enable(path);
+        const bool enabled = session.enable(path, writable != 0);
 #endif
         if (enabled) {
             hostdrv_bind_exclusive_transport(hostdrv::Service::dispatch, &session);
+            if (writable) {
+                std::fputs("HOSTDRV: writable session for ", stderr);
+#ifdef _WIN32
+                const auto *selected = native.c_str();
+#else
+                const auto *selected = path;
+#endif
+                for (const auto *p = reinterpret_cast<const unsigned char *>(selected); *p; ++p) {
+                    if (*p < 0x20 || *p == 0x7f || *p == '\\') {
+                        std::fprintf(stderr, "\\x%02x", unsigned(*p));
+                    } else {
+                        std::fputc(*p, stderr);
+                    }
+                }
+                std::fputc('\n', stderr);
+            }
             return 1;
         }
     } catch (const std::bad_alloc &) {

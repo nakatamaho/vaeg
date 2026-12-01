@@ -43,28 +43,56 @@ std::string append(std::string_view directory, std::string_view basename) {
     return path;
 }
 
+Namespace::Error backend_error(int reason, Namespace::Error fallback = Namespace::io) {
+    switch (reason) {
+#ifdef _WIN32
+    case EBUSY: return Namespace::denied; // NTFS delete pending, not an I/O failure
+#endif
+    case EMFILE: case ENFILE: case ENOMEM: return Namespace::resources;
+    case 0: case ENOENT: case ENOTDIR: case EPERM: case EACCES: case EXDEV: case ELOOP: case EAGAIN:
+        return fallback;
+    default: return Namespace::io;
+    }
+}
+
 } // namespace
 
 Namespace::Namespace(PlatformRoot root) : root_(std::move(root)) {}
 
-Namespace::Directory *Namespace::directory(const PlatformRoot::Handle &pin, std::string_view raw) {
+Namespace::Error Namespace::directory(const PlatformRoot::Handle &pin, std::string_view raw, Directory *&result) {
     for (auto &dir : directories_) {
-        if (pin.same_object(dir.pin)) {
-            return &dir;
+        const auto match = pin.same_object(dir.pin);
+        if (match.match == Identity::error) {
+            return backend_error(match.reason);
+        }
+        if (match.match == Identity::same) {
+            result = &dir;
+            return ok;
         }
     }
     if (directories_.size() >= max_directories) {
-        return nullptr;
+        return io;
     }
-    auto current = root_.resolve(raw);
-    if (!current || !current->same_object(pin)) {
-        return nullptr;
+    int reason;
+    auto current = root_.resolve(raw, &reason);
+    if (!current) {
+        return backend_error(reason);
     }
-    directories_.push_back({std::move(*current), {}});
-    return &directories_.back();
+    const auto match = current->same_object(pin);
+    if (match.match != Identity::same) {
+        return backend_error(match.reason);
+    }
+    directories_.push_back({std::move(*current), {}
+#if defined(__linux__) || defined(_WIN32)
+                            , {}
+#endif
+    });
+    result = &directories_.back();
+    return ok;
 }
 
-Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
+Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKeys *keys,
+                                    std::set<DosName> *protected_keys, std::set<DosName> *pending_keys) {
     struct Candidate {
         HostName name;
         Entry entry;
@@ -72,11 +100,22 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
     };
     HostMetadata before {};
     std::vector<PlatformRoot::Entry> scan;
-    if (!dir.pin.metadata(before) || !root_.enumerate(raw, dir.pin, scan)) {
-        return io;
+    int reason = 0;
+    if (!dir.pin.metadata(before) || !root_.enumerate(raw, dir.pin, scan, &reason)) {
+        return backend_error(reason);
     }
     std::sort(scan.begin(), scan.end(), [](const auto &a, const auto &b) { return a.raw_name < b.raw_name; });
     std::vector<Candidate> staged;
+    RawKeys raw_keys;
+    std::set<DosName> rejected;
+    std::set<DosName> pending;
+#if defined(__linux__) || defined(_WIN32)
+    const auto automatically_reserved = [&](const DosName &name) {
+        return dir.retired.count(name) != 0;
+    };
+#else
+    const auto automatically_reserved = [](const DosName &) { return false; };
+#endif
     std::map<std::uint64_t, std::vector<std::size_t>> by_inode;
     for (std::size_t i = 0; i < scan.size(); ++i) {
         auto &entry = scan[i];
@@ -87,30 +126,61 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
         if (!name) {
             continue;
         }
-        int reason;
+        if (keys && name->folded) {
+            raw_keys.emplace(*name->folded, entry.raw_name);
+        }
         auto pin = root_.resolve_entry(append(raw, entry.raw_name), dir.pin, &reason);
         if (!pin) {
-            if (reason == EPERM || reason == EXDEV || reason == ELOOP) {
+#ifdef _WIN32
+            if (reason == EBUSY) {
+                // NTFS can enumerate a delete-pending leaf that it won't open.
+                // Hide it without failing the scan or issuing a lasting binding.
+                if (name->native) {
+                    pending.insert(*name->native);
+                }
                 continue;
             }
-            return io;
+#endif
+            if (reason == EPERM || reason == EXDEV || reason == ELOOP) {
+                // Report policy refusal for literal mutations without binding
+                // or exposing the rejected leaf to wildcard enumeration.
+                if (protected_keys && name->native) {
+                    rejected.insert(*name->native);
+                }
+                continue;
+            }
+            return backend_error(reason);
         }
         HostMetadata info {};
-        if (!pin->metadata(info) || info.id != entry.inode) {
+        if (!(
+#if defined(__linux__) || defined(_WIN32)
+                root_.writable() ? rw_metadata(*pin, info) :
+#endif
+                pin->metadata(info)) || info.id != entry.inode) {
             return io;
         }
         // The file can grow between authorization and the metadata sample.
         if (!info.directory && info.size > 0x7fffffffu) {
+            if (protected_keys && name->native) {
+                rejected.insert(*name->native);
+            }
             continue;
         }
         by_inode[info.id].push_back(staged.size());
         staged.push_back({std::move(*name), {entry.raw_name, {}, std::move(*pin), info}, {}});
     }
-    const auto current = root_.resolve(raw);
+    const auto current = root_.resolve(raw, &reason);
+    if (!current) {
+        return backend_error(reason);
+    }
+    const auto match = current->same_object(dir.pin);
+    if (match.match != Identity::same) {
+        return backend_error(match.reason);
+    }
     HostMetadata after {};
     // Detect visible mutations during enumeration. This is not an atomic
     // snapshot or an authorization check; each child was resolved separately.
-    if (!current || !current->same_object(dir.pin) || !current->metadata(after) ||
+    if (!current->metadata(after) ||
         before.modified != after.modified || before.changed != after.changed) {
         return io;
     }
@@ -137,9 +207,15 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
             if (next.issued.empty() &&
                 (next.entry.raw == old->raw ||
                  (found->second.size() == 1 && prior_count[found->first] == 1 && old->folded &&
-                  next.name.folded == old->folded)) && next.entry.pin.same_object(old->pin)) {
-                next.issued = item.first;
-                break;
+                  next.name.folded == old->folded))) {
+                const auto association = next.entry.pin.same_object(old->pin);
+                if (association.match == Identity::error) {
+                    return backend_error(association.reason);
+                }
+                if (association.match == Identity::same) {
+                    next.issued = item.first;
+                    break;
+                }
             }
         }
     }
@@ -148,6 +224,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
     // Reserve all native names in raw byte order before allocating aliases.
     for (auto &next : staged) {
         if (next.issued.empty() && next.name.native && !dir.entries.count(*next.name.native) &&
+            !automatically_reserved(*next.name.native) && !pending.count(*next.name.native) &&
             added.insert(*next.name.native).second) {
             next.issued = *next.name.native;
         }
@@ -163,7 +240,8 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
             if (!alias) {
                 return io;
             }
-            if (!dir.entries.count(*alias) && added.insert(*alias).second) {
+            if (!dir.entries.count(*alias) && !automatically_reserved(*alias) && !pending.count(*alias) &&
+                added.insert(*alias).second) {
                 next.issued = *alias;
             }
         } while (next.issued.empty());
@@ -183,6 +261,15 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw) {
         replacement.try_emplace(old.first, std::nullopt);
     }
     dir.entries.swap(replacement);
+    if (keys) {
+        keys->swap(raw_keys);
+    }
+    if (protected_keys) {
+        protected_keys->swap(rejected);
+    }
+    if (pending_keys) {
+        pending_keys->swap(pending);
+    }
     issued_ += added.size();
     return ok;
 }
@@ -193,9 +280,10 @@ Namespace::Error Namespace::locate(std::string_view path, Location &result) {
         return bad_path;
     }
     Location loc;
-    loc.pin = root_.resolve("");
+    int reason;
+    loc.pin = root_.resolve("", &reason);
     if (!loc.pin) {
-        return io;
+        return backend_error(reason);
     }
     for (std::size_t i = 0; i < parts->size(); ++i) {
         const auto &name = (*parts)[i];
@@ -206,13 +294,17 @@ Namespace::Error Namespace::locate(std::string_view path, Location &result) {
         if (!info.directory) {
             return bad_path;
         }
-        auto *dir = directory(*loc.pin, loc.raw);
-        if (!dir) {
-            return io;
+        Directory *dir;
+        if (const auto error = directory(*loc.pin, loc.raw, dir); error != ok) {
+            return error;
         }
-        const auto status = refresh(*dir, loc.raw);
+        std::set<DosName> pending;
+        const auto status = refresh(*dir, loc.raw, nullptr, nullptr, &pending);
         if (status != ok) {
             return status;
+        }
+        if (pending.count(name)) {
+            return denied;
         }
         const auto found = dir->entries.find(name);
         const auto absent = i + 1 == parts->size() ? missing : bad_path;
@@ -221,9 +313,13 @@ Namespace::Error Namespace::locate(std::string_view path, Location &result) {
         }
         const auto &entry = *found->second;
         loc.raw = append(loc.raw, entry.raw);
-        loc.pin = root_.resolve_entry(loc.raw, dir->pin);
-        if (!loc.pin || !loc.pin->same_object(entry.pin)) {
-            return absent;
+        loc.pin = root_.resolve_entry(loc.raw, dir->pin, &reason);
+        if (!loc.pin) {
+            return backend_error(reason, absent);
+        }
+        const auto match = loc.pin->same_object(entry.pin);
+        if (match.match != Identity::same) {
+            return backend_error(match.reason, absent);
         }
         loc.parent = dir;
         loc.expected = &entry.pin;
@@ -235,9 +331,22 @@ Namespace::Error Namespace::locate(std::string_view path, Location &result) {
 
 Namespace::Error Namespace::describe(const Location &location, Item &item) const {
     // Earlier namespace scans never authorize a later pathname access.
-    const auto current = location.parent ? root_.resolve_entry(location.raw, location.parent->pin) : root_.resolve("");
+    int reason;
+    const auto current = location.parent ? root_.resolve_entry(location.raw, location.parent->pin, &reason) :
+                                          root_.resolve("", &reason);
+    if (!current) {
+        return backend_error(reason);
+    }
+    const auto match = current->same_object(*location.pin);
+    if (match.match != Identity::same) {
+        return backend_error(match.reason);
+    }
     HostMetadata info {};
-    if (!current || !current->same_object(*location.pin) || !current->metadata(info)) {
+    if (!(
+#if defined(__linux__) || defined(_WIN32)
+            root_.writable() ? rw_metadata(*current, info) :
+#endif
+            current->metadata(info))) {
         return io;
     }
     const auto sep = location.raw.rfind('/');
@@ -265,9 +374,9 @@ Namespace::Error Namespace::list(std::string_view path, std::vector<Item> &items
     if (!info.directory) {
         return bad_path;
     }
-    auto *dir = directory(*loc.pin, loc.raw);
-    if (!dir) {
-        return io;
+    Directory *dir;
+    if (const auto error = directory(*loc.pin, loc.raw, dir); error != ok) {
+        return error;
     }
     const auto scanned = refresh(*dir, loc.raw);
     if (scanned != ok) {
@@ -292,10 +401,11 @@ Namespace::Error Namespace::open(std::string_view path, std::optional<PlatformRo
     if (!loc.parent) {
         return denied;
     }
-    auto opened = root_.open_file(loc.raw, loc.parent->pin, *loc.expected);
+    int reason = 0;
+    auto opened = root_.open_file(loc.raw, loc.parent->pin, *loc.expected, &reason);
     HostMetadata info {};
     if (!opened || !opened->metadata(info)) {
-        return denied;
+        return backend_error(reason, denied);
     }
     const auto sep = loc.raw.rfind('/');
     const auto basename = std::string_view(loc.raw).substr(sep == std::string::npos ? 0 : sep + 1);
@@ -303,5 +413,84 @@ Namespace::Error Namespace::open(std::string_view path, std::optional<PlatformRo
     file = std::move(opened);
     return ok;
 }
+
+#if defined(__linux__) || defined(_WIN32)
+bool Namespace::rw_metadata(const PlatformRoot::Handle &handle, HostMetadata &info) {
+#ifdef _WIN32
+    return !PlatformRoot::metadata_rw(handle, info);
+#else
+    return handle.metadata(info, true);
+#endif
+}
+
+unsigned Namespace::parent_for(std::string_view path, Target &target, std::set<DosName> *pending_keys) {
+    Location loc;
+    const auto status = locate(path, loc);
+    if (status != ok) {
+        return status == missing ? bad_path : status;
+    }
+    int reason;
+    target.parent = root_.checked_parent(loc.raw, *loc.pin, &reason);
+    if (!target.parent) {
+        switch (reason) {
+        case ENOENT: case ENOTDIR: return bad_path;
+        case EACCES: case EPERM: case EXDEV: case ELOOP: case EROFS: return denied;
+        default: return backend_error(reason);
+        }
+    }
+    if (const auto error = directory(*loc.pin, loc.raw, target.dir); error != ok) {
+        return error;
+    }
+    return refresh(*target.dir, loc.raw, &target.raw_keys, &target.protected_keys, pending_keys);
+}
+
+unsigned Namespace::target_for(std::string_view path, Target &target) {
+    auto parts = dos_path(path);
+    if (!parts || parts->empty()) {
+        return denied;
+    }
+    const auto offset = dos_leaf_offset(path);
+    target.spelling = path.substr(offset);
+    target.key = std::move(parts->back());
+    std::set<DosName> pending;
+    const auto status = parent_for(path.substr(0, offset ? offset - 1 : 0), target, &pending);
+    return status == ok && pending.count(target.key) ? denied : status;
+}
+
+bool Namespace::collision(const Target &target, const std::string &fold, const Entry *except) {
+    const auto keys = target.raw_keys.equal_range(fold);
+    return std::any_of(keys.first, keys.second, [&](const auto &raw) {
+        return !except || raw.second != except->raw;
+    });
+}
+
+bool Namespace::room_for_binding() const {
+    return issued_ < max_issued;
+}
+
+bool Namespace::reserve_retirement(const Directory &dir, const DosName &key, std::set<DosName> &pending) const {
+    if (dir.retired.count(key)) {
+        return true;
+    }
+    if (pending.size() == max_issued - retired_) {
+        return false;
+    }
+    pending.insert(key);
+    return true;
+}
+
+void Namespace::retire(Directory &dir, const DosName &key, std::set<DosName> &pending) {
+    auto node = pending.extract(key);
+    if (!node.empty()) {
+        dir.retired.insert(std::move(node));
+        ++retired_;
+    }
+}
+
+void Namespace::free_binding(Directory &dir, const DosName &key) {
+    dir.entries.erase(key);
+    --issued_;
+}
+#endif
 
 } // namespace hostdrv

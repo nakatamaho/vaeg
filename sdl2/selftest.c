@@ -12880,6 +12880,8 @@ int vaeg_selftest_run(void) {
 	    np2cfg.boot_mode != BOOTMODE_AUTO)
 		return fail("startup defaults", "M142_COMPAT_FEATURE_DEFAULTS");
 	if (SDL_getenv("VAEG_SELFTEST_STATE_ONLY")) {
+		if (!gui_state_save_result_selftest())
+			return fail("GUI state result", "M175_STATE_SAVE_RESULT");
 		if (!gui_state_load_result_selftest())
 			return fail("GUI state result", "M142_STATE_LOAD_RESULT");
 		if (test_statsave() != SUCCESS || test_bms_state_restore() != SUCCESS ||
@@ -13043,6 +13045,8 @@ int vaeg_selftest_run(void) {
 		if (test_opn_backends() != SUCCESS) {
 			return (FAILURE);
 		}
+		if (!gui_state_save_result_selftest())
+			return fail("GUI state result", "M175_STATE_SAVE_RESULT");
 		if (!gui_state_load_result_selftest())
 			return fail("GUI state result", "M142_STATE_LOAD_RESULT");
 		if (test_statsave() != SUCCESS || test_bms_state_restore() != SUCCESS ||

@@ -28,9 +28,14 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdio>
 #include <utility>
 
 namespace hostdrv {
+#ifdef VAEG_HOSTDRV_WINDOWS_TEST
+DWORD windows_test_name_error(std::wstring_view leaf);
+void windows_test_note_flush();
+#endif
 namespace {
 
 constexpr DWORD share_all = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
@@ -46,6 +51,19 @@ NtOpen native_open() {
     static const auto fn = reinterpret_cast<NtOpen>(reinterpret_cast<void (*)()>(
         GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtCreateFile")));
     return fn;
+}
+
+using NtSet = NTSTATUS (NTAPI *)(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS);
+
+NtSet native_set() {
+    static const auto fn = reinterpret_cast<NtSet>(reinterpret_cast<void (*)()>(
+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSetInformationFile")));
+    return fn;
+}
+
+bool suppress_access_time(HANDLE handle) {
+    const FILETIME suppress{0xffffffffu, 0xffffffffu};
+    return SetFileTime(handle, nullptr, &suppress, nullptr);
 }
 
 std::wstring wide(std::string_view text) {
@@ -85,61 +103,128 @@ void trace(WindowsRoot::Diagnostic diagnostic, const char *stage, std::wstring_v
     if (diagnostic) diagnostic(stage, name, code);
 }
 
+int identity_error(DWORD error) {
+    switch (error) {
+    case ERROR_TOO_MANY_OPEN_FILES: return EMFILE;
+    case ERROR_NOT_ENOUGH_MEMORY: case ERROR_OUTOFMEMORY: case ERROR_NO_SYSTEM_RESOURCES:
+    case ERROR_NOT_ENOUGH_QUOTA: return ENOMEM;
+    default: return EIO;
+    }
+}
+
 // Verify only the leaf: the parent is a held object. Explicit mount paths
 // can use Windows case folding, but never a short-name alias. Guest lookups
 // still require the exact spelling returned by filesystem enumeration.
-bool match_name(HANDLE handle, std::wstring_view name, bool selecting, WindowsRoot::Diagnostic diagnostic) {
-    alignas(FILE_NAME_INFO) std::array<unsigned char, 65536 + sizeof(FILE_NAME_INFO)> buffer;
-    if (!GetFileInformationByHandleEx(handle, FileNameInfo, buffer.data(), DWORD(buffer.size()))) {
-        trace(diagnostic, "GetFileInformationByHandleEx(FileNameInfo) Win32", name, GetLastError());
-        return false;
+int name_error(HANDLE handle, std::wstring_view name, bool selecting, WindowsRoot::Diagnostic diagnostic,
+               bool revalidate = false) {
+#ifdef VAEG_HOSTDRV_WINDOWS_TEST
+    if (revalidate) {
+        const auto error = windows_test_name_error(name);
+        if (error) return identity_error(error);
     }
-    const auto *info = reinterpret_cast<const FILE_NAME_INFO *>(buffer.data());
-    if (info->FileNameLength % sizeof(wchar_t) ||
-        info->FileNameLength > buffer.size() - offsetof(FILE_NAME_INFO, FileName)) {
-        trace(diagnostic, "FileNameInfo invalid length", name, info->FileNameLength);
-        return false;
+#else
+    (void)revalidate;
+#endif
+    // FileNameInfo can return the opened short alias instead of the real
+    // leaf. Query the normalized spelling from the held object, not a path.
+    std::array<wchar_t, 32768> buffer;
+    const auto length = GetFinalPathNameByHandleW(handle, buffer.data(), DWORD(buffer.size()),
+                                                  FILE_NAME_NORMALIZED | VOLUME_NAME_NONE);
+    if (!length || length >= buffer.size()) {
+        const DWORD error = length ? ERROR_INSUFFICIENT_BUFFER : GetLastError();
+        trace(diagnostic, "GetFinalPathNameByHandleW(normalized) Win32", name, error);
+        return identity_error(error);
     }
-    const std::wstring_view full(info->FileName, info->FileNameLength / sizeof(wchar_t));
+    const std::wstring_view full(buffer.data(), length);
     const auto actual = full.substr(full.rfind(L'\\') + 1);
-    if (actual == name) return true;
+    if (actual == name) return 0;
     if (selecting) {
         const auto order = CompareStringOrdinal(name.data(), int(name.size()), actual.data(), int(actual.size()), TRUE);
-        if (order == CSTR_EQUAL) return true;
-        if (!order) trace(diagnostic, "CompareStringOrdinal Win32", name, GetLastError());
+        if (order == CSTR_EQUAL) return 0;
+        if (!order) {
+            const auto error = GetLastError();
+            trace(diagnostic, "CompareStringOrdinal Win32", name, error);
+            return identity_error(error);
+        }
     }
-    trace(diagnostic, "FileNameInfo requested spelling", name);
-    trace(diagnostic, "FileNameInfo actual spelling", actual);
-    return false;
+    trace(diagnostic, "Normalized requested spelling", name);
+    trace(diagnostic, "Normalized actual spelling", actual);
+    return EPERM;
 }
 
+unsigned query_error(int reason) {
+    return reason == EPERM ? 5 : (reason == EMFILE || reason == ENOMEM) ? 4 : 31;
+}
+
+} // namespace
+
+unsigned WindowsRoot::dos_error(DWORD error) {
+    switch (error) {
+    case ERROR_FILE_NOT_FOUND: return 2;
+    case ERROR_PATH_NOT_FOUND: return 3;
+    case ERROR_ACCESS_DENIED: case ERROR_SHARING_VIOLATION: case ERROR_DIR_NOT_EMPTY:
+    case ERROR_WRITE_PROTECT: case ERROR_DELETE_PENDING: case ERROR_CANNOT_MAKE:
+    case ERROR_INVALID_NAME: case ERROR_CANT_ACCESS_FILE: return 5;
+    case ERROR_LOCK_VIOLATION: return 33;
+    case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: case ERROR_DISK_QUOTA_EXCEEDED: return 39;
+    case ERROR_FILE_EXISTS: case ERROR_ALREADY_EXISTS: return 80;
+    default: return identity_error(error) == EIO ? 31 : 4;
+    }
+}
+
+unsigned WindowsRoot::nt_error(NTSTATUS status) {
+    if (ULONG(status) == 0xc0000056u || ULONG(status) == 0xc0000121u || // DELETE_PENDING / CANNOT_DELETE
+        ULONG(status) == 0xc000050bu || ULONG(status) == 0xc0000103u || // REPARSE_POINT_ENCOUNTERED / NOT_A_DIRECTORY
+        ULONG(status) == 0xc00000bau) { // STATUS_FILE_IS_A_DIRECTORY
+        return 5;
+    }
+    if (ULONG(status) == 0xc0000044u) return 39; // STATUS_QUOTA_EXCEEDED
+    if (ULONG(status) == 0xc000009au) return 4; // STATUS_INSUFFICIENT_RESOURCES
+    using Convert = ULONG (NTAPI *)(NTSTATUS);
+    static const auto convert = reinterpret_cast<Convert>(reinterpret_cast<void (*)()>(
+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlNtStatusToDosError")));
+    return convert ? dos_error(convert(status)) : 31;
+}
+
+namespace {
+
 bool information(HANDLE handle, BY_HANDLE_FILE_INFORMATION &id, FILE_BASIC_INFO &basic,
-                 WindowsRoot::Diagnostic diagnostic = nullptr, std::wstring_view name = {}) {
+                 WindowsRoot::Diagnostic diagnostic = nullptr, std::wstring_view name = {}, int *reason = nullptr) {
+    const auto record = [&](DWORD error) {
+        if (reason) *reason = identity_error(error);
+        return error;
+    };
     const DWORD type = GetFileType(handle);
     if (type != FILE_TYPE_DISK) {
         const DWORD error = type == FILE_TYPE_UNKNOWN ? GetLastError() : 0;
+        if (error) record(error);
+        else if (reason) *reason = EPERM;
         trace(diagnostic, "GetFileType type", name, type);
         if (error) trace(diagnostic, "GetFileType Win32", name, error);
         return false;
     }
     FILE_ATTRIBUTE_TAG_INFO tag{};
     if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag, sizeof(tag))) {
-        trace(diagnostic, "GetFileInformationByHandleEx(FileAttributeTagInfo) Win32", name, GetLastError());
+        trace(diagnostic, "GetFileInformationByHandleEx(FileAttributeTagInfo) Win32", name, record(GetLastError()));
         return false;
     }
     trace(diagnostic, "FileAttributeTagInfo attributes", name, tag.FileAttributes);
     trace(diagnostic, "FileAttributeTagInfo reparse tag", name, tag.ReparseTag);
     constexpr DWORD denied = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE;
-    if ((tag.FileAttributes & denied) || tag.ReparseTag) return false;
+    if ((tag.FileAttributes & denied) || tag.ReparseTag) {
+        if (reason) *reason = EPERM;
+        return false;
+    }
     if (!GetFileInformationByHandle(handle, &id)) {
-        trace(diagnostic, "GetFileInformationByHandle Win32", name, GetLastError());
+        trace(diagnostic, "GetFileInformationByHandle Win32", name, record(GetLastError()));
         return false;
     }
     if (!GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic))) {
-        trace(diagnostic, "GetFileInformationByHandleEx(FileBasicInfo) Win32", name, GetLastError());
+        trace(diagnostic, "GetFileInformationByHandleEx(FileBasicInfo) Win32", name, record(GetLastError()));
         return false;
     }
     if (basic.FileAttributes & denied) {
+        if (reason) *reason = EPERM;
         trace(diagnostic, "FileBasicInfo denied attributes", name, basic.FileAttributes);
         return false;
     }
@@ -169,22 +254,43 @@ bool eligible(HANDLE handle, std::uint64_t volume, bool require_directory,
 } // namespace
 
 WindowsRoot::Handle::~Handle() { close_checked(); }
-WindowsRoot::Handle::Handle(Handle &&other) noexcept : handle_(std::exchange(other.handle_, invalid)) {}
+WindowsRoot::Handle::Handle(Handle &&other) noexcept
+    : handle_(std::exchange(other.handle_, invalid)), ancestors_(std::move(other.ancestors_)) {}
 WindowsRoot::Handle &WindowsRoot::Handle::operator=(Handle &&other) noexcept {
     if (this != &other) {
         close_checked();
         handle_ = std::exchange(other.handle_, invalid);
+        ancestors_ = std::move(other.ancestors_);
     }
     return *this;
 }
 bool WindowsRoot::Handle::close_checked() noexcept {
-    return handle_ == invalid || CloseHandle(std::exchange(handle_, invalid));
+    const bool closed = handle_ == invalid || CloseHandle(std::exchange(handle_, invalid));
+    ancestors_.clear();
+    return closed;
 }
 
-bool WindowsRoot::Handle::metadata(HostMetadata &out, Diagnostic diagnostic) const {
+void WindowsRoot::Handle::retain_parent(Handle parent) {
+    // checked_parent reserved room for its own leaf before any mutation.
+    ancestors_.swap(parent.ancestors_);
+    ancestors_.push_back(std::move(parent));
+}
+
+bool WindowsRoot::Handle::metadata(HostMetadata &out, Diagnostic diagnostic, int *error) const {
+    const bool ok = sample(out, diagnostic, error, false);
+    if (!ok && error && *error == EPERM) *error = EIO;
+    return ok;
+}
+
+bool WindowsRoot::Handle::sample(HostMetadata &out, Diagnostic diagnostic, int *error, bool strict) const {
+    if (error) *error = EIO;
     BY_HANDLE_FILE_INFORMATION id{};
     FILE_BASIC_INFO basic{};
-    if (!information(handle_, id, basic, diagnostic)) {
+    if (!information(handle_, id, basic, diagnostic, {}, error)) {
+        return false;
+    }
+    if (strict && !(basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !eligible_file(id)) {
+        if (error) *error = EPERM;
         return false;
     }
     const auto time = basic.LastWriteTime.QuadPart / 10000000 - 11644473600LL;
@@ -194,22 +300,29 @@ bool WindowsRoot::Handle::metadata(HostMetadata &out, Diagnostic diagnostic) con
            // The Windows CRT cannot represent pre-1970 dates in localtime_s.
            std::time_t(std::clamp(time, 0LL, 7500000000LL)),
            (basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0,
-           basic.FileAttributes & (2u | 4u | 0x10u | 0x20u)};
+           basic.FileAttributes & (file_attributes | 0x10u)};
     return out.id != 0;
 }
 
-bool WindowsRoot::Handle::same_object(const Handle &other, Diagnostic diagnostic) const {
+Identity WindowsRoot::Handle::same_object(const Handle &other, Diagnostic diagnostic) const {
     HostMetadata a{}, b{};
-    return metadata(a, diagnostic) && other.metadata(b, diagnostic) &&
-        a.id == b.id && a.volume == b.volume && a.directory == b.directory;
+    int error;
+    if (!metadata(a, diagnostic, &error) || !other.metadata(b, diagnostic, &error)) {
+        return {Identity::error, error};
+    }
+    return {a.id == b.id && a.volume == b.volume && a.directory == b.directory ? Identity::same : Identity::different};
 }
 
 WindowsRoot::WindowsRoot(Handle root, std::wstring path, std::uint64_t volume)
     : root_(std::move(root)), volume_path_(std::move(path)), volume_(volume) {}
 
 std::optional<WindowsRoot> WindowsRoot::select(const std::string &path, Diagnostic diagnostic) {
-    if (!native_open()) {
-        trace(diagnostic, "NtCreateFile unavailable", {});
+    return select(path, false, diagnostic);
+}
+
+std::optional<WindowsRoot> WindowsRoot::select(const std::string &path, bool writable, Diagnostic diagnostic) {
+    if (!native_open() || (writable && !native_set())) {
+        trace(diagnostic, "Required native file API unavailable", {});
         return {};
     }
     auto text = wide(path);
@@ -257,12 +370,17 @@ std::optional<WindowsRoot> WindowsRoot::select(const std::string &path, Diagnost
               length < std::size(guid) ? std::wstring_view(guid, length) : std::wstring_view{}, length);
         return {};
     }
+    if (writable && (flags & FILE_READ_ONLY_VOLUME)) {
+        return {};
+    }
     WindowsRoot result(std::move(anchor), std::wstring(guid, length), serial);
+    result.writable_ = writable;
     if (text.size() > 3 && text.back() == L'/') {
         text.pop_back();
     }
     if (text.size() > 3) {
-        auto selected = result.lookup(std::wstring_view(text).substr(3), nullptr, false, nullptr, true, diagnostic);
+        auto selected = result.lookup(std::wstring_view(text).substr(3), nullptr, writable, nullptr,
+                                      true, diagnostic, writable);
         if (!selected) {
             return {};
         }
@@ -278,7 +396,7 @@ std::optional<WindowsRoot> WindowsRoot::select(const std::string &path, Diagnost
 
 std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, const Handle *parent,
                                                       bool lock_leaf, int *error, bool selecting,
-                                                      Diagnostic diagnostic) const {
+                                                      Diagnostic diagnostic, bool traverse_leaf) const {
     int ignored;
     if (!error) {
         error = &ignored;
@@ -308,8 +426,12 @@ std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, co
             *error = EPERM;
             return {};
         }
-        if (leaf && parent && !base->same_object(*parent)) {
-            return {};
+        if (leaf && parent) {
+            const auto match = base->same_object(*parent, diagnostic);
+            if (match.match != Identity::same) {
+                *error = match.match == Identity::error ? match.reason : ENOENT;
+                return {};
+            }
         }
         UNICODE_STRING string{};
         string.Buffer = const_cast<PWSTR>(name.data());
@@ -323,21 +445,34 @@ std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, co
         // (FILE_EXECUTE) makes the directory handle participate in sharing
         // without granting FILE_LIST_DIRECTORY. Never request it on a leaf.
         const NTSTATUS status = native_open()(&handle, FILE_READ_ATTRIBUTES | SYNCHRONIZE |
-                                               (leaf ? 0 : FILE_TRAVERSE),
+                                               (leaf && !traverse_leaf ? 0 : FILE_TRAVERSE),
             &attrs, &io, nullptr, 0, leaf && !lock_leaf ? share_all : share_all & ~FILE_SHARE_DELETE,
             FILE_OPEN, FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT |
-                (leaf ? 0 : FILE_DIRECTORY_FILE), nullptr, 0);
+                (leaf && !traverse_leaf ? 0 : FILE_DIRECTORY_FILE), nullptr, 0);
         if (status < 0) {
-            if (ULONG(status) == 0xc000050bu) { // STATUS_REPARSE_POINT_ENCOUNTERED
+            if (writable_ && ULONG(status) == 0xc0000056u) { // STATUS_DELETE_PENDING
+                *error = EBUSY;
+            } else if (ULONG(status) == 0xc000050bu) { // STATUS_REPARSE_POINT_ENCOUNTERED
                 *error = ELOOP;
                 trace(diagnostic, "NtCreateFile reparse point encountered (NTSTATUS)", name, ULONG(status));
             } else {
+                if (traverse_leaf) {
+                    if (ULONG(status) == 0xc0000103u) {
+                        *error = ENOTDIR;
+                        return {};
+                    }
+                    switch (nt_error(status)) {
+                    case 2: case 3: *error = ENOENT; break;
+                    case 4: *error = EMFILE; break;
+                    case 5: *error = EACCES; break;
+                    }
+                }
                 trace(diagnostic, "NtCreateFile NTSTATUS", name, ULONG(status));
             }
             return {};
         }
         Handle pin(handle);
-        if (!eligible(handle, volume_, !leaf || selecting, diagnostic, name)) {
+        if (!eligible(handle, volume_, !leaf || selecting || traverse_leaf, diagnostic, name)) {
             // Distinguish ineligible objects from metadata inspection errors.
             FILE_ATTRIBUTE_TAG_INFO tag{};
             BY_HANDLE_FILE_INFORMATION info{};
@@ -350,7 +485,8 @@ std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, co
             }
             return {};
         }
-        if (!match_name(handle, name, selecting, diagnostic)) {
+        if (const auto failure = name_error(handle, name, selecting, diagnostic)) {
+            *error = failure == EPERM ? EIO : failure;
             return {};
         }
         if (leaf) {
@@ -385,7 +521,7 @@ std::optional<WindowsRoot::Handle> WindowsRoot::resolve_entry(std::string_view r
 }
 
 std::optional<WindowsRoot::Handle> WindowsRoot::upgrade(const Handle &metadata, bool directory,
-                                                       Diagnostic diagnostic) const {
+                                                       Diagnostic diagnostic, int *error) const {
     HostMetadata before{};
     if (!eligible(metadata.handle_, volume_, directory, diagnostic, L"before reopen")) return {};
     if (!metadata.metadata(before, diagnostic) || before.directory != directory) {
@@ -408,14 +544,15 @@ std::optional<WindowsRoot::Handle> WindowsRoot::upgrade(const Handle &metadata, 
         return {};
     }
     if (!eligible(data.handle_, volume_, directory, diagnostic, L"after reopen")) return {};
-    if (!metadata.same_object(data, diagnostic)) {
-        trace(diagnostic, "reopened object identity or type mismatch", {});
+    const auto match = metadata.same_object(data, diagnostic);
+    if (match.match != Identity::same) {
+        if (error) *error = match.reason;
+        trace(diagnostic, "reopened object identity check failed", {});
         return {};
     }
     // -1 changes per-handle NTFS update behavior, not an on-disk timestamp.
     // Only the reopened handle can perform data operations; fail on refusal.
-    const FILETIME suppress{0xffffffffu, 0xffffffffu};
-    if (!SetFileTime(data.handle_, nullptr, &suppress, nullptr)) {
+    if (!suppress_access_time(data.handle_)) {
         trace(diagnostic, "SetFileTime(suppress last access) Win32", {}, GetLastError());
         return {};
     }
@@ -423,14 +560,19 @@ std::optional<WindowsRoot::Handle> WindowsRoot::upgrade(const Handle &metadata, 
 }
 
 std::optional<WindowsRoot::Handle> WindowsRoot::open_file(std::string_view raw, const Handle &parent,
-                                                         const Handle &expected) const {
+                                                         const Handle &expected, int *error) const {
     const auto path = wide(raw);
-    auto result = path.empty() ? std::nullopt : lookup(path, &parent, true, nullptr);
-    if (!result || !result->leaf.same_object(expected)) {
+    auto result = path.empty() ? std::nullopt : lookup(path, &parent, true, error);
+    if (!result) {
+        return {};
+    }
+    const auto match = result->leaf.same_object(expected);
+    if (error) *error = match.reason;
+    if (match.match != Identity::same) {
         return {};
     }
     // Keep the entire walk's no-delete handles alive until data authorization.
-    return upgrade(result->leaf, false);
+    return upgrade(result->leaf, false, nullptr, error);
 }
 
 bool WindowsRoot::read(const Handle &file, std::uint32_t offset, void *buffer,
@@ -460,16 +602,255 @@ bool WindowsRoot::capacity(std::uint64_t &total) const {
     return true;
 }
 
-bool WindowsRoot::enumerate(std::string_view raw, const Handle &expected, std::vector<Entry> &entries) const {
+std::optional<WindowsRoot::Handle> WindowsRoot::checked_parent(std::string_view raw,
+                                                               const Handle &expected, int *error) const {
+    *error = EACCES;
+    const auto path = wide(raw);
+    if (!writable_ || (!raw.empty() && path.empty())) return {};
+    auto walk = lookup(path, nullptr, true, error, false, nullptr, true);
+    if (!walk) return {};
+    const auto match = walk->leaf.same_object(expected);
+    *error = match.match == Identity::different ? ENOENT : match.reason;
+    if (match.match != Identity::same) return {};
+    walk->ancestors.reserve(walk->ancestors.size() + 1);
+    walk->leaf.ancestors_ = std::move(walk->ancestors);
+    return std::move(walk->leaf);
+}
+
+WindowsRoot::Handle WindowsRoot::relative(const Handle &parent, std::wstring_view leaf, ACCESS_MASK access,
+                                          ULONG sharing, ULONG disposition, ULONG options, ULONG attributes,
+                                          NTSTATUS &status) {
+    UNICODE_STRING name{};
+    name.Buffer = const_cast<PWSTR>(leaf.data());
+    name.Length = name.MaximumLength = USHORT(leaf.size() * sizeof(wchar_t));
+    OBJECT_ATTRIBUTES object{};
+    InitializeObjectAttributes(&object, &name, dont_reparse | (disposition == FILE_CREATE ? OBJ_CASE_INSENSITIVE : 0),
+                               parent.handle_, nullptr);
+    IO_STATUS_BLOCK io{};
+    HANDLE handle = nullptr;
+    status = native_open()(&handle, access | FILE_READ_ATTRIBUTES | SYNCHRONIZE, &object, &io, nullptr,
+                          attributes, sharing, disposition,
+                          options | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
+    return Handle(status < 0 ? invalid : handle);
+}
+
+std::optional<WindowsRoot::Handle> WindowsRoot::checked_leaf(const Handle &parent, const std::string &leaf,
+                                                            const Handle &expected, ACCESS_MASK access,
+                                                            ULONG sharing, bool directory, unsigned &error) {
+    error = 5;
+    const auto name = wide(leaf);
+    if (!component(name)) return {};
+    NTSTATUS status;
+    auto current = relative(parent, name, access, sharing, FILE_OPEN,
+                            directory ? FILE_DIRECTORY_FILE : FILE_NON_DIRECTORY_FILE, 0, status);
+    if (status < 0) {
+        error = nt_error(status);
+        return {};
+    }
+    HostMetadata prior{}, info{};
+    if ((error = metadata_rw(expected, prior)) || (error = metadata_rw(current, info))) return {};
+    if (info.directory != directory || info.volume != prior.volume) {
+        error = 5;
+        return {};
+    }
+    if (const auto failure = name_error(current.handle_, name, false, nullptr, true)) {
+        error = query_error(failure);
+        return {};
+    }
+    if (info.id != prior.id || info.directory != prior.directory) {
+        error = 2;
+        return {};
+    }
+    error = 0;
+    return current;
+}
+
+std::optional<WindowsRoot::Handle> WindowsRoot::checked_file(const Handle &parent, const std::string &leaf,
+                                                            const Handle &expected, unsigned access,
+                                                            unsigned &error) {
+    error = 5;
+    if (access > 2) return {};
+    constexpr ACCESS_MASK data[]{FILE_READ_DATA, FILE_WRITE_DATA, FILE_READ_DATA | FILE_WRITE_DATA};
+    auto file = checked_leaf(parent, leaf, expected, data[access] | FILE_WRITE_ATTRIBUTES,
+                             share_all & ~FILE_SHARE_DELETE, false, error);
+    if (file && !suppress_access_time(file->handle_)) {
+        error = dos_error(GetLastError());
+        return {};
+    }
+    return file;
+}
+
+unsigned WindowsRoot::make(const Handle &parent, const std::string &leaf, unsigned attributes, bool directory,
+                           std::optional<Handle> &file, std::optional<Handle> &pin) {
+    const auto name = wide(leaf);
+    HostMetadata base{};
+    if (!component(name) || !parent.metadata(base) || !base.directory || (attributes & ~file_attributes)) return 5;
+    NTSTATUS status;
+    const ULONG type = directory ? FILE_DIRECTORY_FILE : FILE_NON_DIRECTORY_FILE;
+    // Internal write access permits flushing even a DOS read-access create;
+    // the service enforces the guest access independently. Install attributes
+    // at creation, including read-only, before publishing either handle.
+    const auto access = directory ? FILE_TRAVERSE : FILE_READ_DATA | FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES;
+    auto created = relative(parent, name, access, share_all & ~FILE_SHARE_DELETE, FILE_CREATE, type,
+                            attributes ? attributes : FILE_ATTRIBUTE_NORMAL, status);
+    if (status < 0) return nt_error(status);
+    auto identity = relative(parent, name, 0, share_all, FILE_OPEN, type, 0, status);
+    if (status < 0 || !eligible(created.handle_, base.volume, directory) ||
+        name_error(created.handle_, name, false, nullptr) || identity.same_object(created).match != Identity::same ||
+        (!directory && (!suppress_access_time(created.handle_) || flush(created)))) {
+        return uncertain;
+    }
+    if (!directory) file = std::move(created);
+    pin = std::move(identity);
+    return 0;
+}
+
+unsigned WindowsRoot::create(const Handle &parent, const std::string &leaf, unsigned access, unsigned attributes,
+                             std::optional<Handle> &file, std::optional<Handle> &pin) {
+    return access > 2 ? 5 : make(parent, leaf, attributes, false, file, pin);
+}
+
+unsigned WindowsRoot::mkdir(const Handle &parent, const std::string &leaf, std::optional<Handle> &pin) {
+    std::optional<Handle> unused;
+    const auto result = make(parent, leaf, 0, true, unused, pin);
+    return result == 80 ? 5 : result;
+}
+
+unsigned WindowsRoot::remove(const Handle &parent, const std::string &leaf, const Handle &expected, bool directory) {
+    if (!writable_) return 5;
+    unsigned error;
+    auto file = checked_leaf(parent, leaf, expected, DELETE | FILE_READ_DATA, 0, directory, error);
+    if (!file) return error;
+    HostMetadata info{};
+    if (const auto failure = metadata_rw(*file, info)) return failure;
+    if (!directory && (info.attributes & 1)) return 5;
+    // Classic disposition would leave a pending name while a metadata-only
+    // host pin survives. POSIX disposition removes the name on our close.
+    ULONG flags = 0x1 | 0x2; // FILE_DISPOSITION_DELETE | FILE_DISPOSITION_POSIX_SEMANTICS
+    IO_STATUS_BLOCK io{};
+    const auto status = native_set()(file->handle_, &io, &flags, sizeof(flags),
+                                     static_cast<FILE_INFORMATION_CLASS>(64)); // FileDispositionInformationEx
+    if (status < 0) {
+        switch (ULONG(status)) {
+        case 0xc0000003u: case 0xc00000bbu: case 0xc000000du: // invalid class, not supported, invalid parameter
+            if (!logged_disposition_unsupported_) {
+                std::fputs("HOSTDRV: NTFS POSIX delete disposition is unsupported here\n", stderr);
+                logged_disposition_unsupported_ = true;
+            }
+            return 5;
+        default: return nt_error(status);
+        }
+    }
+    return file->close_checked() ? 0 : uncertain;
+}
+
+unsigned WindowsRoot::rename(const Handle &parent, const std::string &leaf, const Handle &expected,
+                             const Handle &destination, const std::string &new_leaf) {
+    const auto name = wide(new_leaf);
+    if (!writable_ || !component(name)) return 5;
+    unsigned error;
+    auto file = checked_leaf(parent, leaf, expected, DELETE | FILE_READ_DATA, 0, false, error);
+    if (!file) return error;
+    if (leaf == new_leaf && parent.same_object(destination).match == Identity::same) return 0;
+    // Native layout (not the Win32 wrapper's variable-length allocation).
+    struct RenameInfo {
+        BOOLEAN replace;
+        HANDLE parent;
+        ULONG length;
+        wchar_t name[255];
+    } info{};
+    info.parent = destination.handle_;
+    info.length = ULONG(name.size() * sizeof(wchar_t));
+    std::copy(name.begin(), name.end(), info.name);
+    IO_STATUS_BLOCK io{};
+    const auto status = native_set()(file->handle_, &io, &info,
+        ULONG(offsetof(RenameInfo, name)) + info.length, FileRenameInformation);
+    if (status < 0) {
+        const auto result = nt_error(status);
+        return result == 80 ? 5 : result;
+    }
+    return !name_error(file->handle_, name, false, nullptr) && file->close_checked() ? 0 : uncertain;
+}
+
+unsigned WindowsRoot::metadata_rw(const Handle &file, HostMetadata &info) {
+    int error;
+    return file.sample(info, nullptr, &error, true) ? 0 : query_error(error);
+}
+
+unsigned WindowsRoot::set_attributes(const Handle &file, unsigned attributes) {
+    HostMetadata info{};
+    if ((attributes & ~file_attributes) || metadata_rw(file, info) || info.directory) return 5;
+    FILE_BASIC_INFO current{};
+    if (!GetFileInformationByHandleEx(file.handle_, FileBasicInfo, &current, sizeof(current))) {
+        return dos_error(GetLastError());
+    }
+    FILE_BASIC_INFO update{}; // Leave all timestamps unchanged.
+    update.FileAttributes = (current.FileAttributes & ~(file_attributes | FILE_ATTRIBUTE_NORMAL)) | attributes;
+    if (!update.FileAttributes) update.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+    return SetFileInformationByHandle(file.handle_, FileBasicInfo, &update, sizeof(update))
+        ? 0 : dos_error(GetLastError());
+}
+
+unsigned WindowsRoot::set_mtime(const Handle &file, std::time_t time) {
+    FILE_BASIC_INFO update{};
+    update.LastWriteTime.QuadPart = (std::int64_t(time) + 11644473600LL) * 10000000;
+    return SetFileInformationByHandle(file.handle_, FileBasicInfo, &update, sizeof(update))
+        ? 0 : dos_error(GetLastError());
+}
+
+unsigned WindowsRoot::set_length(const Handle &file, std::uint32_t length) {
+    FILE_END_OF_FILE_INFO end{};
+    end.EndOfFile.QuadPart = length;
+    if (length > 0x7fffffffu) return 5;
+    return SetFileInformationByHandle(file.handle_, FileEndOfFileInfo, &end, sizeof(end))
+        ? 0 : dos_error(GetLastError());
+}
+
+unsigned WindowsRoot::write(const Handle &file, std::uint32_t offset, const void *data,
+                            std::uint16_t count, std::uint16_t &actual) {
+    actual = 0;
+    if (!count || count > 4096 || std::uint64_t(offset) + count > 0x7fffffffu) return 5;
+    LARGE_INTEGER position{};
+    position.QuadPart = offset;
+    DWORD done = 0;
+    if (!SetFilePointerEx(file.handle_, position, nullptr, FILE_BEGIN)) return dos_error(GetLastError());
+    const bool ok = WriteFile(file.handle_, data, count, &done, nullptr);
+    const auto error = ok ? 0 : dos_error(GetLastError());
+    actual = std::uint16_t(done);
+    return error ? error : (done == count ? 0 : 31);
+}
+
+unsigned WindowsRoot::flush(const Handle &file) {
+#ifdef VAEG_HOSTDRV_WINDOWS_TEST
+    windows_test_note_flush();
+#endif
+    return FlushFileBuffers(file.handle_) ? 0 : dos_error(GetLastError());
+}
+
+bool WindowsRoot::capacity_rw(std::uint64_t &total, std::uint64_t &available) const {
+    ULARGE_INTEGER bytes{}, free{};
+    if (!GetDiskFreeSpaceExW(volume_path_.c_str(), &free, &bytes, nullptr)) return false;
+    total = bytes.QuadPart;
+    available = std::min(total, free.QuadPart);
+    return true;
+}
+
+bool WindowsRoot::enumerate(std::string_view raw, const Handle &expected, std::vector<Entry> &entries,
+                            int *error) const {
+    const auto matches = [&](const Handle &pin) {
+        const auto match = pin.same_object(expected);
+        if (error) *error = match.reason;
+        return match.match == Identity::same;
+    };
     const auto path = wide(raw);
     if (!raw.empty() && path.empty()) {
         return false;
     }
     auto locked = lookup(path, nullptr, true, nullptr);
-    if (!locked || !locked->leaf.same_object(expected)) {
+    if (!locked || !matches(locked->leaf)) {
         return false;
     }
-    const auto listing = upgrade(locked->leaf, true);
+    const auto listing = upgrade(locked->leaf, true, nullptr, error);
     if (!listing) {
         return false;
     }
@@ -508,7 +889,7 @@ bool WindowsRoot::enumerate(std::string_view raw, const Handle &expected, std::v
         return false;
     }
     const auto current = resolve(raw);
-    if (!current || !current->same_object(expected)) {
+    if (!current || !matches(*current)) {
         return false;
     }
     entries.swap(staged);

@@ -53,6 +53,98 @@ static int zero_bytes(const uint8_t *p, unsigned count) {
 	return 1;
 }
 
+static int access_options(unsigned options) {
+	return !(options & ~0x77U) && (options & 7) <= 2 && (options >> 4) <= 4;
+}
+
+static int write_request_valid(const uint8_t p[HD_PACKET]) {
+	const unsigned op = p[HD_OPCODE];
+	const unsigned count = hostdrv_get16(p + HD_COUNT);
+	const unsigned path = hostdrv_get16(p + HD_PATH);
+	const unsigned path2 = hostdrv_get16(p + HD_PATH2);
+	const unsigned options = hostdrv_get16(p + HD_OPTIONS);
+	const unsigned attr = hostdrv_get16(p + HD_ATTR);
+	const uint32_t token = hostdrv_get32(p + HD_TOKEN);
+	const uint32_t offset = hostdrv_get32(p + HD_OFFSET);
+	unsigned input = 0, capacity = 0;
+	const int file_op = op == HD_WRITE || op == HD_SET_LENGTH ||
+	                    op == HD_SET_TIME || op == HD_LOCK_RANGE;
+	const int path_op = op == HD_OPEN_ACTION || op == HD_MKDIR || op == HD_RMDIR ||
+	                    op == HD_UNLINK || op == HD_RENAME || op == HD_SET_ATTR;
+	if (path > 127 || path2 > 127 || (path2 && op != HD_RENAME) ||
+	    (path && !path_op) || (path_op && !path && !(op == HD_UNLINK && options == 1)) ||
+	    (op != HD_FLUSH && ((token != 0) != file_op)) ||
+	    (count && op != HD_WRITE && op != HD_UNLINK) ||
+	    (offset && op != HD_WRITE && op != HD_SET_LENGTH) ||
+	    (options && op != HD_OPEN_ACTION && op != HD_UNLINK && op != HD_LOCK_RANGE) ||
+	    !zero_bytes(p + HD_STATUS, HD_ATTR - HD_STATUS) ||
+	    (attr && op != HD_OPEN_ACTION && op != HD_UNLINK && op != HD_SET_ATTR) ||
+	    (op != HD_SET_TIME && !zero_bytes(p + HD_TIME, HD_SERIAL - HD_TIME)) ||
+	    !zero_bytes(p + HD_SERIAL, HD_HEADER - HD_SERIAL)) {
+		return 0;
+	}
+	switch (op) {
+	case HD_WRITE:
+		if (!count || count > HD_DATA || (uint64_t)offset + count > UINT32_C(0x7fffffff)) {
+			return 0;
+		}
+		input = count;
+		capacity = 2;
+		break;
+	case HD_SET_LENGTH:
+		if (offset > UINT32_C(0x7fffffff)) {
+			return 0;
+		}
+		break;
+	case HD_OPEN_ACTION: {
+		const unsigned action = p[HD_HEADER + path];
+		if (!access_options(options) ||
+		    (action != 1 && action != 2 && action != 0x10 && action != 0x11 && action != 0x12)) {
+			return 0;
+		}
+		input = path + 1;
+		capacity = 1;
+		break;
+	}
+	case HD_SET_ATTR:
+		if (attr > 0xff) {
+			return 0;
+		}
+		/* fall through */
+	case HD_MKDIR:
+	case HD_RMDIR:
+		input = path;
+		break;
+	case HD_UNLINK:
+		if (options > 1 || (attr & ~0x3fU) || count != (options ? 11u : 0u)) {
+			return 0;
+		}
+		input = path + count;
+		break;
+	case HD_RENAME:
+		if (!path2) {
+			return 0;
+		}
+		input = path + path2;
+		break;
+	case HD_LOCK_RANGE:
+		if (options > 1) {
+			return 0;
+		}
+		input = 10;
+		break;
+	case HD_REAP_LOCKS:
+		input = 2;
+		break;
+	case HD_SPACE_RW:
+		capacity = 16;
+		break;
+	default:
+		break;
+	}
+	return hostdrv_get16(p + HD_INPUT) == input && hostdrv_get16(p + HD_CAPACITY) == capacity;
+}
+
 int hostdrv_request_valid(const uint8_t p[HD_PACKET]) {
 	const unsigned op = p[HD_OPCODE];
 	const unsigned count = hostdrv_get16(p + HD_COUNT);
@@ -65,9 +157,15 @@ int hostdrv_request_valid(const uint8_t p[HD_PACKET]) {
 	unsigned expected_input = 0;
 	unsigned expected_capacity = 0;
 
-	if (memcmp(p, "HDR1", 4) || p[HD_VERSION] != 1 || op > HD_UNREGISTER ||
-	    ((hostdrv_get32(p + HD_GENERATION) == 0) != (op == HD_QUERY)) ||
-	    hostdrv_get16(p + HD_PATH2) || !zero_bytes(p + HD_STATUS, HD_HEADER - HD_STATUS) ||
+	if (memcmp(p, "HDR1", 4) || p[HD_VERSION] != 1 ||
+	    ((hostdrv_get32(p + HD_GENERATION) == 0) != (op == HD_QUERY))) {
+		return 0;
+	}
+	if (op >= HD_WRITE && op <= HD_REVOKE_RW) {
+		return write_request_valid(p);
+	}
+	if (op > HD_UNREGISTER || hostdrv_get16(p + HD_PATH2) ||
+	    !zero_bytes(p + HD_STATUS, HD_HEADER - HD_STATUS) ||
 	    path > 127 || (path && op != HD_STAT && op != HD_OPEN && op != HD_FIND_FIRST) ||
 	    (count && op != HD_READ) || (offset && op != HD_READ && op != HD_FIND_NEXT) ||
 	    (options && op != HD_OPEN && op != HD_FIND_FIRST)) {
@@ -85,7 +183,7 @@ int hostdrv_request_valid(const uint8_t p[HD_PACKET]) {
 		expected_capacity = 16;
 		break;
 	case HD_OPEN:
-		if (!path || (options & ~0x77U) || (options & 7) > 2 || (options >> 4) > 4) {
+		if (!path || !access_options(options)) {
 			return 0;
 		}
 		expected_input = path;
@@ -123,6 +221,16 @@ void hostdrv_response_init(uint8_t response[HD_PACKET], const uint8_t request[HD
 	hostdrv_put16(response + HD_STATUS, dos_status);
 }
 
+static int valid_dos_error(unsigned status) {
+	switch (status) {
+	case 1: case 2: case 3: case 4: case 5: case 6: case 12: case 17:
+	case 18: case 21: case 31: case 32: case 33: case 39: case 80:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
 int hostdrv_response_valid(uint32_t port, const uint8_t request[HD_PACKET],
                            const uint8_t p[HD_PACKET]) {
 	uint8_t expected[HD_HEADER];
@@ -139,49 +247,84 @@ int hostdrv_response_valid(uint32_t port, const uint8_t request[HD_PACKET],
 	status = hostdrv_get16(p + HD_STATUS);
 	output = hostdrv_get16(p + HD_OUTPUT);
 	actual = hostdrv_get16(p + HD_ACTUAL);
-	memcpy(expected, request, HD_HEADER);
+	memcpy(expected, request, HD_STATUS);
+	memset(expected + HD_STATUS, 0, HD_HEADER - HD_STATUS);
 	memcpy(expected, "HDS1", 4);
 	hostdrv_put16(expected + HD_STATUS, (uint16_t)status);
 	if (status) {
-		switch (status) {
-		case 1: case 2: case 3: case 4: case 5: case 6: case 12: case 17:
-		case 18: case 21: case 31: case 32: case 33: case 39: case 80:
-			return memcmp(expected, p, HD_HEADER) == 0;
-		default:
-			return 0;
-		}
+		return valid_dos_error(status) && memcmp(expected, p, HD_HEADER) == 0;
 	}
 	if (op == HD_QUERY) {
-		if (!hostdrv_get32(p + HD_GENERATION) || hostdrv_get16(p + HD_CAPS) != 1) {
+		const unsigned caps = hostdrv_get16(p + HD_CAPS);
+		if (!hostdrv_get32(p + HD_GENERATION) ||
+		    (caps != HD_CAP_RO && caps != HD_CAP_RW && caps != (HD_CAP_RW | HD_CAP_TIME))) {
 			return 0;
 		}
 		memcpy(expected + HD_GENERATION, p + HD_GENERATION, 4);
-		hostdrv_put16(expected + HD_CAPS, 1);
+		hostdrv_put16(expected + HD_CAPS, (uint16_t)caps);
 	}
-	if (op == HD_OPEN || op == HD_FIND_FIRST) {
+	if (op == HD_OPEN || op == HD_OPEN_ACTION || op == HD_FIND_FIRST) {
 		if (!hostdrv_get32(p + HD_TOKEN)) {
 			return 0;
 		}
 		memcpy(expected + HD_TOKEN, p + HD_TOKEN, 4);
 	}
-	if (op == HD_OPEN) {
+	if (op == HD_OPEN || op == HD_OPEN_ACTION) {
 		if (!hostdrv_get16(p + HD_SERIAL)) {
 			return 0;
 		}
 		memcpy(expected + HD_SERIAL, p + HD_SERIAL, 2);
 	}
-	if (op == HD_OPEN || op == HD_STAT || op == HD_FSTAT ||
+	if (op == HD_OPEN || op == HD_OPEN_ACTION || op == HD_STAT || op == HD_FSTAT ||
 	    op == HD_FIND_FIRST || op == HD_FIND_NEXT) {
 		const unsigned attr = hostdrv_get16(p + HD_ATTR);
 		const uint32_t size = hostdrv_get32(p + HD_SIZE);
 		if ((attr & ~0x37U) || size > UINT32_C(0x7fffffff) ||
-		    ((attr & 0x10) && (size || op == HD_OPEN || op == HD_FSTAT)) ||
+		    ((attr & 0x10) && (size || op == HD_OPEN || op == HD_OPEN_ACTION || op == HD_FSTAT)) ||
 		    (op == HD_STAT && !hostdrv_get16(request + HD_PATH) && !(attr & 0x10))) {
 			return 0;
 		}
 		memcpy(expected + HD_SIZE, p + HD_SIZE, HD_SERIAL - HD_SIZE);
 	}
 	switch (op) {
+	case HD_WRITE: {
+		const unsigned count = hostdrv_get16(request + HD_COUNT);
+		const unsigned terminal = hostdrv_get16(p + HD_HEADER);
+		const uint32_t end = hostdrv_get32(request + HD_OFFSET) + actual;
+		const uint32_t size = hostdrv_get32(p + HD_SIZE);
+		if (!actual || actual > count || size < end || size > UINT32_C(0x7fffffff) ||
+		    (actual == count ? terminal != 0 : !valid_dos_error(terminal))) {
+			return 0;
+		}
+		expected_output = 2;
+		hostdrv_put16(expected + HD_ACTUAL, (uint16_t)actual);
+		hostdrv_put32(expected + HD_SIZE, size);
+		break;
+	}
+	case HD_SET_LENGTH:
+		hostdrv_put32(expected + HD_SIZE, hostdrv_get32(request + HD_OFFSET));
+		break;
+	case HD_OPEN_ACTION: {
+		const unsigned action = request[HD_HEADER + hostdrv_get16(request + HD_PATH)];
+		const unsigned done = p[HD_HEADER];
+		if (!((done == 1 && (action & 0xf) == 1) || (done == 2 && (action & 0x10)) ||
+		      (done == 3 && (action & 0xf) == 2))) {
+			return 0;
+		}
+		expected_output = 1;
+		break;
+	}
+	case HD_SPACE_RW: {
+		const uint64_t total = hostdrv_get32(p + HD_HEADER) |
+		                       ((uint64_t)hostdrv_get32(p + HD_HEADER + 4) << 32);
+		const uint64_t available = hostdrv_get32(p + HD_HEADER + 8) |
+		                           ((uint64_t)hostdrv_get32(p + HD_HEADER + 12) << 32);
+		if (available > total) {
+			return 0;
+		}
+		expected_output = 16;
+		break;
+	}
 	case HD_READ:
 		expected_output = actual;
 		if (actual > hostdrv_get16(request + HD_COUNT)) {

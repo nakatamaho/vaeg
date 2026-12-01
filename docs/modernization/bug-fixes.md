@@ -103,6 +103,145 @@ land.
   [candidate report](../agents/reports/m171_sasi_multiboot_disk.md),
   [b518ef1c](https://github.com/nakatamaho/vaeg/commit/b518ef1ceb948479620d95d81d5cd7cffabcbae8).
 
+### M175 — A delete-pending NTFS entry blocked HOSTDRV siblings
+
+- **Symptom/scope:** On Windows, a host handle holding one entry delete-pending
+  made HOSTDRV directory scans return DOS access denied, even for unrelated files.
+- **Cause/fix:** NTFS still enumerates the entry, but opening it for lookup
+  returns `STATUS_DELETE_PENDING` (`EBUSY`). Skip that entry in scans and
+  reject its literal DOS name for the current scan only. Linux behavior is
+  unchanged.
+- **Verification:** The [native NTFS fixture](../../tests/pc88va/hostdrv_windows.cpp)
+  checks find-first, opening and wildcard-deleting siblings, literal stat and
+  create denial, and immediate create after the competing handle closes.
+- **Milestone/task:** [M175](../agents/tasks/M175_hostdrv_write.md); fixed by the
+  commit adding this entry (reproduced on [4a3f1074](https://github.com/nakatamaho/vaeg/commit/4a3f10742e7ad7eb27b649d6b1b38faaa09d6c2f)).
+
+### M175 — HOSTDRV explicit timestamps bypassed live file eligibility
+
+- **Symptom and scope:** In writable Linux and Windows sessions, a timestamp
+  request could change a file after a host-created hard link made it
+  ineligible for guest writes. On Windows, a successful time-only update on
+  a writable token did not schedule a flush.
+- **Cause and correction:** `SET_TIME` bypassed the live-handle metadata
+  check used by write and truncate, and the NTFS path did not track metadata
+  needing sync. Share the live identity/type/link check, skip ineligible
+  updates with a once-per-session warning and DOS success, and schedule a
+  best-effort Windows metadata sync on write-access handles.
+- **Verification:** A live hard-link negative in the Linux service test and
+  native NTFS fixture; Windows time-only commit/reopen verifies mtime,
+  unchanged atime and creation time, and a real flush attempt.
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [Stage 3 notes](../agents/research/m175_hostdrv_write_design.md#stage-3-implementation-notes),
+  [3e4fc6b7](https://github.com/nakatamaho/vaeg/commit/3e4fc6b71b9ee4ca4638955399f2be09855aff38).
+
+### M175 — NTFS writable HOSTDRV lost ancestor pins and masked host errors
+
+- **Symptom and scope:** Windows tokens dropped their checked-parent pins
+  after open. Wildcard deletion could skip a failed metadata or name query
+  as if the entry were ineligible; pending-delete names could fail a scan
+  with DOS 31. Win32 system quota errors also fell through to DOS 31.
+- **Cause and correction:** The parent chain belonged to a temporary target;
+  the checked-leaf and delete paths collapsed policy and query errors, and
+  the lookup and error mappers omitted pending deletion and resource quota.
+  Give the token ownership of the chain, preserve query failures as definite
+  DOS 31/4, map pending deletion to DOS 5, and distinguish system resources
+  (DOS 4) from disk space or storage quota (DOS 39).
+- **Verification:** Native NTFS fixture checks nested directory rename barriers,
+  handle counts across close/revoke/reset, stale-parent replacement, partial
+  wildcard progress with an injected second-entry query failure, wire-level
+  pending deletion and immediate create after the competing handle closes,
+  and the production mapper's quota/full codes.
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [Stage 3 notes](../agents/research/m175_hostdrv_write_design.md#stage-3-implementation-notes),
+  [3e4fc6b7](https://github.com/nakatamaho/vaeg/commit/3e4fc6b71b9ee4ca4638955399f2be09855aff38).
+
+### M175 — NTFS short aliases passed HOSTDRV's raw spelling check
+
+- **Symptom and scope:** A Windows backend leaf lookup could accept an
+  NTFS 8.3 alias as the exact raw name. Namespace enumeration normally
+  supplies the long name, but that is not an authorization check.
+- **Root cause:** `FileNameInfo` could return the short spelling through
+  which the handle was opened instead of the stored long name.
+- **Correction:** Compare against the normalized name from the verified
+  handle. Continue to treat native short-name collisions as authoritative
+  when creating or renaming, without binding the short alias.
+- **Verification:** Native NTFS fixture rejects raw lookup by the short
+  alias and confirms exclusive create returns 80 and no-replace rename 5
+  without changing either identity. See the [stage 3 notes](../agents/research/m175_hostdrv_write_design.md#stage-3-implementation-notes).
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [c4a2f1e5](https://github.com/nakatamaho/vaeg/commit/c4a2f1e57287db5316072fed36e802a4f3d6bbf8).
+
+### M175 — Writable HOSTDRV could fail COPY on an explicit timestamp
+
+- **Symptom and scope:** Stock DOS 4.0 COPY could remove its writable
+  HOSTDRV destination after successfully writing the data, for example
+  when the source date word was zero.
+- **Root cause:** The redirector surfaced a timestamp conversion or host
+  metadata error as a close error. COMMAND COPY sets the source time with
+  `5701h` and deletes the destination when `DODCLOSE` fails. Commit also
+  skipped the data flush after a definite timestamp error.
+- **Correction:** Attempt time updates through the authorized fd, including
+  read-access handles, without failing close or commit on a definite time
+  error. Warn once per session, and continue with flush or close.
+- **Verification:** Linux contract tests check zero/invalid dates, DST gap
+  and fold, injected `EPERM`, read-access touch and warning rate. HDTEAR
+  checks timestamp-before-close/flush ordering and SFT ownership on abort.
+  See the [stage 2b notes](../agents/research/m175_hostdrv_write_design.md#stage-2b-implementation-notes).
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [3f8d4d86](https://github.com/nakatamaho/vaeg/commit/3f8d4d862aaa79a2145f70c8eedafde30238ebfb).
+
+### M175 — Writable HOSTDRV rejected the DOS XA stub used by COPY
+
+- **Symptom and scope:** Stock DOS 4.0 COPY could abort after opening a
+  writable HOSTDRV destination. Read-only sessions retain the original policy.
+- **Root cause:** The redirector denied `5704h`, but local DOS's XA set is a
+  success stub. COPY treats that call's failure as a reason to remove the
+  destination, rather than proceeding to write it.
+- **Correction:** Accept XA set on valid writable-session handles without
+  examining the input list or updating the host. Mirror local DOS's empty
+  get results; keep the read-only errors unchanged.
+- **Verification:** The port-free resident fixture asserts get and set
+  results, no wire exchange, the one-byte output case, and retired-handle
+  rejection. See the [XA implementation notes](../agents/research/m175_hostdrv_write_design.md#stage-2b-implementation-notes).
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [17b32495](https://github.com/nakatamaho/vaeg/commit/17b32495d26aa624d1a292fc163525f0c58449d8).
+
+### M175 — HOSTDRV could mistake a failed identity check for a new directory
+
+- **Symptom/scope:** In the Linux write profile, retrying `UNLINK A.TXT`
+  after guest deletion could delete the distinct host file issued as `A~1.TXT`
+  if an identity query failed during the retry.
+- **Root cause:** The cached-directory comparison returned false for both an
+  identity mismatch and a failed `fstat`. This allowed a second namespace
+  ledger without the original ledger's retired-name reservations.
+- **Correction:** Distinguish match, mismatch, and query failure in both
+  backends. Abort on comparison errors before creating a second ledger or
+  publishing a refreshed name map; return 4 for resource failures or 31 for
+  unexpected failures.
+- **Verification:** The [Linux write fixture](../../tests/pc88va/hostdrv_linux_write.cpp)
+  injects `EIO`, `EMFILE`, `ENFILE`, and `ENOMEM` and verifies both the alias
+  and the original name's missing status survive.
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [fe20c420](https://github.com/nakatamaho/vaeg/commit/fe20c420276c59ea062b7906a3fb20a4e0efed6c).
+
+### M175 — HOSTDRV write reauthorization masked checked-parent failures
+
+- **Symptom/scope:** Linux write requests returned path-not-found (3) on
+  descriptor exhaustion, out-of-memory, or I/O failure while reauthorizing
+  an already resolved parent.
+- **Root cause:** The checked-parent backend discarded open and identity-check
+  errors, and the namespace mapped every failure to DOS 3.
+- **Correction:** Preserve the backend reason. Return 3 only for a missing or
+  non-directory component, 4 for resource failures, and 31 for unexpected
+  failures; map access and traversal policy refusals separately.
+- **Verification:** The [Linux write fixture](../../tests/pc88va/hostdrv_linux_write.cpp)
+  injects `EMFILE`, `ENFILE`, `ENOMEM`, and `EIO` during parent reauthorization
+  and verifies the exact statuses and no mutation. It separately checks
+  missing and non-directory parents return 3.
+- **Milestone/task/commit:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [cc258ef5](https://github.com/nakatamaho/vaeg/commit/cc258ef5970fe0ec93062a9fef763852f02beed0).
+
 ### M173 — An unused HOSTDRV grant could survive a native reboot
 
 - **Symptom/scope:** A new VA DOS boot could inherit the previous boot's
@@ -5464,6 +5603,29 @@ separate parity correction or move it to Open Defects.
   The default `0040h` output latch also retains its zero reset value when
   printer capture is off. The port `0040h` selftest checks the default read
   bits and reset latch; see the [default-behavior audit](printer-serial-files.md#pr-notes-default-behavior-audit).
+
+### M175 — HOSTDRV rejected replies to mutations with input attributes
+
+- **Symptom/scope:** the writable TSR rejected valid status-only replies
+  to attribute-bearing requests and revoked the session.
+- **Root cause:** the guest expected-header snapshot copied input attributes
+  from the response area. The wire contract echoes only bytes 0–31 before
+  populating the response fields; it does not echo input attributes there.
+- **Correction:** snapshot only the echoed prefix and clear the expected
+  response area before filling the reply fields.
+- **Verification:** the [port-free reply fixture](../../tools/pc88va/hostdrv/hdreply.asm)
+  exercises successful and missing-file UNLINK replies with nonzero request
+  attributes, each paired with a single-bit reply mutation.
+- **Fix:** [M175](../agents/tasks/M175_hostdrv_write.md),
+  [a0563e16becd4125a354f62cbf9fa467402b27c9](https://github.com/nakatamaho/vaeg/commit/a0563e16becd4125a354f62cbf9fa467402b27c9).
+
+### M175 — System CP437 refusal is intentional
+
+The maintainer confirmed active and system CP932 as the supported profile.
+`msdos4-va.2` initializes the system page to CP437, so refusing that
+profile is not a defect. No predicate change was made. See the
+[profile contract](../agents/research/m175_hostdrv_write_design.md#stage-2b-implementation-notes)
+and [profile decision record](https://github.com/nakatamaho/vaeg/commit/b66bf8bcfca9abc6f1d857a5425ed7924ceff9b6).
 
 ## Open Defects
 

@@ -309,6 +309,9 @@ struct GuiState {
 	bool quick_used = false;
 	bool state_error_open = false;
 	bool state_error_request = false;
+	bool state_save_error_request = false;
+	bool state_save_error_open = false;
+	std::string state_save_error_message;
 	bool state_force_hostfat_available = false;
 	std::string state_force_hostfat_path;
 	std::string state_software_media;
@@ -6957,16 +6960,37 @@ static void state_thumbnail_tooltip(const std::string &state) {
 	}
 }
 
+/* Kept independent of drawing/window APIs for the headless controller test. */
+static bool state_apply_save_result(const std::string &path, int result, const char *error) {
+	if (result == STATFLAG_SUCCESS)
+		return true;
+	const std::string name = display_file_name(path.c_str());
+	if (error && strcmp(error, STATSAVE_HOSTDRV_RESIDENT) == 0) {
+		g_gui.state_save_error_message =
+		    "HOSTDRV が組み込まれているため、ステートを保存できません。\n"
+		    "DOS で HOSTDRV /VAEG /U を実行して外してから保存してください。\n" +
+		    name;
+	} else {
+		g_gui.state_save_error_message = "保存できませんでした: " + name;
+		if (error && error[0])
+			g_gui.state_save_error_message += std::string(" (") + error + ")";
+	}
+	g_gui.state_save_error_request = true;
+	return false;
+}
+
 /* The serializer commits atomically; a failed replacement keeps the old SAV. */
 static bool state_write(const std::string &path) {
+	char error[1024] = {0};
 	soundmng_stop();
-	const bool ok = statsave_save(path.c_str()) == STATFLAG_SUCCESS;
+	const int result = statsave_save_checked(path.c_str(), error, sizeof(error));
+	const bool ok = result == STATFLAG_SUCCESS;
 	if (ok) {
 		const std::string thumbnail = state_thumbnail_path(path);
 		(void)scrnmng_save_guest_thumbnail(thumbnail.c_str(), kStateThumbnailWidth);
 	}
 	soundmng_play();
-	return ok;
+	return state_apply_save_result(path, result, error);
 }
 
 static void state_save(const std::string &path) {
@@ -7086,7 +7110,9 @@ static void quick_save(void) {
 	const std::string dir = state_software_dir();
 	const std::string fresh = join_path(dir, "quick-new.sav");
 	const Uint32 start = SDL_GetTicks();
-	const bool ok = state_write(fresh) && quick_rotate(dir, fresh);
+	bool ok = state_write(fresh);
+	if (ok && !quick_rotate(dir, fresh))
+		ok = state_apply_save_result(quick_file(dir, 1), STATFLAG_FAILURE, nullptr);
 	fprintf(stderr, "quick save: %s in %u ms\n", ok ? "done" : "failed",
 	        static_cast<unsigned>(SDL_GetTicks() - start));
 	g_gui.state_status = ok ? "クイックセーブしました" : "クイックセーブできませんでした";
@@ -7438,6 +7464,28 @@ static void draw_hostfat_error_dialog(void) {
 	}
 }
 
+static void draw_state_save_error_dialog(void) {
+	const char *title = "State save rejected##state-save-error";
+	if (g_gui.state_save_error_request) {
+		g_gui.state_save_error_request = false;
+		g_gui.state_save_error_open = true;
+		ImGui::OpenPopup(title);
+	}
+	const ImGuiViewport *viewport = ImGui::GetMainViewport();
+	ImGui::SetNextWindowSizeConstraints(
+	    ImVec2(0.0f, 0.0f), ImVec2(viewport->WorkSize.x * 0.95f, viewport->WorkSize.y * 0.95f));
+	if (ImGui::BeginPopupModal(title, &g_gui.state_save_error_open,
+	                           ImGuiWindowFlags_AlwaysAutoResize)) {
+		ImGui::TextWrapped("%s", g_gui.state_save_error_message.c_str());
+		ImGui::Separator();
+		if (ImGui::Button("OK", ImVec2(120.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			g_gui.state_save_error_open = false;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+}
+
 static void draw_state_error_dialog(void) {
 	bool force_load = false;
 	std::string force_path;
@@ -7499,6 +7547,38 @@ static void draw_state_error_dialog(void) {
 }
 
 } // namespace
+
+extern "C" BOOL gui_state_save_result_selftest(void) {
+	const bool request = g_gui.state_save_error_request;
+	const auto message = g_gui.state_save_error_message;
+	auto fixture = [] {
+		g_gui.state_save_error_request = false;
+		g_gui.state_save_error_message.clear();
+	};
+	const char *file = "fixture.sav";
+	fixture();
+	const bool success = state_apply_save_result(file, STATFLAG_SUCCESS, STATSAVE_HOSTDRV_RESIDENT) &&
+	                     !g_gui.state_save_error_request && g_gui.state_save_error_message.empty();
+	fixture();
+	const bool resident =
+	    !state_apply_save_result(file, STATFLAG_FAILURE, STATSAVE_HOSTDRV_RESIDENT) &&
+	    g_gui.state_save_error_request &&
+	    g_gui.state_save_error_message == "HOSTDRV が組み込まれているため、ステートを保存できません。\n"
+	                                     "DOS で HOSTDRV /VAEG /U を実行して外してから保存してください。\n"
+	                                     "fixture.sav";
+	fixture();
+	const bool generic =
+	    !state_apply_save_result(file, STATFLAG_FAILURE, "M142_STATE_CREATE") &&
+	    g_gui.state_save_error_request &&
+	    g_gui.state_save_error_message == "保存できませんでした: fixture.sav (M142_STATE_CREATE)";
+	fixture();
+	const bool no_detail = !state_apply_save_result(file, STATFLAG_FAILURE, nullptr) &&
+	                       g_gui.state_save_error_request &&
+	                       g_gui.state_save_error_message == "保存できませんでした: fixture.sav";
+	g_gui.state_save_error_request = request;
+	g_gui.state_save_error_message = message;
+	return success && resident && generic && no_detail ? TRUE : FALSE;
+}
 
 extern "C" BOOL gui_state_load_result_selftest(void) {
 	const auto status = g_gui.state_status;
@@ -7921,6 +8001,7 @@ void gui_draw(void) {
 	draw_pause_overlay();
 	draw_osd();
 	draw_state_error_dialog();
+	draw_state_save_error_dialog();
 	draw_state_overview();
 	draw_state_save_as();
 	draw_state_browser();

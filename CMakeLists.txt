@@ -1124,12 +1124,35 @@ if(VAEG_ENABLE_TESTS)
         target_include_directories(vaeg_hostdrv_linux_service_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME vaeg_hostdrv_linux_service COMMAND vaeg_hostdrv_linux_service_test)
         set_tests_properties(vaeg_hostdrv_linux_service PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
+        add_executable(vaeg_hostdrv_linux_write_test tests/pc88va/hostdrv_linux_write.cpp
+            io/hostdrv_wire.c io/hostdrv_lifecycle.c
+            sdl2/hostdrv_linux.cpp sdl2/hostdrv_namespace.cpp
+            sdl2/hostdrv_service.cpp sdl2/hostdrv_names.cpp sdl2/hostdrv_session.cpp sdl2/cliopts.c)
+        target_include_directories(vaeg_hostdrv_linux_write_test PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/sdl2"
+            "${CMAKE_CURRENT_SOURCE_DIR}/cpu" "${CMAKE_CURRENT_SOURCE_DIR}/common"
+            "${CMAKE_CURRENT_SOURCE_DIR}/io" "${CMAKE_CURRENT_SOURCE_DIR}/machine")
+        target_link_options(vaeg_hostdrv_linux_write_test PRIVATE
+            -Wl,--wrap=pwrite -Wl,--wrap=fsync -Wl,--wrap=futimens -Wl,--wrap=close
+            -Wl,--wrap=unlinkat -Wl,--wrap=syscall -Wl,--wrap=fstat)
+        add_test(NAME vaeg_hostdrv_linux_write COMMAND vaeg_hostdrv_linux_write_test)
+        set_tests_properties(vaeg_hostdrv_linux_write PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
+        add_test(NAME vaeg_hostdrv_linux_retirement COMMAND vaeg_hostdrv_linux_write_test --retirement-fixture)
+        set_tests_properties(vaeg_hostdrv_linux_retirement PROPERTIES LABELS "romless;hostdrv" TIMEOUT 90)
+        add_test(NAME vaeg_hostdrv_linux_mount COMMAND sh -c
+            [=[if ! command -v unshare || ! unshare -Urnm true; then exit 77; fi
+               exec unshare -Urnm "$1" --mount-fixture]=]
+            sh "$<TARGET_FILE:vaeg_hostdrv_linux_write_test>")
+        set_tests_properties(vaeg_hostdrv_linux_mount PROPERTIES
+            LABELS "romless;hostdrv" TIMEOUT 30 SKIP_RETURN_CODE 77)
     endif()
     if(MINGW)
         # Invoked explicitly on local NTFS with one empty fixture directory;
         # never register it as an unattended cross-build CTest.
         add_executable(hostdrv_wintest tests/pc88va/hostdrv_windows.cpp
-            sdl2/hostdrv_windows.cpp sdl2/hostdrv_namespace.cpp sdl2/hostdrv_names.cpp)
+            sdl2/hostdrv_windows.cpp sdl2/hostdrv_namespace.cpp sdl2/hostdrv_names.cpp
+            sdl2/hostdrv_service.cpp io/hostdrv_wire.c io/hostdrv_lifecycle.c)
+        target_compile_definitions(hostdrv_wintest PRIVATE VAEG_HOSTDRV_WINDOWS_TEST=1)
         target_include_directories(hostdrv_wintest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         target_link_options(hostdrv_wintest PRIVATE -static -municode)
         target_link_libraries(hostdrv_wintest PRIVATE advapi32)
@@ -1173,6 +1196,18 @@ if(VAEG_ENABLE_TESTS)
                 -o "${CMAKE_CURRENT_BINARY_DIR}/hdres.com"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/hdresident.asm")
         set_tests_properties(vaeg_hostdrv_resident_fixture_build PROPERTIES LABELS "romless;hostdrv")
+        add_test(NAME vaeg_hostdrv_teardown_fixture_build
+            COMMAND "${VAEG_NASM_EXECUTABLE}" -w+error -f bin
+                -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/"
+                -o "${CMAKE_CURRENT_BINARY_DIR}/hdtear.com"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/hdteardown.asm")
+        set_tests_properties(vaeg_hostdrv_teardown_fixture_build PROPERTIES
+            LABELS "romless;hostdrv" FIXTURES_SETUP hostdrv_teardown_com)
+        add_test(NAME vaeg_hostdrv_teardown_fixture_run
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/run_hdteardown.py"
+                "${CMAKE_CURRENT_BINARY_DIR}/hdtear.com")
+        set_tests_properties(vaeg_hostdrv_teardown_fixture_run PROPERTIES
+            LABELS "romless;hostdrv" FIXTURES_REQUIRED hostdrv_teardown_com SKIP_RETURN_CODE 77 TIMEOUT 30)
         add_test(NAME vaeg_hostdrv_file_fixture_build
             COMMAND "${VAEG_NASM_EXECUTABLE}" -w+error -f bin
                 -o "${CMAKE_CURRENT_BINARY_DIR}/hdfile.com"

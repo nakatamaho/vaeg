@@ -1566,7 +1566,7 @@ static BOOL statsave_hostdrv_allowed(char *error, int size) {
 	if (!hostdrv_state_guarded())
 		return TRUE;
 	if (error && size > 0)
-		milstr_ncpy(error, "M173_HOSTDRV_RESIDENT", size);
+		milstr_ncpy(error, STATSAVE_HOSTDRV_RESIDENT, size);
 	return FALSE;
 }
 

@@ -71,6 +71,9 @@ hd_discover:
 ; or FLAGS.IF, and cannot call out of the driver. Pass its near offset in BX.
 ; hd_packet must contain a freshly constructed 64-byte header and any input.
 hd_exchange:
+%ifdef HD_SYNTHETIC_FIXTURE
+    jmp hd_fixture_exchange
+%else
     hd_lock
     mov dx, 07edh
     mov ax, hd_packet
@@ -109,6 +112,7 @@ hd_exchange:
     call bx
     jnc .ok
     hd_unlock
+%endif
 
 hd_command:
     mov dx, 07efh

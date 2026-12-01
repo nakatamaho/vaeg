@@ -107,6 +107,9 @@ static void test_requests(void) {
 	request(good, HD_DETACH);
 	require(hostdrv_request_valid(good), "HD_DETACH_FIXTURE_INVALID");
 	for (op = HD_UNREGISTER + 1; op <= UINT8_MAX; ++op) {
+		if (op >= HD_WRITE && op <= HD_REVOKE_RW) {
+			continue;
+		}
 		memcpy(mutant, good, sizeof(mutant));
 		mutant[HD_OPCODE] = (uint8_t)op;
 		require(!hostdrv_request_valid(mutant), "HD_UNASSIGNED_OPCODE_ACCEPTED");
@@ -159,6 +162,116 @@ static void test_responses(void) {
 	require(!hostdrv_response_valid(port, req, mutant), "HD_ZERO_SERIAL_ACCEPTED");
 }
 
+static void test_write_wire(void) {
+	static const struct {
+		unsigned token, path, path2, count, input, capacity, options, attr;
+	} layout[] = {
+		{1, 0, 0, 8, 8, 2, 0, 0},   /* WRITE */
+		{1, 0, 0, 0, 0, 0, 0, 0},   /* SET_LENGTH */
+		{0, 0, 0, 0, 0, 0, 0, 0},   /* FLUSH all */
+		{0, 1, 0, 0, 2, 1, 0x42, 0x20}, /* OPEN_ACTION */
+		{0, 1, 0, 0, 1, 0, 0, 0},   /* MKDIR */
+		{0, 1, 0, 0, 1, 0, 0, 0},   /* RMDIR */
+		{0, 0, 0, 11, 11, 0, 1, 6}, /* UNLINK wildcard at root */
+		{0, 1, 1, 0, 2, 0, 0, 0},   /* RENAME */
+		{0, 1, 0, 0, 1, 0, 0, 0x21}, /* SET_ATTR */
+		{1, 0, 0, 0, 0, 0, 0, 0},   /* SET_TIME */
+		{1, 0, 0, 0, 10, 0, 1, 0},  /* LOCK_RANGE release */
+		{0, 0, 0, 0, 2, 0, 0, 0},   /* REAP_LOCKS */
+		{0, 0, 0, 0, 0, 16, 0, 0},  /* SPACE_RW */
+		{0, 0, 0, 0, 0, 0, 0, 0},   /* REVOKE_RW */
+	};
+	uint8_t req[HD_PACKET], reply[HD_PACKET], mutant[HD_PACKET];
+	const uint32_t port = HD_REPLY_BASE | HD_COMPLETED;
+	unsigned op;
+
+	for (op = HD_WRITE; op <= HD_REVOKE_RW; ++op) {
+		const unsigned i = op - HD_WRITE;
+		request(req, op);
+		hostdrv_put32(req + HD_TOKEN, layout[i].token);
+		hostdrv_put16(req + HD_PATH, layout[i].path);
+		hostdrv_put16(req + HD_PATH2, layout[i].path2);
+		hostdrv_put16(req + HD_COUNT, layout[i].count);
+		hostdrv_put16(req + HD_INPUT, layout[i].input);
+		hostdrv_put16(req + HD_CAPACITY, layout[i].capacity);
+		hostdrv_put16(req + HD_OPTIONS, layout[i].options);
+		hostdrv_put16(req + HD_ATTR, layout[i].attr);
+		memset(req + HD_HEADER, 'A', layout[i].input);
+		if (op == HD_OPEN_ACTION) {
+			req[HD_HEADER + 1] = 0x12;
+		} else if (op == HD_SET_TIME) {
+			hostdrv_put16(req + HD_DATE, 0x2821);
+			hostdrv_put16(req + HD_TIME, 1);
+		}
+		require(hostdrv_request_valid(req), "HD_RW_VALID_REQUEST_REJECTED");
+		memcpy(mutant, req, sizeof(mutant));
+		mutant[HD_INPUT] ^= 1;
+		require(!hostdrv_request_valid(mutant), "HD_RW_INPUT_LENGTH_ACCEPTED");
+		memcpy(mutant, req, sizeof(mutant));
+		mutant[HD_CAPACITY] ^= 1;
+		require(!hostdrv_request_valid(mutant), "HD_RW_CAPACITY_ACCEPTED");
+		memcpy(mutant, req, sizeof(mutant));
+		mutant[HD_SERIAL] = 1;
+		require(!hostdrv_request_valid(mutant), "HD_RW_RESERVED_ACCEPTED");
+		hostdrv_response_init(reply, req, 21);
+		require(hostdrv_response_valid(port, req, reply), "HD_RW_STALE_ERROR_REJECTED");
+	}
+
+	request(req, HD_OPEN_ACTION);
+	hostdrv_put16(req + HD_PATH, 1);
+	hostdrv_put16(req + HD_INPUT, 2);
+	hostdrv_put16(req + HD_CAPACITY, 1);
+	hostdrv_put16(req + HD_ATTR, 0x21);
+	req[HD_HEADER] = 'A';
+	req[HD_HEADER + 1] = 0x10;
+	require(hostdrv_request_valid(req), "HD_RW_ACTION_FIXTURE_INVALID");
+	hostdrv_response_init(reply, req, 0);
+	hostdrv_put32(reply + HD_TOKEN, 7);
+	hostdrv_put16(reply + HD_SERIAL, 1);
+	hostdrv_put16(reply + HD_ATTR, 0x21);
+	hostdrv_put16(reply + HD_OUTPUT, 1);
+	reply[HD_HEADER] = 2;
+	require(hostdrv_response_valid(port, req, reply), "HD_RW_CREATED_REPLY_REJECTED");
+	memcpy(mutant, reply, sizeof(mutant));
+	mutant[HD_HEADER] = 3;
+	require(!hostdrv_response_valid(port, req, mutant), "HD_RW_EXCLUSIVE_REPLACE_ACCEPTED");
+
+	request(req, HD_QUERY);
+	hostdrv_response_init(reply, req, 0);
+	hostdrv_put32(reply + HD_GENERATION, 7);
+	hostdrv_put16(reply + HD_CAPS, HD_CAP_RW);
+	require(hostdrv_response_valid(port, req, reply), "HD_RW_CAP_REJECTED");
+	hostdrv_put16(reply + HD_CAPS, HD_CAP_RW | HD_CAP_TIME);
+	require(hostdrv_response_valid(port, req, reply), "HD_RW_TIME_CAP_REJECTED");
+	hostdrv_put16(reply + HD_CAPS, HD_CAP_RO | HD_CAP_RW | HD_CAP_TIME);
+	require(!hostdrv_response_valid(port, req, reply), "HD_RW_MIXED_CAP_ACCEPTED");
+
+	request(req, HD_WRITE);
+	hostdrv_put32(req + HD_TOKEN, 1);
+	hostdrv_put32(req + HD_OFFSET, 40);
+	hostdrv_put16(req + HD_COUNT, 8);
+	hostdrv_put16(req + HD_INPUT, 8);
+	hostdrv_put16(req + HD_CAPACITY, 2);
+	require(hostdrv_request_valid(req), "HD_RW_SHORT_FIXTURE_INVALID");
+	memcpy(mutant, req, sizeof(mutant));
+	hostdrv_put32(mutant + HD_OFFSET, 0x7ffffff8);
+	require(!hostdrv_request_valid(mutant), "HD_RW_END_OVERFLOW_ACCEPTED");
+	hostdrv_response_init(reply, req, 0);
+	hostdrv_put16(reply + HD_ACTUAL, 4);
+	hostdrv_put16(reply + HD_OUTPUT, 2);
+	hostdrv_put32(reply + HD_SIZE, 44);
+	hostdrv_put16(reply + HD_HEADER, 39);
+	require(hostdrv_response_valid(port, req, reply), "HD_RW_SHORT_FULL_REJECTED");
+	memcpy(mutant, reply, sizeof(mutant));
+	hostdrv_put16(mutant + HD_HEADER, 0);
+	require(!hostdrv_response_valid(port, req, mutant), "HD_RW_SHORT_NO_REASON_ACCEPTED");
+	memcpy(mutant, reply, sizeof(mutant));
+	hostdrv_put16(mutant + HD_ACTUAL, 0);
+	require(!hostdrv_response_valid(port, req, mutant), "HD_RW_ZERO_PROGRESS_ACCEPTED");
+	require(!hostdrv_response_valid(HD_REPLY_BASE | HD_UNCERTAIN, req, reply),
+	        "HD_RW_UNCERTAIN_ACCEPTED");
+}
+
 struct exchange_fixture {
 	int busy;
 	unsigned calls;
@@ -178,6 +291,15 @@ static unsigned dispatch_query(void *context, const uint8_t req[HD_PACKET],
 	hostdrv_put32(reply + HD_GENERATION, 42);
 	require(memcmp(req, f->ram, HD_PACKET) == 0, "HD_PREMATURE_PUBLICATION");
 	return HD_COMPLETED;
+}
+
+static unsigned dispatch_uncertain(void *context, const uint8_t req[HD_PACKET],
+                                   uint8_t reply[HD_PACKET]) {
+	struct exchange_fixture *f = context;
+	++f->calls;
+	require(req[HD_OPCODE] == HD_MKDIR, "HD_RW_UNCERTAIN_FIXTURE_OPCODE");
+	hostdrv_response_init(reply, req, 31);
+	return HD_UNCERTAIN;
 }
 
 static void test_exchange(void) {
@@ -205,6 +327,17 @@ static void test_exchange(void) {
 	require(port == (HD_REPLY_BASE | HD_BAD_PACKET) && f.calls == 1 && f.busy == 0 &&
 	            memcmp(f.ram, req, HD_PACKET) == 0,
 	        "HD_MALFORMED_EXCHANGE_SIDE_EFFECT");
+
+	request(req, HD_MKDIR);
+	hostdrv_put16(req + HD_PATH, 1);
+	hostdrv_put16(req + HD_INPUT, 1);
+	req[HD_HEADER] = 'D';
+	require(hostdrv_request_valid(req), "HD_RW_UNCERTAIN_FIXTURE_INVALID");
+	memcpy(f.ram, req, sizeof(req));
+	port = hostdrv_exchange(&f.busy, f.ram, dispatch_uncertain, &f);
+	require(port == (HD_REPLY_BASE | HD_UNCERTAIN) && f.calls == 2 && f.busy == 0 &&
+	            memcmp(f.ram, req, HD_PACKET) == 0,
+	        "HD_RW_UNCERTAIN_PUBLICATION");
 }
 
 static void test_va_range(void) {
@@ -235,6 +368,7 @@ static void test_va_range(void) {
 int main(void) {
 	test_requests();
 	test_responses();
+	test_write_wire();
 	test_exchange();
 	test_va_range();
 	return 0;

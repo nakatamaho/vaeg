@@ -24,9 +24,10 @@ POSSIBILITY OF SUCH DAMAGE.
 
 # M175 — HOSTDRV writes: mutation protocol, guest verbs and host backends
 
-**Status: assigned 2026-11-29; G175 human gate pending.**
+**Status: COMPLETE; G175 human gate PASSED on 2026-12-01.** See [Gate record](#gate-record).
+[Design amendment and implementation notes](../research/m175_hostdrv_write_design.md).
 Assigned 2026-11-29 by the maintainer after G173 passed; branch
-`milestone/m175-hostdrv-write` from `main` (`2e11e95f`). This milestone
+`milestone/m175-hostdrv-write` from `main` (`20443d6e`). This milestone
 is the M172 design's **write milestone** (item 3 of its split).
 
 ## Basis
@@ -47,7 +48,7 @@ is the M172 design's **write milestone** (item 3 of its split).
    to the design document:
    - wire opcodes and packet layouts for create, exclusive create, write,
      truncate (zero-count write), commit, delete, rename, mkdir, rmdir,
-     set attributes and (if in scope) set times; the version/capability
+     set attributes and set times; the version/capability
      bit that a read-only service advertises;
    - per-verb DOS semantics (INT 2FH AH=11H function, SFT fields DOS
      expects updated, error codes), with kernel source references;
@@ -68,6 +69,9 @@ is the M172 design's **write milestone** (item 3 of its split).
    Stop after this stage and report. Implementation starts only after the
    maintainer decides (a)–(e).
 2. **Linux write backend and guest verbs**, with synthetic and guest tests.
+   Trace the SFT time marker before enabling timestamp persistence. Verify
+   wildcard delete in host/redirector fixtures and trace the DOS front-door
+   conflict in the amendment without enabling FCB mutations.
 3. **Windows write backend** on the NTFS model of M173, with the local
    NTFS fixture run by the maintainer side.
 
@@ -88,3 +92,18 @@ is the M172 design's **write milestone** (item 3 of its split).
   runs `HOSTDRV` with writes enabled on MS-DOS 4.0 VA under the Windows
   build and performs simple operations. Open a PR; do not merge before
   G175. Follow AGENTS.md on media/test-result disclosure.
+
+## Gate record
+
+**COMPLETE; G175 human gate PASSED on 2026-12-01.** Gate build
+`4aa47405` (Windows static MinGW, SHA-256 `ea255c99…`). In the
+maintainer's interactive G175 check on Windows (fixed local NTFS) with
+that candidate, VA and VA2 both passed every step of the G175 checklist,
+including return to DOS after reset with regrant refused. NTFS
+quota/full and the exhaustive read-only repeat remain untested. See the
+[Stage 3 implementation notes](../research/m175_hostdrv_write_design.md#stage-3-implementation-notes).
+
+Gate feedback: a refused GUI state save now opens a modal dialog that
+names HOSTDRV and asks for `HOSTDRV /VAEG /U` (`f254e697`, Windows
+static MinGW SHA-256 `07322afc…`). Integration campaigns NOT_RUN. No
+release authorized.

@@ -663,6 +663,8 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 				return set_error(error, error_size, "--hostdrv-dir requires a non-empty path", value);
 			}
 			options->hostdrv_path = value;
+		} else if (!strcmp(argument, "--hostdrv-write")) {
+			options->hostdrv_write = TRUE;
 		} else if (!strcmp(argument, "--extra-machine")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
 			if ((value == NULL) || (value[0] == '\0') || (strlen(value) >= 64)) {
@@ -701,6 +703,14 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 			                  argument));
 		}
 	}
+	if (options->hostdrv_write && (options->hostdrv_path == NULL)) {
+		return set_error(error, error_size, "--hostdrv-write requires --hostdrv-dir", NULL);
+	}
+#if !defined(__linux__) && !defined(_WIN32)
+	if (options->hostdrv_write) {
+		return set_error(error, error_size, "--hostdrv-write requires Linux or Windows local NTFS", NULL);
+	}
+#endif
 	if (options->no_config && (options->config_path != NULL)) {
 		return (set_error(error, error_size, "--cfg cannot be combined with --no-cfg", NULL));
 	}

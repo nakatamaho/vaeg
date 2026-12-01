@@ -33,6 +33,7 @@
 
 #include <list>
 #include <map>
+#include <set>
 
 namespace hostdrv {
 
@@ -48,7 +49,7 @@ class Namespace {
 public:
     explicit Namespace(PlatformRoot root);
 
-    enum Error : unsigned { ok = 0, missing = 2, bad_path = 3, denied = 5, io = 31 };
+    enum Error : unsigned { ok = 0, missing = 2, bad_path = 3, resources = 4, denied = 5, io = 31 };
     struct Item {
         DosName name;
         HostMetadata info;
@@ -60,16 +61,24 @@ public:
     bool capacity(std::uint64_t &total) const { return root_.capacity(total); }
 
 private:
+#if defined(__linux__) || defined(_WIN32)
+    friend class Service;
+#endif
     struct Entry {
         std::string raw;
         std::optional<std::string> folded;
         PlatformRoot::Handle pin;
         HostMetadata info;
     };
+    using RawKeys = std::multimap<std::string, std::string>;
     struct Directory {
         PlatformRoot::Handle pin;
         // nullopt is a permanently reserved spelling in this directory.
         std::map<DosName, std::optional<Entry>> entries;
+#if defined(__linux__) || defined(_WIN32)
+        // Freed keys may be explicitly claimed by a guest mutation, not by scanning.
+        std::set<DosName> retired;
+#endif
     };
     struct Location {
         Directory *parent = nullptr;
@@ -79,9 +88,33 @@ private:
         std::optional<PlatformRoot::Handle> pin;
     };
 
+#if defined(__linux__) || defined(_WIN32)
+    struct Target {
+        Directory *dir = nullptr;
+        std::optional<PlatformRoot::Handle> parent;
+        DosName key;
+        std::string_view spelling;
+        RawKeys raw_keys;
+        std::set<DosName> protected_keys;
+        Entry *entry() const {
+            const auto it = dir->entries.find(key);
+            return it != dir->entries.end() && it->second ? &*it->second : nullptr;
+        }
+    };
+    unsigned parent_for(std::string_view path, Target &target, std::set<DosName> *pending_keys = nullptr);
+    unsigned target_for(std::string_view path, Target &target);
+    static bool rw_metadata(const PlatformRoot::Handle &handle, HostMetadata &info);
+    static bool collision(const Target &target, const std::string &fold, const Entry *except);
+    bool room_for_binding() const;
+    bool reserve_retirement(const Directory &dir, const DosName &key, std::set<DosName> &pending) const;
+    void retire(Directory &dir, const DosName &key, std::set<DosName> &pending);
+    void free_binding(Directory &dir, const DosName &key);
+    std::size_t retired_ = 0;
+#endif
     Error locate(std::string_view path, Location &location);
-    Directory *directory(const PlatformRoot::Handle &pin, std::string_view raw);
-    Error refresh(Directory &directory, std::string_view raw);
+    Error directory(const PlatformRoot::Handle &pin, std::string_view raw, Directory *&result);
+    Error refresh(Directory &directory, std::string_view raw, RawKeys *keys = nullptr,
+                  std::set<DosName> *protected_keys = nullptr, std::set<DosName> *pending_keys = nullptr);
     Error describe(const Location &location, Item &item) const;
     PlatformRoot root_;
     std::list<Directory> directories_;

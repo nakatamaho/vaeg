@@ -123,21 +123,21 @@ int main() {
     CHECK(fs::create_directory(child), "FIXTURE_PARENT_REPLACEMENT");
     fs::rename(moved / "file", file);
     const auto moved_pin = mount->resolve("dir/file");
-    CHECK(moved_pin && moved_pin->same_object(*pin) && !mount->open_file("dir/file", *dir, *pin),
+    CHECK(moved_pin && moved_pin->same_object(*pin).match == hostdrv::Identity::same && !mount->open_file("dir/file", *dir, *pin),
           "STALE_PARENT_PIN");
     const auto new_dir = mount->resolve("dir");
     CHECK(new_dir && mount->open_file("dir/file", *new_dir, *pin), "OPEN_IN_NEW_PARENT");
     fs::rename(file, moved / "file");
     CHECK(bool(std::ofstream(file) << "replacement"), "FIXTURE_REPLACEMENT");
     const auto replacement = mount->resolve("dir/file");
-    CHECK(replacement && !replacement->same_object(*pin) && !mount->open_file("dir/file", *new_dir, *pin),
+    CHECK(replacement && replacement->same_object(*pin).match == hostdrv::Identity::different && !mount->open_file("dir/file", *new_dir, *pin),
           "STALE_FILE_PIN");
 
     const auto renamed_root = scratch.path / "renamed-root";
     fs::rename(root, renamed_root);
     CHECK(fs::create_directory(root), "FIXTURE_ROOT_REPLACEMENT");
     const auto after_rename = mount->resolve("dir/file");
-    CHECK(after_rename && after_rename->same_object(*replacement), "ROOT_RETARGETED");
+    CHECK(after_rename && after_rename->same_object(*replacement).match == hostdrv::Identity::same, "ROOT_RETARGETED");
 
     // Exactly 4096 raw entries pass, even though none has been published in
     // the DOS namespace. One additional entry fails with no partial output.

@@ -20,7 +20,8 @@
 ; EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 %define HD_FILE_MAX 64
-%define HD_FILE_ROW 10             ; SFT far pointer, token, serial (0=free)
+%define HD_FILE_ROW 11             ; SFT pointer, token, serial, state byte
+%define HD_FILE_RETIRED 80h        ; low 7 bits: deferred auto-commit status
 
 hd_classify_file:
     cmp ax, 1106h
@@ -96,6 +97,8 @@ hd_file_dispatch:
     je hd_open_file
     cmp ax, 112eh
     je hd_extopen
+    cmp ax, 1117h
+    je hd_create_file
     cmp ax, 1106h
     jb hd_path_dispatch
     cmp ax, 110ah
@@ -107,6 +110,8 @@ hd_file_dispatch:
 .owned:
     call hd_find_file
     jc .invalid
+    test byte [bx+10], HD_FILE_RETIRED
+    jnz .stale
     mov [hd_file_row], bx
     mov ax, [es:bp+HD_R_AX]
     cmp ax, 1106h
@@ -119,8 +124,17 @@ hd_file_dispatch:
     je hd_seek_end
     cmp ax, 112dh
     je hd_file_xa
-    mov ax, 5                     ; writes and locks are not supported
-    jmp hd_return_error
+    cmp ax, 1109h
+    je hd_write_file
+    jmp hd_lock_file
+.stale:
+    mov ax, [es:bp+HD_R_AX]
+    cmp ax, 1108h
+    je .no_progress
+    cmp ax, 1109h
+    jne .invalid
+.no_progress:
+    mov word [es:bp+HD_R_CX], 0
 .invalid:
     mov ax, 6
     jmp hd_return_error
@@ -133,18 +147,27 @@ hd_file_xa:
     cmp al, 4
     je .denied
     cmp al, 2
+    je .get
+    cmp al, 3
     jne .unsupported
+    cmp byte [hd_writable], 0
+    je .unsupported
+.get:
+    mov ah, 57h
+    mov dx, ax                 ; expected INT 21h function (5702h or 5703h)
     cmp byte [hd_latched], 0
     jne hd_file_fault
     push es
     les di, [hd_sda]
-    cmp word [es:di+1ah], 5702h ; USER_IN_AX
+    cmp [es:di+1ah], dx        ; USER_IN_AX
     jne .bad_frame
     les di, [es:di+264h]        ; user_SP:user_SS
     mov cx, 24                  ; user_environ
+    push dx
     call hd_output_span
+    pop dx
     jc .bad_frame
-    cmp word [es:di], 5702h      ; user_AX
+    cmp [es:di], dx            ; user_AX
     jne .bad_frame
     mov si, di
     mov bx, es
@@ -166,12 +189,19 @@ hd_file_xa:
     jmp hd_dispatch.done
 .short:
     pop es
+    ; Local GetSet_XA returns with CF clear from CMP CX,1. The
+    ; insufficient-space label does not set carry or update the frame.
+    cmp byte [hd_writable], 0
+    jne hd_dispatch.done
     mov ax, 8
     jmp hd_return_error
 .bad_frame:
     pop es
     jmp hd_file_fault
 .denied:
+    ; DOS's local set stub never reads the list or changes the SFT.
+    cmp byte [hd_writable], 0
+    jne hd_dispatch.done
     mov ax, 5
     jmp hd_return_error
 .unsupported:
@@ -203,6 +233,8 @@ hd_extopen:
     mov [hd_ext_frame+2], es
     pop es
     mov ax, [hd_ext_action]
+    cmp byte [hd_writable], 0
+    jne .rw
     cmp ax, 1
     je hd_open_file.checked
     cmp ax, 11h
@@ -234,6 +266,20 @@ hd_extopen:
     je hd_return_error
     mov ax, 5                   ; create requested
     jmp hd_return_error
+.rw:
+    cmp ax, 1
+    je .action
+    cmp ax, 2
+    je .action
+    cmp ax, 10h
+    jb .invalid
+    cmp ax, 12h
+    ja .invalid
+.action:
+    mov [hd_open_action], al
+    mov al, [es:bp+HD_R_ARG]
+    mov [hd_open_attr], al
+    jmp hd_open_file.checked
 .invalid:
     mov ax, 1
     jmp hd_return_error
@@ -241,13 +287,46 @@ hd_extopen:
     pop es
     jmp hd_file_fault
 
+hd_create_file:
+    cmp byte [hd_writable], 0
+    je hd_open_denied
+    push es
+    les di, [hd_sda]
+    mov al, [es:di+1bh]           ; USER_IN_AX high byte
+    pop es
+    cmp al, 3ch
+    je .handle
+    cmp al, 5ah
+    je .handle
+    cmp al, 5bh
+    jne hd_open_denied            ; including FCB make (16h)
+.handle:
+    mov ax, [es:bp+HD_R_ARG]
+    mov [hd_open_attr], al
+    mov al, 12h
+    test ah, ah
+    jz .action
+    cmp ah, 1
+    jne hd_open_denied
+    mov al, 10h
+.action:
+    mov [hd_open_action], al
+    mov word [hd_ext_action], 0
+    jmp hd_open_file.verify
+
 hd_open_file:
     mov word [hd_ext_action], 0
+    mov byte [hd_open_action], 0
+.verify:
     cmp byte [hd_latched], 0
     jne .fault
     call hd_verify_tables
     jc .fault
 .checked:
+    cmp byte [hd_writable], 0
+    jne .slot
+    mov byte [hd_open_action], 0
+.slot:
     push es
     les di, [hd_sda]
     les di, [es:di+27eh]          ; THISSFT
@@ -266,6 +345,8 @@ hd_open_file:
     jne .bad_sft
     cmp word [es:di+2], 8002h     ; FCB compatibility open-for-both
     jne .bad_sft
+    cmp byte [hd_open_action], 0
+    jne .bad_sft
     cmp word [hd_ext_action], 0
     jne .bad_sft
     xor ax, ax                   ; effective read-only compatibility mode
@@ -280,8 +361,20 @@ hd_open_file:
 .mode:
     pop es
     and ax, 77h
+    cmp byte [hd_writable], 0
+    jne .rw_mode
     test al, 7
-    jnz .denied
+    jnz hd_open_denied
+    jmp .save_mode
+.rw_mode:
+    cmp al, 47h
+    ja .bad_mode
+    mov ah, al
+    and ah, 7
+    cmp ah, 2
+    ja .bad_mode
+    xor ah, ah
+.save_mode:
     mov [hd_open_mode], ax
     mov bx, hd_files
     mov cx, HD_FILE_MAX
@@ -289,6 +382,8 @@ hd_open_file:
 .scan_rows:
     cmp word [bx+8], 0
     je .free
+    test byte [bx+10], HD_FILE_RETIRED
+    jnz .free
     mov ax, [hd_open_sft]
     cmp [bx], ax
     jne .next_row
@@ -309,6 +404,10 @@ hd_open_file:
     jmp hd_return_error
 .found:
     mov al, 3
+    cmp byte [hd_open_action], 0
+    je .prepare
+    mov al, 13h
+.prepare:
     call hd_session_prepare
     call hd_copy_path
     jc hd_return_error
@@ -316,8 +415,21 @@ hd_open_file:
     jc hd_return_error
     mov ax, [hd_open_mode]
     mov [hd_packet+30], ax
+    cmp byte [hd_open_action], 0
+    je .send
+    mov si, [hd_packet+22]
+    mov al, [hd_open_action]
+    mov [hd_packet+64+si], al
+    inc word [hd_packet+26]
+    mov word [hd_packet+28], 1
+    xor ax, ax
+    mov al, [hd_open_attr]
+    mov [hd_packet+44], ax
+.send:
     call hd_submit
     jc hd_file_ambiguous
+    cmp byte [hd_writable], 0
+    jne .status
     cmp ax, 2
     jne .status
     cmp word [hd_ext_action], 11h
@@ -339,6 +451,7 @@ hd_open_file:
     mov [es:di+1bh], ax
     mov ax, [hd_packet+50]
     mov [bx+8], ax
+    mov byte [bx+10], 0
     mov [es:di+0bh], ax
     mov word [es:di+1dh], HD_TAG
     mov byte [es:di+1fh], 0
@@ -386,7 +499,12 @@ hd_open_file:
     cmp word [hd_ext_action], 0
     je .published
     les di, [hd_ext_frame]
-    mov word [es:di+4], 1       ; USER_CX in the INT 21h frame
+    mov ax, 1
+    cmp byte [hd_writable], 0
+    je .publish_action
+    mov al, [hd_packet+64]
+.publish_action:
+    mov [es:di+4], ax          ; USER_CX in the INT 21h frame
 .published:
     pop es
     jmp hd_dispatch.done
@@ -395,7 +513,10 @@ hd_open_file:
 .fault:
     mov ax, 31
     jmp hd_return_error
-.denied:
+.bad_mode:
+    mov ax, 12
+    jmp hd_return_error
+hd_open_denied:
     mov ax, 5
     jmp hd_return_error
 
@@ -535,6 +656,8 @@ hd_close_file:
     xor si, si
 hd_close_reference:
     push es
+    test byte [bx+10], HD_FILE_RETIRED
+    jnz .invalid
     les di, [bx]
     cmp word [es:di], 0
     je .invalid
@@ -545,6 +668,7 @@ hd_close_reference:
     mov al, [es:di+3]
     call hd_retire_slot
     pop es
+    mov ah, [bx+10]             ; deferred status from positive progress
     push ax
     test si, si                  ; refused entry: do not touch the ports
     jz .send
@@ -554,6 +678,11 @@ hd_close_reference:
     call hd_send_close
 .status:
     pop dx
+    test dh, dh
+    jz .test_status
+    xor ax, ax
+    mov al, dh
+.test_status:
     test ax, ax
     jz hd_dispatch.done
     test dl, 80h                 ; FCB eviction tolerates invalid handle
@@ -583,7 +712,10 @@ hd_retire_slot:
 hd_send_close:
     cmp byte [hd_latched], 0
     jne hd_close_ambiguous
-    mov al, 5
+    call hd_apply_time
+    cmp byte [hd_latched], 0
+    jne hd_close_ambiguous
+    mov al, 5                    ; CLOSE flushes and consumes the token
     call hd_prepare_file
     call hd_submit
     jc hd_close_ambiguous
@@ -605,34 +737,54 @@ hd_local_cleanup:
 .unowned:
     ret
 
-; DOS announces exit before clearing FCB SFT counts. Reconcile only our
-; FCBs for PROC_ID, never a JFN whose reference may outlive this process.
+; DOS_ABORT closes JFNs, broadcasts 111Dh, then scans FCB and ordinary
+; SFTs. Reap our matching ordinary RW tokens before DOS clears their refs.
+; An inherited token whose opener is not exiting stays live.
 ; SI is nonzero if transport is forbidden. The abort frame is untouched.
 hd_reap_fcbs:
     xor si, si
 hd_reap_fcb_rows:
     push es
     les di, [hd_sda]
-    mov cx, [es:di+1ch]
+    mov cx, [es:di+1ch]          ; PROC_ID
+    mov dx, [es:di+1eh]          ; USER_ID
     mov bx, hd_files
 .next:
     cmp word [bx+8], 0
     je .skip
+    test byte [bx+10], HD_FILE_RETIRED
+    jnz .skip
     les di, [bx]
-    test byte [es:di+3], 80h
-    jz .skip
     cmp [es:di+31h], cx
     jne .skip
+    test byte [es:di+3], 80h
+    jnz .identity
+    cmp byte [hd_writable], 0
+    je .skip
+    cmp word [es:di], 0
+    jle .skip
+    cmp [es:di+2fh], dx
+    jne .skip
+.identity:
     call hd_file_identity
     jc .skip
-    call hd_retire_slot          ; DOS clears sf_ref_count after broadcast
+    test byte [es:di+3], 80h
+    jz .retire_row               ; DOS owns all ordinary SFT edits here
+    call hd_retire_slot          ; preserve M173 FCB cleanup
+    jmp .close
+.retire_row:
+    mov byte [bx+10], HD_FILE_RETIRED ; DOS owns SFT edits after a broadcast
+    dec byte [hd_file_count]
+.close:
     test si, si
     jnz .ambiguous
     mov [hd_file_row], bx
     push bx
     push cx
-    call hd_send_close
+    push dx
+    call hd_send_close           ; RW CLOSE syncs then releases token/locks
     xor si, si                   ; continuations still permit transport
+    pop dx
     pop cx
     pop bx
     jmp .skip
@@ -652,11 +804,25 @@ hd_file_fault:
     mov ax, 31
     jmp hd_return_error
 
-; Read-only commit flushes nothing. Check generation via QUERY so a force
-; detach still returns not ready, without touching the opened host object.
+; Write-capable commit flushes only this token. Read-only commit checks
+; generation via QUERY without touching the opened host object.
 hd_file_commit:
     cmp byte [hd_latched], 0
     jne hd_file_fault
+    cmp byte [hd_writable], 0
+    je .readonly
+    call hd_flush_file
+    mov bx, [hd_file_row]
+    xor dx, dx
+    xchg dl, [bx+10]
+    test dx, dx
+    jz .commit_status
+    mov ax, dx
+.commit_status:
+    test ax, ax
+    jnz hd_return_error
+    jmp hd_dispatch.done
+.readonly:
     xor ax, ax                   ; QUERY
     xor cx, cx
     xor dx, dx
@@ -674,6 +840,97 @@ hd_file_commit:
 .detached:
     mov ax, 21
     jmp hd_return_error
+
+; Read the explicitly marked pair, never infer intent from its value.
+; The caller has checked SFT identity. Any definite reply consumes the
+; best-effort time, independently of the subsequent sync. At DOS_ABORT
+; the retired row denotes an SFT whose fields must be left to DOS.
+hd_apply_time:
+    xor ax, ax
+    test byte [hd_writable], 4
+    jz .done
+    push es
+    mov bx, [hd_file_row]
+    les di, [bx]
+    test byte [es:di+3], 80h
+    jnz .restore
+    test word [es:di+5], 4000h
+    jz .restore
+    mov al, 19h
+    call hd_prepare_file
+    les di, [bx]
+    mov ax, [es:di+0dh]
+    mov [hd_packet+46], ax
+    mov ax, [es:di+0fh]
+    mov [hd_packet+48], ax
+    call hd_submit
+    jc .restore
+    mov bx, [hd_file_row]
+    test byte [bx+10], HD_FILE_RETIRED
+    jnz .restore
+    les di, [bx]
+    and word [es:di+5], 0bfffh
+.restore:
+    pop es
+.done:
+    ret
+
+; Disk reset has no result. Continue after definite time replies; abandon
+; the sweep on ambiguous transport failure.
+hd_sweep_times:
+    test byte [hd_writable], 4
+    jz .done
+    push es
+    mov bx, hd_files
+.next:
+    cmp word [bx+8], 0
+    je .skip
+    test byte [bx+10], HD_FILE_RETIRED
+    jnz .skip
+    les di, [bx]
+    cmp word [es:di], 0
+    jle .skip
+    call hd_file_identity
+    jc .skip
+    mov [hd_file_row], bx
+    push bx
+    call hd_apply_time
+    pop bx
+    cmp byte [hd_latched], 0
+    jne .restore
+.skip:
+    add bx, HD_FILE_ROW
+    cmp bx, hd_files+HD_FILE_MAX*HD_FILE_ROW
+    jb .next
+.restore:
+    pop es
+.done:
+    ret
+
+hd_flush_file:
+    call hd_apply_time
+    cmp byte [hd_latched], 0     ; ambiguous transport already revoked the session
+    jne .fault
+    mov al, 12h
+    call hd_prepare_file
+    call hd_submit
+    test ax, ax
+    jnz .done
+    push es
+    mov bx, [hd_file_row]
+    les di, [bx]
+    test word [es:di+5], 4000h
+    jnz .restore
+    cmp byte [bx+10], 0          ; DOS must still reach 1107h for saved errors
+    jne .restore
+    or word [es:di+5], 40h
+.restore:
+    pop es
+.done:
+    ret
+.fault:
+    mov ax, 31
+    ret
 
 hd_submit_fstat:
     cmp byte [hd_latched], 0
@@ -774,6 +1031,163 @@ hd_read_file:
     jne .success
     jmp hd_return_error
 
+hd_write_file:
+    cmp byte [hd_writable], 0
+    je hd_open_denied
+    mov cx, [es:bp+HD_R_CX]
+    mov word [es:bp+HD_R_CX], 0
+    cmp byte [hd_latched], 0
+    jne hd_file_fault
+    push es
+    les di, [bx]
+    test byte [es:di+3], 80h
+    jnz .denied
+    test byte [es:di+2], 7
+    jz .denied
+    mov ax, [es:di+15h]
+    mov dx, [es:di+17h]
+    test dx, 8000h
+    jnz .bad_range
+    add ax, cx
+    adc dx, 0
+    test dx, 8000h
+    jnz .bad_range
+    mov [hd_read_left], cx
+    jcxz .first
+    call hd_dma_span
+    jc .bad_range
+    mov [hd_read_dma], di
+    mov [hd_read_dma+2], es
+.first:
+    pop es
+.next:
+    mov al, 10h
+    cmp word [hd_read_left], 0
+    jne .prepare
+    mov al, 11h                 ; zero-count DOS write changes length
+.prepare:
+    call hd_prepare_file
+    push es
+    les di, [bx]
+    mov ax, [es:di+15h]
+    mov dx, [es:di+17h]
+    pop es
+    mov [hd_packet+16], ax
+    mov [hd_packet+18], dx
+    mov cx, [hd_read_left]
+    jcxz .send
+    cmp cx, 4096
+    jbe .count
+    mov cx, 4096
+.count:
+    mov [hd_packet+20], cx
+    mov [hd_packet+26], cx
+    mov word [hd_packet+28], 2
+    push ds
+    push es
+    push ds
+    pop es
+    lds si, [hd_read_dma]
+    mov di, hd_packet+64
+    rep movsb
+    pop es
+    pop ds
+    mov [hd_read_dma], si
+.send:
+    call hd_submit
+    test ax, ax
+    jnz .error
+    mov dx, [hd_packet+34]
+    push es
+    mov bx, [hd_file_row]
+    les di, [bx]
+    and word [es:di+5], 0bfbfh   ; clear clean + explicit DOS time
+    mov ax, [hd_packet+40]
+    mov [es:di+11h], ax
+    mov ax, [hd_packet+42]
+    mov [es:di+13h], ax
+    add [es:di+15h], dx
+    adc word [es:di+17h], 0
+    pop es
+    add [es:bp+HD_R_CX], dx
+    sub [hd_read_left], dx
+    jz .complete
+    cmp dx, [hd_packet+20]
+    je .next
+.complete:
+    cmp byte [hd_latched], 0
+    jne hd_dispatch.done
+    push es
+    mov bx, [hd_file_row]
+    les di, [bx]
+    test word [es:di+2], 4000h   ; auto_commit_write (INC/FILEMODE.INC)
+    pop es
+    jz hd_dispatch.done
+    call hd_flush_file
+    test ax, ax
+    jz hd_dispatch.done
+    cmp word [es:bp+HD_R_CX], 0
+    je hd_return_error
+    mov bx, [hd_file_row]
+    cmp byte [bx+10], 0
+    jne .progress
+    mov [bx+10], al             ; report first auto-commit fault later
+.progress:
+    jmp hd_dispatch.done        ; preserve acknowledged progress
+.error:
+    cmp word [es:bp+HD_R_CX], 0
+    jne .complete
+    jmp hd_return_error
+.denied:
+    pop es
+    jmp hd_open_denied
+.bad_range:
+    pop es
+    jmp hd_file_fault
+
+hd_lock_file:
+    cmp byte [hd_writable], 0
+    je hd_open_denied
+    cmp byte [hd_latched], 0
+    jne hd_file_fault
+    cmp word [es:bp+HD_R_CX], 1
+    jne .invalid
+    mov al, [es:bp+HD_R_BX]
+    cmp al, 1
+    ja .invalid
+    mov al, 1ah
+    call hd_prepare_file
+    xor ax, ax
+    mov al, [es:bp+HD_R_BX]
+    mov [hd_packet+30], ax
+    mov dx, [es:bp+HD_R_DS]
+    mov di, [es:bp+HD_R_DX]
+    push es
+    mov es, dx
+    mov cx, 8
+    call hd_dos_span
+    jc .bad_span
+    mov ax, [es:di]
+    mov [hd_packet+64], ax
+    mov ax, [es:di+2]
+    mov [hd_packet+66], ax
+    mov ax, [es:di+4]
+    mov [hd_packet+68], ax
+    mov ax, [es:di+6]
+    mov [hd_packet+70], ax
+    les di, [hd_sda]
+    mov ax, [es:di+1ch]
+    pop es
+    mov [hd_packet+72], ax
+    mov word [hd_packet+26], 10
+    jmp hd_submit_status
+.bad_span:
+    pop es
+    jmp hd_file_fault
+.invalid:
+    mov ax, 1
+    jmp hd_return_error
+
 ; CX = transfer size, return ES:DI = DMAADD on success.
 hd_dma_span:
     les di, [hd_sda]
@@ -826,6 +1240,8 @@ hd_file_count db 0
 hd_file_row dw 0
 hd_open_sft dd 0
 hd_open_mode dw 0
+hd_open_action db 0
+hd_open_attr db 0
 hd_ext_action dw 0
 hd_ext_frame dd 0
 hd_open_name times 11 db 0

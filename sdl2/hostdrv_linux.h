@@ -27,6 +27,7 @@
 #include "hostdrv_metadata.h"
 
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -52,11 +53,33 @@ public:
         Handle &operator=(const Handle &) = delete;
         bool close_checked() noexcept;
         bool metadata(struct stat &st) const;
-        bool metadata(HostMetadata &info) const;
-        bool same_object(const Handle &other) const;
+        bool metadata(HostMetadata &info, bool writable = false) const;
+        Identity same_object(const Handle &other) const;
     };
 
-    static std::optional<LinuxRoot> select(const std::string &path);
+    static std::optional<LinuxRoot> select(const std::string &path, bool writable = false);
+    static constexpr unsigned uncertain = 0x10000;
+    bool writable() const { return writable_; }
+    bool capacity_rw(std::uint64_t &total, std::uint64_t &available) const;
+    std::optional<Handle> checked_parent(std::string_view path, const Handle &expected,
+                                         int *error = nullptr) const;
+    static std::optional<Handle> checked_file(const Handle &parent, const std::string &leaf,
+                                              const Handle &expected, unsigned access, unsigned &error);
+    static unsigned create(const Handle &parent, const std::string &leaf, unsigned access,
+                           bool readonly, std::optional<Handle> &file, std::optional<Handle> &pin);
+    static unsigned mkdir(const Handle &parent, const std::string &leaf, std::optional<Handle> &pin);
+    static unsigned remove(const Handle &parent, const std::string &leaf, const Handle &expected, bool directory);
+    unsigned rename(const Handle &parent, const std::string &leaf, const Handle &expected,
+                    const Handle &destination, const std::string &new_leaf);
+    static unsigned metadata_rw(const Handle &file, HostMetadata &info);
+    static unsigned check_set_readonly(const Handle &file);
+    static unsigned set_readonly(const Handle &file, bool readonly);
+    // Native time only. Wire admission and DOS civil-time conversion are separate.
+    static unsigned set_mtime(const Handle &file, std::time_t time);
+    static unsigned set_length(const Handle &file, std::uint32_t length);
+    static unsigned write(const Handle &file, std::uint32_t offset, const void *data,
+                          std::uint16_t count, std::uint16_t &actual);
+    static unsigned flush(const Handle &file);
     // Empty path is the selected root. Every other path is resolved in one
     // openat2 call from that root, not from any previously discovered child.
     std::optional<Handle> resolve(std::string_view raw_path, int *error = nullptr) const;
@@ -67,7 +90,7 @@ public:
                                         int *error = nullptr) const;
     // Authorize by fresh raw-path resolution and match both namespace pins.
     std::optional<Handle> open_file(std::string_view raw_path, const Handle &parent,
-                                    const Handle &expected) const;
+                                    const Handle &expected, int *error = nullptr) const;
     static bool read(const Handle &file, std::uint32_t offset, void *buffer,
                      std::uint16_t count, std::uint16_t &actual);
     bool capacity(std::uint64_t &total) const;
@@ -82,14 +105,16 @@ public:
     // Stages raw names only. Each publishable entry still requires a fresh
     // root-relative authorization and namespace identity verification.
     bool enumerate(std::string_view raw_path, const Handle &expected,
-                   std::vector<Entry> &entries) const;
+                   std::vector<Entry> &entries, int *error = nullptr) const;
 
 private:
     LinuxRoot(Handle root, Handle proc_fds, dev_t device);
-    std::optional<Handle> upgrade(const Handle &metadata, bool directory) const;
+    std::optional<Handle> upgrade(const Handle &metadata, bool directory, int *error = nullptr) const;
     Handle root_;
     Handle proc_fds_;
     dev_t device_;
+    bool writable_ = false;
+    bool logged_rename_unsupported_ = false;
 };
 
 } // namespace hostdrv

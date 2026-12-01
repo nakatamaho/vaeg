@@ -22,7 +22,9 @@
 ; DS must be CS. The caller must enforce explicit /VAEG opt-in, exclude
 ; callbacks, and own the bounce buffer before constructing the request.
 
-; MS-DOS 4.0 VA profile (FreeDOS-88VA/MS-DOS msdos4-va.2).
+; MS-DOS 4.0 VA profile (FreeDOS-88VA/MS-DOS msdos4-va.3 and current
+; release/msdos-va): active and system CP932. The msdos4-va.2 system
+; code page is CP437, so HOSTDRV refuses that profile by design.
 ; See docs/agents/research/m172_hostdrv_design.md for source/linked layout.
 ; This is a structural compatibility check, not authentication of DOS.
 ; Transient only: no DOS API calls from a resident INT 2Fh handler.
@@ -32,6 +34,8 @@
 %define HD_SDA_PREFIX 1ah
 
 ; DS=CS. CF=1 unsupported. On success save bounded tables for install.
+; The installed TSR defers installer-only code past its residency boundary.
+%macro hd_emit_profile_probe 0
 hd_profile:
     mov ax, 3000h
     int 21h
@@ -151,6 +155,8 @@ hd_profile:
     stc
     ret
 
+%endmacro
+
 ; ES:DI, CX=length. Check no segment wrap and [10000h,80000h)
 ; native ordinary RAM. Preserves ES:DI and CX; clobbers AX/DX only.
 hd_dos_span:
@@ -197,6 +203,7 @@ hd_span_paragraphs:
     stc
     ret
 
+%macro hd_emit_profile_install 0
 ; A bounded conventional-memory table, not an arbitrary memory scan.
 ; DOS permits zero FCB cache entries. An FFFF offset ends either chain.
 hd_sft_chain:
@@ -310,10 +317,17 @@ hd_check_dependencies:
     ret
 
 hd_dpl times 11 dw 0
-hd_sda dd 0
 hd_cds_base dd 0
-hd_sft_head dd 0
-hd_fcb_head dd 0
 hd_default db 0
 hd_physical db 0
 hd_cds_count db 0
+%endmacro
+
+%ifndef HD_PROFILE_DEFER_TRANSIENT
+    hd_emit_profile_probe
+    hd_emit_profile_install
+%endif
+
+hd_sda dd 0
+hd_sft_head dd 0
+hd_fcb_head dd 0
