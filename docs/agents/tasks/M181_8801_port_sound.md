@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M181 — PC-8801 のポートの音（40h ビット 7）が濁り、低く遅い
 
-Status: **IN PROGRESS; G181 human gate PENDING.**
+Status: **G181 PASSED (2026-12-01, build 47308c4c); merge pending.**
 Branch: `milestone/m181-sing`（`milestone/m180-beep` の `e9eda72d` から）;
 commit prefix `M181:`. G180 の判定待ちの間に、保守者の指示で始めた。
 
@@ -96,3 +96,11 @@ PC-8801mkII の V1S で、ポート 40h ビット 7 を CPU のループで切�
 G181: 保守者が MinGW ビルドで、PC-8801mkII（V1S）のポートの音の旋律が
 濁らず、音程と速さが基準と同じに聞こえることを確かめる。G180 で確かめた
 音と速さ（表示を止める場合を含む）が許容の範囲にあること、標準の確認。
+
+### G181 記録
+
+- 2026-12-01: 保守者が **G181 合格** と判定。対象は
+  `47308c4cb821ef937202435fde652555e1758bd2` の静的 MinGW ビルド
+  （`vaeg.exe` SHA-256
+  `1c71887404b8bbe154b1b9643e136422db37d65e5ff1d0b5391f3300c9538ad1`、
+  Linux の MinGW クロス、トラック `m181`）。
