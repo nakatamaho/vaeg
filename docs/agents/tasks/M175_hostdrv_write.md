@@ -24,7 +24,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 # M175 — HOSTDRV writes: mutation protocol, guest verbs and host backends
 
-**Status: stage 3 backend implemented; verification and G175 pending.**
+**Status: COMPLETE; G175 human gate PASSED on 2026-12-01.** See [Gate record](#gate-record).
 [Design amendment and implementation notes](../research/m175_hostdrv_write_design.md).
 Assigned 2026-11-29 by the maintainer after G173 passed; branch
 `milestone/m175-hostdrv-write` from `main` (`20443d6e`). This milestone
@@ -92,3 +92,18 @@ is the M172 design's **write milestone** (item 3 of its split).
   runs `HOSTDRV` with writes enabled on MS-DOS 4.0 VA under the Windows
   build and performs simple operations. Open a PR; do not merge before
   G175. Follow AGENTS.md on media/test-result disclosure.
+
+## Gate record
+
+**COMPLETE; G175 human gate PASSED on 2026-12-01.** Gate build
+`4aa47405` (Windows static MinGW, SHA-256 `ea255c99…`). In the
+maintainer's interactive G175 check on Windows (fixed local NTFS) with
+that candidate, VA and VA2 both passed every step of the G175 checklist,
+including return to DOS after reset with regrant refused. NTFS
+quota/full and the exhaustive read-only repeat remain untested. See the
+[Stage 3 implementation notes](../research/m175_hostdrv_write_design.md#stage-3-implementation-notes).
+
+Gate feedback: a refused GUI state save now opens a modal dialog that
+names HOSTDRV and asks for `HOSTDRV /VAEG /U` (`f254e697`, Windows
+static MinGW SHA-256 `07322afc…`). Integration campaigns NOT_RUN. No
+release authorized.

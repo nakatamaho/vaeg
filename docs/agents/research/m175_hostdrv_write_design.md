@@ -609,6 +609,26 @@ no-delete-pinned directory all returned 5 without removing the entry.
 The same fixture checks authoritative 8.3 create and rename collisions.
 These are host fixture results, not G175 acceptance.
 
+- **Guest results (maintainer-approved wording, 2026-12-01).** On
+  corrected candidate `4a3f1074`, 24 headless Windows runs on VA and VA2
+  with MS-DOS 4.0 VA yielded 22 complete passes and two partial results.
+  On fixed local NTFS the writable repeat passed byte-exact COPY both ways
+  (including a date-zero source), MD/RD, rename, read-only attributes, DEL
+  and wildcard deletion, EDLIN edit/save/re-edit, DOS-created Japanese
+  names, nonzero capacity and explicit timestamp persistence on commit and
+  close. The focused read-only repeat checked directory names, zero free
+  space, TYPE, exact copy-out, write denial, uninstall and profile/handle
+  checks. Full frontend reset revoked the grant and allowed an uninstalled
+  save; resident saves and loads were refused. Both VA warm-entry runs
+  verified the save guard but did not return to DOS within the capture
+  interval, so regrant was not checked there; VA2 verified the guard and
+  regrant refusal. On final candidate `4aa47405`, a VA2 smoke repeated
+  byte-exact COPY both ways, DEL and uninstall. In the maintainer's
+  interactive G175 check on Windows (fixed local NTFS) with that
+  candidate, VA and VA2 both passed every step of the G175 checklist,
+  including return to DOS after reset with regrant refused. NTFS
+  quota/full and the exhaustive read-only repeat remain untested.
+
 ## Stage 2b implementation notes
 
 - **Accepted teardown rule: match `DOS_ABORT`.** `DOS/ABORT.ASM:54–132`
