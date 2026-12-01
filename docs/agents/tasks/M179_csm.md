@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M179 — CSM モードの音が低い（ymfm）、NP2 で CSM が鳴らない
 
-Status: **G179 PASSED (2026-12-01, build 1db54c57); merge pending.**
+Status: **G179 PASSED (2026-12-01, build 1db54c57); merged into main.**
 Branch: `milestone/m179-csm`（origin/main `3db39c29` から）; commit prefix
 `M179:`.
 
