@@ -30,10 +30,15 @@
 #include "memoryva.h"
 #include "cpu/upd9002/memory.h"
 #include "n80_crtc.h"
+#include "videova.h"
 
 UPD3301 n80_crtc;
 PC88_TEXT_DMA n80_crtc_dma;
 static PC88_TEXT_MEMORY n80_crtc_text;
+static uint64_t n80_crtc_time;     /* M180: device time, 4 MHz clocks x 1e6 */
+static uint64_t n80_crtc_bus_last; /* n80_crtc_time at the last bus-wait charge */
+static uint64_t n80_crtc_bus_carry; /* charge remainder, machine clocks x 1e6 x 4 MHz */
+static uint64_t n80_crtc_gvram_carry; /* GVRAM wait remainder, machine clocks x 4 MHz */
 
 /* X88000's text window starts in the N-BASIC main RAM area; the guest
  * firmware normally rewrites port 64h during startup, so the power-on value
@@ -61,6 +66,10 @@ void n80_crtc_reset(void) {
 	upd3301_reset(&n80_crtc);
 	upd3301_clock_configure(&n80_crtc, N80_CRTC_CLOCK_HZ, 0);
 	pc88_text_dma_reset(&n80_crtc_dma, N80_CRTC_DMA_RESET_ADDRESS);
+	n80_crtc_time = 0;
+	n80_crtc_bus_last = 0;
+	n80_crtc_bus_carry = 0;
+	n80_crtc_gvram_carry = 0;
 	ZeroMemory(&n80_crtc_text, sizeof(n80_crtc_text));
 	n80_crtc_sync_width();
 }
@@ -134,20 +143,141 @@ void n80_crtc_bind(void) {
 	iocore_attachout(0x68, n80_crtc_o_dma_control);
 }
 
+/* M180: the PC-8801's frame follows the monitor (the DIP switch and
+ * Monitor15kHz): 24 kHz runs the 400-line timing. The PC-8001 family has
+ * 15 kHz only. The model is known only after the reset, so this is checked
+ * as the device runs. */
+static void n80_crtc_sync_monitor(void) {
+	const int hires = (memoryva_pc8801 && !memoryva_pc8001 && videova.crtmode) ? 1 : 0;
+	if (n80_crtc.hires != hires) {
+		upd3301_clock_configure(&n80_crtc, N80_CRTC_CLOCK_HZ, hires);
+	}
+}
+
 void n80_crtc_advance_machine(SINT32 machine_clocks) {
 	uint64_t crossed;
 	if (!n80_crtc_active() || machine_clocks <= 0 || pccore.realclock == 0) {
 		return;
 	}
+	n80_crtc_sync_monitor();
 	/* Machine clocks run at pccore.realclock per second; the device counts
 	 * cycles at its own crystal. The absolute domain mapping (the 8801/8001
 	 * crystal versus the VA-derived machine clock) is pending qualification. */
+	n80_crtc_time += (UINT64)machine_clocks * N80_CRTC_CLOCK_HZ / pccore.realclock * 1000000u;
 	if (upd3301_advance(&n80_crtc,
 	                    (uint32_t)((UINT64)machine_clocks * N80_CRTC_CLOCK_HZ / pccore.realclock),
 	                    &crossed) &&
 	    crossed > 0) {
 		pic_setirq(2);
 	}
+}
+
+/*
+ * M180: at S the main CPU of a PC-8801 family machine loses a fixed share
+ * of the time to bus waits, N80_CRTC_BUS_SHARE (per mille), whatever it
+ * executes and whether the display or the text DMA runs: CPU-timed loops in
+ * main RAM and GVRAM drawing slow alike, by the same factor (about 1.37)
+ * with the display stopped and with the DMA stopped. The waits are spread
+ * evenly over the frame, one slot per text byte (rows x (columns + 2 x
+ * attribute pairs)), so that CPU-timed tones keep a steady pitch; a pause in
+ * VRTC would make them warble at the frame rate. The CPU is charged, at its
+ * next bus cycle, for the slots that started since its last one. 270
+ * matches at 15 kHz and at 24 kHz.
+ */
+#define N80_CRTC_BUS_SHARE 270u
+
+/* Slots started in the frame up to phase (device time). */
+static uint64_t bus_slots(uint64_t phase, uint64_t slot, uint64_t count) {
+	const uint64_t n = (phase + slot - 1) / slot;
+	return (n < count) ? n : count;
+}
+
+UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
+	const UPD3301 *c = &n80_crtc;
+	uint64_t cycle;
+	uint64_t slot;
+	uint64_t count;
+	uint64_t pending;
+	uint64_t now;
+	uint64_t delta;
+	uint64_t phase;
+	uint64_t slots;
+
+	if (!n80_crtc_active() || !upd3301_clock_valid(c) || (pccore.realclock == 0)) {
+		return 0;
+	}
+	pending = (pending_machine_clocks > 0)
+	              ? (uint64_t)pending_machine_clocks * N80_CRTC_CLOCK_HZ / pccore.realclock * 1000000u
+	              : 0;
+	now = n80_crtc_time + pending;
+	delta = (now > n80_crtc_bus_last) ? (now - n80_crtc_bus_last) : 0;
+	n80_crtc_bus_last = now;
+	count = (uint64_t)upd3301_rows(c) * (upd3301_columns(c) + 2 * upd3301_attribute_pairs(c));
+	cycle = (uint64_t)c->clock_hz * upd3301_cycle_us(c);
+	if (!delta || !count || (cycle < count)) {
+		return 0;
+	}
+	slot = cycle / count;
+	/* The frame phase now; the device was advanced to the slice's start. */
+	pending %= cycle;
+	phase = cycle - ((pending < c->clock_remaining) ? (c->clock_remaining - pending)
+	                                                 : (cycle - (pending - c->clock_remaining) % cycle));
+	slots = (delta / cycle) * count;
+	delta %= cycle;
+	if (delta <= phase) {
+		slots += bus_slots(phase, slot, count) - bus_slots(phase - delta, slot, count);
+	} else {
+		slots += count - bus_slots(cycle - (delta - phase), slot, count) + bus_slots(phase, slot, count);
+	}
+	/* Device time (4 MHz clocks x 1e6, here x 1e3) to machine clocks, the
+	 * remainder carried. */
+	n80_crtc_bus_carry += slots * (slot / 1000u) * N80_CRTC_BUS_SHARE * pccore.realclock;
+	slots = n80_crtc_bus_carry / (1000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
+	n80_crtc_bus_carry %= 1000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
+	return (UINT32)slots;
+}
+
+/*
+ * M180: while the graphics are displayed (port 31h bit 3) and GVRAM is
+ * selected in place of main RAM (a plane or the ALU), every memory access
+ * of the CPU waits, GVRAM or not: N80_CRTC_GVRAM_WAIT_DISPLAY 4 MHz clocks
+ * in the display period, N80_CRTC_GVRAM_WAIT_VRTC in VRTC. With the 24 kHz
+ * monitor the 200-line graphics are read on every other raster only, so
+ * the display period waits N80_CRTC_GVRAM_WAIT_HIRES on average.
+ */
+#define N80_CRTC_GVRAM_WAIT_DISPLAY 30u
+#define N80_CRTC_GVRAM_WAIT_HIRES 16u
+#define N80_CRTC_GVRAM_WAIT_VRTC 3u
+
+UINT32 n80_crtc_gvram_wait(SINT32 pending_machine_clocks) {
+	const UPD3301 *c = &n80_crtc;
+	uint64_t cycle;
+	uint64_t sync;
+	uint64_t pending;
+	uint64_t phase;
+	unsigned wait;
+
+	if (!n80_crtc_active() || !(memoryva_88_port31 & 0x08) || !upd3301_clock_valid(c) ||
+	    (pccore.realclock == 0)) {
+		return 0;
+	}
+	cycle = (uint64_t)c->clock_hz * upd3301_cycle_us(c);
+	sync = (uint64_t)c->clock_hz * upd3301_sync_us(c);
+	pending = (pending_machine_clocks > 0)
+	              ? (uint64_t)pending_machine_clocks * N80_CRTC_CLOCK_HZ / pccore.realclock * 1000000u
+	              : 0;
+	pending %= cycle;
+	phase = cycle - ((pending < c->clock_remaining) ? (c->clock_remaining - pending)
+	                                                 : (cycle - (pending - c->clock_remaining) % cycle));
+	if (phase < sync) {
+		wait = N80_CRTC_GVRAM_WAIT_VRTC;
+	} else {
+		wait = c->hires ? N80_CRTC_GVRAM_WAIT_HIRES : N80_CRTC_GVRAM_WAIT_DISPLAY;
+	}
+	n80_crtc_gvram_carry += (uint64_t)wait * pccore.realclock;
+	wait = (unsigned)(n80_crtc_gvram_carry / N80_CRTC_CLOCK_HZ);
+	n80_crtc_gvram_carry %= N80_CRTC_CLOCK_HZ;
+	return wait;
 }
 
 void n80_crtc_notify_port30(BYTE dat) {

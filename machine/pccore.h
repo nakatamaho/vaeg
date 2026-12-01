@@ -215,6 +215,8 @@ UINT32 pccore_compat_cpu_clock(void);
 /* Applied PC-8801/8001 machine: independent main uPD780, not VA emulation. */
 BOOL pccore_main_cpu_is_upd780(void);
 BOOL pccore_88_standard(void);
+void pccore_slice_begin(void);
+SINT32 pccore_slice_elapsed(SINT32 remclock);
 UINT64 pccore_compat_clocks(UINT32 clocks, BOOL native_wait);
 UINT16 pccore_mainram_kb(void);
 UINT32 pccore_mainram_limit(void);

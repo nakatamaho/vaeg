@@ -69,6 +69,9 @@ void sound_streamregist(void *hdl, SOUNDCB cbfn);
 
 void sound_sync(void);
 
+/* +1: run the next frame early, -1: hold it, 0: keep the pace (after the
+ * audio device took a block). */
+int sound_pacing_adjust(void);
 const SINT32 *sound_pcmlock(void);
 void sound_pcmunlock(const SINT32 *hdl);
 BOOL sound_get_stream_state(SOUNDSTREAMSTATE *state);

@@ -30,6 +30,7 @@
 #include "io/memctrlva.h"
 #include "io/sysportva.h"
 #include "memoryva/memoryva.h"
+#include "io/n80_crtc.h"
 #include "cpu/upd9002_upd70008.h"
 #include "cpu/upd9002_upd70008_core_config.h"
 #include "cpu/upd780/upd780_core_config.h"
@@ -734,6 +735,8 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
 	std::uint32_t IFCALL Read8(std::uint32_t address) override {
+		BusStall();
+		GvramWait();
 		const SINT32 before = CPU_REMCLOCK;
 		const std::uint32_t value = upd9002_memoryread(address & CPU_ADRSMASK);
 		const SINT32 elapsed = before - CPU_REMCLOCK;
@@ -748,6 +751,8 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
 	void IFCALL Write8(std::uint32_t address, std::uint32_t data) override {
+		BusStall();
+		GvramWait();
 		const SINT32 before = CPU_REMCLOCK;
 		upd9002_memorywrite(address & CPU_ADRSMASK, static_cast<UINT8>(data));
 		const SINT32 elapsed = before - CPU_REMCLOCK;
@@ -766,6 +771,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			Cpu().IRQ(0, 0);
 			return pic8214_acknowledge_compat();
 		}
+		BusStall();
 		const SINT32 before = CPU_REMCLOCK;
 		const UINT mask = N80DirectIO(static_cast<UINT8>(port), true) ? 0xff : 0xffff;
 		const UINT8 value = iocore_inp8(static_cast<UINT>(port & mask));
@@ -777,6 +783,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
 	void IFCALL Out(std::uint32_t port, std::uint32_t data) override {
+		BusStall();
 		const SINT32 before = CPU_REMCLOCK;
 		const UINT mask = N80DirectIO(static_cast<UINT8>(port), false) ? 0xff : 0xffff;
 		iocore_out8(static_cast<UINT>(port & mask), static_cast<UINT8>(data));
@@ -787,6 +794,33 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
   private:
+	// M180: on a PC-8801 family machine at S (not the VA, not the PC-8001
+	// family) each bus cycle is charged the bus waits that fell since the
+	// last one (n80_crtc_bus_stall). The CPU's position in the frame is the
+	// time consumed in this slice, including the instruction in progress.
+	void BusStall() {
+		if (!main_upd780_active_ || !memoryva_pc8801 || memoryva_pc8001 || !pccore_88_standard()) {
+			return;
+		}
+		const UINT32 stall = n80_crtc_bus_stall(pccore_slice_elapsed(counter_.GetRemainclock()));
+		if (stall > 0) {
+			counter_.past_native(static_cast<std::int32_t>(stall));
+		}
+	}
+
+	// M180: while GVRAM is selected, every memory access of that machine
+	// waits for the display (n80_crtc_gvram_wait).
+	void GvramWait() {
+		if (!main_upd780_active_ || !memoryva_pc8801 || memoryva_pc8001 || !pccore_88_standard() ||
+		    !memoryva_88_gvram_mapped()) {
+			return;
+		}
+		const UINT32 wait = n80_crtc_gvram_wait(pccore_slice_elapsed(counter_.GetRemainclock()));
+		if (wait > 0) {
+			counter_.past_native(static_cast<std::int32_t>(wait));
+		}
+	}
+
 	bool N80DirectIO(UINT8 port, bool input) const {
 		// Independent 88-mode family: the uPD3301 command/status ports
 		// (50h/51h), its text DMA controls (64h/68h) and the 30h width

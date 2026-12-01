@@ -35,6 +35,144 @@ land.
 
 ## Maintenance Rules
 
+### M180 — PC-8801 BEEP melodies lost their pitch
+
+- **Symptom/scope:** On PC-8801 family models (not the VA), sounds made
+  by toggling BEEP (port 40h bit 5) at audio rates, such as short effect
+  sounds, sounded quite different: the pitch of the toggling was weak and
+  the 2.4 kHz oscillator's harmonics dominated.
+- **Demonstrated cause:** The shared rate generator drew a symmetric
+  (+1/-1) 2.4 kHz square restarted at every BEEP change. The PC-8801
+  speaker takes the 0/1 AND of a free-running oscillator and BEEP, whose
+  strongest component is the toggling's own pitch (share of the
+  fundamental 0.002–0.27 before, 0.28–0.30 after).
+- **Correction:** `rategenerator88` in `sound/beepg.c` draws that 0/1
+  signal from a free-running oscillator for the non-VA PC-8801. The VA is
+  unchanged.
+- **Verification:** selftest `88-beep` (unipolar on the PC-8801, symmetric
+  on the VA, free-running oscillator, silence when off, a single-mutation
+  negative); CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [098e6638](https://github.com/nakatamaho/vaeg/commit/098e6638e601254bd9beac42c83a8fff236c387e).
+
+### M180 — The PC-8801 family ran too fast at S
+
+- **Symptom/scope:** On PC-8801 family models (not the VA) at S (4 MHz),
+  code timed by the CPU, such as beeps made by a loop, played too high
+  and too fast, and programs timed by the CPU ran too fast.
+- **Demonstrated cause:** At S the main CPU's instruction times were only
+  converted to 4 MHz, without bus waits. CPU-timed loops run about 1.37
+  times slower than without waits, whatever they execute and with the
+  display or the text DMA stopped alike: a fixed share of the time, which
+  per-access waits cannot give (a first, frame-averaged per-access model,
+  7fda0e2b, matched one loop but not others and slowed GVRAM drawing about
+  threefold). While GVRAM is selected, memory accesses wait further for
+  the display; waiting only on GVRAM addresses (b49eee0a) left the
+  main-RAM instructions of drawing code unwaited, and drawing ran too
+  fast.
+- **Correction:** At S the main CPU loses 27% of the time to bus waits,
+  spread evenly over the CRTC frame and charged at each bus cycle
+  (`n80_crtc_bus_stall`), at both monitors and whatever the display and
+  the DMA do; with the graphics displayed and GVRAM selected, every memory
+  access waits 30 clocks in the display period (16 with the 24 kHz
+  monitor) and 3 in VRTC (`n80_crtc_gvram_wait`). The VA, H and the
+  PC-8001 family are unchanged.
+- **Verification:** On the plain PC-8801 at V1S the beeps' pitch, the
+  tunes' length and the intervals of the sounds match the maintainer's
+  reference; selftests `88-bus-share` and `88-gvram-wait` with
+  single-mutation negatives; CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [b5e7813d](https://github.com/nakatamaho/vaeg/commit/b5e7813d66c088b2ba1553e1114b75d12019366d), [0ef82803](https://github.com/nakatamaho/vaeg/commit/0ef82803d7b88cd93a16d13d51a6e830e1217d5e), [e3dc053f](https://github.com/nakatamaho/vaeg/commit/e3dc053fcca8ba468b6b5e1721311fa92c67974c), [b49eee0a](https://github.com/nakatamaho/vaeg/commit/b49eee0a6dcd6c0fc530b446576ebe11d759e442), [05b7d337](https://github.com/nakatamaho/vaeg/commit/05b7d337c9e07a72df2ecf8bb9202fc9d6b78ba9) (replacing
+  [7fda0e2b](https://github.com/nakatamaho/vaeg/commit/7fda0e2bf7847aa3ef7cbb7524c14dac92329005)).
+
+### M180 — The PC-8801's VRTC came at the 15 kHz rate on a 24 kHz monitor
+
+- **Symptom/scope:** On PC-8801 models with the 24 kHz monitor, code timed
+  by VRTC ran about 13% too fast.
+- **Demonstrated cause:** The independent uPD3301 was always clocked with
+  the 15 kHz frame (16.02 ms); the firmware programs 25 rows of 16
+  rasters for 24 kHz (18.05 ms).
+- **Correction:** The device's frame follows the monitor (the DIP switch
+  and Monitor15kHz) once the model is known; the PC-8001 family keeps
+  15 kHz.
+- **Verification:** The 24 kHz frame reads 18.05 ms; CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [92111073](https://github.com/nakatamaho/vaeg/commit/921110731342d874839326d3432c1c54831fc0cb).
+
+### M180 — Sound broke up after a while and stayed broken
+
+- **Symptom/scope:** On every machine, after some time of normal-speed
+  running the sound broke up and stayed so (or, the other way, short
+  stretches were dropped); whether and when depended on the run.
+  Running at full speed for a moment and back cleared it.
+- **Demonstrated cause:** The emulation is paced by the host timer and the
+  audio device by its own clock, and nothing tied them together. The
+  buffered sound drifted until the device found less than a block; from
+  then on each block was padded with sound generated ahead of the
+  emulation, about four times a second. In a two-minute real-time run with
+  a disk audio device, padding started after about 40 s and recurred 80
+  times.
+- **Correction:** After each block the device takes, the frames still
+  buffered (negative when padded) are recorded; at normal speed the run
+  loop moves the emulation one frame early below a quarter of the reserve
+  and one frame late above three quarters (`sound_pacing_adjust`,
+  `vaeg_sound_pacing_step`).
+- **Verification:** The same run padded once, at start-up, and kept 1,600-
+  2,350 frames buffered, with no drop; `vaeg_sound_generation` covers the
+  thresholds with a single-mutation check (its assertions now run in
+  release builds); CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
+
+### M180 — The PC-8801's VRTC came too often when interrupts ended a slice
+
+- **Symptom/scope:** On PC-8801/8001 family models with the independent
+  uPD3301 (since M144a), software that writes the 8214 status port E4h in
+  its interrupt handlers got VRTC interrupts more often than the frame
+  rate and ran too fast; at S the bus and GVRAM waits, placed by the
+  device's time, moved with it.
+- **Demonstrated cause:** The device was advanced by the drop of
+  `CPU_REMCLOCK` over a slice. `nevent_forceexit` (the E4h write) and
+  `nevent_set` end the slice early by lowering `CPU_BASECLOCK` and
+  `CPU_REMCLOCK` together, so the clocks left unrun were counted as run.
+- **Correction:** The slice records `CPU_BASECLOCK - CPU_REMCLOCK` at its
+  start (`pccore_slice_begin`) and counts the clocks run from it
+  (`pccore_slice_elapsed`).
+- **Verification:** The device's time follows the guest time, VRTC comes
+  once per frame at either monitor; selftest `slice-elapsed`
+  (`M180_SLICE_FORCEEXIT_COUNTED`) fails with the former count; CTest
+  179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [53acd4f4](https://github.com/nakatamaho/vaeg/commit/53acd4f4b746d43f696131bdd1f55045264953e0).
+
+### M180 — 40-column text took odd-position attributes one cell late
+
+- **Symptom/scope:** On PC-8801 models in 40-column text, a character
+  could show the colour of the attribute set for the position before it
+  (one character of a line white among cyan).
+- **Demonstrated cause:** The uPD3301 still runs 80 positions in
+  40-column mode. The row decoder walked only the displayed cells and took
+  at most one attribute pair per cell, so a pair at an odd position took
+  effect one cell late.
+- **Correction:** The decoder walks all 80 positions, one pair at most per
+  position, and displays the even ones.
+- **Verification:** The affected line shows in one colour; the text test's
+  duplicate-position case covers 40 columns; CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [99b98e30](https://github.com/nakatamaho/vaeg/commit/99b98e30cab78e1f7a6f54386e7dcc098e5e4865).
+
+### M180 — `--extra-machine` started a model without H at H
+
+- **Symptom/scope:** From the command line, the plain PC-8801 and the
+  other models without H ran at 8 MHz.
+- **Demonstrated cause:** The menu sets S for such a model; the
+  `--extra-machine` path kept the configured H/S.
+- **Correction:** `--extra-machine` sets S when the model has no H.
+- **Verification:** The plain PC-8801 started from the command line reads
+  S (`pccore_88_standard`); CTest 179/179.
+- **Milestone/task/commit:** [M180 task](../agents/tasks/M180_8801_wait.md),
+  [200a196c](https://github.com/nakatamaho/vaeg/commit/200a196c0fd3a71eec6137a472f48d35b51501d1).
+
 ### M177 — The VA's OPN answered with the OPNA ID
 
 - **Symptom/scope:** With the YM2203 (OPN) selected on a PC-88VA, software

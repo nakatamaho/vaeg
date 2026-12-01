@@ -984,7 +984,20 @@ static void pccore_hostdrv_bootstrap_entry(UINT32 address) {
 		hostdrv_reset(0);
 }
 
-static SINT32 slice_remclock;
+/* Machine clocks of the current event period already run when the slice
+ * began. An event that shortens the period (nevent_forceexit, nevent_set)
+ * lowers CPU_BASECLOCK and CPU_REMCLOCK together, so the clocks run are
+ * CPU_BASECLOCK - CPU_REMCLOCK, never the drop of CPU_REMCLOCK alone. */
+static SINT32 slice_start;
+
+void pccore_slice_begin(void) {
+	slice_start = CPU_BASECLOCK - CPU_REMCLOCK;
+}
+
+/* M180: machine clocks run since the device clocks were last advanced. */
+SINT32 pccore_slice_elapsed(SINT32 remclock) {
+	return (CPU_BASECLOCK - remclock) - slice_start;
+}
 
 #if defined(VAEG_UPD9002_M42_TESTING)
 void upd9002_m42_process_cpu_reset_request(void) {
@@ -1021,7 +1034,7 @@ void pccore_exec(BOOL draw) {
 		pic_irq();
 		pccore_process_cpu_reset_request();
 
-		slice_remclock = CPU_REMCLOCK;
+		pccore_slice_begin();
 		while (CPU_REMCLOCK > 0) {
 		debug_resume_cpu:
 			if (!resumed) {
@@ -1054,7 +1067,7 @@ void pccore_exec(BOOL draw) {
 		 * independent 8801/8001 family it owns the VRTC raise instead of the
 		 * VA display event. Debug returns above freeze the device with the
 		 * CPU, matching the single-stepping contract. */
-		n80_crtc_advance_machine(slice_remclock - CPU_REMCLOCK);
+		n80_crtc_advance_machine(pccore_slice_elapsed(CPU_REMCLOCK));
 
 		nevent_progress();
 	}

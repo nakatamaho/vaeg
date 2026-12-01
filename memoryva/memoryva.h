@@ -125,6 +125,7 @@ extern BOOL textmem_dirty;
 /* Host-only physical span check under the native VA decoder. Callers must
  * establish native mode separately and validate guest ownership and aliases. */
 BOOL memoryva_native_mainram_span(UINT32 address, UINT32 length);
+BOOL memoryva_88_gvram_mapped(void);
 
 void MEMCALL upd9002_memorymap_va(void);
 void MEMCALL upd9002_memorywrite_va(UINT32 address, REG8 value);

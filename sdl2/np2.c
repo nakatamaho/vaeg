@@ -1984,6 +1984,19 @@ static BOOL runloop(BOOL smoke, BOOL pacelog_enabled, BOOL detect_screen, BOOL h
 				}
 				framecnt++;
 				cnt = timing_getcount();
+				/* Keep the audio buffer between padding and dropping: move
+				 * the emulation a frame against real time when the device
+				 * found too little or too much buffered (normal speed only). */
+				if (timing_getspeed() == 100) {
+					const int pace = sound_pacing_adjust();
+					if (pace > 0) {
+						cnt++;
+						timing_setcount(cnt);
+					} else if ((pace < 0) && (cnt > 0)) {
+						cnt--;
+						timing_setcount(cnt);
+					}
+				}
 				pacelog_update(&pacelog, pacelog_enabled, 0, 0, cnt);
 				if (framecnt > cnt) {
 					waitcnt = framecnt;
@@ -2355,6 +2368,10 @@ int main(int argc, char **argv) {
 		milstr_ncpy(np2cfg.extra_machine, options.extra_machine, sizeof(np2cfg.extra_machine));
 		np2cfg.boot_mode = BOOTMODE_V1V2;
 		extra_machine_v1 = profile.v2 ? 0 : 1;
+		if (!profile.high) {
+			/* M180: as the menu does, a model without H runs at S. */
+			np2cfg.v1v2_standard = 1;
+		}
 	}
 	if (options.smoke) {
 		smoke_configure_va((cli_model != NULL) ? cli_model : str_VA2);

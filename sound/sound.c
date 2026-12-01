@@ -647,6 +647,28 @@ void sound_sync(void) {
 	}
 }
 
+/*
+ * Pacing against the audio device: after each block the device takes, the
+ * frames still buffered (or, negative, those generated ahead of the
+ * emulation to fill the block). The emulation and the device run on
+ * separate clocks; without this the buffer drifts until blocks are padded
+ * or dropped for as long as the run lasts.
+ */
+static volatile long pacing_margin;
+static volatile UINT pacing_generation;
+static UINT pacing_seen;
+static UINT pacing_fill;
+
+int sound_pacing_adjust(void) {
+	const UINT generation = pacing_generation;
+
+	if ((sndstream.buffer == NULL) || (generation == pacing_seen)) {
+		return 0;
+	}
+	pacing_seen = generation;
+	return vaeg_sound_pacing_step(pacing_margin, sndstream.reserve);
+}
+
 const SINT32 *sound_pcmlock(void) {
 	const SINT32 *ret;
 
@@ -670,6 +692,7 @@ const SINT32 *sound_pcmlock(void) {
 			} else
 #endif
 			{
+				pacing_fill = vaeg_sound_lookahead_frames(sndstream.remain, sndstream.reserve);
 				streamprepare(vaeg_sound_lookahead_frames(sndstream.remain,
 				                                           sndstream.reserve));
 				soundcfg.lastclock = CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK;
@@ -693,6 +716,9 @@ void sound_pcmunlock(const SINT32 *hdl) {
 		sndstream.ptr = sndstream.buffer + (leng * 2);
 		sndstream.remain = sndstream.samples + sndstream.reserve - leng;
 		//		sndstream.remain += sndstream.samples;
+		pacing_margin = pacing_fill ? -(long)pacing_fill : (long)leng;
+		pacing_fill = 0;
+		pacing_generation++;
 		SNDCSEC_LEAVE;
 		locks--;
 	}

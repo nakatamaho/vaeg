@@ -12804,6 +12804,195 @@ static int test_va_opn_id_register(void) {
 	return (result);
 }
 
+/* M180: the PC-8801 family's averaged S memory waits. */
+/*
+ * PC-8801 BEEP (M180): the non-VA PC-8801 gets the 0/1 AND of a free-running
+ * 2.4 kHz oscillator and the BEEP bit; the VA keeps its symmetric buzzer.
+ */
+static int test_88_beep_unipolar(void) {
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT saved_vol = beepcfg.vol;
+	_BEEP saved_beep;
+	SINT32 pcm[2 * 64];
+	SINT32 low;
+	SINT32 high;
+	UINT i;
+	int pass;
+	const char *problem = NULL;
+
+	saved_beep = beep;
+	beepcfg.vol = 2 << BEEPVOL_SHIFT;
+	for (pass = 0; pass < 2; pass++) {
+		memoryva_pc8801 = (pass == 0);
+		memoryva_pc8001 = FALSE;
+		beep.mode = 1;
+		beep.hz = 0x1000; /* a period of four samples */
+		beep.cnt = 0;
+		beep.lastenable = 1;
+		beep.events = 0;
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&beep, pcm, 64);
+		low = high = pcm[0];
+		for (i = 0; i < 64; i++) {
+			low = min(low, pcm[i * 2]);
+			high = max(high, pcm[i * 2]);
+		}
+		if ((pass == 0) && ((low != 0) || (high <= 0)))
+			problem = "M180_BEEP_PC8801_NOT_UNIPOLAR";
+		if ((pass == 1) && !problem && ((low >= 0) || (high <= 0)))
+			problem = "M180_BEEP_VA_NOT_SYMMETRIC";
+	}
+	memoryva_pc8801 = TRUE;
+	beep.lastenable = 0;
+	beep.events = 0;
+	beep.cnt = 0;
+	ZeroMemory(pcm, sizeof(pcm));
+	beep_getpcm(&beep, pcm, 16);
+	if (!problem && (beep.cnt != (UINT16)(16 * 4 * 0x1000)))
+		problem = "M180_BEEP_OSCILLATOR_NOT_FREE_RUNNING";
+	for (i = 0; i < 16 && !problem; i++) {
+		if (pcm[i * 2] != 0)
+			problem = "M180_BEEP_OFF_NOT_SILENT";
+	}
+	beep = saved_beep;
+	beepcfg.vol = saved_vol;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-beep", problem) : SUCCESS;
+}
+
+/*
+ * M180: at S the PC-8801's main CPU loses 27% of the time to bus waits
+ * (n80_crtc_bus_stall), spread over the frame, also with the text DMA
+ * stopped; the VA loses nothing.
+ */
+static int test_88_bus_share(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UPD3301 saved_crtc = n80_crtc;
+	const char *problem = NULL;
+	UINT64 frame;
+	UINT64 expected;
+	UINT64 total;
+	UINT32 half;
+	int i;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	n80_crtc_reset(); /* 80 columns, 25 rows, 20 attribute pairs, 15 kHz */
+	n80_crtc.dma_started = 1;
+	frame = (UINT64)pccore.realclock * upd3301_cycle_us(&n80_crtc) / 1000000u;
+	expected = frame * 270 / 1000; /* 27.0% of the frame */
+	(void)n80_crtc_bus_stall(0);
+	total = 0;
+	for (i = 1; i <= 100; i++) {
+		total += n80_crtc_bus_stall((SINT32)(frame * i / 100));
+	}
+	if ((pccore.realclock == 0) || (total + expected / 100 < expected) || (total > expected + expected / 100))
+		problem = "M180_BUS_FRAME_SHARE";
+	/* Half a frame takes half the share, wherever it starts. */
+	half = n80_crtc_bus_stall((SINT32)(frame + frame / 2));
+	if (!problem && ((UINT64)half + expected / 50 < expected / 2 || (UINT64)half > expected / 2 + expected / 50))
+		problem = "M180_BUS_NOT_SPREAD";
+	n80_crtc.dma_started = 0;
+	half = n80_crtc_bus_stall((SINT32)(frame * 2 + frame / 2));
+	if (!problem && ((UINT64)half + expected / 50 < expected || (UINT64)half > expected + expected / 50))
+		problem = "M180_BUS_DMA_STOPPED_FREE";
+	memoryva_pc8801 = FALSE; /* the VA */
+	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 4)) != 0)
+		problem = "M180_BUS_VA_CHARGED";
+	n80_crtc_reset();
+	n80_crtc = saved_crtc;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-bus-share", problem) : SUCCESS;
+}
+
+/*
+ * M180: the clocks a slice has run are the guest clocks, not the drop of
+ * CPU_REMCLOCK: an event that ends the slice early (nevent_forceexit, as an
+ * 8214 E4h write does) must not count the clocks left unrun.
+ */
+static int test_slice_elapsed(void) {
+	const SINT32 saved_base = CPU_BASECLOCK;
+	const SINT32 saved_rem = CPU_REMCLOCK;
+	const char *problem = NULL;
+
+	CPU_BASECLOCK = 1000;
+	CPU_REMCLOCK = 1000;
+	pccore_slice_begin();
+	CPU_REMCLOCK -= 100;
+	if (pccore_slice_elapsed(CPU_REMCLOCK) != 100)
+		problem = "M180_SLICE_ELAPSED";
+	nevent_forceexit();
+	if (!problem && pccore_slice_elapsed(CPU_REMCLOCK) != 100)
+		problem = "M180_SLICE_FORCEEXIT_COUNTED";
+	CPU_BASECLOCK = saved_base;
+	CPU_REMCLOCK = saved_rem;
+	pccore_slice_begin();
+	return problem ? fail("slice-elapsed", problem) : SUCCESS;
+}
+
+/*
+ * M180: with the graphics displayed and GVRAM selected, a memory access of
+ * the PC-8801 waits 30 clocks (4 MHz) in the display period, 16 with the
+ * 24 kHz monitor, 3 in VRTC, and nothing with the graphics off.
+ */
+static UINT32 gvram_wait_sum(SINT32 at, int count) {
+	UINT32 total = 0;
+	int i;
+
+	for (i = 0; i < count; i++) {
+		total += n80_crtc_gvram_wait(at);
+	}
+	return total;
+}
+
+static BOOL gvram_wait_near(UINT32 total, UINT32 clocks4mhz, int count) {
+	const UINT32 expected = (UINT32)((UINT64)clocks4mhz * count * pccore.realclock / 3993600u);
+	return (total + 1 >= expected) && (total <= expected + 1);
+}
+
+static int test_88_gvram_wait(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_31 = memoryva_88_port31;
+	const UPD3301 saved_crtc = n80_crtc;
+	const char *problem = NULL;
+	SINT32 display;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	n80_crtc_reset(); /* 15 kHz; the frame starts with VRTC */
+	display = (SINT32)((UINT64)pccore.realclock * (upd3301_sync_us(&n80_crtc) + 1000u) / 1000000u);
+	memoryva_88_port31 = 0x08;
+	if ((pccore.realclock == 0) || !gvram_wait_near(gvram_wait_sum(display, 4), 30, 4))
+		problem = "M180_GVRAM_DISPLAY";
+	if (!problem && !gvram_wait_near(gvram_wait_sum(0, 4), 3, 4))
+		problem = "M180_GVRAM_VRTC";
+	memoryva_88_port31 = 0;
+	if (!problem && n80_crtc_gvram_wait(display) != 0)
+		problem = "M180_GVRAM_GRAPHICS_OFF";
+	memoryva_88_port31 = 0x08;
+	upd3301_clock_configure(&n80_crtc, 3993600u, 1); /* 24 kHz */
+	display = (SINT32)((UINT64)pccore.realclock * (upd3301_sync_us(&n80_crtc) + 1000u) / 1000000u);
+	if (!problem && !gvram_wait_near(gvram_wait_sum(display, 4), 16, 4))
+		problem = "M180_GVRAM_HIRES";
+	n80_crtc_reset();
+	n80_crtc = saved_crtc;
+	memoryva_88_port31 = saved_31;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-gvram-wait", problem) : SUCCESS;
+}
+
 static int test_opn_backends(void) {
 	BOOL saved_sound_enabled;
 
@@ -13127,6 +13316,18 @@ int vaeg_selftest_run(void) {
 		}
 		if (test_fm_irq_edge() != SUCCESS) {
 			return FAILURE;
+		}
+		if (test_88_beep_unipolar() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_88_bus_share() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_88_gvram_wait() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_slice_elapsed() != SUCCESS) {
+			return (FAILURE);
 		}
 		if (test_va_opn_id_register() != SUCCESS) {
 			return (FAILURE);

@@ -1,6 +1,7 @@
 #include "compiler.h"
 #include "sound.h"
 #include "beep.h"
+#include "memoryva.h"
 
 extern BEEPCFG beepcfg;
 
@@ -135,12 +136,72 @@ static void rategenerator(BEEP bp, SINT32 *pcm, UINT count) {
 	bp->events = 0;
 }
 
+/*
+ * PC-8801 BEEP (port 40h bit 5): the speaker takes the logic AND of a
+ * free-running 2.4 kHz oscillator and the BEEP bit, a 0/1 signal.  Melodies
+ * played by toggling BEEP therefore keep their own pitch as the strongest
+ * component.  Four sub-steps per sample, as in rategenerator.
+ */
+static void rategenerator88(BEEP bp, SINT32 *pcm, UINT count) {
+	SINT32 vol;
+	const BPEVENT *bev;
+	SINT32 samp;
+	SINT32 remain;
+	SINT32 clock;
+	int event;
+	int q;
+
+	vol = beepcfg.vol;
+	bev = bp->event;
+	if (bp->events) {
+		bp->events--;
+		clock = bev->clock;
+		event = bev->enable;
+		bev++;
+	} else {
+		clock = 0x40000000;
+		event = bp->lastenable;
+	}
+	do {
+		samp = 0;
+		for (q = 0; q < 4; q++) {
+			remain = (1 << 14);
+			while (remain >= clock) {
+				remain -= clock;
+				bp->lastenable = event;
+				if (bp->events) {
+					bp->events--;
+					clock = bev->clock;
+					event = bev->enable;
+					bev++;
+				} else {
+					clock = 0x40000000;
+				}
+			}
+			clock -= remain;
+			if ((bp->lastenable) && (bp->cnt & 0x8000)) {
+				samp++;
+			}
+			bp->cnt += bp->hz;
+		}
+		samp *= 2 * vol;
+		samp = (samp << (10 - 2)) >> BEEPVOL_SHIFT;
+		pcm[0] += samp;
+		pcm[1] += samp;
+		pcm += 2;
+	} while (--count);
+	bp->lastenable = event;
+	bp->events = 0;
+}
+
 void SOUNDCALL beep_getpcm(BEEP bp, SINT32 *pcm, UINT count) {
 	if ((count) && (beepcfg.vol)) {
 		if (bp->mode == 0) {
 			if (bp->events) {
 				oneshot(bp, pcm, count);
 			}
+		} else if ((bp->mode == 1) && (bp == &beep) && memoryva_pc8801 && !memoryva_pc8001) {
+			rategenerator88(bp, pcm, count);
 		} else if (bp->mode == 1) {
 			rategenerator(bp, pcm, count);
 		}
