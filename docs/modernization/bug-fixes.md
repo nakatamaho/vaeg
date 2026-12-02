@@ -35,6 +35,67 @@ land.
 
 ## Maintenance Rules
 
+### M183 — Disk reads took a small fraction of their time on the machine
+
+- **Symptom/scope:** All machines with floppy drives: seeks ended at
+  once, a sector was read as soon as it was asked for and a missing one
+  failed at once. On the PC-88VA2/VA3, sprites of the bundled VA demo
+  were sometimes garbled after a scene change, in scenes that varied from
+  run to run (Issue #93).
+- **Demonstrated cause:** The FDC (`io/fdc.c`) modelled no stepping, head
+  load or rotation. The demo switches between its display and a disk
+  loader on a timer interrupt without saving port 153h; the BIOS entry
+  that the loader runs through restores the 153h value read at its entry.
+  When the loader left the BIOS while the display copied a scene into
+  TVRAM with 153h = 51h, 153h returned to 54h and the rest of the copy
+  went to GVRAM. With reads that short, the loader's reads ended inside
+  the copies: 3 of 10 copies were cut in a reproducible run.
+- **Correction:** Seek and Recalibrate end after SRT per step with the
+  drive's busy bit set (`NEVENT_FDCSEEK`); reads and writes load the
+  head (HLT, held for HUT) and wait until the sector's data field reaches
+  the head of a 360-rpm disk, placed by the recorded layout
+  (`fdd_tracklayout`); Read ID returns the next ID to pass; a missing
+  sector fails with ND at the second index pulse. The state uses the FDC
+  state's former reserved bytes.
+- **Verification:** Runs of about two demo loops at four rotation phases:
+  no copy cut in 72; selftest `fdc-mechanics` (single-mutation negatives
+  `M183_SEEK_ENDED_AT_ONCE`, `M183_SEEK_NOT_BUSY`, `M183_ROTATION_WAIT`,
+  `M183_HEAD_LOAD`, `M183_MISSING_SECTOR_AT_ONCE`,
+  `M183_MISSING_SECTOR_TIME`); CTest 184/184. Boot times are still
+  shorter than on the machine (open, see the task).
+- **Milestone/task/commit:** [M183 task](../agents/tasks/M183_fdc_mechanics.md),
+  [5bc8c286](https://github.com/nakatamaho/vaeg/commit/5bc8c286587007b989505d90a58e82641c0ebd63),
+  [069a14f3](https://github.com/nakatamaho/vaeg/commit/069a14f38ecfc1e3675989330781201bcb3b6a7b),
+  [52655e07](https://github.com/nakatamaho/vaeg/commit/52655e07345d6b23b1b8a723d389b295e937958c).
+
+### M182 — The audio callback and the emulation wrote the sound stream at once
+
+- **Symptom/scope:** SDL builds: after an audio underrun, for example while
+  the window is being moved, the sound stream could be written past its
+  buffer, corrupting the heap and crashing.
+- **Demonstrated cause:** The SDL builds never defined `SOUND_CRITICAL`,
+  so `SNDCSEC_ENTER`/`SNDCSEC_LEAVE` were empty. The SDL audio callback
+  (`sound_pcmlock`/`sound_pcmunlock`) and the emulation thread
+  (`sound_sync`/`streamprepare`) updated `sndstream.ptr` and
+  `sndstream.remain` concurrently; a lost update leaves them inconsistent
+  and the next generation writes past the buffer. On an underrun the
+  callback also ran every sound generator on its own thread. ThreadSanitizer
+  reports these races.
+- **Correction:** `sdl2/compiler.h` defines `SOUND_CRITICAL` with a POSIX
+  mutex on every SDL platform (`SNDCSEC_PTHREAD` in `sound/sndcsec.h`),
+  initialized before the audio device opens; the pacing counters are read
+  under it. `sound_pcmlock` covers an underrun with counted silence
+  (`streamfillsilence`) instead of running the generators, and no longer
+  moves `soundcfg.lastclock`.
+- **Verification:** ThreadSanitizer reports 228 races before and none
+  after; selftest `sound-stream-lock` (single-mutation negatives
+  `M182_SNDCSEC_EMPTY`, `M182_UNDERRUN_GENERATED`,
+  `M182_UNDERRUN_NOT_SILENT`, `M182_UNDERRUN_NOT_FILLED`); CTest 184/184.
+  The link to Issue #93 is not demonstrated.
+- **Milestone/task/commit:** [M182 task](../agents/tasks/M182_sound_stream_lock.md),
+  [1390b4f7](https://github.com/nakatamaho/vaeg/commit/1390b4f7d439411450d9bd47f80f5e72d04920af),
+  [6cca7eab](https://github.com/nakatamaho/vaeg/commit/6cca7eab243d593958a152b9ddda1da2e43921fc).
+
 ### M181 — Beeps had frame-rate sidebands
 
 - **Symptom/scope:** On every machine, tones made with the beeper (port

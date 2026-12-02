@@ -4,7 +4,11 @@
 
 #if defined(SOUND_CRITICAL)
 
-#if defined(WIN32) || defined(_WIN32_WCE)
+#if defined(SNDCSEC_PTHREAD)
+
+pthread_mutex_t sndcsec;
+
+#elif defined(WIN32) || defined(_WIN32_WCE)
 
 CRITICAL_SECTION sndcsec;
 

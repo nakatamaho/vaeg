@@ -103,6 +103,22 @@ BOOL fdd_formatinit(void);
 BOOL fdd_formating(const BYTE *ID);
 BOOL fdd_isformating(void);
 
+/* M183: the sector IDs of the track under the head of the selected drive
+ * (fdc.us, cylinder fdc.treg[fdc.us], head fdc.hd), in recorded order, for
+ * the FDC's rotational timing. `fm` is 1 for an FM sector; `rpmok` is 0 for
+ * a sector that the drive's current speed setting cannot read. Returns the
+ * number of sectors stored, 0 for an unformatted or unreadable track. */
+enum { FDD_LAYOUT_MAX = 40 };
+
+typedef struct {
+	UINT8 c, h, r, n;
+	UINT8 fm;
+	UINT8 rpmok;
+	UINT16 size;
+} _FDDSECINFO;
+
+UINT fdd_tracklayout(_FDDSECINFO *sec, UINT max);
+
 #ifdef __cplusplus
 }
 #endif

@@ -76,6 +76,7 @@ static BOOL fdctrace_stderr;
 
 static void start_executionphase(void);
 static void stop_executionphase(void);
+static void mech_commandend(SINT32 now);
 
 void fdc_trace_enable(BOOL enable) {
 	fdctrace_stderr = enable;
@@ -433,6 +434,7 @@ void fdcsend_error7(void) {
 	dmac_check();
 
 	fdc_interrupt();
+	mech_commandend(getnow());
 
 	fdc_play_head_unload_sound();
 }
@@ -462,6 +464,7 @@ void fdcsend_success7(void) {
 	dmac_check();
 
 	fdc_interrupt();
+	mech_commandend(getnow());
 
 	fdc_play_head_unload_sound();
 }
@@ -481,6 +484,231 @@ static void fdc_timeoutset(void) {
 	nevent_setbyms(NEVENT_FDCTIMEOUT, 166, fdctimeoutproc, NEVENT_ABSOLUTE);
 }
 #endif
+
+// ----------------------------------------------------------------------
+// M183: drive mechanics
+//
+// The uPD765 steps the head at the Specify SRT rate and reports the seek
+// end only after the last step; it loads the head (HLT) before a read or
+// write and unloads it HUT after the command; it finds a sector only when
+// its ID field passes the head, and it gives up after the index hole has
+// passed twice. The drive turns at 360 rpm. The rotation phase follows the
+// guest clock from FDCMECH.rotref, so a run is reproducible.
+
+#define FDCMECH (fdc.mech.v)
+
+enum {
+	MECH_RPM = 360,
+	MECH_PREAMBLE = 80 + 12 + 4 + 50, /* gap 4a, sync, IAM, gap 1 */
+	MECH_IDFIELD = 12 + 4 + 4 + 2,    /* sync, IDAM, CHRN, CRC */
+	MECH_IDTODATA = MECH_IDFIELD + 22 + 12 + 4, /* + gap 2, sync, DAM */
+	MECH_SECTOROVERHEAD = MECH_IDTODATA + 2,    /* + data CRC */
+	MECH_TRACK2HD = 10416, /* 500 kbit/s MFM at 360 rpm */
+	MECH_TRACK2DD = 6250,  /* 300 kbit/s MFM at 360 rpm */
+	MECH_RECALIBRATE_STEPS = 77
+};
+
+typedef struct {
+	UINT count;
+	SINT32 total;                  /* bytes in one revolution */
+	SINT32 idpos[FDD_LAYOUT_MAX];  /* byte offset of each ID field */
+	_FDDSECINFO sec[FDD_LAYOUT_MAX];
+} MECHTRACK;
+
+static SINT32 mech_rev(void) {
+	return (SINT32)((UINT64)pccore.realclock * 60 / MECH_RPM);
+}
+
+/* Specify's times are stated for an 8 MHz FDC clock. */
+static SINT32 mech_fdcms(UINT ms) {
+	UINT32 clock = fdc.clock ? fdc.clock : CLOCK80;
+	return (SINT32)((UINT64)pccore.realclock * ms * CLOCK80 / ((UINT64)1000 * clock));
+}
+
+static SINT32 mech_steptime(void) {
+	return mech_fdcms(16 - (fdc.srt & 0x0f)); /* SRT 0 = 16 ms */
+}
+
+static SINT32 mech_headloadtime(void) {
+	return mech_fdcms(fdc.hlt ? (UINT)fdc.hlt * 2 : 256);
+}
+
+static SINT32 mech_headunloadtime(void) {
+	return mech_fdcms(fdc.hut ? (UINT)fdc.hut * 16 : 256);
+}
+
+/* Clocks since the index hole last passed. */
+static SINT32 mech_phase(SINT32 now) {
+	const SINT32 rev = mech_rev();
+	SINT32 d = now - FDCMECH.rotref;
+	SINT32 k;
+
+	if ((d < 0) || (d >= rev)) {
+		k = d / rev;
+		if ((d % rev) < 0) {
+			k--;
+		}
+		FDCMECH.rotref += k * rev;
+		d -= k * rev;
+	}
+	return d;
+}
+
+/* Clocks from now until the byte at `pos` of a `total`-byte track arrives. */
+static SINT32 mech_waitfor(SINT32 now, SINT32 pos, SINT32 total) {
+	const SINT32 rev = mech_rev();
+	SINT32 at = (SINT32)((SINT64)rev * pos / total);
+	SINT32 w = (at - mech_phase(now)) % rev;
+
+	if (w < 0) {
+		w += rev;
+	}
+	return w;
+}
+
+/* The second index pulse from now ends a search for a missing sector. */
+static SINT32 mech_twoindex(SINT32 now) {
+	return mech_waitfor(now, 0, 1) + mech_rev();
+}
+
+static void mech_loadtrack(MECHTRACK *trk) {
+	SINT32 gap3;
+	SINT32 pos;
+	SINT32 nominal;
+	UINT i;
+
+	if (CTRL_FDMEDIA[fdc.us] == DISKTYPE_2HD) {
+		gap3 = 116;
+		nominal = MECH_TRACK2HD;
+	} else {
+		gap3 = 84;
+		nominal = MECH_TRACK2DD;
+	}
+	trk->count = fdd_tracklayout(trk->sec, FDD_LAYOUT_MAX);
+	pos = MECH_PREAMBLE;
+	for (i = 0; i < trk->count; i++) {
+		trk->idpos[i] = pos;
+		pos += MECH_SECTOROVERHEAD + trk->sec[i].size + gap3;
+	}
+	/* A track written denser than the nominal format still turns once. */
+	trk->total = (pos > nominal) ? pos : nominal;
+}
+
+/* The first sector of the track that a read or write of C/H/R/N finds, as
+ * fdd_read and fdd_write do; -1 when there is none. */
+static int mech_findsector(const MECHTRACK *trk, BOOL checkmf) {
+	UINT i;
+
+	for (i = 0; i < trk->count; i++) {
+		const _FDDSECINFO *sec = &trk->sec[i];
+		if ((sec->c != fdc.C) || (sec->h != fdc.H) || (sec->r != fdc.R) || (sec->n != fdc.N) ||
+		    (!sec->rpmok)) {
+			continue;
+		}
+		if (checkmf && (fdc.mf != 0xff) && ((fdc.mf ? 0 : 1) != sec->fm)) {
+			return -1;
+		}
+		return (int)i;
+	}
+	return -1;
+}
+
+/* Clocks until the head is loaded for a read or write. */
+static SINT32 mech_headload(SINT32 now) {
+	if (FDCMECH.headloaded && ((now - FDCMECH.headunload) < 0)) {
+		FDCMECH.headunload = now + 0x40000000; /* held until the command ends */
+		return 0;
+	}
+	FDCMECH.headloaded = TRUE;
+	FDCMECH.headunload = now + 0x40000000;
+	return mech_headloadtime();
+}
+
+static void mech_commandend(SINT32 now) {
+	if (FDCMECH.headloaded) {
+		FDCMECH.headunload = now + mech_headunloadtime();
+	}
+}
+
+/* Defer the result of the running command to `until`. */
+static void mech_busy(UINT8 kind, UINT32 stat, SINT32 until) {
+	stop_executionphase();
+	FDCMECH.busykind = kind;
+	FDCMECH.busystat = stat;
+	FDCMECH.busyuntil = until;
+	fdc.event = FDCEVENT_BUSY;
+	fdc.status = FDCSTAT_CB | (fdc.status & FDCSTAT_NDM);
+}
+
+/* A read or write found no sector: the result follows the second index. */
+static void mech_notfound(SINT32 now) {
+	mech_busy(FDCBUSY_ERROR, fdc.us | (fdc.hd << 2) | FDCRLT_IC0 | FDCRLT_ND,
+	          now + mech_twoindex(now));
+}
+
+/* Schedule the first data byte of sector `index` for the byte pacing. */
+static void mech_pacesector(const MECHTRACK *trk, int index, SINT32 now) {
+	SINT32 wait = mech_waitfor(now, trk->idpos[index] + MECH_IDTODATA, trk->total);
+	fdc.rqmlastclock = now + wait - fdc.rqminterval;
+}
+
+// ---- seek
+
+static void mech_seekschedule(SINT32 now) {
+	SINT32 next = 0;
+	BOOL any = FALSE;
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		if (FDCMECH.seeking & (1 << i)) {
+			SINT32 d = FDCMECH.seekend[i] - now;
+			if (!any || (d < next)) {
+				next = d;
+				any = TRUE;
+			}
+		}
+	}
+	if (any) {
+		nevent_set(NEVENT_FDCSEEK, (next > 0) ? next : 1, fdc_seekend, NEVENT_ABSOLUTE);
+	}
+}
+
+void fdc_seekend(NEVENTITEM item) {
+	const SINT32 now = getnow_onevent();
+	BOOL done = FALSE;
+	int i;
+
+	if (!(item->flag & NEVENT_SETEVENT)) {
+		return;
+	}
+	for (i = 0; i < 4; i++) {
+		if ((FDCMECH.seeking & (1 << i)) && ((now - FDCMECH.seekend[i]) >= 0)) {
+			FDCMECH.seeking &= ~(1 << i);
+			fdc.stat[i] = FDCMECH.seekst0[i];
+			done = TRUE;
+		}
+	}
+	if (done) {
+		fdc_dointerrupt();
+	}
+	mech_seekschedule(now);
+}
+
+/* Step `steps` tracks; the seek-end interrupt follows the last step. */
+static void mech_seekstart(UINT steps) {
+	const SINT32 now = getnow();
+	const UINT8 st0 = (UINT8)fdc.stat[fdc.us];
+
+	if (!steps) {
+		fdc_interrupt();
+		return;
+	}
+	fdc.stat[fdc.us] = 0;
+	FDCMECH.seekst0[fdc.us] = st0;
+	FDCMECH.seekend[fdc.us] = now + (SINT32)steps * mech_steptime();
+	FDCMECH.seeking |= (UINT8)(1 << fdc.us);
+	mech_seekschedule(now);
+}
 
 // ----------------------------------------------------------------------
 // Command subroutines
@@ -645,10 +873,21 @@ static void FDC_SenseDeviceStatus(void) { // cmd: 04
 }
 
 static void start_writesector(void) {
+	const SINT32 now = getnow_onevent();
+	MECHTRACK trk;
+	int index;
+
+	mech_loadtrack(&trk);
+	index = mech_findsector(&trk, FALSE);
+	if (index < 0) {
+		mech_notfound(now);
+		return;
+	}
 	fdc.event = FDCEVENT_BUFRECV;
 	fdc.bufcnt = 128 << fdc.N;
 	fdc.bufp = 0;
 	ZeroMemory(fdc.buf, fdc.bufcnt);
+	mech_pacesector(&trk, index, now);
 }
 
 static BOOL writesector(void) {
@@ -689,6 +928,7 @@ static void FDC_WriteData(void) { // cmd: 05
 		if (FDC_DriveCheck(TRUE)) {
 			fdc_play_head_load_sound(FALSE);
 			start_executionphase();
+			fdc.rqmlastclock += mech_headload(getnow());
 			fdc.event = FDCEVENT_FIRSTSTARTBUFRECV;
 			fdc.status = FDCSTAT_NDM | FDCSTAT_CB;
 			if (!fdc.nd) {
@@ -737,19 +977,25 @@ static void FDC_WriteData(void) { // cmd: 05
 }
 
 static void readsector(void) {
+	const SINT32 now = getnow_onevent();
+	MECHTRACK trk;
+	int index;
+
 	fdc.stat[fdc.us] = (fdc.hd << 2) | fdc.us;
 	if (!FDC_DriveCheck(FALSE)) {
 		return;
 	}
 	fdc_play_head_load_sound(FALSE);
-	if (fdd_read()) {
-		fdc.stat[fdc.us] = fdc.us | (fdc.hd << 2) | FDCRLT_IC0 | FDCRLT_ND;
-		fdcsend_error7();
+	mech_loadtrack(&trk);
+	index = mech_findsector(&trk, TRUE);
+	if ((index < 0) || fdd_read()) {
+		mech_notfound(now);
 		return;
 	}
 
 	fdc.event = FDCEVENT_BUFSEND2;
 	fdc.bufp = 0;
+	mech_pacesector(&trk, index, now);
 }
 
 static void FDC_ReadData(void) { // cmd: 06
@@ -765,6 +1011,7 @@ static void FDC_ReadData(void) { // cmd: 06
 		if (FDC_DriveCheck(FALSE)) {
 			fdc_play_head_load_sound(FALSE);
 			start_executionphase();
+			fdc.rqmlastclock += mech_headload(getnow());
 			fdc.event = FDCEVENT_FIRSTSTARTBUFSEND2;
 			fdc.status = FDCSTAT_NDM | FDCSTAT_CB;
 			if (!(fdc.ctrlreg & 0x10)) {
@@ -824,8 +1071,16 @@ static void FDC_Recalibrate(void) { // cmd: 07
 		} else if (!fddfile[fdc.us].fname[0]) {
 			fdc.stat[fdc.us] |= FDCRLT_NR;
 		} else {
+			/* The head steps out until the track 0 sensor answers. */
+			UINT steps = fdc.treg[fdc.us];
+			if (steps > MECH_RECALIBRATE_STEPS) {
+				steps = MECH_RECALIBRATE_STEPS;
+			}
 			fdc_play_seek_sound(fdc.us, fdc.ncn);
 			fdd_seek();
+			fdc_trace_emit_status((UINT8)fdc.stat[fdc.us]);
+			mech_seekstart(steps);
+			break;
 		}
 		fdc_interrupt();
 		fdc_trace_emit_status((UINT8)fdc.stat[fdc.us]);
@@ -889,8 +1144,43 @@ static void FDC_ReadID(void) { // cmd: 0a
 		get_hdus();
 		fdc_trace_update_fields();
 		if ((fdc.equip & (1 << fdc.us)) && fddfile[fdc.us].fname[0]) {
+			const SINT32 now = getnow();
+			const SINT32 ready = now + mech_headload(now);
+			MECHTRACK trk;
+			UINT i;
+			UINT next = 0;
+			SINT32 best = 0;
+			BOOL found = FALSE;
+
 			fdc_play_head_load_sound(FALSE);
+			/* The next readable ID field to pass the head after the head
+			 * has loaded; none: the search ends at the second index. */
+			mech_loadtrack(&trk);
+			for (i = 0; i < trk.count; i++) {
+				SINT32 w;
+				if (!trk.sec[i].rpmok || ((fdc.mf ? 0 : 1) != trk.sec[i].fm)) {
+					continue;
+				}
+				w = mech_waitfor(ready, trk.idpos[i], trk.total);
+				if (!found || (w < best)) {
+					best = w;
+					next = i;
+					found = TRUE;
+				}
+			}
+			if (found) {
+				SINT32 idtime = (SINT32)((SINT64)mech_rev() * MECH_IDFIELD / trk.total);
+				fdc.crcn = (UINT8)next;
+				mech_busy(FDCBUSY_READID, 0, ready + best + idtime);
+			} else {
+				mech_busy(FDCBUSY_READID, 0, ready + mech_twoindex(ready));
+			}
+			fdc.status = FDCSTAT_CB;
+			break;
 		}
+		/* FALLTHROUGH: no drive or no disk answers at once */
+
+	case FDCEVENT_BUSY:
 		if (fdd_readid() == SUCCESS) {
 			fdc_trace_update_fields();
 			fdcsend_success7();
@@ -979,8 +1269,13 @@ static void FDC_Seek(void) { // cmd: 0f
 		if ((!(fdc.equip & (1 << fdc.us))) || (!fddfile[fdc.us].fname[0])) {
 			fdc.stat[fdc.us] |= FDCRLT_NR | FDCRLT_IC0;
 		} else {
+			UINT steps = (fdc.ncn > fdc.treg[fdc.us]) ? (UINT)(fdc.ncn - fdc.treg[fdc.us])
+			                                          : (UINT)(fdc.treg[fdc.us] - fdc.ncn);
 			fdc_play_seek_sound(fdc.us, fdc.ncn);
 			fdd_seek();
+			fdc_trace_emit_status((UINT8)fdc.stat[fdc.us]);
+			mech_seekstart(steps);
+			break;
 		}
 		fdc_interrupt();
 		fdc_trace_emit_status((UINT8)fdc.stat[fdc.us]);
@@ -1056,53 +1351,13 @@ static void resetrqm(void) {
 
 // Initialize byte pacing when entering the execution phase.
 static void start_executionphase(void) {
-	int rpm = 360;
-	int tracklen;
-	int seclen;
-	int sectors;
-	int gap0, sync, iam = 4, gap1, idam = 4, chrn = 4, crc = 2, gap2, ddam = 4, data, gap3, gap4;
+	/* M183: one byte of the nominal 360-rpm track (VA drive modes do not
+	 * include 1.44 MB media); the gaps before each sector are timed by the
+	 * rotation (mech_pacesector). */
+	const SINT32 track =
+	    (CTRL_FDMEDIA[fdc.us] == DISKTYPE_2HD) ? MECH_TRACK2HD : MECH_TRACK2DD;
 
-	switch (CTRL_FDMEDIA[fdc.us]) {
-	// VA drive modes modeled here do not include 1.44 MB 2HD media.
-	case DISKTYPE_2DD: // 2D/2DD
-		gap0 = 80;
-		sync = 12;
-		gap1 = 50;
-		gap2 = 22;
-		data = (fdc.N < 8) ? (128 << fdc.N) : (128 << 8);
-		gap3 = 84;   // Same representative format.
-		gap4 = 182;  // Same representative format.
-		sectors = fdc.eot;
-
-		break;
-	case DISKTYPE_2HD: // 2HD
-	default:
-		gap0 = 80;
-		sync = 12;
-		gap1 = 50;
-		gap2 = 22;
-		data = (fdc.N < 8) ? (128 << fdc.N) : (128 << 8);
-		gap3 = 116;  // Same representative format.
-		gap4 = 654;  // Same representative format.
-		sectors = fdc.eot;
-		break;
-	}
-	if ((fdc.cmd & 0x1f) == 0x0d) {
-		sectors = fdc.sc;
-	}
-	if (sectors <= 0) {
-		sectors = 1;
-	}
-	seclen = sync + idam + chrn + crc + gap2 + sync + ddam + data + crc + gap3;
-	tracklen = gap0 + sync + iam + gap1 + seclen * sectors + gap4;
-	//	fdc.rqminterval = pccore.realclock * 60 / (tracklen * rpm);
-	fdc.rqminterval = (SINT32)((UINT64)pccore.realclock * 60 / rpm / tracklen * seclen / data);
-	/* clocks_per_revolution = realclock * 60 / rpm.
-	 * sector_clocks = clocks_per_revolution * seclen / tracklen.
-	 * byte_interval = sector_clocks / payload_bytes.
-	 * This makes the modeled data-field time equal the sector time with
-	 * the track preamble and postamble excluded. */
-
+	fdc.rqminterval = (SINT32)((UINT64)pccore.realclock * 60 / MECH_RPM / track);
 	fdc.rqmlastclock = getnow();
 	resetrqm();
 }
@@ -1139,7 +1394,8 @@ static void update_executionphase_read(void) {
 */
 			break;
 		}
-		if (fdc.event == FDCEVENT_BUFSEND2) {
+		if ((fdc.event == FDCEVENT_BUFSEND2) &&
+		    (((SINT32)getnow_onevent() - fdc.rqmlastclock) >= fdc.rqminterval)) {
 			setrqm();
 		}
 	}
@@ -1170,7 +1426,8 @@ static void update_executionphase_write(void) {
 */
 			break;
 		}
-		if (fdc.event == FDCEVENT_BUFRECV) {
+		if ((fdc.event == FDCEVENT_BUFRECV) &&
+		    (((SINT32)getnow_onevent() - fdc.rqmlastclock) >= fdc.rqminterval)) {
 			setrqm();
 		}
 	}
@@ -1178,6 +1435,18 @@ static void update_executionphase_write(void) {
 
 static void update_executionphase(void) {
 	switch (fdc.event) {
+	case FDCEVENT_BUSY:
+		if (((SINT32)getnow_onevent() - FDCMECH.busyuntil) >= 0) {
+			const UINT8 kind = FDCMECH.busykind;
+			FDCMECH.busykind = FDCBUSY_NONE;
+			if (kind == FDCBUSY_ERROR) {
+				fdc.stat[fdc.us] = FDCMECH.busystat;
+				fdcsend_error7();
+			} else if (kind == FDCBUSY_READID) {
+				FDC_Ope[fdc.cmd & 0x1f]();
+			}
+		}
+		break;
 	case FDCEVENT_BUFSEND2:
 	case FDCEVENT_STARTBUFSEND2:
 	case FDCEVENT_FIRSTSTARTBUFSEND2:
@@ -1384,7 +1653,7 @@ static REG8 IOINPCALL fdcva_i_fdc0(UINT port) {
 	//	TRACEOUT(("fdcva: in %.2x %.2x [%.4x:%.4x]", port, fdc.status,
 	//															CPU_CS, CPU_IP));
 
-	return (fdc.status);
+	return (fdc.status | FDCMECH.seeking);
 }
 
 static REG8 IOINPCALL fdcva_i_fdc1(UINT port) {

@@ -31,6 +31,7 @@ static const PROCTBL evtproc[] = {
 			{PROCID('e','s','v','e'), sysp4vsyncend},
 			{PROCID('e','s','v','i'), sysp4vsyncint},
 			{PROCID('e','f','s','t'), fdc_statewatch},
+			{PROCID('e','f','s','k'), fdc_seekend},
 			{PROCID('e','g','t','2'), pic8214_timer2},
 			{PROCID('e','c','m','t'), cmt_event},
 			{PROCID('e','2','t','i'), td2va_event_int},
@@ -59,6 +60,7 @@ static const ENUMTBL evtnum[] = {
 			{PROCID('c','m','t',' '), NEVENT_CMT},
 			{PROCID('2','t','d','i'), NEVENT_TD2INT},
 			{PROCID('2','t','d','e'), NEVENT_TD2EXT},
+			{PROCID('f','s','e','k'), NEVENT_FDCSEEK},
 			{PROCID('f','l','m','2'), NEVENT_FLAMES2},
 };
 

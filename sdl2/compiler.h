@@ -49,6 +49,13 @@
 #if !defined(WIN32)
 #define X11
 #endif
+
+/* The SDL audio callback thread fills the sound stream on an underrun while
+ * the emulation thread generates into it: serialize both through the core's
+ * sound critical section, a POSIX mutex on every SDL platform (winpthread on
+ * MinGW). */
+#define SOUND_CRITICAL
+#define SNDCSEC_PTHREAD
 #define OSLANG_UTF8
 #define OSLINEBREAK_LF
 #define SDL_MAIN_HANDLED
