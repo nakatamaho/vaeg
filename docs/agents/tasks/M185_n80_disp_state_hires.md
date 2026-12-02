@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M185 — 24 kHz の PC-8801 でステートを保存できない（M144A_N80_DISP_STATE）
 
-Status: **実装済み、G185 待ち。**
+Status: **G185 PASSED (2026-12-02, build 7014a6cc); merge pending.**
 Branch: `milestone/m185-n80-disp-state-hires`（origin/main `a938d011` から）;
 commit prefix `M185:`.
 
@@ -85,3 +85,12 @@ commit prefix `M185:`.
 G185: 保守者が MinGW ビルドで、24 kHz の PC-8801 でステートを保存し、
 読み込めること。15 kHz の PC-8801、PC-8001 系、VA が変わらないこと、
 標準の確認。
+
+### G185 記録
+
+- 2026-12-02: 保守者が **G185 合格** と判定。確認したビルドは `7014a6cc`
+  （静的 MinGW、Linux のクロス、トラック `m185`、`vaeg.exe` SHA-256
+  `b79afba946997c095f40398bcdee8f9bd8cf9e37d88d3b06bea2693d02d5e204`）。
+  それ以降のコミットは文書のみ。
+- 統合検査（2026-12-02、保守者の判断）: メディア／デモの回帰
+  **NOT_RUN（保守者が省略）**、画面の自動テスト **NOT_RUN（保守者が省略）**。
