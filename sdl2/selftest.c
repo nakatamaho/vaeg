@@ -13304,6 +13304,62 @@ static int test_88_portsound_bandlimit(void) {
  * (n80_crtc_bus_stall), spread over the frame; the VA loses nothing.
  * M181: 16% once the text display stops, with the DMA or the CRTC.
  */
+/*
+ * M185: the display state of the independent CRTC saves and loads at both
+ * frame profiles. At 24 kHz (PC-8801, hires = 1) the save failed with
+ * M144A_N80_DISP_STATE because the clock binding fixed hires = 0.
+ */
+static int test_88_disp_state_hires(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_crt = videova.crtmode;
+	const UPD3301 saved_crtc = n80_crtc;
+	const char *problem = NULL;
+	uint8_t state[N80_DISP_STATE_SIZE];
+	uint8_t bad[N80_DISP_STATE_SIZE];
+	int hires;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	for (hires = 0; hires <= 1 && !problem; hires++) {
+		videova.crtmode = (UINT8)hires;
+		n80_crtc_reset();
+		n80_crtc_advance_machine(1000); /* the monitor profile is applied as the device runs */
+		if (n80_crtc.hires != hires) {
+			problem = hires ? "M185_DISP_STATE_PROFILE_24K" : "M185_DISP_STATE_PROFILE_15K";
+		} else if (n80_crtc_state_encode(state, sizeof(state)) != PC88_STATE_OK) {
+			problem = hires ? "M185_DISP_STATE_24K_SAVE" : "M185_DISP_STATE_15K_SAVE";
+		} else if (!n80_crtc_disp_state_valid(state, sizeof(state))) {
+			problem = hires ? "M185_DISP_STATE_24K_VALID" : "M185_DISP_STATE_15K_VALID";
+		} else {
+			/* Load into a device left at the other profile. */
+			upd3301_clock_configure(&n80_crtc, 3993600u, !hires); /* the CRTC crystal */
+			if (n80_crtc_state_decode(state, sizeof(state)) != PC88_STATE_OK) {
+				problem = hires ? "M185_DISP_STATE_24K_LOAD" : "M185_DISP_STATE_15K_LOAD";
+			} else if (n80_crtc.hires != hires) {
+				problem = "M185_DISP_STATE_HIRES_LOST";
+			} else {
+				/* Single mutation: another crystal is refused, and the device is untouched. */
+				memcpy(bad, state, sizeof(bad));
+				bad[16] ^= 1;
+				if (n80_crtc_disp_state_valid(bad, sizeof(bad)) ||
+				    n80_crtc_state_decode(bad, sizeof(bad)) != PC88_STATE_BINDING) {
+					problem = "M185_DISP_STATE_CLOCK_ACCEPTED";
+				}
+			}
+		}
+	}
+	n80_crtc_reset();
+	n80_crtc = saved_crtc;
+	videova.crtmode = saved_crt;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-disp-state-hires", problem) : SUCCESS;
+}
+
 static int test_88_bus_share(void) {
 	const BOOL saved_mode = memoryva_88_mode;
 	const BOOL saved_8801 = memoryva_pc8801;
@@ -13826,6 +13882,9 @@ int vaeg_selftest_run(void) {
 		}
 		if (test_88_beep_unipolar() != SUCCESS) {
 			return (FAILURE);
+		}
+		if (test_88_disp_state_hires() != SUCCESS) {
+			return FAILURE;
 		}
 		if (test_88_bus_share() != SUCCESS) {
 			return (FAILURE);

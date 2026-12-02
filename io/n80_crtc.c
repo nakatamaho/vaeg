@@ -325,13 +325,34 @@ const PC88_TEXT_MEMORY *n80_crtc_memory(void) {
 	return &n80_crtc_text;
 }
 
+/*
+ * M185: the CRTC frame follows the monitor (n80_crtc_sync_monitor): the
+ * PC-8801 at 24 kHz runs hires = 1. The state binds the crystal frequency
+ * and carries the frame profile (flag bit 5, 0 = 15 kHz, 1 = 24 kHz); a
+ * fixed hires = 0 made every save at 24 kHz fail (M144A_N80_DISP_STATE).
+ * The next slice re-asserts the profile of the monitor in use.
+ */
 int n80_crtc_state_encode(uint8_t *output, size_t size) {
-	static const PC88_DISPLAY_CLOCK_BINDING binding = {N80_CRTC_CLOCK_HZ, 0};
+	PC88_DISPLAY_CLOCK_BINDING binding = {N80_CRTC_CLOCK_HZ, 0};
+	binding.hires = n80_crtc.hires;
 	return pc88_display_state_encode(&n80_crtc, &n80_crtc_dma, &binding, output, size);
 }
 
+static int n80_crtc_state_binding(const uint8_t *input, size_t size,
+                                  PC88_DISPLAY_CLOCK_BINDING *binding) {
+	if (!input || size != N80_DISP_STATE_SIZE) {
+		return 0;
+	}
+	binding->clock_hz = N80_CRTC_CLOCK_HZ;
+	binding->hires = (input[10] >> 5) & 1;
+	return 1;
+}
+
 int n80_crtc_state_decode(const uint8_t *input, size_t size) {
-	static const PC88_DISPLAY_CLOCK_BINDING binding = {N80_CRTC_CLOCK_HZ, 0};
+	PC88_DISPLAY_CLOCK_BINDING binding;
+	if (!n80_crtc_state_binding(input, size, &binding)) {
+		return PC88_STATE_SIZE;
+	}
 	return pc88_display_state_decode(&n80_crtc, &n80_crtc_dma, &binding, input, size);
 }
 
@@ -342,9 +363,9 @@ BOOL n80_crtc_disp_state_save(BYTE *out, UINT size) {
 BOOL n80_crtc_disp_state_valid(const BYTE *in, UINT size) {
 	UPD3301 candidate;
 	PC88_TEXT_DMA dma;
-	static const PC88_DISPLAY_CLOCK_BINDING binding = {N80_CRTC_CLOCK_HZ, 0};
+	PC88_DISPLAY_CLOCK_BINDING binding;
 
-	if (!in || size != N80_DISP_STATE_SIZE) {
+	if (!n80_crtc_state_binding(in, size, &binding)) {
 		return FALSE;
 	}
 	/* Validate without committing. */
