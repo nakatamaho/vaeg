@@ -2468,6 +2468,214 @@ fdd_2d_cleanup:
 	return (result);
 }
 
+/* M183: drive mechanics. A seek reports its end after SRT per step and
+ * shows the drive busy meanwhile; a read loads the head (HLT) once, sends its
+ * first byte when the sector's data field reaches the head of a 360-rpm disk,
+ * and a missing sector fails with ND at the second index pulse. The state
+ * stays in the former reserved bytes of the FDC state. */
+static void selftest_fdc_mech_at(UINT32 clock) {
+	CPU_CLOCK = clock;
+	CPU_REMCLOCK = CPU_BASECLOCK;
+}
+
+static void selftest_fdc_mech_poll(void) {
+	_NEVENTITEM item;
+
+	ZeroMemory(&item, sizeof(item));
+	item.flag = NEVENT_SETEVENT;
+	fdc_statewatch(&item);
+}
+
+static const char *selftest_fdc_mech_seek(BOOL recalibrate) {
+	const BYTE seek[] = {0x0f, 0x00, 0x0a};
+	const BYTE recal[] = {0x07, 0x00};
+	const BYTE sense[] = {0x08};
+	const SINT32 step = (SINT32)((UINT64)pccore.realclock * 3 / 1000); /* SRT Dh */
+	const UINT32 start = CPU_CLOCK;
+	_NEVENTITEM item;
+	BYTE st0;
+	BYTE pcn;
+
+	if (recalibrate) {
+		selftest_fdc_send_command(recal, NELEMENTS(recal));
+	} else {
+		selftest_fdc_send_command(seek, NELEMENTS(seek));
+	}
+	if (fdc.stat[0] || fdc.intreq) {
+		return "M183_SEEK_ENDED_AT_ONCE";
+	}
+	if (!(fdcsubsys_i_fdc0() & 0x01)) {
+		return "M183_SEEK_NOT_BUSY";
+	}
+	if ((SINT32)(fdc.mech.v.seekend[0] - (SINT32)start) != 10 * step) {
+		fprintf(stderr, "selftest: seek time %d expected %d\n",
+		        (int)(fdc.mech.v.seekend[0] - (SINT32)start), (int)(10 * step));
+		return recalibrate ? "M183_RECALIBRATE_TIME" : "M183_SEEK_TIME";
+	}
+	ZeroMemory(&item, sizeof(item));
+	item.flag = NEVENT_SETEVENT;
+	selftest_fdc_mech_at(start + (UINT32)(10 * step) - 1);
+	fdc_seekend(&item);
+	if (fdc.stat[0] || !(fdcsubsys_i_fdc0() & 0x01)) {
+		return "M183_SEEK_ENDED_EARLY";
+	}
+	selftest_fdc_mech_at(start + (UINT32)(10 * step));
+	fdc_seekend(&item);
+	if (fdcsubsys_i_fdc0() & 0x01) {
+		return "M183_SEEK_BUSY_STUCK";
+	}
+	selftest_fdc_send_command(sense, NELEMENTS(sense));
+	st0 = fdc_dataread();
+	pcn = fdc_dataread();
+	if ((st0 != 0x20) || (pcn != (recalibrate ? 0x00 : 0x0a))) {
+		fprintf(stderr, "selftest: seek result ST0=%02x PCN=%02x\n", st0, pcn);
+		return "M183_SEEK_RESULT";
+	}
+	return NULL;
+}
+
+/* Send READ DATA for C0 H0 R`r` N3 and run it to its first data byte or its
+ * deferred result; returns the clock at which the head was ready. */
+static UINT32 selftest_fdc_mech_read(BYTE r) {
+	const BYTE command[9] = {0x46, 0x00, 0x00, 0x00, r, 0x03, 0x08, 0x35, 0xff};
+	UINT32 ready;
+
+	selftest_fdc_send_command(command, NELEMENTS(command));
+	ready = (UINT32)(fdc.rqmlastclock);
+	selftest_fdc_mech_at(ready + (UINT32)fdc.rqminterval);
+	selftest_fdc_mech_poll();
+	return ready;
+}
+
+static const char *selftest_fdc_mech_body(void) {
+	const SINT32 rev = (SINT32)((UINT64)pccore.realclock * 60 / 360);
+	const SINT32 hlt = (SINT32)((UINT64)pccore.realclock * 2 / 1000); /* HLT 1 */
+	const BYTE specify[] = {0x03, 0xdf, 0x03};
+	UINT32 now;
+	UINT32 ready;
+	UINT32 index;
+	SINT32 expected;
+	const char *problem;
+
+	if ((sizeof(fdc.mech) != 128) || (sizeof(_FDCMECH) > 128)) {
+		return "M183_STATE_LAYOUT";
+	}
+	fdc.event = FDCEVENT_NEUTRAL;
+	fdc.status = FDCSTAT_RQM;
+	fdc.intreq = FALSE;
+	fdc.equip |= 0x01;
+	fdc.treg[0] = 0;
+	ZeroMemory(&fdc.mech, sizeof(fdc.mech));
+	fdcsubsys_o_dskctl(0x21); /* drive 0 2HD, 8 MHz FDC clock */
+	selftest_fdc_send_command(specify, NELEMENTS(specify));
+
+	problem = selftest_fdc_mech_seek(FALSE);
+	if (problem == NULL) {
+		problem = selftest_fdc_mech_seek(TRUE);
+	}
+	if (problem != NULL) {
+		return problem;
+	}
+
+	/* The index hole passes now; R3 of 1024-byte sectors starts its data
+	 * field 146 + 2 * (62 + 1024 + 116) + 60 bytes after it. */
+	now = CPU_CLOCK;
+	fdc.mech.v.rotref = (SINT32)now;
+	ready = selftest_fdc_mech_read(0x03);
+	if ((SINT32)(ready - now) != hlt) {
+		return "M183_HEAD_LOAD";
+	}
+	if (fdc.event != FDCEVENT_BUFSEND2) {
+		return "M183_READ_NOT_STARTED";
+	}
+	expected = (SINT32)((SINT64)rev * (146 + 2 * (62 + 1024 + 116) + 60) / 10416);
+	if ((SINT32)(fdc.rqmlastclock + fdc.rqminterval - (SINT32)now) != expected) {
+		fprintf(stderr, "selftest: first byte at %d expected %d\n",
+		        (int)(fdc.rqmlastclock + fdc.rqminterval - (SINT32)now), (int)expected);
+		return "M183_ROTATION_WAIT";
+	}
+	if (fdc.rqm) {
+		return "M183_DATA_TOO_EARLY";
+	}
+	fdcsubsys_o_tc();
+	if (selftest_fdc_take_result(0x00, 0) != SUCCESS) {
+		return "M183_READ_RESULT";
+	}
+
+	/* The head is still loaded: no second head-load time. */
+	now = CPU_CLOCK;
+	ready = selftest_fdc_mech_read(0x01);
+	if (ready != now) {
+		return "M183_HEAD_RELOADED";
+	}
+	fdcsubsys_o_tc();
+	if (selftest_fdc_take_result(0x00, 0) != SUCCESS) {
+		return "M183_READ_RESULT";
+	}
+
+	/* A sector that is not on the track fails at the second index pulse. */
+	(void)selftest_fdc_mech_read(0x14);
+	now = CPU_CLOCK;
+	if (fdc.event != FDCEVENT_BUSY) {
+		return "M183_MISSING_SECTOR_AT_ONCE";
+	}
+	index = (UINT32)fdc.mech.v.rotref;
+	while ((SINT32)(index - now) < 0) {
+		index += (UINT32)rev;
+	}
+	if ((UINT32)fdc.mech.v.busyuntil != index + (UINT32)rev) {
+		return "M183_MISSING_SECTOR_TIME";
+	}
+	selftest_fdc_mech_at((UINT32)fdc.mech.v.busyuntil - 1);
+	selftest_fdc_mech_poll();
+	if (fdc.event != FDCEVENT_BUSY) {
+		return "M183_MISSING_SECTOR_EARLY";
+	}
+	selftest_fdc_mech_at((UINT32)fdc.mech.v.busyuntil);
+	selftest_fdc_mech_poll();
+	if (selftest_fdc_take_result(0x00, 0x04) != SUCCESS) {
+		return "M183_MISSING_SECTOR_RESULT";
+	}
+	return NULL;
+}
+
+static int test_fdc_mechanics(void) {
+	const SELFTESTFDDPROFILE *profile = &selftest_fdd_profiles[NELEMENTS(selftest_fdd_profiles) - 1];
+	_FDC saved_fdc = fdc;
+	_NEVENT saved_nevent = nevent;
+	_FDDFILE saved_drive = fddfile[0];
+	const UINT32 saved_clock = CPU_CLOCK;
+	const SINT32 saved_base = CPU_BASECLOCK;
+	const SINT32 saved_rem = CPU_REMCLOCK;
+	char path[MAX_PATH];
+	const char *problem;
+
+	SPRINTF(path, "vaeg-selftest-%lu-fdc-mechanics.d88", (unsigned long)getpid());
+	file_delete(path);
+	(void)fdd_eject(0);
+	selftest_fdc_mech_at(0x10000000);
+	if (selftest_fdd_create_profile(path, profile) != SUCCESS) {
+		problem = "M183_IMAGE";
+	} else if (fdd_set(0, path, FTYPE_NONE, 0) != SUCCESS) {
+		problem = "M183_MOUNT";
+	} else {
+		problem = selftest_fdc_mech_body();
+	}
+	(void)fdd_eject(0);
+	file_delete(path);
+	fddfile[0] = saved_drive;
+	fdc = saved_fdc;
+	nevent = saved_nevent;
+	CPU_CLOCK = saved_clock;
+	CPU_BASECLOCK = saved_base;
+	CPU_REMCLOCK = saved_rem;
+	if (problem != NULL) {
+		return (fail("fdc-mechanics", problem));
+	}
+	fprintf(stderr, "selftest: FDC drive mechanics ok\n");
+	return (SUCCESS);
+}
+
 static int test_sasi_image_validation(void) {
 	char valid_path[MAX_PATH];
 	char invalid_path[MAX_PATH];
@@ -13466,6 +13674,9 @@ int vaeg_selftest_run(void) {
 		return (FAILURE);
 	}
 	if (test_fdd_d88_production_path() != SUCCESS) {
+		return (FAILURE);
+	}
+	if (test_fdc_mechanics() != SUCCESS) {
 		return (FAILURE);
 	}
 	if (test_sasi_image_validation() != SUCCESS) {
