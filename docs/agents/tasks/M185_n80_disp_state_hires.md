@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M185 — 24 kHz の PC-8801 でステートを保存できない（M144A_N80_DISP_STATE）
 
-Status: **G185 PASSED (2026-12-02, build 7014a6cc); merge pending.**
+Status: **G185 PASSED (2026-12-02, build 7014a6cc); merged to `main` with `--no-ff` at [6d429f86](https://github.com/nakatamaho/vaeg/commit/6d429f86ff229d8033180d9ee069a2f076cdffe4).**
 Branch: `milestone/m185-n80-disp-state-hires`（origin/main `a938d011` から）;
 commit prefix `M185:`.
 
