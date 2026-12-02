@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M184 — PC-8001 モードにも PC-8801 無印のウェイトモデルを入れる
 
-Status: **実装済み、G184 待ち。**
+Status: **G184 PASSED (2026-12-02, build 4ae91710); merge pending.**
 Branch: `milestone/m184-n80-wait`（origin/main `68bb0fd3` から）; commit prefix
 `M184:`.
 
@@ -54,3 +54,14 @@ PC-8801 無印のウェイトモデル（M180/M181）を、なるべく PC-8001 
 G184: 保守者が MinGW ビルドで、PC-8001mkII/SR の N モードで Beep や
 CPU ループの速さが、PC-8801 の N-BASIC と同じに感じられることを確かめる。
 PC-8801（S／H）、VA が変わらないこと、標準の確認。
+
+### G184 記録
+
+- 2026-12-02: 保守者が **G184 合格** と判定（G183 と同じビルドで確認）。
+  対象は M182・M183・M184 を合わせた確認用コミット `4ae91710`
+  （`98ba5c1d` に `1926b901` をマージ）の静的 MinGW ビルド
+  （`vaeg.exe` SHA-256
+  `d46b3ef367a3b04f300b9d86489b2e928630c12df0b61c51c4b93bc2d654ad9e`、
+  Linux の MinGW クロス、トラック `m183`）。
+- 統合検査（2026-12-02、保守者の判断）: メディア／デモの回帰
+  **NOT_RUN（保守者が省略）**、画面の自動テスト **NOT_RUN（保守者が省略）**。
