@@ -32,21 +32,26 @@ from the CRTC frame, not by averaged per-access constants. Tasks:
 
 ## Scope
 
-The waits apply **only to the PC-8801 family models other than the VA
-(the plain PC-8801 and the other models started from `extra/`, see
-[PC-8801 machines](pc8801-machines.md)), and only at S (4 MHz)**.
+The waits apply to the PC-8801 family models other than the VA (the plain
+PC-8801 and the other models started from `extra/`, see
+[PC-8801 machines](pc8801-machines.md)) **at S (4 MHz)**, and, since
+[M184](../agents/tasks/M184_n80_wait.md), to the PC-8001mkII/SR (4 MHz, no
+H/S input). The N-BASIC mode of a PC-8801 and the PC-8001 mode then run the
+same model.
 
 | Machine and mode | Bus waits | GVRAM wait |
 |---|---|---|
 | PC-8801 family (not the VA), S | yes | yes |
 | PC-8801 family (not the VA), H (8 MHz) | none | none |
 | PC-88VA / VA2 / VA3, every mode (V1/V2 S or H, V3) | none | none |
-| PC-8001 family (N, N80, N80SR) | none | none |
+| PC-8001mkII / SR (N, N80, N80SR) | yes (M184) | yes (M184) |
+| PC-8001 (model 0, firmware path, no independent CRTC) | none | none |
 
-The code checks the independent main uPD780C being active, a PC-8801 model
-(`memoryva_pc8801`), not the PC-8001 family (`memoryva_pc8001`) and S
-(`pccore_88_standard()`), in `BusStall` and `GvramWait` of the main-CPU
-bridge (`cpu/upd9002_upd70008.cpp`).
+The code checks, in `BusWaitsApply` of the main-CPU bridge
+(`cpu/upd9002_upd70008.cpp`, used by `BusStall` and `GvramWait`), the
+independent main uPD780C being active and either the PC-8001 family with the
+independent CRTC route (`n80_crtc_active()`: mkII/SR) or a PC-8801 model
+(`memoryva_pc8801`) at S (`pccore_88_standard()`).
 
 ## Bus waits
 

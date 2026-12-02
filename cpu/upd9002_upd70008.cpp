@@ -794,12 +794,25 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
   private:
-	// M180: on a PC-8801 family machine at S (not the VA, not the PC-8001
-	// family) each bus cycle is charged the bus waits that fell since the
+	// M184: the machines the M180 bus and GVRAM waits apply to: a PC-8801
+	// family machine at S (not the VA), and the PC-8001mkII/SR, which run the
+	// same CRTC at 4 MHz with no H/S input (the plain PC-8001 has no
+	// independent CRTC route yet).
+	bool BusWaitsApply() const {
+		if (!main_upd780_active_) {
+			return false;
+		}
+		if (memoryva_pc8001) {
+			return n80_crtc_active();
+		}
+		return memoryva_pc8801 && pccore_88_standard();
+	}
+
+	// M180: on a PC-8801 family machine at S each bus cycle is charged the bus waits that fell since the
 	// last one (n80_crtc_bus_stall). The CPU's position in the frame is the
 	// time consumed in this slice, including the instruction in progress.
 	void BusStall() {
-		if (!main_upd780_active_ || !memoryva_pc8801 || memoryva_pc8001 || !pccore_88_standard()) {
+		if (!BusWaitsApply()) {
 			return;
 		}
 		const UINT32 stall = n80_crtc_bus_stall(pccore_slice_elapsed(counter_.GetRemainclock()));
@@ -811,8 +824,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	// M180: while GVRAM is selected, every memory access of that machine
 	// waits for the display (n80_crtc_gvram_wait).
 	void GvramWait() {
-		if (!main_upd780_active_ || !memoryva_pc8801 || memoryva_pc8001 || !pccore_88_standard() ||
-		    !memoryva_88_gvram_mapped()) {
+		if (!BusWaitsApply() || !memoryva_88_gvram_mapped()) {
 			return;
 		}
 		const UINT32 wait = n80_crtc_gvram_wait(pccore_slice_elapsed(counter_.GetRemainclock()));
