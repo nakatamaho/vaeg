@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M182 — 音声スレッドとエミュレーションが音声バッファを同時に書き換える
 
-Status: **G182 待ち。**
+Status: **G182 PASSED (2026-12-02, build 4ae91710); merge pending.**
 Branch: `milestone/m182-sprite`（`main` の `68bb0fd3` から）; commit prefix `M182:`。
 
 ## 症状（保守者の報告、2026-12-01）
@@ -93,3 +93,13 @@ Branch: `milestone/m182-sprite`（`main` の `68bb0fd3` から）; commit prefix
 G182: 保守者が MinGW ビルドで、デモの途中でウィンドウを動かしても
 スプライトが化けないこと、ウィンドウを動かしている間の音が無音になる
 ほかは音が変わらないことを確かめる。標準の確認。
+
+### G182 記録
+
+- 2026-12-02: 保守者が **G182 合格** と判定。対象は M182・M183・M184 を
+  合わせた確認用コミット `4ae91710`（`98ba5c1d` に `1926b901` をマージ）の
+  静的 MinGW ビルド（`vaeg.exe` SHA-256
+  `d46b3ef367a3b04f300b9d86489b2e928630c12df0b61c51c4b93bc2d654ad9e`、
+  Linux の MinGW クロス、トラック `m183`）。
+- 統合検査（2026-12-02、保守者の判断）: メディア／デモの回帰
+  **NOT_RUN（保守者が省略）**、画面の自動テスト **NOT_RUN（保守者が省略）**。
