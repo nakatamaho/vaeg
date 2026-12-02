@@ -13,6 +13,7 @@ BOOL fddxdf_seeksector(FDDFILE fdd);
 BOOL fddxdf_read(FDDFILE fdd);
 BOOL fddxdf_write(FDDFILE fdd);
 BOOL fddxdf_readid(FDDFILE fdd);
+UINT fddxdf_tracklayout(FDDFILE fdd, _FDDSECINFO *sec, UINT max);
 
 #ifdef __cplusplus
 }

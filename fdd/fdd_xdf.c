@@ -289,3 +289,27 @@ BOOL fddxdf_readid(FDDFILE fdd) {
 	fdc.N = fdd->inf.xdf.n;
 	return (SUCCESS);
 }
+
+UINT fddxdf_tracklayout(FDDFILE fdd, _FDDSECINFO *sec, UINT max) {
+	UINT i;
+	UINT count;
+
+	if ((fdd->type != DISKTYPE_BETA) || (CTRL_FDMEDIA[fdc.us] != fdd->inf.xdf.disktype) ||
+	    (fdc.rpm[fdc.us] != fdd->inf.xdf.rpm) || (fdc.treg[fdc.us] >= (fdd->inf.xdf.tracks >> 1))) {
+		return (0);
+	}
+	count = fdd->inf.xdf.sectors;
+	if (count > max) {
+		count = max;
+	}
+	for (i = 0; i < count; i++) {
+		sec[i].c = fdc.treg[fdc.us];
+		sec[i].h = fdc.hd;
+		sec[i].r = (UINT8)(i + 1);
+		sec[i].n = fdd->inf.xdf.n;
+		sec[i].fm = 0;
+		sec[i].rpmok = 1;
+		sec[i].size = (UINT16)(128 << fdd->inf.xdf.n);
+	}
+	return (count);
+}

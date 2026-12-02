@@ -20,6 +20,7 @@ BOOL fdd_read_d88(void);
 BOOL fdd_write_d88(void);
 BOOL fdd_diagread_d88(void);
 BOOL fdd_readid_d88(void);
+UINT fdd_tracklayout_d88(_FDDSECINFO *sec, UINT max);
 BOOL fdd_writeid_d88(void);
 
 BOOL fdd_formatinit_d88(void);

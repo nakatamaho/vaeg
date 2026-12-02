@@ -216,6 +216,20 @@ BOOL fdd_readid(void) {
 	return (FAILURE);
 }
 
+UINT fdd_tracklayout(_FDDSECINFO *sec, UINT max) {
+	FDDFILE fdd;
+
+	fdd = fddfile + fdc.us;
+	switch (fdd->type) {
+	case DISKTYPE_BETA:
+		return (fddxdf_tracklayout(fdd, sec, max));
+
+	case DISKTYPE_D88:
+		return (fdd_tracklayout_d88(sec, max));
+	}
+	return (0);
+}
+
 BOOL fdd_formatinit(void) {
 	if (fddfile[fdc.us].type == DISKTYPE_D88) {
 		return (fdd_formatinit_d88());

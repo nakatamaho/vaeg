@@ -592,6 +592,42 @@ BOOL fdd_readid_d88(void) {
 	return (FAILURE);
 }
 
+UINT fdd_tracklayout_d88(_FDDSECINFO *sec, UINT max) {
+	FDDFILE fdd = fddfile + fdc.us;
+	BYTE *p;
+	UINT i;
+	UINT pos = 0;
+	UINT sectors;
+	UINT secsize;
+	UINT count = 0;
+
+	if (trkseek(fdd, (fdc.treg[fdc.us] << 1) + fdc.hd)) {
+		return (0);
+	}
+	p = d88trk.buf;
+	for (i = 0; (i < 40) && (count < max);) {
+		if ((pos + sizeof(_D88SEC)) > d88trk.size) {
+			break;
+		}
+		secsize = LOADINTELWORD(((D88SEC)p)->size);
+		sec[count].c = ((D88SEC)p)->c;
+		sec[count].h = ((D88SEC)p)->h;
+		sec[count].r = ((D88SEC)p)->r;
+		sec[count].n = ((D88SEC)p)->n;
+		sec[count].fm = (((D88SEC)p)->mfm_flg & 0x40) ? 1 : 0;
+		sec[count].rpmok = rpmcheck((D88SEC)p) ? 0 : 1;
+		sec[count].size = (UINT16)secsize;
+		count++;
+		sectors = LOADINTELWORD(((D88SEC)p)->sectors);
+		if (++i >= sectors) {
+			break;
+		}
+		pos += secsize + sizeof(_D88SEC);
+		p += secsize + sizeof(_D88SEC);
+	}
+	return (count);
+}
+
 // --------------------------------------------------------------------------
 
 // えーと…こんなところにあって大丈夫？
