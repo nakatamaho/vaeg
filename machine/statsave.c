@@ -2385,6 +2385,12 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 		fm_backend_restore_size = 0;
 	}
 
+	/* The CPU section restored the saving session's absolute CPU clock after
+	 * the sound timeline was reset to the pre-load clock above. Restart the
+	 * sound timeline from the restored clock, or the first sound_sync() sees
+	 * a length of billions of clocks and overflows its 32-bit arithmetic. */
+	sound_reset();
+
 	/* The BEEP section holds the saving session's absolute event clock and
 	 * queued events, and a pitch derived from its sample rate. Rebase them
 	 * to the restored timeline (dropping the queued events first, so that

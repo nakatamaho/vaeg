@@ -5694,6 +5694,8 @@ static int test_beep_state_rebase(void) {
 	beep.events = 3;
 	beep.event[0].clock = 12345;
 	beep.hz = 1;
+	CPU_CLOCK = 3170328785u; /* the saving session ran long: a large absolute clock */
+	soundcfg.lastclock = CPU_CLOCK;
 	soundmng_stop();
 	if (hz_pit == 0 || statsave_save(path) != STATFLAG_SUCCESS) {
 		problem = "M185_BEEP_STATE_SAVE";
@@ -5709,6 +5711,13 @@ static int test_beep_state_rebase(void) {
 	}
 	if (problem == NULL && beep.hz != hz_pit) {
 		problem = "M185_BEEP_PITCH_NOT_REDERIVED";
+	}
+	if (problem == NULL && CPU_CLOCK != 3170328785u) {
+		problem = "M185_BEEP_FIXTURE_CLOCK_NOT_RESTORED";
+	}
+	if (problem == NULL &&
+	    (UINT32)(CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK - soundcfg.lastclock) > 100000) {
+		problem = "M185_SOUND_TIMELINE_NOT_REBASED";
 	}
 	memoryva_pc8801 = saved_pc8801;
 	memoryva_pc8001 = saved_pc8001;
