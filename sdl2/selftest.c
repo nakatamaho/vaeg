@@ -7325,6 +7325,22 @@ static int test_cassette_tape(void) {
 		if ((problem == NULL) && (pcm[0] != 0)) {
 			problem = "tape volume 0";
 		}
+		/* The tape sound switch: off is silent at a nonzero volume, on
+		 * restores the carrier. */
+		np2cfg.CMTSND = 0;
+		cmt_setvol(64);
+		ZeroMemory(pcm, sizeof(pcm));
+		cmt_getpcm(NULL, pcm, 64);
+		if ((problem == NULL) && ((pcm[0] != 0) || (pcm[20] != 0))) {
+			problem = "tape sound switch off";
+		}
+		np2cfg.CMTSND = 1;
+		cmt_setvol(64);
+		ZeroMemory(pcm, sizeof(pcm));
+		cmt_getpcm(NULL, pcm, 64);
+		if ((problem == NULL) && (pcm[0] == 0) && (pcm[20] == 0)) {
+			problem = "tape sound switch on";
+		}
 		iocore_out8(0x030, 0x00);
 		cmt_setvol(np2cfg.cmt_vol);
 		soundcfg.rate = saved_rate;
