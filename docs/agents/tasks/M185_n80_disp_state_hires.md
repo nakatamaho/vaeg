@@ -67,6 +67,19 @@ commit prefix `M185:`.
   リセットされる（`upd3301_clock_configure`）。フレームの位相が
   1 フレーム分ずれるだけで、保存・読み込みの成否には関係しない。
 
+## 同じマイルストーンでの追加（保守者の指示）
+
+- サウンドメニューに「テープ音」のオン/オフを追加した（`np2cfg.CMTSND`、
+  ini キー `Tape_Snd`、既定はオン）。
+- ステート読み込み後に BEEP が欠け、音程が狂う不具合を修正した。経緯と
+  原因は `docs/modernization/bug-fixes.md` の M185 の項を参照。
+
+## マージ前の確認（AGENTS.md）
+
+- 媒体/デモ回帰: NOT_RUN / maintainer opted out（保守者が省略を指示）。
+- 画面の自動テスト（提示、ウィンドウ、全画面、基準画像との比較）:
+  NOT_RUN / maintainer opted out（同上）。
+
 ## Gate
 
 G185: 保守者が MinGW ビルドで、24 kHz の PC-8801 でステートを保存し、
