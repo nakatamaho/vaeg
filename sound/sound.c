@@ -624,6 +624,27 @@ void sound_streamregist(void *hdl, SOUNDCB cbfn) {
 	}
 }
 
+/* After a state load: the CPU clock was restored from the state, so restart
+ * the sound timeline from it. The registered generators stay. */
+void sound_rebase_timeline(void) {
+	if (sndstream.buffer == NULL) {
+		return;
+	}
+	SNDCSEC_ENTER;
+	soundcfg.lastclock = CPU_CLOCK;
+	beep_eventreset();
+	SNDCSEC_LEAVE;
+}
+
+/* The number of registered sound generators (selftest: a state load must
+ * leave them registered, or the whole mix is silent). */
+UINT sound_registered_count(void) {
+	if (sndstream.buffer == NULL) {
+		return 0;
+	}
+	return (UINT)(sndstream.cbreg - sndstream.cb);
+}
+
 // ----
 
 void sound_sync(void) {

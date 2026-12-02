@@ -436,6 +436,7 @@ static const INITBL iniitem[] = {
 
     {"Seek_Snd", INITYPE_BOOL, &np2cfg.MOTOR, 0},
     {"Seek_Vol", INITYPE_UINT8, &np2cfg.MOTORVOL, 0},
+    {"Tape_Snd", INITYPE_BOOL, &np2cfg.CMTSND, 0},
 
     {"btnRAPID", INITYPE_BOOL, &np2cfg.BTN_RAPID, 0},
     {"btn_MODE", INITYPE_BOOL, &np2cfg.BTN_MODE, 0},

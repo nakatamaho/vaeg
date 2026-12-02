@@ -67,6 +67,8 @@ void sound_reset(void);
 void sound_changeclock(void);
 void sound_streamregist(void *hdl, SOUNDCB cbfn);
 
+UINT sound_registered_count(void);
+void sound_rebase_timeline(void);
 void sound_sync(void);
 
 /* +1: run the next frame early, -1: hold it, 0: keep the pace (after the

@@ -5668,6 +5668,74 @@ static int test_compat_mode_state(void) {
 	return (SUCCESS);
 }
 
+static int test_beep_state_rebase(void) {
+	const BOOL saved_pc8801 = memoryva_pc8801;
+	const BOOL saved_pc8001 = memoryva_pc8001;
+	char path[MAX_PATH];
+	const char *problem = NULL;
+	UINT16 hz_pit;
+	UINT generators;
+
+	SPRINTF(path, "vaeg-selftest-%lu-beep.sts", (unsigned long)getpid());
+	soundmng_initialize();
+	commng_initialize();
+	pccore_init();
+	pccore_reset();
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	beepcfg.rate = 22050;
+	beep_changeclock();
+	iocore_out8(0x1a6, 0x76);
+	iocore_out8(0x1a2, 600 & 0xff);
+	iocore_out8(0x1a2, 600 >> 8);
+	hz_pit = beep.hz;
+	generators = sound_registered_count();
+	/* The saving session's state: an absolute event clock from another
+	 * timeline, queued events, and a pitch that no longer matches the timer. */
+	beep.clock = -1113455452;
+	beep.events = 3;
+	beep.event[0].clock = 12345;
+	beep.hz = 1;
+	CPU_CLOCK = 3170328785u; /* the saving session ran long: a large absolute clock */
+	soundcfg.lastclock = CPU_CLOCK;
+	soundmng_stop();
+	if (hz_pit == 0 || statsave_save(path) != STATFLAG_SUCCESS) {
+		problem = "M185_BEEP_STATE_SAVE";
+	}
+	pccore_reset();
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	if (problem == NULL && statsave_load(path) != STATFLAG_SUCCESS) {
+		problem = "M185_BEEP_STATE_LOAD";
+	}
+	if (problem == NULL && (beep.clock != (SINT32)soundcfg.lastclock || beep.events != 0)) {
+		problem = "M185_BEEP_CLOCK_NOT_REBASED";
+	}
+	if (problem == NULL && beep.hz != hz_pit) {
+		problem = "M185_BEEP_PITCH_NOT_REDERIVED";
+	}
+	if (problem == NULL && (generators == 0 || sound_registered_count() != generators)) {
+		problem = "M185_SOUND_GENERATORS_NOT_REGISTERED";
+	}
+	if (problem == NULL && CPU_CLOCK != 3170328785u) {
+		problem = "M185_BEEP_FIXTURE_CLOCK_NOT_RESTORED";
+	}
+	if (problem == NULL &&
+	    (UINT32)(CPU_CLOCK + CPU_BASECLOCK - CPU_REMCLOCK - soundcfg.lastclock) > 100000) {
+		problem = "M185_SOUND_TIMELINE_NOT_REBASED";
+	}
+	memoryva_pc8801 = saved_pc8801;
+	memoryva_pc8001 = saved_pc8001;
+	pccore_term();
+	soundmng_deinitialize();
+	file_delete(path);
+	if (problem != NULL) {
+		return fail("beep state rebase", problem);
+	}
+	fprintf(stderr, "selftest: beep state rebase ok\n");
+	return SUCCESS;
+}
+
 static int test_main_cpu_state(void) {
 	static const BYTE entry[] = {0x0f, 0xff, 0xe1};
 	static const BYTE bits[] = {0xcb, 0x47, 0xcb, 0x47};
@@ -7324,6 +7392,22 @@ static int test_cassette_tape(void) {
 		cmt_getpcm(NULL, pcm, 64);
 		if ((problem == NULL) && (pcm[0] != 0)) {
 			problem = "tape volume 0";
+		}
+		/* The tape sound switch: off is silent at a nonzero volume, on
+		 * restores the carrier. */
+		np2cfg.CMTSND = 0;
+		cmt_setvol(64);
+		ZeroMemory(pcm, sizeof(pcm));
+		cmt_getpcm(NULL, pcm, 64);
+		if ((problem == NULL) && ((pcm[0] != 0) || (pcm[20] != 0))) {
+			problem = "tape sound switch off";
+		}
+		np2cfg.CMTSND = 1;
+		cmt_setvol(64);
+		ZeroMemory(pcm, sizeof(pcm));
+		cmt_getpcm(NULL, pcm, 64);
+		if ((problem == NULL) && (pcm[0] == 0) && (pcm[20] == 0)) {
+			problem = "tape sound switch on";
 		}
 		iocore_out8(0x030, 0x00);
 		cmt_setvol(np2cfg.cmt_vol);
@@ -13304,6 +13388,62 @@ static int test_88_portsound_bandlimit(void) {
  * (n80_crtc_bus_stall), spread over the frame; the VA loses nothing.
  * M181: 16% once the text display stops, with the DMA or the CRTC.
  */
+/*
+ * M185: the display state of the independent CRTC saves and loads at both
+ * frame profiles. At 24 kHz (PC-8801, hires = 1) the save failed with
+ * M144A_N80_DISP_STATE because the clock binding fixed hires = 0.
+ */
+static int test_88_disp_state_hires(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_crt = videova.crtmode;
+	const UPD3301 saved_crtc = n80_crtc;
+	const char *problem = NULL;
+	uint8_t state[N80_DISP_STATE_SIZE];
+	uint8_t bad[N80_DISP_STATE_SIZE];
+	int hires;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	for (hires = 0; hires <= 1 && !problem; hires++) {
+		videova.crtmode = (UINT8)hires;
+		n80_crtc_reset();
+		n80_crtc_advance_machine(1000); /* the monitor profile is applied as the device runs */
+		if (n80_crtc.hires != hires) {
+			problem = hires ? "M185_DISP_STATE_PROFILE_24K" : "M185_DISP_STATE_PROFILE_15K";
+		} else if (n80_crtc_state_encode(state, sizeof(state)) != PC88_STATE_OK) {
+			problem = hires ? "M185_DISP_STATE_24K_SAVE" : "M185_DISP_STATE_15K_SAVE";
+		} else if (!n80_crtc_disp_state_valid(state, sizeof(state))) {
+			problem = hires ? "M185_DISP_STATE_24K_VALID" : "M185_DISP_STATE_15K_VALID";
+		} else {
+			/* Load into a device left at the other profile. */
+			upd3301_clock_configure(&n80_crtc, 3993600u, !hires); /* the CRTC crystal */
+			if (n80_crtc_state_decode(state, sizeof(state)) != PC88_STATE_OK) {
+				problem = hires ? "M185_DISP_STATE_24K_LOAD" : "M185_DISP_STATE_15K_LOAD";
+			} else if (n80_crtc.hires != hires) {
+				problem = "M185_DISP_STATE_HIRES_LOST";
+			} else {
+				/* Single mutation: another crystal is refused, and the device is untouched. */
+				memcpy(bad, state, sizeof(bad));
+				bad[16] ^= 1;
+				if (n80_crtc_disp_state_valid(bad, sizeof(bad)) ||
+				    n80_crtc_state_decode(bad, sizeof(bad)) != PC88_STATE_BINDING) {
+					problem = "M185_DISP_STATE_CLOCK_ACCEPTED";
+				}
+			}
+		}
+	}
+	n80_crtc_reset();
+	n80_crtc = saved_crtc;
+	videova.crtmode = saved_crt;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-disp-state-hires", problem) : SUCCESS;
+}
+
 static int test_88_bus_share(void) {
 	const BOOL saved_mode = memoryva_88_mode;
 	const BOOL saved_8801 = memoryva_pc8801;
@@ -13752,6 +13892,9 @@ int vaeg_selftest_run(void) {
 		if (test_compat_mode_state() != SUCCESS) {
 			return (FAILURE);
 		}
+		if (test_beep_state_rebase() != SUCCESS) {
+			return FAILURE;
+		}
 		if (test_main_cpu_state() != SUCCESS) {
 			return (FAILURE);
 		}
@@ -13826,6 +13969,9 @@ int vaeg_selftest_run(void) {
 		}
 		if (test_88_beep_unipolar() != SUCCESS) {
 			return (FAILURE);
+		}
+		if (test_88_disp_state_hires() != SUCCESS) {
+			return FAILURE;
 		}
 		if (test_88_bus_share() != SUCCESS) {
 			return (FAILURE);

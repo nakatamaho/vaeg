@@ -138,6 +138,7 @@ typedef struct {
 	UINT8 fddequip;
 	UINT8 MOTOR;
 	UINT8 MOTORVOL;
+	UINT8 CMTSND; /* tape sound on/off (the volume is cmt_vol) */
 
 	UINT8 lockedkey;
 

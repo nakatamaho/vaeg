@@ -2369,6 +2369,14 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 		pic_setirq_level(IRQ_NDP, upd8087_interrupt_pending(&upd8087) ? TRUE : FALSE);
 	}
 
+	/* The CPU section restored the saving session's absolute CPU clock after
+	 * the sound timeline was reset to the pre-load clock above. Restart the
+	 * sound timeline from the restored clock, or the first sound_sync() sees
+	 * a length of billions of clocks and overflows its 32-bit arithmetic.
+	 * sound_reset() would also clear the generators' registration, so only
+	 * the timeline base is restarted. */
+	sound_rebase_timeline();
+
 	// Rebuild the native VA I/O map after restoring device state.
 	upd9002_memorymap_va();
 	if (iocore_build() != SUCCESS)
@@ -2384,6 +2392,14 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 		fm_backend_restore = NULL;
 		fm_backend_restore_size = 0;
 	}
+
+	/* The BEEP section holds the saving session's absolute event clock and
+	 * queued events, and a pitch derived from its sample rate. Rebase them
+	 * to the restored timeline (dropping the queued events first, so that
+	 * the sync inside the pitch update never replays them) and derive the
+	 * pitch again from the restored timer, as a PIT write would. */
+	beep_eventreset();
+	pit_ontckschanged();
 
 	/* A restored timeline must never be compared with pre-load wall time. */
 	scrnmng_reset_metrics();

@@ -6379,6 +6379,12 @@ static void draw_sound_menu(void) {
 		}
 		sysmng_update(SYS_UPDATECFG);
 	}
+	bool tape_sound = np2cfg.CMTSND != 0;
+	if (ImGui::MenuItem("テープ音", nullptr, tape_sound)) {
+		np2cfg.CMTSND = tape_sound ? 0 : 1;
+		cmt_setvol(np2cfg.cmt_vol);
+		sysmng_update(SYS_UPDATECFG);
+	}
 	ImGui::EndMenu();
 }
 

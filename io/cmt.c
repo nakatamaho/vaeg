@@ -126,7 +126,7 @@ void cmt_setvol(UINT vol) {
 	if (vol > 128) {
 		vol = 128;
 	}
-	cmtsnd.level = (SINT32)vol * 32;
+	cmtsnd.level = np2cfg.CMTSND ? (SINT32)vol * 32 : 0;
 }
 
 static void cmtsnd_push(REG8 dat) {
