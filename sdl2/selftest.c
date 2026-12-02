@@ -5668,6 +5668,60 @@ static int test_compat_mode_state(void) {
 	return (SUCCESS);
 }
 
+static int test_beep_state_rebase(void) {
+	const BOOL saved_pc8801 = memoryva_pc8801;
+	const BOOL saved_pc8001 = memoryva_pc8001;
+	char path[MAX_PATH];
+	const char *problem = NULL;
+	UINT16 hz_pit;
+
+	SPRINTF(path, "vaeg-selftest-%lu-beep.sts", (unsigned long)getpid());
+	soundmng_initialize();
+	commng_initialize();
+	pccore_init();
+	pccore_reset();
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	beepcfg.rate = 22050;
+	beep_changeclock();
+	iocore_out8(0x1a6, 0x76);
+	iocore_out8(0x1a2, 600 & 0xff);
+	iocore_out8(0x1a2, 600 >> 8);
+	hz_pit = beep.hz;
+	/* The saving session's state: an absolute event clock from another
+	 * timeline, queued events, and a pitch that no longer matches the timer. */
+	beep.clock = -1113455452;
+	beep.events = 3;
+	beep.event[0].clock = 12345;
+	beep.hz = 1;
+	soundmng_stop();
+	if (hz_pit == 0 || statsave_save(path) != STATFLAG_SUCCESS) {
+		problem = "M185_BEEP_STATE_SAVE";
+	}
+	pccore_reset();
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	if (problem == NULL && statsave_load(path) != STATFLAG_SUCCESS) {
+		problem = "M185_BEEP_STATE_LOAD";
+	}
+	if (problem == NULL && (beep.clock != (SINT32)soundcfg.lastclock || beep.events != 0)) {
+		problem = "M185_BEEP_CLOCK_NOT_REBASED";
+	}
+	if (problem == NULL && beep.hz != hz_pit) {
+		problem = "M185_BEEP_PITCH_NOT_REDERIVED";
+	}
+	memoryva_pc8801 = saved_pc8801;
+	memoryva_pc8001 = saved_pc8001;
+	pccore_term();
+	soundmng_deinitialize();
+	file_delete(path);
+	if (problem != NULL) {
+		return fail("beep state rebase", problem);
+	}
+	fprintf(stderr, "selftest: beep state rebase ok\n");
+	return SUCCESS;
+}
+
 static int test_main_cpu_state(void) {
 	static const BYTE entry[] = {0x0f, 0xff, 0xe1};
 	static const BYTE bits[] = {0xcb, 0x47, 0xcb, 0x47};
@@ -13823,6 +13877,9 @@ int vaeg_selftest_run(void) {
 		}
 		if (test_compat_mode_state() != SUCCESS) {
 			return (FAILURE);
+		}
+		if (test_beep_state_rebase() != SUCCESS) {
+			return FAILURE;
 		}
 		if (test_main_cpu_state() != SUCCESS) {
 			return (FAILURE);

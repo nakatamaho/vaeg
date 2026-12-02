@@ -2385,6 +2385,14 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 		fm_backend_restore_size = 0;
 	}
 
+	/* The BEEP section holds the saving session's absolute event clock and
+	 * queued events, and a pitch derived from its sample rate. Rebase them
+	 * to the restored timeline (dropping the queued events first, so that
+	 * the sync inside the pitch update never replays them) and derive the
+	 * pitch again from the restored timer, as a PIT write would. */
+	beep_eventreset();
+	pit_ontckschanged();
+
 	/* A restored timeline must never be compared with pre-load wall time. */
 	scrnmng_reset_metrics();
 	soundmng_play();
