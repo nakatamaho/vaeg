@@ -37,6 +37,7 @@ enum {
 	NEVENT_CMT = 33,       /* cassette tape byte clock (vaeg extension) */
 	NEVENT_TD2INT = 34,    /* M174: 2TD internal controller */
 	NEVENT_TD2EXT = 35,    /* M174: 2TD external controller */
+	NEVENT_FDCSEEK = 36,   /* M183: FDD stepping ends */
 
 	NEVENT_FLAMES2 = 47,
 	NEVENT_MAXEVENTS,

@@ -74,6 +74,26 @@ enum {
 	FDC_TRACKDENSITY_96TPI = 1
 };
 
+/* M183: mechanical timing of the drives behind the FDC. It lives in the
+ * former reserved bytes of _FDC, so the state-file layout is unchanged. */
+enum {
+	FDCBUSY_NONE = 0,
+	FDCBUSY_ERROR = 1, /* send busystat as the result at busyuntil */
+	FDCBUSY_READID = 2 /* run Read ID at busyuntil */
+};
+
+typedef struct {
+	SINT32 rotref;     /* a clock at which the index hole passed the sensor */
+	SINT32 busyuntil;  /* FDCEVENT_BUSY ends at this clock */
+	SINT32 headunload; /* the head unloads at this clock after a command */
+	SINT32 seekend[4]; /* per drive: the clock at which stepping ends */
+	UINT32 busystat;   /* result status for FDCBUSY_ERROR */
+	UINT8 headloaded;
+	UINT8 seeking;     /* bit n: drive n is stepping (main status D0-D3) */
+	UINT8 busykind;    /* FDCBUSY_* */
+	UINT8 seekst0[4];  /* per drive: ST0 reported when stepping ends */
+} _FDCMECH;
+
 typedef struct {
 	UINT8 equip;
 	UINT8 support144;
@@ -114,7 +134,10 @@ typedef struct {
 	SINT32 rqmlastclock;
 	SINT32 rqminterval;
 	//	int		priampcnt;
-	UINT8 reserved[128];
+	union {
+		UINT8 reserved[128];
+		_FDCMECH v; /* zero in states saved before M183 */
+	} mech;
 	UINT32 clock; // 動作周波数(Hz)
 	UINT8 motor[4];
 	UINT8 fddifmode; // 1B0h FDDインタフェースモード
@@ -137,6 +160,7 @@ void fdc_intwait(NEVENTITEM item);
 void fdc_timer(NEVENTITEM item);
 void fdc_fddmotor(NEVENTITEM item);
 void fdc_statewatch(NEVENTITEM item);
+void fdc_seekend(NEVENTITEM item);
 
 void fdc_interrupt(void);
 

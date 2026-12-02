@@ -1615,15 +1615,12 @@ static const SELFTESTFDDPROFILE selftest_fdd_profiles[] = {
     {"2hc-1200", 0x20, 80, 15, 512, 2, 1, 1, 1, 2},
     {"2hd-1232", 0x20, 77, 8, 1024, 3, 1, 1, 1, 2}};
 
+/* M183: one byte of a nominal 360-rpm track, 500 kbit/s (2HD) or 300 kbit/s
+ * MFM; the gaps are timed by the rotation. */
 static SINT32 selftest_fdc_profile_interval(const SELFTESTFDDPROFILE *profile) {
-	const int data = profile->sector_size;
-	const int gap3 = profile->dskctl_2hd ? 116 : 84;
-	const int gap4 = profile->dskctl_2hd ? 654 : 182;
-	const int sync = 12;
-	const int sector_length = sync + 4 + 4 + 2 + 22 + sync + 4 + data + 2 + gap3;
-	const int track_length = 80 + sync + 4 + 50 + sector_length * profile->sectors + gap4;
+	const int track_length = profile->dskctl_2hd ? 10416 : 6250;
 
-	return (SINT32)((UINT64)pccore.realclock * 60 / 360 / track_length * sector_length / data);
+	return (SINT32)((UINT64)pccore.realclock * 60 / 360 / track_length);
 }
 
 static BYTE selftest_fdd_profile_byte(UINT track, UINT sector, UINT offset) {
@@ -1756,7 +1753,9 @@ static BOOL selftest_fdc_wait_rqm(void) {
 		if (fdc.rqminterval <= 0) {
 			return (FAILURE);
 		}
+		/* Skip the rotation: the byte, or a deferred result, is due now. */
 		fdc.rqmlastclock = CPU_CLOCK - fdc.rqminterval;
+		fdc.mech.v.busyuntil = CPU_CLOCK;
 		fdc_statewatch(NULL);
 	}
 	return (FAILURE);
@@ -1791,11 +1790,21 @@ static BOOL selftest_fdc_seek_end(const BYTE *command, UINT length, BYTE expecte
 	_NEVENTITEM item;
 
 	selftest_fdc_send_command(command, length);
-	/* Complete the seek's interrupt delay as the event queue would. */
-	nevent_reset(NEVENT_FDCINT);
+	/* Complete the stepping (M183) or the interrupt delay as the event
+	 * queue would. */
 	ZeroMemory(&item, sizeof(item));
 	item.flag = NEVENT_SETEVENT;
-	fdc_intwait(&item);
+	if (fdc.mech.v.seeking) {
+		UINT drive;
+		for (drive = 0; drive < 4; drive++) {
+			fdc.mech.v.seekend[drive] = CPU_CLOCK;
+		}
+		nevent_reset(NEVENT_FDCSEEK);
+		fdc_seekend(&item);
+	} else {
+		nevent_reset(NEVENT_FDCINT);
+		fdc_intwait(&item);
+	}
 	selftest_fdc_send_command(sense, NELEMENTS(sense));
 	if ((fdc.status & (FDCSTAT_RQM | FDCSTAT_DIO)) != (FDCSTAT_RQM | FDCSTAT_DIO)) {
 		return (FAILURE);
