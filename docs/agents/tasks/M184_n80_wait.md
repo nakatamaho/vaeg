@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M184 — PC-8001 モードにも PC-8801 無印のウェイトモデルを入れる
 
-Status: **G184 PASSED (2026-12-02, build 4ae91710); merge pending.**
+Status: **G184 PASSED (2026-12-02, build 4ae91710); merged to `main` with `--no-ff` at [2c8a4cd4](https://github.com/nakatamaho/vaeg/commit/2c8a4cd4ebb6cc35896cd2e9df539433d4513f8d).**
 Branch: `milestone/m184-n80-wait`（origin/main `68bb0fd3` から）; commit prefix
 `M184:`.
 

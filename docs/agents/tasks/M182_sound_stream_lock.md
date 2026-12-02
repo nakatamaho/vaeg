@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M182 — 音声スレッドとエミュレーションが音声バッファを同時に書き換える
 
-Status: **G182 PASSED (2026-12-02, build 4ae91710); merge pending.**
+Status: **G182 PASSED (2026-12-02, build 4ae91710); merged to `main` with `--no-ff` at [9ff4aa18](https://github.com/nakatamaho/vaeg/commit/9ff4aa18205c14c12398a26c1575311deb84c454).**
 Branch: `milestone/m182-sprite`（`main` の `68bb0fd3` から）; commit prefix `M182:`。
 
 ## 症状（保守者の報告、2026-12-01）
