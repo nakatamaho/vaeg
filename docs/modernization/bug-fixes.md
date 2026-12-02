@@ -39,29 +39,33 @@ land.
 
 - **Symptom/scope:** After loading a state (reported at the 24 kHz PC-8801
   monitor, not tried at 15 kHz), BEEP notes were dropped and out of pitch
-  for the rest of the session; the same game was normal without a load.
+  for the rest of the session; the same software was normal without a load.
 - **Demonstrated cause:** The state load resets the sound timeline
   (`soundcfg.lastclock`) before the CPU section is read, and the CPU
-  section then restores the saving session's absolute `CPU_CLOCK`. On the
-  maintainer's state the restored `CPU_CLOCK` was 3170328785 against a
-  `soundcfg.lastclock` of 233639, so the first `sound_sync()` computed a
-  length of 3170095149 clocks and its 32-bit arithmetic overflowed; every
-  later sync stayed wrong. The BEEP section also carried the saving
-  session's event clock (`beep.clock`, −1113455452 in that state), its
-  queued events and a pitch derived at save time.
+  section then restores the saving session's absolute `CPU_CLOCK`, a
+  free-running 32-bit counter that is large in any long session. The first
+  `sound_sync()` then computes a length of billions of clocks and its
+  32-bit arithmetic overflows; every later sync stays wrong. The BEEP
+  section also carries the saving session's event clock (`beep.clock`),
+  its queued events and a pitch derived at save time. Reproduced by the
+  selftest with a synthetic state whose CPU clock is 3170328785.
 - **Correction:** After all sections are restored the queued BEEP events
-  are dropped, the sound timeline restarts from the restored clock
-  (`sound_reset()`), and the BEEP pitch is derived again from the restored
-  timer.
+  are dropped, the sound timeline base restarts from the restored clock
+  (`sound_rebase_timeline()`), and the BEEP pitch is derived again from
+  the restored timer. A first attempt used `sound_reset()` after
+  `fmboard_bind()`; its `streamreset()` clears the registered sound
+  generators, which silenced every sound after a load (commit 20f8ce6e).
 - **Verification:** selftest `beep state rebase` (a state with a large
   absolute CPU clock, a foreign BEEP event clock, queued events and a stale
   pitch; negatives `M185_BEEP_CLOCK_NOT_REBASED`,
-  `M185_BEEP_PITCH_NOT_REDERIVED`, `M185_SOUND_TIMELINE_NOT_REBASED`; the
-  timeline check fails without the correction). Guest-audible confirmation
-  on Windows is pending the maintainer.
+  `M185_BEEP_PITCH_NOT_REDERIVED`, `M185_SOUND_TIMELINE_NOT_REBASED` and
+  `M185_SOUND_GENERATORS_NOT_REGISTERED`; the last two each fail without
+  their correction). Guest-audible confirmation on Windows is pending the
+  maintainer.
 - **Milestone/commits:** M185,
-  [2a69b3a0](https://github.com/nakatamaho/vaeg/commit/2a69b3a01e62d2dcf0421a92f84d2c462891ead8) and
-  [20f8ce6e](https://github.com/nakatamaho/vaeg/commit/20f8ce6e317f8458730e75d835672fa9f6b1bf6d).
+  [2a69b3a0](https://github.com/nakatamaho/vaeg/commit/2a69b3a01e62d2dcf0421a92f84d2c462891ead8),
+  [20f8ce6e](https://github.com/nakatamaho/vaeg/commit/20f8ce6e317f8458730e75d835672fa9f6b1bf6d) and
+  the sound-generator registration correction that follows them.
 
 ### M185 — State saves failed at the 24 kHz PC-8801 monitor
 

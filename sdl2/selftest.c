@@ -5674,6 +5674,7 @@ static int test_beep_state_rebase(void) {
 	char path[MAX_PATH];
 	const char *problem = NULL;
 	UINT16 hz_pit;
+	UINT generators;
 
 	SPRINTF(path, "vaeg-selftest-%lu-beep.sts", (unsigned long)getpid());
 	soundmng_initialize();
@@ -5688,6 +5689,7 @@ static int test_beep_state_rebase(void) {
 	iocore_out8(0x1a2, 600 & 0xff);
 	iocore_out8(0x1a2, 600 >> 8);
 	hz_pit = beep.hz;
+	generators = sound_registered_count();
 	/* The saving session's state: an absolute event clock from another
 	 * timeline, queued events, and a pitch that no longer matches the timer. */
 	beep.clock = -1113455452;
@@ -5711,6 +5713,9 @@ static int test_beep_state_rebase(void) {
 	}
 	if (problem == NULL && beep.hz != hz_pit) {
 		problem = "M185_BEEP_PITCH_NOT_REDERIVED";
+	}
+	if (problem == NULL && (generators == 0 || sound_registered_count() != generators)) {
+		problem = "M185_SOUND_GENERATORS_NOT_REGISTERED";
 	}
 	if (problem == NULL && CPU_CLOCK != 3170328785u) {
 		problem = "M185_BEEP_FIXTURE_CLOCK_NOT_RESTORED";
