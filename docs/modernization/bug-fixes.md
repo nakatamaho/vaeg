@@ -35,6 +35,28 @@ land.
 
 ## Maintenance Rules
 
+### M185 — State saves failed at the 24 kHz PC-8801 monitor
+
+- **Symptom/scope:** PC-8801 family models (not the VA) with the 24 kHz
+  monitor: saving a state failed with `M144A_N80_DISP_STATE`, reported by
+  the maintainer. 15 kHz and the PC-8001 family were not affected.
+- **Demonstrated cause:** The independent CRTC state bound the frame
+  profile to `hires = 0` (`n80_crtc_state_encode`), but M180 runs the CRTC
+  at `hires = 1` at 24 kHz (`n80_crtc_sync_monitor`), so
+  `pc88_display_state_encode` returned `PC88_STATE_BINDING`. Reproduced:
+  encode returns 0 at 15 kHz and 10 at 24 kHz.
+- **Correction:** Saving binds the current `hires`, loading the `hires` flag
+  of the state; only the crystal frequency stays fixed. The monitor in use
+  re-asserts its profile at the next slice.
+- **Verification:** selftest `88-disp-state-hires` at both profiles
+  (save, validate, load into a device at the other profile, single-bit
+  crystal mutation refused; negatives `M185_DISP_STATE_24K_SAVE`,
+  `M185_DISP_STATE_24K_LOAD`, `M185_DISP_STATE_HIRES_LOST`,
+  `M185_DISP_STATE_CLOCK_ACCEPTED`); it fails with
+  `M185_DISP_STATE_24K_SAVE` before the correction; full selftest passes.
+- **Milestone/task/commit:** [M185 task](../agents/tasks/M185_n80_disp_state_hires.md),
+  [a3c629d4](https://github.com/nakatamaho/vaeg/commit/a3c629d4340f524ec1e11ef7882ba48d489e85bb).
+
 ### M183 — Disk reads took a small fraction of their time on the machine
 
 - **Symptom/scope:** All machines with floppy drives: seeks ended at
