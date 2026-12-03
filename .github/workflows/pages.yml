@@ -27,14 +27,21 @@ on:
 
 permissions:
   contents: read
-concurrency:
-  group: web-pages-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      is_main: ${{ steps.ref.outputs.is_main }}
     steps:
+      - id: ref
+        name: Classify the selected ref
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            echo 'is_main=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'is_main=false' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -52,10 +59,12 @@ jobs:
           ./emsdk install 7.0.0
           ./emsdk activate 7.0.0
       - name: Build and stage the site
+        env:
+          IS_MAIN: ${{ steps.ref.outputs.is_main }}
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           track=()
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then track=(-DVAEG_BUILD_TRACK=main); fi
+          if [[ "$IS_MAIN" == true ]]; then track=(-DVAEG_BUILD_TRACK=main); fi
           emcmake cmake --preset wasm "${track[@]}" -DVAEG_ENABLE_LOCAL_MP4_ENCODERS=OFF
           cmake --build --preset wasm -j8
           mkdir build/pages
@@ -70,7 +79,10 @@ jobs:
           path: build/pages
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: needs.build.outputs.is_main == 'true'
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
     needs: build
     runs-on: ubuntu-24.04
     permissions:

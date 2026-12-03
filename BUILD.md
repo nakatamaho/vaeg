@@ -63,7 +63,8 @@ ROMs or disks in the build or served directory. The SDL2 port is fetched by
 Emscripten on first use. This target is not a release package.
 
 For Pages, set **Settings → Pages → Build and deployment → Source** to
-**GitHub Actions**. `.github/workflows/pages.yml` builds on branch pushes
+**GitHub Actions**. In **Settings → Environments → github-pages**, restrict
+ deployments to the `main` branch only (no tags). `.github/workflows/pages.yml` builds on branch pushes
 and manual dispatch. Only `refs/heads/main` can deploy, to
 <https://nakatamaho.github.io/vaeg/>. Other branches produce the same
 `github-pages` artifact for inspection without publishing: unpack its
