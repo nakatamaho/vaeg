@@ -71,7 +71,36 @@ GitHub Pages（`https://nakatamaho.github.io/vaeg/`）に公開する。
 - Web 版の機能の追加（保存、圧縮ファイル、速さ）。
 - 正式なリリース。
 
+## 変更
+
+- ブランチへの push と手動実行で `wasm` をビルドし、空の `build/pages` に許可した 4 ファイルだけを置く。SDK と SDL2 ポートをキャッシュする。main だけでトラックを明示し、公開ジョブを許す。ビルドジョブに公開権限はない。
+- Web のライセンス表示は既存の CMake の通知一覧から作り、SoftFloat、Emscripten とランタイムの通知を加えた。配信用には SDL2 ポート内の追加の通知も収録する。ページから通知を開ける。
+
 ## 確認
+
+手元で `3d0c078d` の main 向け設定を確認した。下記の最終実行は各終了値 0。`actionlint` はなく、YAML の構文解析とトリガー・権限・ジョブ条件の読合せを行った。
+
+```sh
+export TMPDIR=/home/maho/work/pc88va/tmp RUNNER_TEMP=/home/maho/work/pc88va GITHUB_REF=refs/heads/main
+python3 -c 'import yaml; yaml.compose(open(".github/workflows/pages.yml"))'
+python3 -c 'import yaml; print(next(s["run"] for s in yaml.safe_load(open(".github/workflows/pages.yml"))["jobs"]["build"]["steps"] if s.get("name") == "Build and stage the site"))' > "$TMPDIR/m191/site.sh"
+bash -ec 'source /home/maho/work/pc88va/emsdk/emsdk_env.sh >/dev/null && source "$TMPDIR/m191/site.sh"'
+bash -c 'source /home/maho/work/pc88va/emsdk/emsdk_env.sh >/dev/null && node build/pages/vaeg.js --version'
+python3 tools/repo/check_case.py
+python3 tools/repo/check_encoding.py
+python3 tools/repo/check_eol.py
+python3 tools/repo/check_md_comments.py
+python3 tools/qa/milestone_ids.py --audit
+python3 tools/qa/upd9002_native_invariant.py --root .
+python3 tools/release/check-recording-release.py
+python3 tests/frontend/recording/test_mp4_policy.py
+python3 tests/frontend/recording/test_release_recording.py
+python3 tests/frontend/test_third_party_licenses.py
+```
+
+- ローカルの SDK でワークフローのビルド・配置ステップを実行。最初の再実行はコマンドの時間制限でリンク中断、同じステップを再実行して成功。`--version` は `Rel.20261203 (main, 3d0c078d)`。
+- `build/pages/` の全エントリを照合: `index.html`、`vaeg.js`、`vaeg.wasm`、`notices.txt` の通常ファイルのみ。通知に SDL2 ポートの追加表示あり。
+- 以下はゲートの確認項目。ホストの CI、実ブラウザでの動作、Pages の設定と公開は未確認。
 
 - ワークフローを手元で読める限り確かめる（`actionlint` が使えれば使う）。
   手元で、ワークフローと同じ手順の `wasm` のビルドが通ること。
