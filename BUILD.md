@@ -52,7 +52,9 @@ Open `http://127.0.0.1:8000/`, select the model's ROM files together with
 unchanged filenames, and optionally select floppy images. Check the displayed
 FDD1/FDD2 assignments before clicking Start. To swap disks later, open the
 ImGui FDD browser and navigate to `/disks` (use Up to reach `/` if needed).
-Use the all-files filter for extensions other than `.d88` and `.88d`.
+Rename dot-prefixed images before selecting them: the FDD browser hides these
+names even in its all-files view. Use the all-files filter for extensions other
+than `.d88` and `.88d`.
 Direct paths support D88 (`.d88`, `.88d`, `.d98`, `.98d`), FDI, and raw
 images of supported geometries (e.g. XDF, HDM or IMG). Extract compressed
 files such as `.d88.xz` or `.zip` first: the web build has no LibArchive.

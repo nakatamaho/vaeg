@@ -48,6 +48,11 @@ start.onclick = async () => {
   const files = Array.from(roms.files);
   if (!files.length) { message.textContent = 'Select ROM files first.'; return; }
   const images = Array.from(disks.files);
+  const hidden = images.find(file => file.name.startsWith('.'));
+  if (hidden) {
+    message.textContent = `Rename ${hidden.name}: vaeg's FDD menu hides names starting with a dot.`;
+    return;
+  }
   start.disabled = roms.disabled = disks.disabled = true;
   let launching = false;
   try {

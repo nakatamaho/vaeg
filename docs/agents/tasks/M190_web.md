@@ -127,6 +127,12 @@ python3 tools/qa/milestone_ids.py --audit
 - `sdl2/gui/gui.cpp` のコード確認: FDD ブラウザは通常ディレクトリを列挙し、Up と子ディレクトリ選択で MEMFS の `/` から `/disks` に到達できる。既定フィルタにない非表示属性でないファイルは全ファイル表示で選べる。D88 系・FDI・対応サイズの生イメージを対象とし、圧縮ファイルは事前に展開する。
 - 上記 `tools/repo` の 4 検査と `milestone_ids.py --audit` を再実行（各終了値 0）。デスクトップコードに変更なし。
 
+### FDD 選択欄のレビュー後の確認
+
+- 上記の `-DVAEG_BUILD_TRACK=m190` 付き configure/build と `stat` を再実行（終了値 0）。`index.html` 3,776 bytes、`vaeg.js` 162,083 bytes、`vaeg.wasm` 10,067,106 bytes。
+- 生成 HTML を SDK Node 24.19.0 と最小 DOM・FS スタブで検査（6 ケース、終了値 0）。0〜3 枚で表示・書込先・内容・argv を照合し、読込中と起動後は両入力欄が無効であることを確認。3 枚目が `.extra.img` の場合は理由を表示し、FS 変更や `callMain` 呼び出しの前に拒否して再選択できる。読込例外の場合は `callMain` を呼ばず両入力欄を再度有効にし、再試行には再読込を案内する。
+- 上記のリポジトリ検査 5 件を再実行（各終了値 0）。ブラウザでの動作確認ではない。
+
 ### ゲートの確認項目
 
 - `wasm` の preset でビルドが通ること。
