@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M190 — Web 版（Emscripten）が動くかを確かめる
 
-Status: **G190 PASSED (2026-12-03, build 7e8bf009); merge pending.**
+Status: **G190 PASSED (2026-12-03, build 7e8bf009); merged to `main` with `--no-ff` at [6482c4db](https://github.com/nakatamaho/vaeg/commit/6482c4dbe07d42cbc91f5ae524c67cfaf862db09).**
 Branch: `milestone/m190-web`（origin/main `c1335319` から）; commit prefix
 `M190:`.
 
