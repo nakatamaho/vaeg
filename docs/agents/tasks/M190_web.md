@@ -63,7 +63,34 @@ vaeg をブラウザで動かせるかを確かめる。別のツリーに分け
 - 公開（GitHub Pages など）、CI のジョブ、CRT シェーダー、録画、
   HOSTDRV、スレッド、スマートフォン向けの操作。
 
+## 変更
+
+- 同じコアと SDL_Renderer フロントエンドを `wasm` preset でビルドする。SDL2 は Emscripten ポートを使い、pthread は有効にしない。
+- ASYNCIFY を選んだ。既存のループ、待ち処理、終了処理をコールバック用に分割せず、No Wait や高負荷でもブラウザに制御を返すための `SDL_Delay(0)` だけを Web 版のループに足した。スタックの退避・復元とタイマー待ちにより速度が下がり得る。等速比は未測定。
+- ローカルページで選択したファイルを MEMFS の `/roms` に書き終えてから `--roms /roms` で起動する。再読込で選択は失われる。配信先と入力ディレクトリは別にする。
+
 ## 確認
+
+環境: `export TMPDIR=/home/maho/work/pc88va/tmp`。以下は終了値 0。
+
+```sh
+(source /home/maho/work/pc88va/emsdk/emsdk_env.sh >/dev/null && emcmake cmake --preset wasm && cmake --build --preset wasm -j8)
+(source /home/maho/work/pc88va/emsdk/emsdk_env.sh >/dev/null && emcmake cmake --preset wasm -DVAEG_BUILD_TRACK=m190 && cmake --build --preset wasm -j8)
+cmake --preset linux-ci-gcc && cmake --build --preset linux-ci-gcc -j8
+(cd "$TMPDIR/m190/selftest" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy /home/maho/work/vaeg-m190/build/linux-ci-gcc/sdl2/vaeg --selftest)
+ctest --test-dir build/linux-ci-gcc --output-on-failure -j8
+python3 tools/repo/check_case.py
+python3 tools/repo/check_encoding.py
+python3 tools/repo/check_eol.py
+python3 tools/repo/check_md_comments.py
+python3 tools/qa/milestone_ids.py --audit
+```
+
+- `build/wasm/sdl2/`（実装 `7a7cc977`）: `index.html` 2,501 bytes、`vaeg.js` 162,083 bytes、`vaeg.wasm` 10,067,106 bytes。
+- Linux selftest 成功。CTest は 174 成功、10 skip、1 disabled、失敗なし。初回の preset 一覧検査の失敗は、検査対象に `wasm` を加えて修正した。
+- ブラウザでの動作・速度と MinGW 確認は G190 待ち。公開、push、merge はしていない。
+
+### ゲートの確認項目
 
 - `wasm` の preset でビルドが通ること。
 - Linux の `linux-ci-gcc` でビルド、`--selftest`、CTest が今までどおり
