@@ -1,0 +1,88 @@
+<!--
+Copyright (c) 2026 Nakata Maho
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+OF THE POSSIBILITY OF SUCH DAMAGE.
+-->
+
+# M191 — Web 版を GitHub Pages に自動で公開する
+
+Status: **IN PROGRESS; G191 human gate PENDING.**
+Branch: `milestone/m191-pages`（origin/main `11028b7f` から）; commit prefix
+`M191:`.
+
+## 依頼（保守者、2026-12-03）
+
+M190 の Web 版を、main に push するたびに GitHub Actions でビルドし、
+GitHub Pages（`https://nakatamaho.github.io/vaeg/`）に公開する。
+リポジトリは公開なので、Pages は無料で使える。
+
+## 役割
+
+- 実装: pi（`openai-codex/gpt-6.2-astra`、thinking medium）。
+- レビュー: 別の pi のセッション（同じモデル）。
+- 最終確認: Claude Opus 5.5。
+
+## 範囲
+
+- `.github/workflows/` に Pages 用のワークフローを 1 つ加える。
+  - main への push と手動実行（`workflow_dispatch`）で動く。ほかの
+    ブランチへの push では、ビルドだけをして公開しない（G191 の前に
+    ブランチで確かめられるように）。
+  - Emscripten は M190 と同じ 7.0.0 に固定する。毎回の取得を減らすために
+    キャッシュしてよい。
+  - `wasm` の preset で、トラック `main` でビルドする（main の
+    場合）。公開するのは `index.html`、`vaeg.js`、`vaeg.wasm` と、
+    下のライセンスの表示だけ。
+  - 公式の `actions/configure-pages`、`actions/upload-pages-artifact`、
+    `actions/deploy-pages` を使う。権限は必要なものだけ
+    （`pages: write`、`id-token: write`、`contents: read`）。
+    同時に走らないよう `concurrency` を付ける。アクションの指定の
+    仕方は、リポジトリのほかのワークフローに合わせる。
+- 公開するページに、Web 版に含まれる第三者のコード（SDL2、Dear ImGui、
+  ほか Web 版にリンクされるもの）のライセンスの表示を付ける。デスクトップ
+  版の `cmake/third_party_licenses.cmake` を使い回せるなら使う。
+- ページに、リリースではないこと（main の開発中のビルド）、ROM と
+  ディスクは利用者が自分で選び、どこにも送られないことを短く書く。
+- 局所的な H.264/AAC エンコーダなどの CI の決まり（AGENTS.md）を守る。
+  Web 版はもともと録画を含まない。
+- BUILD.md に、公開の仕組みと、Pages の設定（Source を
+  GitHub Actions にする）を書く。
+
+## 範囲の外
+
+- ROM、ディスク、配れないファイルを置くこと。デモディスクの同梱。
+- Web 版の機能の追加（保存、圧縮ファイル、速さ）。
+- 正式なリリース。
+
+## 確認
+
+- ワークフローを手元で読める限り確かめる（`actionlint` が使えれば使う）。
+  手元で、ワークフローと同じ手順の `wasm` のビルドが通ること。
+- リポジトリの検査（`tools/repo/check_*.py`、`milestone_ids.py --audit`、
+  ほか CI の preset の検査）が通ること。
+- ブランチに push して、ビルドだけのジョブが GitHub で通ること
+  （ホストの CI は最後に 1 回だけ）。
+
+## Gate
+
+G191: ブランチでのビルドのジョブが通り、その成果物を保守者が手元で
+開いて動くこと。main へのマージのあと、公開のジョブが通り、
+`https://nakatamaho.github.io/vaeg/` で Web 版が開けることを保守者が
+確かめる（マージのあとの確認は、マージの記録と一緒に残す）。
