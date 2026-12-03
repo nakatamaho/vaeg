@@ -45,17 +45,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Cache Emscripten SDK and SDL2 port
-        id: sdk
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/emsdk
-          key: pages-${{ runner.os }}-${{ runner.arch }}-emsdk-7.0.0-v1
       - name: Install Emscripten
-        if: steps.sdk.outputs.cache-hit != 'true'
+        env:
+          EMSDK_COMMIT: 1693ce7359fc9694f198694f902a2cc061239b86
         run: |
-          git clone --depth 1 --branch 7.0.0 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          git init "$RUNNER_TEMP/emsdk"
           cd "$RUNNER_TEMP/emsdk"
+          git fetch --depth 1 https://github.com/emscripten-core/emsdk.git "$EMSDK_COMMIT"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EMSDK_COMMIT"
           ./emsdk install 7.0.0
           ./emsdk activate 7.0.0
       - name: Build and stage the site
