@@ -8056,6 +8056,9 @@ void gui_render(void) {
 		ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), g_gui.renderer);
 #ifdef __EMSCRIPTEN__
 		SDL_RenderSetScale(g_gui.renderer, old_x, old_y);
+		// SDLRenderer2 round-trips an integer viewport at the temporary
+		// scale. Restore the full pixel viewport for the next guest draw.
+		SDL_RenderSetViewport(g_gui.renderer, nullptr);
 #endif
 	}
 }
