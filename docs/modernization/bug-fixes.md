@@ -3349,6 +3349,20 @@ separate parity correction or move it to Open Defects.
 
 ## Fixed Defects
 
+### M191 — Web menus rendered smaller than their logical hit areas on HiDPI
+
+- **Symptom/scope:** the maintainer reported tiny UI on a 4K browser display.
+- **Demonstrated cause:** SDL2 creates a DPR-sized drawable, but the ImGui
+  SDLRenderer2 backend passes window-space vertex positions to SDL unchanged.
+  Scaling its clip rectangles is not a vertex transform. At unit renderer
+  scale a 16-unit glyph spans 16 backing pixels even on a 2x drawable.
+- **Correction:** on Web only, apply the framebuffer scale to the SDL renderer
+  around the ImGui draw, then restore it. Keep SDL input in window units and
+  constrain the canvas proportionally to the available browser space.
+- **Verification:** [M191 investigation and local checks](../agents/tasks/M191_pages.md#web-版の-hidpi).
+  Actual browser sizing and hit testing await the gate.
+- **Fix:** [88d95fb6](https://github.com/nakatamaho/vaeg/commit/88d95fb6454b27b5ea9697c884f964b3238ab9cb).
+
 ### M191 — About omitted the licenses of the embedded default fonts
 
 - **Symptom/scope:** desktop About and the derived Web notices credited Dear

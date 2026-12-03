@@ -128,6 +128,15 @@ ctest --test-dir build/linux-ci-gcc --output-on-failure -j8
 
 Linux の configure・ビルド・selftest・CTest は各終了値 0。CTest は 174 成功、10 skip、1 disabled、失敗なし。ブラウザ・ホストの検査と G191 は未実施。
 
+### Web 版の HiDPI
+
+- 4K で UI が小さいという指摘を受け、実装担当 pi が SDL2 2.32.10 の Emscripten ポートと Dear ImGui バックエンドを調べた。`scrnmng_create` の `SDL_WINDOW_ALLOW_HIGHDPI` により、ポートは `SDL_GetWindowSize` の論理寸法 × DPR で canvas の backing を確保する。`SDL_GL_GetDrawableSize` はこのポートではピクセル寸法を返す。vaeg の Web 表示には GL presenter ではなく SDL_Renderer を使い、ゲストの既定 Fit は `SDL_GetRendererOutputSize` と論理／出力比で換算した余白から描画領域を求める。
+- Windows では `np2.c` の per-monitor DPI ヒントと、`gui.cpp` の表示倍率 ÷ framebuffer 倍率を使う。`ui_scale` はスタイル寸法・16 単位の基準フォントに効く。Web では Windows の DPI 判定は通らず、自動の論理倍率は 1。これは CSS ピクセルで配置するには正しい。問題は、ImGui が SDL 出力／ウィンドウ寸法から `FramebufferScale` を得ても、SDLRenderer2 が頂点を拡大せず `SDL_RenderGeometryRaw` に渡すこと。renderer の scale が 1 なら DPR 2 の 16 論理単位が 32 ではなく 16 backing ピクセルになる。クリップだけ拡大しても直らない。
+- `88d95fb6`: Web だけ ImGui 描画の間 renderer に framebuffer 倍率を指定し復元する。フォントの rasterizer density は既存の ImGui に任せ、論理フォントや入力に DPR を二重適用しない。SDL はマウスの CSS 座標を各軸で「論理ウィンドウ寸法 ÷ 実表示 CSS 寸法」倍する。ゲスト座標の変換は従来どおり。ページは backing を書き換えず、幅の上限を backing 幅 ÷ DPR として、縦横比を保ったまま操作欄の下の空間に収める。等倍～4倍の論理寸法は SDL が決める。
+- 実装担当 pi、対象 `88d95fb6`。SDK 7.0.0 で `emcmake cmake --preset wasm -DVAEG_BUILD_TRACK=m191 -DVAEG_ENABLE_LOCAL_MP4_ENCODERS=OFF && cmake --build --preset wasm -j8` が終了値 0。配置した版の `--version` は `Rel.20261203 (m191, 88d95fb6)`。SDK Node で生成 HTML のインラインスクリプトを DOM スタブに読み込み、DPR 1・1.5・2・3 × 等倍～4倍の 16 ケースで幅上限と backing 幅の不変を確認（終了値 0）。CSS レイアウト・ラスタライズ・入力を測ったものではない。
+- 同じコミットで上記 Linux configure/build、ダミー SDL の `--selftest`（作業場所は `$TMPDIR/m191/hidpi/selftest`）、CTest を再実行。各終了値 0、174 成功・10 skip・1 disabled。上記の Python 検査（encoding/EOL は厳格モード）も各終了値 0。
+- 実ブラウザは **NOT_RUN**。保守者は DPR 1 と 2（可能なら 1.5 と 3）で、同じブラウザ倍率・十分な CSS 空間を使い、等倍のゲスト画面とメニュー・ステータス文字の見かけの大きさと鮮明さ、メニュー両端・フッターのクリック位置を比較する。2倍選択で空間があれば拡大すること、狭くしたときに縦横比・当たり判定を保ち横にも下にもはみ出さないこと、ウィンドウを広げ直すと戻ることを確認する。4K という解像度だけでは実機の DPR・設定は断定できない。
+
 ## Gate
 
 G191: ブランチでのビルドのジョブが通り、その成果物を保守者が手元で
