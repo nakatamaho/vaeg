@@ -3349,6 +3349,18 @@ separate parity correction or move it to Open Defects.
 
 ## Fixed Defects
 
+### M191 — About omitted the licenses of the embedded default fonts
+
+- **Symptom/scope:** desktop About and the derived Web notices credited Dear
+  ImGui but not its embedded ProggyClean and ProggyForever fonts.
+- **Demonstrated cause:** the GUI calls `AddFontDefault`; `imgui_draw.cpp`
+  embeds both fonts, while the shared CMake notice list lacked their entry.
+- **Correction:** register the font copyrights and MIT terms unconditionally.
+- **Verification:** the [embedding test](../../tests/frontend/test_third_party_licenses.py)
+  compares the complete font notice with the generated entry with CRT on and off.
+- **Milestone/task/commit:** [M191 task](../agents/tasks/M191_pages.md),
+  [82ef942e](https://github.com/nakatamaho/vaeg/commit/82ef942e15c8d7b3290e2097bafa6ae0dfda92ec).
+
 ### M144 — port 70h reset to 80h instead of 00h
 
 - **Symptom/scope:** V3-mode software reading port 70h after power-on got
