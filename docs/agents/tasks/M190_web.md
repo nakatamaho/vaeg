@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M190 — Web 版（Emscripten）が動くかを確かめる
 
-Status: **IN PROGRESS; G190 human gate PENDING.**
+Status: **G190 PASSED (2026-12-03, build 7e8bf009); merge pending.**
 Branch: `milestone/m190-web`（origin/main `c1335319` から）; commit prefix
 `M190:`.
 
@@ -185,3 +185,19 @@ python3 tools/qa/milestone_ids.py --audit
 G190: 保守者が手元のブラウザで Web 版を開き、ROM を選んで V3 で起動し、
 本体添付デモが動くこと、速さを確かめる。デスクトップ版（MinGW ビルド）
 が変わらないこと。
+
+### G190 記録
+
+- 2026-12-03: 保守者が **G190 合格** と判定。対象は
+  `7e8bf0093c827eb59d800ca3d25d2030b42c52a9` の静的 MinGW ビルド
+  （`vaeg.exe` SHA-256
+  `d84f88d86432abb3fb0d74ca8cdd4bd83b162b1aff64bcf69229487ecd870bd8`、
+  Linux の MinGW クロス、トラック `m190`）と、同じコミットの Web 版
+  （zip SHA-256
+  `03dc45d097d2f950e7c2840c815e63ce0d17f587336af61e3d394402e7422b06`）。
+- 統合検査（2026-12-03、保守者の判断）: メディア／デモの回帰
+  **NOT_RUN（保守者が省略）**、画面の自動テスト **NOT_RUN（保守者が省略）**。
+- 積み残し: Web 版の FPS の表示が 30〜40（デスクトップ版は 55 前後）。
+  Web 版は圧縮ファイルを開けない。ROM とディスクはブラウザに残らない。
+  GitHub Pages での公開は、保守者の判断で GitHub Actions による自動の
+  公開として別のマイルストーンで行う。
