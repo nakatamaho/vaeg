@@ -1890,6 +1890,10 @@ static BOOL runloop(BOOL smoke, BOOL pacelog_enabled, BOOL detect_screen, BOOL h
 		BOOL effective_nowait;
 		UINT effective_drawskip;
 
+#ifdef __EMSCRIPTEN__
+		/* No Wait and CPU-bound frames may never reach the idle delay. */
+		SDL_Delay(0);
+#endif
 		taskmng_rol();
 		if (taskmng_ispaused()) {
 			render_host_ui_only();
