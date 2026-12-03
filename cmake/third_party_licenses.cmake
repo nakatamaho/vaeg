@@ -93,6 +93,8 @@ vaeg_license("PC-8801/PCG references - X88000 (public domain), QUASI88"
     "${CMAKE_CURRENT_SOURCE_DIR}/docs/licenses/pc8801-references.txt")
 vaeg_license("Dear ImGui - MIT"
     "${CMAKE_CURRENT_SOURCE_DIR}/external/imgui/LICENSE.txt")
+vaeg_license("ProggyClean and ProggyForever (Dear ImGui default fonts) - MIT"
+    "${CMAKE_CURRENT_SOURCE_DIR}/docs/licenses/proggy-fonts.txt")
 foreach(component rectpack textedit truetype)
     vaeg_license("stb_${component} (Dear ImGui) - MIT / public domain"
         "${CMAKE_CURRENT_SOURCE_DIR}/external/imgui/imstb_${component}.h" stb)

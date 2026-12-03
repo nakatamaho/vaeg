@@ -58,6 +58,7 @@ class LicenseEmbeddingTest(unittest.TestCase):
         self.assertEqual(len(entries), len({name for name, _ in entries}))
         for relative in (
             "external/imgui/LICENSE.txt",
+            "docs/licenses/proggy-fonts.txt",
             "external/ymfm/LICENSE",
             "external/suzukiplan-z80/LICENSE.txt",
             "assets/OFL.txt",
