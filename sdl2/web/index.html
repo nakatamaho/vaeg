@@ -1,0 +1,89 @@
+<!--
+Copyright (c) 2026 Nakata Maho
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+OF THE POSSIBILITY OF SUCH DAMAGE.
+-->
+<!doctype html>
+<meta charset="utf-8">
+<title>vaeg</title>
+<label>ROM files <input id="roms" type="file" multiple></label>
+<label>FDD images (optional) <input id="disks" type="file" multiple></label>
+<p>Extract compressed images first. The first two files mount in drive order;
+swap selected images later from /disks in vaeg's FDD menu. Writes are lost on reload.</p>
+<output id="drives">FDD1: empty; FDD2: empty</output>
+<button id="start" disabled>Start</button>
+<output id="message"></output>
+<canvas id="canvas" tabindex="0"></canvas>
+<script>
+const canvas = document.querySelector('#canvas');
+const start = document.querySelector('#start');
+const message = document.querySelector('#message');
+const roms = document.querySelector('#roms');
+const disks = document.querySelector('#disks');
+function archiveWarning(images) {
+  const archive = images.find(file => /\.(zip|7z|lzh|xz|gz|bz2|zst|lzma|z)$/i.test(file.name));
+  return archive ? `${archive.name}: extract the disk image from the archive first.` : '';
+}
+disks.onchange = () => {
+  message.textContent = archiveWarning(Array.from(disks.files));
+  document.querySelector('#drives').textContent = [0, 1].map(i =>
+    `FDD${i + 1}: ${disks.files[i]?.name ?? 'empty'}`).join('; ');
+};
+var Module = {canvas, noInitialRun: true,
+  onAbort: reason => message.textContent = String(reason),
+  onRuntimeInitialized: () => start.disabled = false};
+start.onclick = async () => {
+  const files = Array.from(roms.files);
+  const images = Array.from(disks.files);
+  const warning = archiveWarning(images);
+  if (warning) { message.textContent = warning; return; }
+  if (!files.length) { message.textContent = 'Select ROM files first.'; return; }
+  const hidden = images.find(file => file.name.startsWith('.'));
+  if (hidden) {
+    message.textContent = `Rename ${hidden.name}: vaeg's FDD menu hides names starting with a dot.`;
+    return;
+  }
+  start.disabled = roms.disabled = disks.disabled = true;
+  let launching = false;
+  try {
+    for (const [dir, selection] of [['/roms', files], ['/disks', images]]) {
+      Module.FS.mkdir(dir);
+      const names = new Set();
+      for (const file of selection) {
+        if (!file.name || /[/\\]/.test(file.name) || ['.', '..'].includes(file.name))
+          throw Error('Invalid file name');
+        if (names.has(file.name)) throw Error('Duplicate file name: ' + file.name);
+        names.add(file.name);
+        Module.FS.writeFile(dir + '/' + file.name, new Uint8Array(await file.arrayBuffer()));
+      }
+    }
+    message.textContent = '';
+    canvas.focus();
+    const args = ['--roms', '/roms'];
+    images.slice(0, 2).forEach((file, i) => args.push('--fdd' + (i + 1), '/disks/' + file.name));
+    launching = true;
+    Module.callMain(args);
+  } catch (error) {
+    if (!launching) roms.disabled = disks.disabled = false;
+    message.textContent = String(error) + ' (reload to retry)';
+  }
+};
+</script>
+<script src="vaeg.js"></script>

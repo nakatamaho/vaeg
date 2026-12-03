@@ -7,6 +7,20 @@
   },
   "configurePresets": [
     {
+      "name": "wasm",
+      "inherits": "public-codec-policy",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/wasm",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "VAEG_ENABLE_LIBRASHADER": "OFF",
+        "VAEG_ENABLE_RECORDING": "OFF",
+        "VAEG_ENABLE_ARCHIVE_DROP": "OFF",
+        "VAEG_ENABLE_TESTS": "OFF"
+      }
+    },
+    {
       "name": "public-codec-policy",
       "hidden": true,
       "cacheVariables": {
@@ -236,6 +250,7 @@
     }
   ],
   "buildPresets": [
+    { "name": "wasm", "configurePreset": "wasm" },
     {
       "name": "linux-debug",
       "configurePreset": "linux-debug"

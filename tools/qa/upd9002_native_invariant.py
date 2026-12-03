@@ -78,6 +78,7 @@ EXPECTED_PRESETS = {
     "macos-asan",
     "macos-ci",
     "public-codec-policy",
+    "wasm",
 }
 
 

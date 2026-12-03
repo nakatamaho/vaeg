@@ -33,6 +33,35 @@ entry points use `upd9002_core_*` and `upd9002_dispatch_*`. The separate
 built-in register/port model is `io/upd9002_regs.*` and uses
 `upd9002_regs_*`. The VA memory header is `memoryva/memoryva.h`.
 
+## Web (local proof of concept)
+
+With Emscripten 7.0.0, CMake and Ninja, run from the checkout:
+
+```sh
+(source /path/to/emsdk/emsdk_env.sh && emcmake cmake --preset wasm && cmake --build --preset wasm -j8)
+python3 -m http.server 8000 --bind 127.0.0.1 --directory build/wasm/sdl2
+```
+
+For a candidate build, add `-DVAEG_BUILD_TRACK=<track>` to the configure
+command (replace `<track>` with the candidate label, e.g. `emcmake cmake
+--preset wasm -DVAEG_BUILD_TRACK=m190`). The generic preset does not set a
+track; a fresh milestone checkout otherwise defaults to the declared source
+milestone, which can differ from the branch name.
+
+Open `http://127.0.0.1:8000/`, select the model's ROM files together with
+unchanged filenames, and optionally select floppy images. Check the displayed
+FDD1/FDD2 assignments before clicking Start. To swap disks later, open the
+ImGui FDD browser and navigate to `/disks` (use Up to reach `/` if needed).
+Rename dot-prefixed images before selecting them: the FDD browser hides these
+names even in its all-files view. Use the all-files filter for extensions other
+than `.d88` and `.88d`.
+Direct paths support D88 (`.d88`, `.88d`, `.d98`, `.98d`), FDI, and raw
+images of supported geometries (e.g. XDF, HDM or IMG). Extract compressed
+files such as `.d88.xz` or `.zip` first: the web build has no LibArchive.
+Disk writes affect the in-memory copy only and disappear on reload. Do not place
+ROMs or disks in the build or served directory. The SDL2 port is fetched by
+Emscripten on first use. This target is not a release package.
+
 ## Linux
 
 Install CMake 3.20 or newer, Ninja, a C/C++ compiler, NASM, and SDL2
