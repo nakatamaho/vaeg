@@ -3349,6 +3349,18 @@ separate parity correction or move it to Open Defects.
 
 ## Fixed Defects
 
+### M191 — Japanese text in the Web notices could decode as Windows-1252
+
+- **Symptom/cause:** the Web page linked to UTF-8 plain text with no encoding
+  declaration when served by `python3 -m http.server`. Browsers could decode
+  Japanese notices using their fallback encoding.
+- **Correction:** publish a UTF-8 HTML document with an early charset declaration
+  and literal, escaped notice text, including the SDL2 port supplements.
+- **Verification:** the [generator test](../../tests/frontend/test_third_party_licenses.py)
+  covers Japanese text and escaping. The [M191 task](../agents/tasks/M191_pages.md)
+  records byte comparisons against the staged document.
+- **Fix:** [f0b60e65](https://github.com/nakatamaho/vaeg/commit/f0b60e65ef593e2e7c252638a02c724e59916f6a).
+
 ### M191 — Web menus rendered smaller than their logical hit areas on HiDPI
 
 - **Symptom/scope:** the maintainer reported tiny UI on a 4K browser display.

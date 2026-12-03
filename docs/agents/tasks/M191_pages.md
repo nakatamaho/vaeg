@@ -137,6 +137,14 @@ Linux の configure・ビルド・selftest・CTest は各終了値 0。CTest は
 - 同じコミットで上記 Linux configure/build、ダミー SDL の `--selftest`（作業場所は `$TMPDIR/m191/hidpi/selftest`）、CTest を再実行。各終了値 0、174 成功・10 skip・1 disabled。上記の Python 検査（encoding/EOL は厳格モード）も各終了値 0。
 - 実ブラウザは **NOT_RUN**。保守者は DPR 1 と 2（可能なら 1.5 と 3）で、同じブラウザ倍率・十分な CSS 空間を使い、等倍のゲスト画面とメニュー・ステータス文字の見かけの大きさと鮮明さ、メニュー両端・フッターのクリック位置を比較する。2倍選択で空間があれば拡大すること、狭くしたときに縦横比・当たり判定を保ち横にも下にもはみ出さないこと、ウィンドウを広げ直すと戻ることを確認する。4K という解像度だけでは実機の DPR・設定は断定できない。
 
+### Web の通知の文字化け
+
+- 初版の `notices.txt` は UTF-8 でも、charset なしの `text/plain` として配信すると日本語が文字化けした。`f0b60e65` 以降は Web ビルド中に CMake が通知をまとめる。SDL2 ポートが展開された後、HIDAPI と yuv2rgb の通知も加えてから全文を HTML エスケープする。ページの先頭に UTF-8 の meta 宣言を置き、通知は `pre` にそのまま表示する。デスクトップ側の通知は変えない。
+- 同じ内容を二重に配布しないため、テキストはビルド中間物に限る。ローカルでも Pages でもリンク先は `notices.html`。この節より前の `notices.txt` の配置記録は修正前の結果である。
+- 実装担当 pi が `f0b60e65` でワークフローからビルド・配置ステップを抽出し、ローカルの emsdk 7.0.0、`IS_MAIN=false` で実行（終了値 0）。配置先の全内容は `index.html`、`vaeg.js`、`vaeg.wasm`、`notices.html` の4ファイル。通知 HTML は 125099 bytes。
+- 配置物のリンク、冒頭の charset、`pre` 内の全文と独立にエスケープした期待値の一致を Python で照合（終了値 0）。`&lt;`、`&gt;`、`&amp;`、ProggyClean、ProggyForever、SDL2 ポートの通知2件を含む。復号して UTF-8 に戻した本文に `LICENSES/legacy-vaeg.txt` 全体がバイト単位で一致した。
+- `75ee5f70` の `python3 tests/frontend/test_third_party_licenses.py` は3件成功。日本語・既存の実体参照・終了タグを含む入力もリテラルのままになることを検査した。上記のリポジトリ検査（encoding/EOL は厳格モード）と workflow/preset 関連検査も終了値 0。ホスト CI・実ブラウザは未実施。
+
 ## Gate
 
 G191: ブランチでのビルドのジョブが通り、その成果物を保守者が手元で
