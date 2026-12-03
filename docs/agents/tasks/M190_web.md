@@ -92,6 +92,8 @@ python3 tools/qa/milestone_ids.py --audit
 
 ### レビュー後の再確認
 
+- `wasm` preset 自体は track を指定しない。このブランチの初期構成の既定値は `m183`。上記の候補ビルドの `m190` 表示は configure 時の明示指定による。
+- レビュー修正後、上記の `tools/repo` の 4 検査と `milestone_ids.py --audit` を再実行（すべて終了値 0）。Linux 側の結果は修正前のもの。
 - SDL2 ポートの固定セレクタに合わせてページ側も `#canvas` に統一した。上記の `-DVAEG_BUILD_TRACK=m190` 付き configure/build と `stat -c '%n %s' build/wasm/sdl2/{index.html,vaeg.js,vaeg.wasm}` は終了値 0。3 ファイルのサイズは上記と同じ。
 - `build/wasm/sdl2` で SDK の Node 24.19.0 を使い、`vaeg.wasm` の NUL 終端文字列 `#canvas` と `vaeg.js` の `findEventTarget` 内の `querySelector(target)` を検査。生成 HTML の要素 ID を引く最小 DOM スタブでインラインスクリプトを実行し、`Module.canvas` と `document.querySelector('#canvas')` が同じ canvas 要素を指すことを確認した（`canvas selector OK`、終了値 0）。ブラウザでの表示・入力試験ではない。
 

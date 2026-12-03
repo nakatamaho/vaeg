@@ -42,6 +42,12 @@ With Emscripten 7.0.0, CMake and Ninja, run from the checkout:
 python3 -m http.server 8000 --bind 127.0.0.1 --directory build/wasm/sdl2
 ```
 
+For a candidate build, add `-DVAEG_BUILD_TRACK=<track>` to the configure
+command (replace `<track>` with the candidate label, e.g. `emcmake cmake
+--preset wasm -DVAEG_BUILD_TRACK=m190`). The generic preset does not set a
+track; a fresh milestone checkout otherwise defaults to the declared source
+milestone, which can differ from the branch name.
+
 Open `http://127.0.0.1:8000/`, select the model's ROM files together with
 unchanged filenames, then click Start. Files go into the page's in-memory
 filesystem, not the server directory; reloading discards them. Do not place
