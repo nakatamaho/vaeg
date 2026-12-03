@@ -90,6 +90,11 @@ python3 tools/qa/milestone_ids.py --audit
 - Linux selftest 成功。CTest は 174 成功、10 skip、1 disabled、失敗なし。初回の preset 一覧検査の失敗は、検査対象に `wasm` を加えて修正した。
 - ブラウザでの動作・速度と MinGW 確認は G190 待ち。公開、push、merge はしていない。
 
+### レビュー後の再確認
+
+- SDL2 ポートの固定セレクタに合わせてページ側も `#canvas` に統一した。上記の `-DVAEG_BUILD_TRACK=m190` 付き configure/build と `stat -c '%n %s' build/wasm/sdl2/{index.html,vaeg.js,vaeg.wasm}` は終了値 0。3 ファイルのサイズは上記と同じ。
+- `build/wasm/sdl2` で SDK の Node 24.19.0 を使い、`vaeg.wasm` の NUL 終端文字列 `#canvas` と `vaeg.js` の `findEventTarget` 内の `querySelector(target)` を検査。生成 HTML の要素 ID を引く最小 DOM スタブでインラインスクリプトを実行し、`Module.canvas` と `document.querySelector('#canvas')` が同じ canvas 要素を指すことを確認した（`canvas selector OK`、終了値 0）。ブラウザでの表示・入力試験ではない。
+
 ### ゲートの確認項目
 
 - `wasm` の preset でビルドが通ること。

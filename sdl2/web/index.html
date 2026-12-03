@@ -26,9 +26,9 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 <label>ROM files <input id="roms" type="file" multiple></label>
 <button id="start" disabled>Start</button>
 <output id="message"></output>
-<canvas id="screen" tabindex="0"></canvas>
+<canvas id="canvas" tabindex="0"></canvas>
 <script>
-const canvas = document.querySelector('#screen');
+const canvas = document.querySelector('#canvas');
 const start = document.querySelector('#start');
 const message = document.querySelector('#message');
 var Module = {canvas, noInitialRun: true,
