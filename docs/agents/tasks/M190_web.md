@@ -97,6 +97,27 @@ python3 tools/qa/milestone_ids.py --audit
 - SDL2 ポートの固定セレクタに合わせてページ側も `#canvas` に統一した。上記の `-DVAEG_BUILD_TRACK=m190` 付き configure/build と `stat -c '%n %s' build/wasm/sdl2/{index.html,vaeg.js,vaeg.wasm}` は終了値 0。3 ファイルのサイズは上記と同じ。
 - `build/wasm/sdl2` で SDK の Node 24.19.0 を使い、`vaeg.wasm` の NUL 終端文字列 `#canvas` と `vaeg.js` の `findEventTarget` 内の `querySelector(target)` を検査。生成 HTML の要素 ID を引く最小 DOM スタブでインラインスクリプトを実行し、`Module.canvas` と `document.querySelector('#canvas')` が同じ canvas 要素を指すことを確認した（`canvas selector OK`、終了値 0）。ブラウザでの表示・入力試験ではない。
 
+### 最終確認（Claude Opus 5.5）
+
+- 独立レビュー（別の pi のセッション）の指摘は 2 件。canvas のセレクタの
+  不一致（blocker）は `9b10bc2a`、ビルドの区分の説明（nit）は `696bf1cb`
+  で直した。デスクトップ版の動きを変える差分はない、という判断を
+  差分を読んで確かめた（C 側の追加は `__EMSCRIPTEN__` の中だけ、
+  OpenGL と librashader の経路は Linux／Windows の条件の中、HOSTDRV は
+  Linux／Windows だけでビルドされる）。
+- `91139680` で、ソースのマイルストーンを `M190-dev` にした。これで
+  `wasm` の preset の既定の区分は `m190` になる（上の「既定値は `m183`」は
+  それより前の状態）。
+- `91139680` で、ツリーの外（`~/work/pc88va/tmp/m190/final-wasm`）に
+  `wasm` をビルドし直した（終了値 0）。SDK の Node で
+  `node vaeg.js --version` が `Rel.20261203 (m190, 91139680)`。
+- `91139680` で、Linux `linux-ci-gcc` のビルド、`--selftest`、CTest
+  （184 件中 184 件合格）、`tools/repo` の 4 検査、
+  `milestone_ids.py --audit`、`upd9002_native_invariant.py --root .` は
+  すべて終了値 0。
+- このマシンにはブラウザがなく、ブラウザでの起動、表示、入力、音、速さは
+  確かめていない。G190 で保守者が確かめる。
+
 ### ゲートの確認項目
 
 - `wasm` の preset でビルドが通ること。
