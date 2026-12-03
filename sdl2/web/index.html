@@ -26,7 +26,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 <label>ROM files <input id="roms" type="file" multiple></label>
 <label>FDD images (optional) <input id="disks" type="file" multiple></label>
 <p>Extract compressed images first. The first two files mount in drive order;
-all selected images are available under /disks. Writes are lost on reload.</p>
+swap selected images later from /disks in vaeg's FDD menu. Writes are lost on reload.</p>
 <output id="drives">FDD1: empty; FDD2: empty</output>
 <button id="start" disabled>Start</button>
 <output id="message"></output>
@@ -35,6 +35,7 @@ all selected images are available under /disks. Writes are lost on reload.</p>
 const canvas = document.querySelector('#canvas');
 const start = document.querySelector('#start');
 const message = document.querySelector('#message');
+const roms = document.querySelector('#roms');
 const disks = document.querySelector('#disks');
 disks.onchange = () => {
   document.querySelector('#drives').textContent = [0, 1].map(i =>
@@ -44,10 +45,11 @@ var Module = {canvas, noInitialRun: true,
   onAbort: reason => message.textContent = String(reason),
   onRuntimeInitialized: () => start.disabled = false};
 start.onclick = async () => {
-  const files = Array.from(document.querySelector('#roms').files);
+  const files = Array.from(roms.files);
   if (!files.length) { message.textContent = 'Select ROM files first.'; return; }
   const images = Array.from(disks.files);
-  start.disabled = true;
+  start.disabled = roms.disabled = disks.disabled = true;
+  let launching = false;
   try {
     for (const [dir, selection] of [['/roms', files], ['/disks', images]]) {
       Module.FS.mkdir(dir);
@@ -64,8 +66,12 @@ start.onclick = async () => {
     canvas.focus();
     const args = ['--roms', '/roms'];
     images.slice(0, 2).forEach((file, i) => args.push('--fdd' + (i + 1), '/disks/' + file.name));
+    launching = true;
     Module.callMain(args);
-  } catch (error) { message.textContent = String(error) + ' (reload to retry)'; }
+  } catch (error) {
+    if (!launching) roms.disabled = disks.disabled = false;
+    message.textContent = String(error) + ' (reload to retry)';
+  }
 };
 </script>
 <script src="vaeg.js"></script>
