@@ -73,12 +73,12 @@ GitHub Pages（`https://nakatamaho.github.io/vaeg/`）に公開する。
 
 ## 変更
 
-- ブランチへの push と手動実行で `wasm` をビルドし、空の `build/pages` に許可した 4 ファイルだけを置く。SDK と SDL2 ポートをキャッシュする。main だけでトラックを明示し、公開ジョブを許す。ビルドジョブに公開権限はない。
+- ブランチへの push と手動実行で `wasm` をビルドし、空の `build/pages` に許可した 4 ファイルだけを置く。初版の SDK キャッシュは独立レビュー後に廃止した（下記）。main だけでトラックを明示し、公開ジョブを許す。ビルドジョブに公開権限はない。
 - Web のライセンス表示は既存の CMake の通知一覧から作り、SoftFloat、Emscripten とランタイムの通知を加えた。配信用には SDL2 ポート内の追加の通知も収録する。ページから通知を開ける。
 
 ## 確認
 
-手元で `3d0c078d` の main 向け設定を確認した。下記の最終実行は各終了値 0。`actionlint` はなく、YAML の構文解析とトリガー・権限・ジョブ条件の読合せを行った。
+初回は実装担当 pi が手元で `3d0c078d` の main 向け設定を確認した。下記の最終実行は各終了値 0。`actionlint` はなく、YAML の構文解析とトリガー・権限・ジョブ条件の読合せを行った。
 
 ```sh
 export TMPDIR=/home/maho/work/pc88va/tmp RUNNER_TEMP=/home/maho/work/pc88va GITHUB_REF=refs/heads/main
@@ -108,6 +108,25 @@ python3 tests/frontend/test_third_party_licenses.py
   ほか CI の preset の検査）が通ること。
 - ブランチに push して、ビルドだけのジョブが GitHub で通ること
   （ホストの CI は最後に 1 回だけ）。
+
+### 独立レビュー後の変更と確認
+
+- 別セッションのレビュー担当が初版（実装 `3d0c078d`、記録 `a679c471`）を確認し、main 判定、SDK の固定とキャッシュ、フォントの通知漏れ、検査記録を指摘した。以下はレビュー担当の結果ではなく、実装担当 pi が修正後の `a944e873` で実行したローカル検査である。
+- `82ef942e`: ProggyClean・ProggyForever の MIT 通知を Web とデスクトップの共通一覧に追加。生成した About 用ヘッダと配置した `notices.txt` の両方に通知全文があることを照合した。
+- `011cfc8e`: ビルドジョブが Bash で ref を厳密に一度だけ比較し、同じ結果をトラック選択と公開条件に渡す。公開ジョブだけを `pages-deploy` で直列化する。環境のブランチ制限は保守者が設定する。
+- `a944e873`: Actions は毎回 emsdk の固定コミットを取得し、HEAD が一致してから 7.0.0 を導入する。全ブランチで SDK キャッシュなし。手元では既存の SDK 7.0.0 でビルドし、固定 SHA の fetch・checkout・HEAD 照合は別途ローカルの Git オブジェクトから確認した。ホスト上の取得・導入を試した結果ではない。
+- YAML を PyYAML で解析し、両ジョブの条件・権限・concurrency を読んだ。YAML から分類ステップを抽出し、`push` と `workflow_dispatch` のそれぞれで `refs/heads/main`、`refs/heads/Main`、`refs/heads/topic/test` を入力。6 ケースとも期待値と一致（各イベントで小文字の main のみ true）。
+- 上記と同じ方法で `Build and stage the site` を抽出し、`IS_MAIN=true` で実行（終了値 0）。配置先は上記の 4 ファイルのみ。`--version` は `Rel.20261203 (main, a944e873)`。
+- 上記の Python 検査を再実行し、encoding と EOL にはそれぞれ `python3 tools/repo/check_encoding.py --expect utf8`、`python3 tools/repo/check_eol.py --enforce` を使用した。すべて終了値 0。
+
+```sh
+export TMPDIR=/home/maho/work/pc88va/tmp
+cmake --preset linux-ci-gcc && cmake --build --preset linux-ci-gcc -j8
+(cd "$TMPDIR/m191/fix/selftest" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy /home/maho/work/vaeg-m191/build/linux-ci-gcc/sdl2/vaeg --selftest)
+ctest --test-dir build/linux-ci-gcc --output-on-failure -j8
+```
+
+Linux の configure・ビルド・selftest・CTest は各終了値 0。CTest は 174 成功、10 skip、1 disabled、失敗なし。ブラウザ・ホストの検査と G191 は未実施。
 
 ## Gate
 
