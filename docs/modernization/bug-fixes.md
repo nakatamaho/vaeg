@@ -3373,6 +3373,10 @@ separate parity correction or move it to Open Defects.
   constrain the canvas proportionally to the available browser space.
 - **Verification:** [M191 investigation and local checks](../agents/tasks/M191_pages.md#web-版の-hidpi).
   Actual browser sizing and hit testing await the gate.
+- **Fractional-scale follow-up:** SDLRenderer2's integer viewport save/restore
+  could truncate the full output viewport used by the next guest draw (e.g.
+  961 pixels to 959). After restoring the scale, reset the Web viewport to
+  the actual output dimensions: [758e7a94](https://github.com/nakatamaho/vaeg/commit/758e7a944891376e727d838c26b59c6c79b206d5).
 - **Fix:** [88d95fb6](https://github.com/nakatamaho/vaeg/commit/88d95fb6454b27b5ea9697c884f964b3238ab9cb).
 
 ### M191 — About omitted the licenses of the embedded default fonts

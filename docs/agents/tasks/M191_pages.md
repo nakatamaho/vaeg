@@ -135,7 +135,9 @@ Linux の configure・ビルド・selftest・CTest は各終了値 0。CTest は
 - `88d95fb6`: Web だけ ImGui 描画の間 renderer に framebuffer 倍率を指定し復元する。フォントの rasterizer density は既存の ImGui に任せ、論理フォントや入力に DPR を二重適用しない。SDL はマウスの CSS 座標を各軸で「論理ウィンドウ寸法 ÷ 実表示 CSS 寸法」倍する。ゲスト座標の変換は従来どおり。ページは backing を書き換えず、幅の上限を backing 幅 ÷ DPR として、縦横比を保ったまま操作欄の下の空間に収める。等倍～4倍の論理寸法は SDL が決める。
 - 実装担当 pi、対象 `88d95fb6`。SDK 7.0.0 で `emcmake cmake --preset wasm -DVAEG_BUILD_TRACK=m191 -DVAEG_ENABLE_LOCAL_MP4_ENCODERS=OFF && cmake --build --preset wasm -j8` が終了値 0。配置した版の `--version` は `Rel.20261203 (m191, 88d95fb6)`。SDK Node で生成 HTML のインラインスクリプトを DOM スタブに読み込み、DPR 1・1.5・2・3 × 等倍～4倍の 16 ケースで幅上限と backing 幅の不変を確認（終了値 0）。CSS レイアウト・ラスタライズ・入力を測ったものではない。
 - 同じコミットで上記 Linux configure/build、ダミー SDL の `--selftest`（作業場所は `$TMPDIR/m191/hidpi/selftest`）、CTest を再実行。各終了値 0、174 成功・10 skip・1 disabled。上記の Python 検査（encoding/EOL は厳格モード）も各終了値 0。
-- 実ブラウザは **NOT_RUN**。保守者は DPR 1 と 2（可能なら 1.5 と 3）で、同じブラウザ倍率・十分な CSS 空間を使い、等倍のゲスト画面とメニュー・ステータス文字の見かけの大きさと鮮明さ、メニュー両端・フッターのクリック位置を比較する。2倍選択で空間があれば拡大すること、狭くしたときに縦横比・当たり判定を保ち横にも下にもはみ出さないこと、ウィンドウを広げ直すと戻ることを確認する。4K という解像度だけでは実機の DPR・設定は断定できない。
+- 独立レビュー後の修正 `758e7a94`。`scrnmng_present_begin` は出力全体の座標でゲストの転送先矩形を指定し、画面効果用の clip は末尾で解除する。SDL オーバーレイも独自の viewport を残さない。従って ImGui の後は全出力・clip 無効が前提。SDLRenderer2 は描画後に clip を戻すが、viewport は一時倍率の整数座標で保存・復元する。SDL 2.32.10 の演算を Python の単精度倍率と `floor` で確認したところ、論理幅 641／出力幅 961 では保存幅 640、復元後のピクセル幅 959。Web だけ旧倍率に戻した直後に `SDL_RenderSetViewport(renderer, nullptr)` で SDL に出力寸法を取り直させる。これなら右端・下端を丸めた寸法が次のフレームに残らない。
+- 実装担当 pi が `758e7a94` で上記 wasm configure/build と Python 検査（encoding/EOL は厳格モード）を再実行、各終了値 0。SDK Node の `--version` は `Rel.20261203 (m191, 758e7a94)`。丸めの計算確認は実ブラウザでの描画検査ではない。
+- 実ブラウザは **NOT_RUN**。開いたメニューに各項目の文字が表示されること、ステータスバーがゲスト画面の中央を横切らず下に収まることも確認する。保守者は DPR 1 と 2（可能なら 1.5 と 3）で、同じブラウザ倍率・十分な CSS 空間を使い、等倍のゲスト画面とメニュー・ステータス文字の見かけの大きさと鮮明さ、メニュー両端・フッターのクリック位置を比較する。2倍選択で空間があれば拡大すること、狭くしたときに縦横比・当たり判定を保ち横にも下にもはみ出さないこと、ウィンドウを広げ直すと戻ることを確認する。4K という解像度だけでは実機の DPR・設定は断定できない。
 
 ### Web の通知の文字化け
 
