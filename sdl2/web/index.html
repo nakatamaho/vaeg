@@ -22,7 +22,18 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 <!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>vaeg</title>
+<style>
+  body { height: calc(100dvh - 16px); display: flex; flex-direction: column; }
+  header { overflow-wrap: anywhere; }
+  input { max-width: 100%; }
+  main { flex: 1; min-height: 0; }
+  /* Two auto dimensions preserve the intrinsic aspect ratio at either limit. */
+  #canvas:not(:fullscreen) { display: block; width: auto !important; height: auto !important;
+    max-width: min(100%, var(--logical-width, 100%)); max-height: 100%; }
+</style>
+<header>
 <p>Development build (GitHub Pages follows main), not a release.
 Choose your own ROMs and disks; they stay in your browser and are never uploaded.
 <a href="notices.txt">Third-party notices</a></p>
@@ -33,9 +44,16 @@ swap selected images later from /disks in vaeg's FDD menu. Writes are lost on re
 <output id="drives">FDD1: empty; FDD2: empty</output>
 <button id="start" disabled>Start</button>
 <output id="message"></output>
-<canvas id="canvas" tabindex="0"></canvas>
+</header>
+<main><canvas id="canvas" tabindex="0"></canvas></main>
 <script>
 const canvas = document.querySelector('#canvas');
+// SDL owns the backing store (including its 1x1 CSS-size probe). Only cap
+// presentation size; the SDL port maps CSS mouse positions to window units.
+function fitCanvas() {
+  canvas.style.setProperty('--logical-width', `${canvas.width / window.devicePixelRatio}px`);
+}
+new MutationObserver(fitCanvas).observe(canvas, {attributes: true, attributeFilter: ['width', 'height']});
 const start = document.querySelector('#start');
 const message = document.querySelector('#message');
 const roms = document.querySelector('#roms');

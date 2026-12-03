@@ -48,6 +48,11 @@ command (replace `<track>` with the candidate label, e.g. `emcmake cmake
 track; a fresh milestone checkout otherwise defaults to the declared source
 milestone, which can differ from the branch name.
 
+On HiDPI browsers the window scale menu selects a logical size, not a
+physical pixel count. The canvas shrinks proportionally if space below the
+file selectors is limited; increasing the window scale beyond that limit
+will not enlarge the visible canvas further.
+
 Open `http://127.0.0.1:8000/`, select the model's ROM files together with
 unchanged filenames, and optionally select floppy images. Check the displayed
 FDD1/FDD2 assignments before clicking Start. To swap disks later, open the

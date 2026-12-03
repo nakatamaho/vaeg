@@ -8045,7 +8045,18 @@ void gui_render(void) {
 	update_text_input_state();
 	if (!g_gui.native_renderer) {
 		scrnmng_draw_sdl_overlays();
+#ifdef __EMSCRIPTEN__
+		// SDLRenderer2 submits vertices in window units. Give SDL the scale
+		// for both geometry and clipping, but not for vaeg's pixel-space draws.
+		float old_x, old_y;
+		SDL_RenderGetScale(g_gui.renderer, &old_x, &old_y);
+		const ImVec2 scale = ImGui::GetDrawData()->FramebufferScale;
+		SDL_RenderSetScale(g_gui.renderer, scale.x, scale.y);
+#endif
 		ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), g_gui.renderer);
+#ifdef __EMSCRIPTEN__
+		SDL_RenderSetScale(g_gui.renderer, old_x, old_y);
+#endif
 	}
 }
 
