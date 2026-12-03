@@ -30,7 +30,18 @@ file(WRITE "${VAEG_LICENSE_HEADER}"
     "static const VaegLicense vaeg_licenses[] = {\n")
 
 if(EMSCRIPTEN)
-    set(web_notices "${CMAKE_CURRENT_BINARY_DIR}/sdl2/notices.txt")
+    set(web_notices "${CMAKE_CURRENT_BINARY_DIR}/generated/notices.txt")
+    execute_process(COMMAND "${EMSCRIPTEN_ROOT_PATH}/em-config" PORTS
+        OUTPUT_VARIABLE web_ports OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    # The port sources become available when emcc builds the SDL2 target.
+    add_custom_target(vaeg_web_notices ALL
+        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${web_notices}"
+            "-DPORT=${web_ports}/sdl2/SDL-release-2.32.10"
+            "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/sdl2/notices.html"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/web_notices.cmake"
+        DEPENDS vaeg_sdl2
+        BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/sdl2/notices.html"
+        VERBATIM)
     file(WRITE "${web_notices}" "vaeg Web - notices\n")
 endif()
 

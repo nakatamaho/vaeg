@@ -66,12 +66,7 @@ jobs:
           emcmake cmake --preset wasm "${track[@]}" -DVAEG_ENABLE_LOCAL_MP4_ENCODERS=OFF
           cmake --build --preset wasm -j8
           mkdir build/pages
-          cp build/wasm/sdl2/{index.html,vaeg.js,vaeg.wasm,notices.txt} build/pages/
-          port="$EMSDK/upstream/emscripten/cache/ports/sdl2/SDL-release-2.32.10"
-          for notice in src/hidapi/LICENSE-orig.txt src/video/yuv2rgb/LICENSE; do
-            printf '\n=== SDL2 %s ===\n' "$notice" >> build/pages/notices.txt
-            cat "$port/$notice" >> build/pages/notices.txt
-          done
+          cp build/wasm/sdl2/{index.html,vaeg.js,vaeg.wasm,notices.html} build/pages/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/pages
