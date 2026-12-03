@@ -22,6 +22,7 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 """Check the standalone notice generator without SDL, a GPU, or Git history."""
+import html
 import pathlib
 import re
 import subprocess
@@ -72,6 +73,27 @@ class LicenseEmbeddingTest(unittest.TestCase):
             expected = original[original.index("ALTERNATIVE A - MIT License"):].split("*/", 1)[0]
             self.assertIn(expected, [text for _, text in entries])
         self.assertNotIn('{"LibArchive', generated)
+
+    def test_web_notice_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = pathlib.Path(directory)
+            source = work / 'notices.txt'
+            output = work / 'notices.html'
+            expected = (ROOT / 'LICENSES/legacy-vaeg.txt').read_text(encoding='utf-8')
+            source.write_text(expected, encoding='utf-8')
+            for name in ('src/hidapi/LICENSE-orig.txt', 'src/video/yuv2rgb/LICENSE'):
+                path = work / name
+                path.parent.mkdir(parents=True)
+                text = '日本語 &amp; </pre><script>'
+                path.write_text(text, encoding='utf-8')
+                expected += f'\n=== SDL2 {name} ===\n{text}\n'
+            subprocess.run(['cmake', f'-DINPUT={source}', f'-DPORT={work}',
+                            f'-DOUTPUT={output}', '-P', str(ROOT / 'cmake/web_notices.cmake')],
+                           check=True)
+            doc = output.read_bytes().decode('utf-8')
+            self.assertTrue(doc.startswith('<!doctype html>\n<meta charset="utf-8">'))
+            self.assertIn('<pre>' + html.escape(expected, quote=False) + '</pre>', doc)
+            self.assertNotIn('<script>', doc)
 
     def test_feature_off(self):
         generated = self.generate(False)
