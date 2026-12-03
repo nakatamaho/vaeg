@@ -24,6 +24,10 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 <meta charset="utf-8">
 <title>vaeg</title>
 <label>ROM files <input id="roms" type="file" multiple></label>
+<label>FDD images (optional) <input id="disks" type="file" multiple></label>
+<p>Extract compressed images first. The first two files mount in drive order;
+all selected images are available under /disks. Writes are lost on reload.</p>
+<output id="drives">FDD1: empty; FDD2: empty</output>
 <button id="start" disabled>Start</button>
 <output id="message"></output>
 <canvas id="canvas" tabindex="0"></canvas>
@@ -31,23 +35,36 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 const canvas = document.querySelector('#canvas');
 const start = document.querySelector('#start');
 const message = document.querySelector('#message');
+const disks = document.querySelector('#disks');
+disks.onchange = () => {
+  document.querySelector('#drives').textContent = [0, 1].map(i =>
+    `FDD${i + 1}: ${disks.files[i]?.name ?? 'empty'}`).join('; ');
+};
 var Module = {canvas, noInitialRun: true,
   onAbort: reason => message.textContent = String(reason),
   onRuntimeInitialized: () => start.disabled = false};
 start.onclick = async () => {
   const files = Array.from(document.querySelector('#roms').files);
   if (!files.length) { message.textContent = 'Select ROM files first.'; return; }
+  const images = Array.from(disks.files);
   start.disabled = true;
   try {
-    Module.FS.mkdir('/roms');
-    for (const file of files) {
-      if (!file.name || /[/\\]/.test(file.name) || ['.', '..'].includes(file.name))
-        throw Error('Invalid file name');
-      Module.FS.writeFile('/roms/' + file.name, new Uint8Array(await file.arrayBuffer()));
+    for (const [dir, selection] of [['/roms', files], ['/disks', images]]) {
+      Module.FS.mkdir(dir);
+      const names = new Set();
+      for (const file of selection) {
+        if (!file.name || /[/\\]/.test(file.name) || ['.', '..'].includes(file.name))
+          throw Error('Invalid file name');
+        if (names.has(file.name)) throw Error('Duplicate file name: ' + file.name);
+        names.add(file.name);
+        Module.FS.writeFile(dir + '/' + file.name, new Uint8Array(await file.arrayBuffer()));
+      }
     }
     message.textContent = '';
     canvas.focus();
-    Module.callMain(['--roms', '/roms']);
+    const args = ['--roms', '/roms'];
+    images.slice(0, 2).forEach((file, i) => args.push('--fdd' + (i + 1), '/disks/' + file.name));
+    Module.callMain(args);
   } catch (error) { message.textContent = String(error) + ' (reload to retry)'; }
 };
 </script>
