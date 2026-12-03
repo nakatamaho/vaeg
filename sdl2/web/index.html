@@ -37,7 +37,12 @@ const start = document.querySelector('#start');
 const message = document.querySelector('#message');
 const roms = document.querySelector('#roms');
 const disks = document.querySelector('#disks');
+function archiveWarning(images) {
+  const archive = images.find(file => /\.(zip|7z|lzh|xz|gz|bz2|zst|lzma|z)$/i.test(file.name));
+  return archive ? `${archive.name}: extract the disk image from the archive first.` : '';
+}
 disks.onchange = () => {
+  message.textContent = archiveWarning(Array.from(disks.files));
   document.querySelector('#drives').textContent = [0, 1].map(i =>
     `FDD${i + 1}: ${disks.files[i]?.name ?? 'empty'}`).join('; ');
 };
@@ -46,8 +51,10 @@ var Module = {canvas, noInitialRun: true,
   onRuntimeInitialized: () => start.disabled = false};
 start.onclick = async () => {
   const files = Array.from(roms.files);
-  if (!files.length) { message.textContent = 'Select ROM files first.'; return; }
   const images = Array.from(disks.files);
+  const warning = archiveWarning(images);
+  if (warning) { message.textContent = warning; return; }
+  if (!files.length) { message.textContent = 'Select ROM files first.'; return; }
   const hidden = images.find(file => file.name.startsWith('.'));
   if (hidden) {
     message.textContent = `Rename ${hidden.name}: vaeg's FDD menu hides names starting with a dot.`;
