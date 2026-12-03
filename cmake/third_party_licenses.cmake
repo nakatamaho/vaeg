@@ -29,6 +29,11 @@ file(WRITE "${VAEG_LICENSE_HEADER}"
     "struct VaegLicense { const char *name; const char *text; };\n"
     "static const VaegLicense vaeg_licenses[] = {\n")
 
+if(EMSCRIPTEN)
+    set(web_notices "${CMAKE_CURRENT_BINARY_DIR}/sdl2/notices.txt")
+    file(WRITE "${web_notices}" "vaeg Web - notices\n")
+endif()
+
 function(vaeg_license name path)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
     file(READ "${path}" notice)
@@ -52,6 +57,9 @@ function(vaeg_license name path)
             string(SUBSTRING "${notice}" 0 ${end} notice)
         endif()
     endif()
+    if(EMSCRIPTEN)
+        file(APPEND "${web_notices}" "\n=== ${name} ===\n${notice}\n")
+    endif()
     if(notice MATCHES "\\)vaeglicense\"")
         message(FATAL_ERROR "License raw-string delimiter collision: ${path}")
     endif()
@@ -65,6 +73,14 @@ vaeg_license("Bundled assets - font, startup graphic, icon, provenance"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/NOTICE.md")
 vaeg_license("SDL2 - zlib license"
     "${CMAKE_CURRENT_SOURCE_DIR}/docs/licenses/sdl2-notice.txt")
+if(EMSCRIPTEN)
+    vaeg_license("Berkeley SoftFloat 3e" "${CMAKE_CURRENT_SOURCE_DIR}/external/softfloat/SoftFloat-3e/source/f32_add.c" header)
+    vaeg_license("Emscripten runtime" "${EMSCRIPTEN_ROOT_PATH}/LICENSE")
+    foreach(lib libcxx libcxxabi compiler-rt)
+        vaeg_license("LLVM ${lib}" "${EMSCRIPTEN_ROOT_PATH}/system/lib/${lib}/LICENSE.TXT")
+    endforeach()
+    vaeg_license("musl libc" "${EMSCRIPTEN_ROOT_PATH}/system/lib/libc/musl/COPYRIGHT")
+endif()
 if(VAEG_FETCH_SDL2)
     vaeg_license("SDL2 - license from this build"
         "${sdl2_SOURCE_DIR}/LICENSE.txt")
