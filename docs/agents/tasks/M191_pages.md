@@ -147,6 +147,10 @@ Linux の configure・ビルド・selftest・CTest は各終了値 0。CTest は
 - 配置物のリンク、冒頭の charset、`pre` 内の全文と独立にエスケープした期待値の一致を Python で照合（終了値 0）。`&lt;`、`&gt;`、`&amp;`、ProggyClean、ProggyForever、SDL2 ポートの通知2件を含む。復号して UTF-8 に戻した本文に `LICENSES/legacy-vaeg.txt` 全体がバイト単位で一致した。
 - `75ee5f70` の `python3 tests/frontend/test_third_party_licenses.py` は3件成功。日本語・既存の実体参照・終了タグを含む入力もリテラルのままになることを検査した。上記のリポジトリ検査（encoding/EOL は厳格モード）と workflow/preset 関連検査も終了値 0。ホスト CI・実ブラウザは未実施。
 
+### Windows の通知 HTML の改行
+
+`test_web_notice_encoding` は UTF-8 の厳密な復号後、CRLF だけを LF にそろえて比較する。Linux で CRLF 入力を CMake に渡すと `file(READ)` 経由の本文は LF になり、出力を Windows 相当の CRLF に変換してもヘッダと `<pre>` 本文の検査は通った。不正な `\r\r\n` を本文に挿入した場合は失敗した。通知テストは3件成功、上記のリポジトリ検査（encoding/EOL は厳格モード）も終了値 0。Windows ジョブは再実行していない。
+
 ## Gate
 
 G191: ブランチでのビルドのジョブが通り、その成果物を保守者が手元で

@@ -90,7 +90,7 @@ class LicenseEmbeddingTest(unittest.TestCase):
             subprocess.run(['cmake', f'-DINPUT={source}', f'-DPORT={work}',
                             f'-DOUTPUT={output}', '-P', str(ROOT / 'cmake/web_notices.cmake')],
                            check=True)
-            doc = output.read_bytes().decode('utf-8')
+            doc = output.read_bytes().decode('utf-8').replace('\r\n', '\n')
             self.assertTrue(doc.startswith('<!doctype html>\n<meta charset="utf-8">'))
             self.assertIn('<pre>' + html.escape(expected, quote=False) + '</pre>', doc)
             self.assertNotIn('<script>', doc)
