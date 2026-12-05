@@ -38,12 +38,17 @@ though `external/` and `demos/disks/` are unchanged.
 | Check | Result and boundary |
 | --- | --- |
 | Linux worker | **REUSED** from the first attempt for this same SHA, configuration and binary digest |
-| Demo media closure | **PASS 9/9**: fresh compressed outputs round-trip to the raw D88; file payloads match the committed distributions, with whole-image equality for all-demos-msdos4 and sgp-boot |
+| Demo media closure | **PASS**: compressed round-trip 9/9; per-file payload equality 8/8 FAT images; whole raw-image equality for all-demos-msdos4 and self-booting SGP. The `.d88.xz` bytes match 2/9; archive equality is not the contract. |
+| All-demos drawing | **34/34 PASS_DRAW_CONTRACT** (17 PC-Engine, 17 MS-DOS 4.0) |
+| MANDEL.BAS from N88-BASIC | **PASS_PROGRESS_CONTRACT**, red-prefix rows 13 to 24 |
+| Self-booting SGP | **PASS_BOOT_CONTRACT** after correcting the QA adapter outside Git: the empty input-script argument was rejected before guest execution (exit 1). Only this case was rerun; worker and validator both exited 0. |
+| Utility FDD and two SASI images | Builds exit 0; four boot contracts **PASS** (FDD on VA and VA2, each SASI alone on its model) |
 | Drawing, runtime-speed and layout validator selftests | **PASS**, all exit 0 |
 | Virtual-X11 target setup | **PASS** for the device-access fixture, 1280×1024 at 96 dpi and active Openbox |
-| Live guest and mapped execution contracts | See the local execution record; this tracked report does not certify these contracts |
+| Mapped runtime-speed capture | **10/10**, exit 0, `CAPTURED_UNREVIEWED` |
 | Runtime-speed OCR/content | **NOT_RUN**: the documented Vision validator is macOS-only |
-| Comparison against independently approved frozen references | **NOT_RUN**; DRAFT references are not approval |
+| Mapped layout matrix | Two 32-case captures, both exit 0. The first produced a DRAFT reference set that matched the second **32/32**; comparator **APPROVAL_REQUIRED**, exit 2, `gate_pass=false`. Not a visual gate PASS; reference approval is the maintainer's decision. |
+| Comparison against independently approved frozen references | **NOT_RUN** |
 | Cocoa, Windows execution, physical GPU, true HiDPI | **NOT_RUN** |
 
 ## Worker and tools
@@ -51,7 +56,7 @@ though `external/` and `demos/disks/` are unchanged.
 | Worker or tool | Version and SHA-256 |
 | --- | --- |
 | Linux x86_64 worker | `linux-release`, recording OFF, local MP4 encoders OFF, `Rel.20261206 (m191, 2dcfd8cb)`; `1fa2b1692b82977585fe685524a3354df83ead49e3f5471ee6e048a46aea39b5` |
-| Task-local NASM | 2.16.01, `a18b47d49c54346bd12363bc7087fe5d3f24405898b929dd5f5d5bf6c9aaa5`; built from the nasm.us release archive `nasm-2.16.01.tar.xz`, `c77745f4802375efeee2ec5c0ad6b7f037ea9c87c92b149a9637ff099f162558` |
+| Task-local NASM | 2.16.01, `a18b47d49c54346bd12363bc7087fe5d3f24405898b929dd5f5f5d5bf6c9aaa5`; built from the nasm.us release archive `nasm-2.16.01.tar.xz`, `c77745f4802375efeee2ec5c0ad6b7f037ea9c87c92b149a9637ff099f162558` |
 | Open Watcom DOS-backend archive | 2026-08-01 release pinned by `tools/openwatcom/containerfile`; `e1bc4e88fa47191118f29e53731e7f4542803c7f4c503e15d72f1f571ac0832f` |
 | Host DOSBox | 0.74-3, `/usr/bin/dosbox` |
 | Isolated Python environment | psd-tools 1.26.0, Pillow 13.0.0, NumPy 2.5.4; ImageMagick absent from the child PATH |
@@ -65,10 +70,13 @@ through a task-local PATH entry. No Docker/Colima fallback was used.
 The six distribution entries, including the Zundamon wrapper, and the
 aggregate and self-boot builders follow the commands documented in
 [M143](m143_runtime_integration_qa.md#commands-and-exits). All nine builders
-and the closure check exited 0. The closure test compared recursive paths and
-per-file bytes, and separately checked the compressed round trips. SGP boot
-has no FAT payload-map contract; the entire raw image, including boot code,
-was compared. No committed disk changed.
+and the closure check exited 0. All nine fresh `.d88.xz` outputs decompress
+exactly to their generated raw D88s. Recursive paths and per-file bytes match
+the committed distributions on all eight FAT images. The self-booting SGP
+image is compared whole, including boot code; it and all-demos-msdos4 match
+as raw images. Only those two also match byte for byte as `.d88.xz` archives.
+The seven other compressed archives differ along with their raw D88s;
+compressed-container byte equality is not the contract. No committed disk changed.
 
 | Output (raw D88) | SHA-256 |
 | --- | --- |
@@ -90,11 +98,10 @@ self-booting SGP menu, and four utility boot/content cases in
 [M142](m142_utility_media_regression.md#live-boot-and-rdbms-correction).
 The content validator uses guest pixels or native TVRAM, not worker exit alone.
 The synthetic drawing selftest passed six profiles and 25 single-mutation
-negatives. The local `execution-summary.json` and `logs/generated-images.sha256` hold
-individual command arrays, image digests and contract outcomes separately
-from this tracked report. The initial SGP adapter passed an empty input script,
-which argument validation rejected (exit 1). The original attempt was retained
-and the adapter was corrected to omit that option when no input is scheduled.
+negatives. The per-case guest and validator commands are in `guest/*/` in
+local task scratch. `execution-summary.json` summarizes the contract outcomes,
+and `logs/generated-images.sha256` lists the generated image digests. The
+initial SGP attempt and the corrected no-input run are retained separately.
 
 ## Presenter automation
 
@@ -110,6 +117,8 @@ single-mutation negatives. The layout selftest passed case-set, geometry,
 worker-binding and fail-closed reference-approval checks. As in M158,
 `runtime_speed_qa.py capture` and `x11_matrix.py capture/prepare/compare`
 separate capture and DRAFT repeatability from semantic/visual approval.
+The DRAFT manifest SHA-256 is
+`1f451e031ac7509f2d4bec86d3c5cea19962261654b60f21af9ffadda86b87ca`.
 No approval is inferred from capture or from a comparison against a DRAFT.
 
 ## Retention
