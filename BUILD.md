@@ -33,7 +33,7 @@ entry points use `upd9002_core_*` and `upd9002_dispatch_*`. The separate
 built-in register/port model is `io/upd9002_regs.*` and uses
 `upd9002_regs_*`. The VA memory header is `memoryva/memoryva.h`.
 
-## Web (local proof of concept)
+## Web (local build and GitHub Pages)
 
 With Emscripten 7.0.0, CMake and Ninja, run from the checkout:
 
@@ -48,6 +48,11 @@ command (replace `<track>` with the candidate label, e.g. `emcmake cmake
 track; a fresh milestone checkout otherwise defaults to the declared source
 milestone, which can differ from the branch name.
 
+On HiDPI browsers the window scale menu selects a logical size, not a
+physical pixel count. The canvas shrinks proportionally if space below the
+file selectors is limited; increasing the window scale beyond that limit
+will not enlarge the visible canvas further.
+
 Open `http://127.0.0.1:8000/`, select the model's ROM files together with
 unchanged filenames, and optionally select floppy images. Check the displayed
 FDD1/FDD2 assignments before clicking Start. To swap disks later, open the
@@ -61,6 +66,18 @@ files such as `.d88.xz` or `.zip` first: the web build has no LibArchive.
 Disk writes affect the in-memory copy only and disappear on reload. Do not place
 ROMs or disks in the build or served directory. The SDL2 port is fetched by
 Emscripten on first use. This target is not a release package.
+
+For Pages, set **Settings → Pages → Build and deployment → Source** to
+**GitHub Actions**. In **Settings → Environments → github-pages**, restrict
+ deployments to the `main` branch only (no tags). `.github/workflows/pages.yml` builds on branch pushes
+and manual dispatch. Only `refs/heads/main` can deploy, to
+<https://nakatamaho.github.io/vaeg/>. Other branches produce the same
+`github-pages` artifact for inspection without publishing: unpack its
+`artifact.tar` in an empty directory and serve that directory with the
+local HTTP server above. The site contains only `index.html`, `vaeg.js`,
+`vaeg.wasm` and `notices.html`; it follows development, not release tags.
+The wasm build generates the same UTF-8 HTML notices for local serving and
+Pages, including the SDL2 port notices. The text intermediate is not published.
 
 ## Linux
 

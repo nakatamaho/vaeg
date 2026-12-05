@@ -3349,6 +3349,48 @@ separate parity correction or move it to Open Defects.
 
 ## Fixed Defects
 
+### M191 — Japanese text in the Web notices could decode as Windows-1252
+
+- **Symptom/cause:** the Web page linked to UTF-8 plain text with no encoding
+  declaration when served by `python3 -m http.server`. Browsers could decode
+  Japanese notices using their fallback encoding.
+- **Correction:** publish a UTF-8 HTML document with an early charset declaration
+  and literal, escaped notice text, including the SDL2 port supplements.
+- **Verification:** the [generator test](../../tests/frontend/test_third_party_licenses.py)
+  covers Japanese text and escaping. The [M191 task](../agents/tasks/M191_pages.md)
+  records byte comparisons against the staged document.
+- **Fix:** [f0b60e65](https://github.com/nakatamaho/vaeg/commit/f0b60e65ef593e2e7c252638a02c724e59916f6a).
+
+### M191 — Web menus rendered smaller than their logical hit areas on HiDPI
+
+- **Symptom/scope:** the maintainer reported tiny UI on a 4K browser display.
+- **Demonstrated cause:** SDL2 creates a DPR-sized drawable, but the ImGui
+  SDLRenderer2 backend passes window-space vertex positions to SDL unchanged.
+  Scaling its clip rectangles is not a vertex transform. At unit renderer
+  scale a 16-unit glyph spans 16 backing pixels even on a 2x drawable.
+- **Correction:** on Web only, apply the framebuffer scale to the SDL renderer
+  around the ImGui draw, then restore it. Keep SDL input in window units and
+  constrain the canvas proportionally to the available browser space.
+- **Verification:** [M191 investigation and local checks](../agents/tasks/M191_pages.md#web-版の-hidpi).
+  Actual browser sizing and hit testing await the gate.
+- **Fractional-scale follow-up:** SDLRenderer2's integer viewport save/restore
+  could truncate the full output viewport used by the next guest draw (e.g.
+  961 pixels to 959). After restoring the scale, reset the Web viewport to
+  the actual output dimensions: [758e7a94](https://github.com/nakatamaho/vaeg/commit/758e7a944891376e727d838c26b59c6c79b206d5).
+- **Fix:** [88d95fb6](https://github.com/nakatamaho/vaeg/commit/88d95fb6454b27b5ea9697c884f964b3238ab9cb).
+
+### M191 — About omitted the licenses of the embedded default fonts
+
+- **Symptom/scope:** desktop About and the derived Web notices credited Dear
+  ImGui but not its embedded ProggyClean and ProggyForever fonts.
+- **Demonstrated cause:** the GUI calls `AddFontDefault`; `imgui_draw.cpp`
+  embeds both fonts, while the shared CMake notice list lacked their entry.
+- **Correction:** register the font copyrights and MIT terms unconditionally.
+- **Verification:** the [embedding test](../../tests/frontend/test_third_party_licenses.py)
+  compares the complete font notice with the generated entry with CRT on and off.
+- **Milestone/task/commit:** [M191 task](../agents/tasks/M191_pages.md),
+  [82ef942e](https://github.com/nakatamaho/vaeg/commit/82ef942e15c8d7b3290e2097bafa6ae0dfda92ec).
+
 ### M144 — port 70h reset to 80h instead of 00h
 
 - **Symptom/scope:** V3-mode software reading port 70h after power-on got
