@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M191 — Web 版を GitHub Pages に自動で公開する
 
-Status: **IN PROGRESS; G191 human gate PENDING.**
+Status: **G191 PASSED (2026-12-06, build 734d269d); campaigns requested; merge pending.**
 Branch: `milestone/m191-pages`（origin/main `11028b7f` から）; commit prefix
 `M191:`.
 
@@ -157,3 +157,19 @@ G191: ブランチでのビルドのジョブが通り、その成果物を保�
 開いて動くこと。main へのマージのあと、公開のジョブが通り、
 `https://nakatamaho.github.io/vaeg/` で Web 版が開けることを保守者が
 確かめる（マージのあとの確認は、マージの記録と一緒に残す）。
+
+### G191 記録
+
+- 2026-12-06: 保守者が **G191 合格** と判定。対象は GitHub Actions が
+  ブランチでビルドした `734d269d` の Web 版（Pages の成果物を固めた zip、
+  SHA-256 `9d1450f6947ba5a36d09e152fccd8e75d1c09f49bef631a7c7b85ae670dd7250`）
+  を、保守者が手元の 4K の画面のブラウザで開いて確かめたもの。
+  その後の `b17b3321` はテストの比較（CRLF）とこのファイルだけの変更で、
+  Web 版の中身は変わらない。
+- 統合検査（2026-12-06、保守者の判断）: メディア／デモの回帰と画面の
+  自動テストを、マージの前に **両方とも実行する**。
+- マージのあと、保守者の承認のもとで Pages の Source を GitHub Actions に
+  し、`github-pages` 環境を main だけに絞って公開する。
+- 役割の変更（2026-12-06、保守者）: 実装は pi（`openai-codex/gpt-6.2-sol`、
+  thinking high）、レビューは別の pi のセッション（同じモデル、thinking
+  high）、判断は Claude Opus 5.5。
