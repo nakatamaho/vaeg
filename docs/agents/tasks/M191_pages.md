@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M191 — Web 版を GitHub Pages に自動で公開する
 
-Status: **G191 PASSED (2026-12-06, build 734d269d); integration QA rerun recorded; merge pending.**
+Status: **G191 PASSED (2026-12-06, build 734d269d); both campaigns closed (presenter OCR and reference approval deferred by the maintainer); merge pending.**
 Branch: `milestone/m191-pages`（origin/main `11028b7f` から）; commit prefix
 `M191:`.
 
@@ -171,7 +171,11 @@ G191: ブランチでのビルドのジョブが通り、その成果物を保�
   [統合検査報告](../reports/m191_integration_qa.md): 指定ツールの用意と
   実行環境の修正後に再検査した。配布9盤の圧縮往復と所定の内容比較は
   合格。画面は DRAFT 参照と32件すべて一致したが、承認済み参照との比較は
-  未実施。G191 合格は変更せず、マージは保留する。
+  未実施。G191 合格は変更しない。
+- 2026-12-06、保守者: 報告の文言の公開を承認。画面の自動テストで残った
+  2 件（速さの表示の文字の読み取り、参照の承認）は **保守者が先送り**
+  とし、両キャンペーンを閉じてマージを認める（M158 と同じ扱い。PASS
+  ではない）。
 - マージのあと、保守者の承認のもとで Pages の Source を GitHub Actions に
   し、`github-pages` 環境を main だけに絞って公開する。
 - 役割の変更（2026-12-06、保守者）: 実装は pi（`openai-codex/gpt-6.2-sol`、

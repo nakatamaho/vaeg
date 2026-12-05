@@ -46,10 +46,14 @@ though `external/` and `demos/disks/` are unchanged.
 | Drawing, runtime-speed and layout validator selftests | **PASS**, all exit 0 |
 | Virtual-X11 target setup | **PASS** for the device-access fixture, 1280×1024 at 96 dpi and active Openbox |
 | Mapped runtime-speed capture | **10/10**, exit 0, `CAPTURED_UNREVIEWED` |
-| Runtime-speed OCR/content | **NOT_RUN**: the documented Vision validator is macOS-only |
+| Runtime-speed OCR/content | **NOT_RUN**: the documented Vision validator is macOS-only; deferred by the maintainer on 2026-12-06 |
 | Mapped layout matrix | Two 32-case captures, both exit 0. The first produced a DRAFT reference set that matched the second **32/32**; comparator **APPROVAL_REQUIRED**, exit 2, `gate_pass=false`. Not a visual gate PASS; reference approval is the maintainer's decision. |
-| Comparison against independently approved frozen references | **NOT_RUN** |
+| Comparison against independently approved frozen references | **NOT_RUN**; deferred by the maintainer on 2026-12-06 |
 | Cocoa, Windows execution, physical GPU, true HiDPI | **NOT_RUN** |
+
+The maintainer approved publishing this wording and explicitly deferred the
+two remaining presenter items on 2026-12-06, closing both campaigns for the
+merge as in M158. The deferral is not a PASS.
 
 ## Worker and tools
 
