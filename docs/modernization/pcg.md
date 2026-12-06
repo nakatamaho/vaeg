@@ -28,7 +28,7 @@ characters and a three-voice tone generator (an 8253). vaeg models them in
 V1/V2 mode, for the VA's own V1/V2/N modes and for the PC-8801 and PC-8001
 machines (M113, M114). Task: [`M115`](../agents/tasks/M115_pcg.md).
 
-Turn it on with `模擬 -> 詳細設定… -> PCG-8100/8800 (V1/V2)` (`PCG=true`
+Turn it on with `模擬 -> 詳細設定 -> PCG-8100/8800 (V1/V2)` (`PCG=true`
 in the configuration); its tone volume is `音 -> 個別の音量 -> PCG`
 (`PCG_vol`).
 

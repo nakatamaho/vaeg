@@ -221,6 +221,8 @@ static bool update_fullscreen_menu(FullscreenMenuState &state, bool exclusive,
 	return state.visible;
 }
 
+enum class SettingsPanel { none, ndp8087, nmode, sgp, pacing, hostfat, hostdrv };
+
 struct GuiState {
 	FullscreenMenuState fullscreen_menu;
 	bool initialized = false;
@@ -329,9 +331,8 @@ struct GuiState {
 	bool keyboard_config_open = false;
 	int capture_binding = -1;
 	SDL_Scancode capture_swallow = SDL_SCANCODE_UNKNOWN;
-	bool configure_open = false;
-	bool configure_request = false;
-	int pending_cpu_multiplier = PCCORE_STANDARD_MULTIPLE;
+	SettingsPanel settings_panel = SettingsPanel::none;
+	bool settings_request = false;
 	int pending_sgp_mode = SGP_SPEED_MODEL_DEFAULT;
 	int pending_sgp_multiplier = 1;
 	bool pending_ndp8087_enabled = false;
@@ -1280,25 +1281,53 @@ static std::string new_scsi_default_path(const std::string &directory, int drive
 	return join_path(directory, name.c_str());
 }
 
-static void open_configure_dialog(void) {
-	g_gui.pending_cpu_multiplier = static_cast<int>(np2cfg.multiple);
-	g_gui.pending_sgp_mode = static_cast<int>(np2cfg.sgp_speed_mode);
-	g_gui.pending_sgp_multiplier = static_cast<int>(np2cfg.sgp_multiplier);
-	g_gui.pending_ndp8087_enabled = np2cfg.upd8087_enable != 0;
-	g_gui.pending_ndp8087_clock_hz = static_cast<int>(np2cfg.upd8087_clock_hz);
-	g_gui.pending_ndp8087_host_fpu = np2cfg.upd8087_host_fpu != 0;
-	g_gui.pending_nmode_enable = np2cfg.v1v2_nmode_enable != 0;
-	g_gui.pending_pacing_ms = static_cast<int>(np2oscfg.pacing_ms);
-	g_gui.pending_hostfat_enabled = np2oscfg.hostfat_enabled != 0;
-	milstr_ncpy(g_gui.pending_hostfat_dir, np2oscfg.hostfat_dir, sizeof(g_gui.pending_hostfat_dir));
-	g_gui.pending_hostfat_rebuild = false;
+static const char *settings_label(SettingsPanel panel) {
+	switch (panel) {
+	case SettingsPanel::ndp8087: return "8087…";
+	case SettingsPanel::nmode: return "N モード（N-BASIC）を使う";
+	case SettingsPanel::sgp: return "SGP 速度…";
+	case SettingsPanel::pacing: return "ホストの待ち時間…";
+	case SettingsPanel::hostfat: return "HOSTFAT…";
+	case SettingsPanel::hostdrv: return "HOSTDRV…";
+	case SettingsPanel::none: return "";
+	}
+	return "";
+}
+
+static void open_settings_panel(SettingsPanel panel) {
+	switch (panel) {
+	case SettingsPanel::ndp8087:
+		g_gui.pending_ndp8087_enabled = np2cfg.upd8087_enable != 0;
+		g_gui.pending_ndp8087_clock_hz = static_cast<int>(np2cfg.upd8087_clock_hz);
+		g_gui.pending_ndp8087_host_fpu = np2cfg.upd8087_host_fpu != 0;
+		break;
+	case SettingsPanel::nmode:
+		g_gui.pending_nmode_enable = np2cfg.v1v2_nmode_enable == 0;
+		break;
+	case SettingsPanel::sgp:
+		g_gui.pending_sgp_mode = static_cast<int>(np2cfg.sgp_speed_mode);
+		g_gui.pending_sgp_multiplier = static_cast<int>(np2cfg.sgp_multiplier);
+		break;
+	case SettingsPanel::pacing:
+		g_gui.pending_pacing_ms = static_cast<int>(np2oscfg.pacing_ms);
+		break;
+	case SettingsPanel::hostfat:
+		g_gui.pending_hostfat_enabled = np2oscfg.hostfat_enabled != 0;
+		milstr_ncpy(g_gui.pending_hostfat_dir, np2oscfg.hostfat_dir, sizeof(g_gui.pending_hostfat_dir));
+		g_gui.pending_hostfat_rebuild = false;
+		break;
+	case SettingsPanel::hostdrv:
 #if defined(VAEG_HOSTDRV_SESSION)
-	g_gui.hostdrv_write = false;
-	g_gui.hostdrv_confirm = false;
-	g_gui.hostdrv_error = nullptr;
+		g_gui.hostdrv_write = false;
+		g_gui.hostdrv_confirm = false;
+		g_gui.hostdrv_error = nullptr;
 #endif
-	g_gui.configure_open = true;
-	g_gui.configure_request = true;
+		break;
+	case SettingsPanel::none:
+		return;
+	}
+	g_gui.settings_panel = panel;
+	g_gui.settings_request = true;
 }
 
 /*
@@ -1340,11 +1369,11 @@ static void draw_multiplier_input(const char *label, int *value, const int *pres
                                   int preset_count) {
 	ImGui::PushID(label);
 	ImGui::TextUnformatted(label);
-	ImGui::SameLine(145.0f);
-	ImGui::SetNextItemWidth(80.0f);
+	const float width = ImGui::GetContentRegionAvail().x;
+	ImGui::SetNextItemWidth(width * 0.55f);
 	ImGui::InputInt("##value", value, 1, 0);
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(110.0f);
+	ImGui::SetNextItemWidth(-FLT_MIN);
 	if (ImGui::BeginCombo("##presets", "Preset")) {
 		for (int i = 0; i < preset_count; i++) {
 			char item[16];
@@ -1361,13 +1390,11 @@ static void draw_multiplier_input(const char *label, int *value, const int *pres
 
 static void draw_ndp8087_clock_input(int *value) {
 	ImGui::PushID("NDP8087 clock");
-	const float unit = ImGui::GetFontSize();
 	ImGui::TextUnformatted("Clock (Hz)");
-	ImGui::SameLine(unit * 6.0f);
-	ImGui::SetNextItemWidth(unit * 11.0f);
+	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.65f);
 	ImGui::InputInt("##value", value, 100000, 1000000);
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(unit * 7.0f);
+	ImGui::SetNextItemWidth(-FLT_MIN);
 	if (ImGui::BeginCombo("##presets", "Preset")) {
 		for (int i = 0; i < static_cast<int>(std::size(kNdp8087Presets)); i++) {
 			char item[32];
@@ -1381,59 +1408,65 @@ static void draw_ndp8087_clock_input(int *value) {
 	ImGui::PopID();
 }
 
-static void apply_configure_dialog(void) {
-	const bool clock_changed =
-	    (np2cfg.baseclock != PCBASECLOCK40) ||
-	    (np2cfg.multiple != static_cast<UINT>(g_gui.pending_cpu_multiplier)) ||
-	    (np2cfg.sgp_speed_mode != static_cast<UINT8>(g_gui.pending_sgp_mode)) ||
-	    (np2cfg.sgp_multiplier != static_cast<UINT8>(g_gui.pending_sgp_multiplier)) ||
-	    (np2oscfg.pacing_ms != static_cast<UINT16>(g_gui.pending_pacing_ms));
-	const bool ndp8087_changed =
-	    ((np2cfg.upd8087_enable != 0) != g_gui.pending_ndp8087_enabled) ||
-	    (np2cfg.upd8087_clock_hz != static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz));
+static void apply_settings_panel(SettingsPanel panel, void (*reset)(void) = reset_guest) {
+	switch (panel) {
+	case SettingsPanel::sgp:
+		if ((np2cfg.baseclock != PCBASECLOCK40) ||
+		    (np2cfg.sgp_speed_mode != static_cast<UINT8>(g_gui.pending_sgp_mode)) ||
+		    (np2cfg.sgp_multiplier != static_cast<UINT8>(g_gui.pending_sgp_multiplier))) {
+			np2cfg.baseclock = PCBASECLOCK40;
+			np2cfg.sgp_speed_mode = static_cast<UINT8>(g_gui.pending_sgp_mode);
+			np2cfg.sgp_multiplier = static_cast<UINT8>(g_gui.pending_sgp_multiplier);
+			sysmng_update(SYS_UPDATECFG | SYS_UPDATEOSCFG | SYS_UPDATECLOCK);
+			reset();
+		}
+		return;
+	case SettingsPanel::pacing:
+		if ((np2cfg.baseclock != PCBASECLOCK40) ||
+		    (np2oscfg.pacing_ms != static_cast<UINT16>(g_gui.pending_pacing_ms))) {
+			np2cfg.baseclock = PCBASECLOCK40;
+			np2oscfg.pacing_ms = static_cast<UINT16>(g_gui.pending_pacing_ms);
+			sysmng_update(SYS_UPDATECFG | SYS_UPDATEOSCFG | SYS_UPDATECLOCK);
+			reset();
+		}
+		return;
+	case SettingsPanel::ndp8087:
+		// M123: host x87 changes on OK without a reset.
+		if ((np2cfg.upd8087_host_fpu != 0) != g_gui.pending_ndp8087_host_fpu) {
+			np2cfg.upd8087_host_fpu = g_gui.pending_ndp8087_host_fpu ? 1 : 0;
+			upd8087_set_host_fpu(np2cfg.upd8087_host_fpu != 0);
+			sysmng_update(SYS_UPDATECFG);
+		}
+		if (((np2cfg.upd8087_enable != 0) != g_gui.pending_ndp8087_enabled) ||
+		    (np2cfg.upd8087_clock_hz != static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz))) {
+			np2cfg.upd8087_enable = g_gui.pending_ndp8087_enabled ? 1 : 0;
+			np2cfg.upd8087_clock_hz = static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz);
+			sysmng_update(SYS_UPDATECFG | SYS_UPDATECLOCK);
+			reset();
+		}
+		return;
+	case SettingsPanel::nmode:
+		// M137: the N-BASIC ROM is loaded at reset.
+		if ((np2cfg.v1v2_nmode_enable != 0) != g_gui.pending_nmode_enable) {
+			np2cfg.v1v2_nmode_enable = g_gui.pending_nmode_enable ? 1 : 0;
+			if (!np2cfg.v1v2_nmode_enable && (np2cfg.boot_mode == BOOTMODE_N) &&
+			    (np2cfg.extra_machine[0] == '\0')) {
+				np2cfg.boot_mode = BOOTMODE_AUTO;
+			}
+			sysmng_update(SYS_UPDATECFG);
+			reset();
+		}
+		return;
+	case SettingsPanel::hostfat:
+		break;
+	case SettingsPanel::hostdrv:
+	case SettingsPanel::none:
+		return;
+	}
+
 	const bool hostfat_changed =
 	    ((np2oscfg.hostfat_enabled != 0) != g_gui.pending_hostfat_enabled) ||
 	    (std::strcmp(np2oscfg.hostfat_dir, g_gui.pending_hostfat_dir) != 0);
-	bool reset_done = false;
-
-	if (clock_changed) {
-		np2cfg.baseclock = PCBASECLOCK40;
-		np2cfg.multiple = static_cast<UINT>(g_gui.pending_cpu_multiplier);
-		np2cfg.sgp_speed_mode = static_cast<UINT8>(g_gui.pending_sgp_mode);
-		np2cfg.sgp_multiplier = static_cast<UINT8>(g_gui.pending_sgp_multiplier);
-		np2oscfg.pacing_ms = static_cast<UINT16>(g_gui.pending_pacing_ms);
-		sysmng_update(SYS_UPDATECFG | SYS_UPDATEOSCFG | SYS_UPDATECLOCK);
-		reset_guest();
-		reset_done = true;
-	}
-	// M123: takes effect at once; no reset
-	if ((np2cfg.upd8087_host_fpu != 0) != g_gui.pending_ndp8087_host_fpu) {
-		np2cfg.upd8087_host_fpu = g_gui.pending_ndp8087_host_fpu ? 1 : 0;
-		upd8087_set_host_fpu(np2cfg.upd8087_host_fpu != 0);
-		sysmng_update(SYS_UPDATECFG);
-	}
-	if (ndp8087_changed) {
-		np2cfg.upd8087_enable = g_gui.pending_ndp8087_enabled ? 1 : 0;
-		np2cfg.upd8087_clock_hz = static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz);
-		sysmng_update(SYS_UPDATECFG | SYS_UPDATECLOCK);
-		if (!reset_done) {
-			reset_guest();
-			reset_done = true;
-		}
-	}
-	// M137: N mode for VA/VA2 boots; the N-BASIC ROM is loaded at reset.
-	if ((np2cfg.v1v2_nmode_enable != 0) != g_gui.pending_nmode_enable) {
-		np2cfg.v1v2_nmode_enable = g_gui.pending_nmode_enable ? 1 : 0;
-		if (!np2cfg.v1v2_nmode_enable && (np2cfg.boot_mode == BOOTMODE_N) &&
-		    (np2cfg.extra_machine[0] == '\0')) {
-			np2cfg.boot_mode = BOOTMODE_AUTO;
-		}
-		sysmng_update(SYS_UPDATECFG);
-		if (!reset_done) {
-			reset_guest();
-			reset_done = true;
-		}
-	}
 	if (hostfat_changed || g_gui.pending_hostfat_rebuild) {
 		char error[256]{};
 		if (g_gui.pending_hostfat_enabled) {
@@ -1455,9 +1488,7 @@ static void apply_configure_dialog(void) {
 			np2oscfg.hostfat_dir[0] = '\0';
 			sysmng_update(SYS_UPDATEOSCFG);
 			g_gui.hostfat_status = "HOSTFAT unmounted.";
-			if (!reset_done) {
-				reset_guest();
-			}
+			reset();
 		} else {
 			g_gui.hostfat_status = "HOSTFAT unmount failed: ";
 			g_gui.hostfat_status += error;
@@ -1467,62 +1498,39 @@ static void apply_configure_dialog(void) {
 		}
 	}
 	g_gui.pending_hostfat_rebuild = false;
-	g_gui.configure_open = false;
-	ImGui::CloseCurrentPopup();
 }
-
-static void draw_machine_config_sections(ImGuiChildFlags section);
-static void draw_bms_config_dialog(void);
-static void draw_ems_config_dialog(void);
 #if defined(VAEG_HOSTDRV_SESSION)
 static void draw_hostdrv_config(void);
 static void draw_hostdrv_confirm(void);
 #endif
 
-static void draw_configure_dialog(void) {
-	if (g_gui.configure_request) {
-		ImGui::OpenPopup("Configure##clock-config");
-		g_gui.configure_request = false;
-	}
-	if (!g_gui.configure_open) {
+static void draw_settings_panel(void) {
+	const SettingsPanel panel = g_gui.settings_panel;
+	if (panel == SettingsPanel::none) {
 		return;
 	}
-	// Size against the viewport each frame; only the body scrolls.
-	prepare_dialog(36.0f, 34.0f, ImGuiCond_Always, ImGuiCond_Always);
+	const char *title = settings_label(panel);
+	if (g_gui.settings_request) {
+		ImGui::OpenPopup(title);
+		g_gui.settings_request = false;
+	}
+	const float height = (panel == SettingsPanel::nmode || panel == SettingsPanel::pacing) ? 11.0f :
+	    ((panel == SettingsPanel::hostfat || panel == SettingsPanel::hostdrv) ? 19.0f : 16.0f);
+	prepare_dialog(32.0f, height, ImGuiCond_Always, ImGuiCond_Always);
 	const float unit = ImGui::GetFontSize();
-	if (ImGui::BeginPopupModal("Configure##clock-config", &g_gui.configure_open,
-	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
-		const bool cpu_valid =
-		    pccore_cpu_multiple_valid(static_cast<UINT>(g_gui.pending_cpu_multiplier));
-		const bool sgp_mode_valid = sgp_speed_mode_valid(static_cast<UINT>(g_gui.pending_sgp_mode));
-		const bool sgp_multiplier_valid =
-		    (g_gui.pending_sgp_mode != SGP_SPEED_CUSTOM) ||
-		    sgp_speed_multiplier_valid(static_cast<UINT>(g_gui.pending_sgp_multiplier));
-		const bool ndp8087_clock_valid =
-		    (g_gui.pending_ndp8087_clock_hz >= static_cast<int>(UPD8087_MIN_CLOCK_HZ)) &&
-		    (g_gui.pending_ndp8087_clock_hz <= static_cast<int>(UPD8087_MAX_CLOCK_HZ)) &&
-		    upd8087_clock_valid(static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz));
-		const bool hostfat_valid =
-		    !g_gui.pending_hostfat_enabled || is_directory(g_gui.pending_hostfat_dir);
-		HOSTFAT_MANAGER_STATUS hostfat_manager_status{};
-		hostfat_manager_get_status(&hostfat_manager_status);
-		const bool hostfat_idle = hostfat_manager_status.state != HOSTFAT_MANAGER_BUILDING;
-		const bool valid =
-		    cpu_valid && sgp_mode_valid && sgp_multiplier_valid && ndp8087_clock_valid &&
-		    hostfat_valid && hostfat_idle;
-		const bool hostfat_action_error =
-		    (g_gui.hostfat_status.rfind("HOSTFAT rebuild failed", 0) == 0) ||
-		    (g_gui.hostfat_status.rfind("HOSTFAT unmount failed", 0) == 0);
-
-		// The sections scroll when the window is too low; the message line
-		// and the buttons stay below.
+	bool open = true;
+	if (ImGui::BeginPopupModal(title, &open, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		const ImGuiStyle &style = ImGui::GetStyle();
-		const float footer = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing();
-		const ImGuiChildFlags section = ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY;
-		ImGui::BeginChild("configure-body", ImVec2(0.0f, -footer));
-		draw_machine_config_sections(section);
-		if (ImGui::BeginChild("ndp8087-config", ImVec2(0.0f, 0.0f), section,
-		                      ImGuiWindowFlags_NoScrollbar)) {
+		ImGui::BeginChild("settings-body", ImVec2(0.0f, -ImGui::GetFrameHeightWithSpacing()));
+		ImGui::PushTextWrapPos(0.0f);
+		const char *problem = nullptr;
+		switch (panel) {
+		case SettingsPanel::ndp8087: {
+			if ((g_gui.pending_ndp8087_clock_hz < static_cast<int>(UPD8087_MIN_CLOCK_HZ)) ||
+			    (g_gui.pending_ndp8087_clock_hz > static_cast<int>(UPD8087_MAX_CLOCK_HZ)) ||
+			    !upd8087_clock_valid(static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz))) {
+				problem = "8087 clock must be between 1000000 and 20000000 Hz.";
+			}
 			const bool requested_changed =
 			    ((np2cfg.upd8087_enable != 0) != g_gui.pending_ndp8087_enabled) ||
 			    (np2cfg.upd8087_clock_hz != static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz));
@@ -1531,8 +1539,8 @@ static void draw_configure_dialog(void) {
 			ImGui::Checkbox("Enable 8087", &g_gui.pending_ndp8087_enabled);
 			draw_ndp8087_clock_input(&g_gui.pending_ndp8087_clock_hz);
 			if (upd8087_host_fpu_available()) {
-				ImGui::Checkbox("FPTAN/FPATAN/F2XM1/FYL2X/FYL2XP1 on the host x87",
-				                &g_gui.pending_ndp8087_host_fpu);
+				ImGui::Checkbox("Host x87", &g_gui.pending_ndp8087_host_fpu);
+				ImGui::TextDisabled("FPTAN/FPATAN/F2XM1/FYL2X/FYL2XP1 on the host x87.");
 				ImGui::TextDisabled("Faster and closer to exact; results may differ from "
 				                    "other hosts in the last bits.");
 			} else {
@@ -1547,25 +1555,19 @@ static void draw_configure_dialog(void) {
 				ImGui::TextDisabled("Requested values are active.");
 			}
 			ImGui::TextDisabled("One 8087 maximum; FPO2 is never connected.");
+			break;
 		}
-		ImGui::EndChild();
-
-		if (ImGui::BeginChild("nmode-config", ImVec2(0.0f, 0.0f), section,
-		                      ImGuiWindowFlags_NoScrollbar)) {
+		case SettingsPanel::nmode:
 			ImGui::TextUnformatted("N モード (PC-88VA / VA2)");
 			ImGui::Separator();
-			ImGui::Checkbox("N モード（N-BASIC）を使う", &g_gui.pending_nmode_enable);
+			ImGui::TextUnformatted(g_gui.pending_nmode_enable ? "N モード（N-BASIC）を有効にします。" :
+			                                                         "N モード（N-BASIC）を無効にします。");
 			ImGui::TextDisabled("vaeg の拡張です。実機の VA に N-BASIC はありません。");
 			ImGui::TextDisabled("ROM ディレクトリの n80.rom などが必要です。off のときは");
 			ImGui::TextDisabled("起動メニューの N を選べず、N-BASIC は表に出ません。");
-			if ((np2cfg.v1v2_nmode_enable != 0) != g_gui.pending_nmode_enable) {
-				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "OK でリセットして反映します。");
-			}
-		}
-		ImGui::EndChild();
-
-		if (ImGui::BeginChild("sgp-config", ImVec2(0.0f, 0.0f), section,
-		                      ImGuiWindowFlags_NoScrollbar)) {
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "OK でリセットして反映します。");
+			break;
+		case SettingsPanel::sgp: {
 			static const char *modes[] = {"Model default", "Follow CPU", "Custom"};
 			const UINT model = (milstr_cmp(np2cfg.model, str_VA1) == 0) ? PCMODEL_VA1 : PCMODEL_VA2;
 			const double model_clock_mhz = static_cast<double>(sgp_model_clock(model)) / 1000000.0;
@@ -1582,29 +1584,33 @@ static void draw_configure_dialog(void) {
 				ImGui::TextUnformatted("Effective SGP scale: Model default (x1.0000)");
 			} else if (g_gui.pending_sgp_mode == SGP_SPEED_FOLLOW_CPU) {
 				ImGui::Text("Effective SGP scale: x%.4f relative to Model default",
-				            static_cast<double>(g_gui.pending_cpu_multiplier) /
-				                PCCORE_STANDARD_MULTIPLE);
+				            static_cast<double>(np2cfg.multiple) / PCCORE_STANDARD_MULTIPLE);
 			} else if (g_gui.pending_sgp_mode == SGP_SPEED_CUSTOM) {
 				ImGui::Text("Effective SGP scale: x%d relative to Model default",
 				            g_gui.pending_sgp_multiplier);
 			}
 			if (g_gui.pending_sgp_mode == SGP_SPEED_FOLLOW_CPU) {
-				effective_scale =
-				    static_cast<double>(g_gui.pending_cpu_multiplier) / PCCORE_STANDARD_MULTIPLE;
+				effective_scale = static_cast<double>(np2cfg.multiple) / PCCORE_STANDARD_MULTIPLE;
 			} else if (g_gui.pending_sgp_mode == SGP_SPEED_CUSTOM) {
 				effective_scale = g_gui.pending_sgp_multiplier;
 			}
 			ImGui::Text("Effective SGP clock: %.4f MHz", model_clock_mhz * effective_scale);
+			if (!pccore_cpu_multiple_valid(np2cfg.multiple)) {
+				problem = "Multiplier must be between 1 and 32.";
+			} else if (!sgp_speed_mode_valid(static_cast<UINT>(g_gui.pending_sgp_mode))) {
+				problem = "Select a valid SGP speed mode.";
+			} else if ((g_gui.pending_sgp_mode == SGP_SPEED_CUSTOM) &&
+			           !sgp_speed_multiplier_valid(static_cast<UINT>(g_gui.pending_sgp_multiplier))) {
+				problem = "SGP multiplier must be between 1 and 16.";
+			}
+			break;
 		}
-		ImGui::EndChild();
-		if (ImGui::BeginChild("pacing-config", ImVec2(0.0f, 0.0f), section,
-		                      ImGuiWindowFlags_NoScrollbar)) {
+		case SettingsPanel::pacing:
 			// M116: host pacing (PacingMs): the shortest time between two
 			// guest frames; 0 leaves the speed to the normal timing.
 			ImGui::TextUnformatted("ホストの待ち時間");
 			ImGui::Separator();
 			ImGui::TextUnformatted("1 フレームごとの最小間隔 (ms)");
-			ImGui::SameLine();
 			ImGui::SetNextItemWidth(unit * 9.0f);
 			ImGui::InputInt("##pacing-ms", &g_gui.pending_pacing_ms, 1, 8);
 			if (g_gui.pending_pacing_ms < 0)
@@ -1616,11 +1622,13 @@ static void draw_configure_dialog(void) {
 			ImGui::TextWrapped("0 で無効（ふつうは 0）。大きくするとホストの負荷は下がり、"
 			                   "エミュレーションは遅くなります。");
 			ImGui::PopStyleColor();
-		}
-		ImGui::EndChild();
-
-		if (ImGui::BeginChild("hostfat-config", ImVec2(0.0f, 0.0f), section,
-		                      ImGuiWindowFlags_NoScrollbar)) {
+			break;
+		case SettingsPanel::hostfat: {
+			HOSTFAT_MANAGER_STATUS hostfat_manager_status{};
+			hostfat_manager_get_status(&hostfat_manager_status);
+			const bool hostfat_action_error =
+			    (g_gui.hostfat_status.rfind("HOSTFAT rebuild failed", 0) == 0) ||
+			    (g_gui.hostfat_status.rfind("HOSTFAT unmount failed", 0) == 0);
 			ImGui::TextUnformatted("HOSTFAT read-only host folder");
 			ImGui::Separator();
 			ImGui::Checkbox("Enable HOSTFAT", &g_gui.pending_hostfat_enabled);
@@ -1635,7 +1643,6 @@ static void draw_configure_dialog(void) {
 			if (ImGui::Button("Rebuild + reset on OK")) {
 				g_gui.pending_hostfat_rebuild = true;
 			}
-			ImGui::SameLine();
 			ImGui::TextDisabled("FAT12 max: 63.72 MiB usable");
 			if (hostfat_action_error) {
 				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.25f, 0.25f, 1.0f));
@@ -1661,61 +1668,71 @@ static void draw_configure_dialog(void) {
 			} else {
 				ImGui::TextDisabled("%s", hostfat_manager_status.phase);
 			}
+			if (g_gui.pending_hostfat_enabled && !is_directory(g_gui.pending_hostfat_dir)) {
+				problem = "Select an existing HOSTFAT directory.";
+			} else if (hostfat_manager_status.state == HOSTFAT_MANAGER_BUILDING) {
+				problem = "Wait for the current HOSTFAT build to finish.";
+			}
+			break;
 		}
-		ImGui::EndChild();
-#if defined(VAEG_HOSTDRV_SESSION) || (defined(__APPLE__) && !defined(__EMSCRIPTEN__))
-		if (ImGui::BeginChild("hostdrv-config", ImVec2(0, 0), section, ImGuiWindowFlags_NoScrollbar)) {
-			ImGui::TextUnformatted("HOSTDRV");
-			ImGui::Separator();
+		case SettingsPanel::hostdrv:
 #if defined(VAEG_HOSTDRV_SESSION)
 			draw_hostdrv_config();
-#else
-			ImGui::TextDisabled("macOS では HOSTDRV を利用できません。");
 #endif
+			break;
+		case SettingsPanel::none:
+			break;
 		}
-		ImGui::EndChild();
-#endif
+		if (problem) {
+			ImGui::TextUnformatted(problem);
+		}
+		ImGui::PopTextWrapPos();
 		ImGui::EndChild();
 
-		if (!cpu_valid) {
-			ImGui::TextUnformatted("Multiplier must be between 1 and 32.");
-		} else if (!sgp_mode_valid) {
-			ImGui::TextUnformatted("Select a valid SGP speed mode.");
-		} else if (!sgp_multiplier_valid) {
-			ImGui::TextUnformatted("SGP multiplier must be between 1 and 16.");
-		} else if (!ndp8087_clock_valid) {
-			ImGui::TextUnformatted("8087 clock must be between 1000000 and 20000000 Hz.");
-		} else if (!hostfat_valid) {
-			ImGui::TextUnformatted("Select an existing HOSTFAT directory.");
-		} else if (!hostfat_idle) {
-			ImGui::TextUnformatted("Wait for the current HOSTFAT build to finish.");
-		}
-
-		const float button_width = unit * 5.5f;
-		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x -
-		                     (button_width * 2.0f + style.ItemSpacing.x));
-		ImGui::BeginDisabled(!valid);
-		if (ImGui::Button("OK", ImVec2(button_width, 0.0f))) {
-			apply_configure_dialog();
-		}
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		bool child_open = g_gui.bms_config_open || g_gui.ems_config_open || g_gui.hostfat_browser_open;
+		bool private_child = g_gui.hostfat_browser_open;
 #if defined(VAEG_HOSTDRV_SESSION)
-		child_open = child_open || g_gui.hostdrv_confirm;
+		private_child = private_child || g_gui.hostdrv_confirm;
 #endif
-		if (ImGui::Button("Cancel", ImVec2(button_width, 0.0f)) ||
-		    (!child_open && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
-			g_gui.configure_open = false;
+		const bool hostdrv = panel == SettingsPanel::hostdrv;
+		const float button_width = (std::min)(unit * 5.5f,
+		    (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x) * 0.5f);
+		if (!hostdrv) {
+			ImGui::BeginDisabled(problem != nullptr);
+			if (ImGui::Button("OK", ImVec2(button_width, 0.0f))) {
+				apply_settings_panel(panel);
+				open = false;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+		}
+		if (ImGui::Button(hostdrv ? "閉じる" : "Cancel", ImVec2(button_width, 0.0f)) ||
+		    (!private_child && !g_gui.hostfat_error_open && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+			open = false;
 			ImGui::CloseCurrentPopup();
 		}
-		draw_folder_browser_popup();
+		if (open) {
+			if (panel == SettingsPanel::hostfat || hostdrv) {
+				draw_folder_browser_popup();
+			}
 #if defined(VAEG_HOSTDRV_SESSION)
-		draw_hostdrv_confirm();
+			if (hostdrv) {
+				draw_hostdrv_confirm();
+			}
 #endif
-		draw_bms_config_dialog();
-		draw_ems_config_dialog();
+			if (!private_child) {
+				draw_hostfat_error_dialog();
+			}
+		}
 		ImGui::EndPopup();
+	}
+	if (!open || !ImGui::IsPopupOpen(title)) {
+		g_gui.settings_panel = SettingsPanel::none;
+		g_gui.hostfat_browser_open = false;
+		g_gui.hostfat_browser_request = false;
+#if defined(VAEG_HOSTDRV_SESSION)
+		g_gui.hostdrv_confirm = false;
+#endif
 	}
 }
 
@@ -1764,7 +1781,7 @@ static void draw_bms_config_dialog(void) {
 	if (!g_gui.bms_config_open) {
 		return;
 	}
-	prepare_dialog(26.875f, 17.8125f, ImGuiCond_Appearing);
+	prepare_dialog(26.875f, 17.8125f, ImGuiCond_Always, ImGuiCond_Always);
 	if (ImGui::BeginPopupModal("I/O Bank Memory##bms-config", &g_gui.bms_config_open,
 	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		static const char *ports[] = {"01D0H (PC-88VA-01/02 mode)", "00ECH (PC-9801 mode)"};
@@ -1774,8 +1791,9 @@ static void draw_bms_config_dialog(void) {
 		                        (g_gui.pending_bms_port < static_cast<int>(std::size(ports)));
 
 		ImGui::Checkbox("Use I/O Bank Memory", &g_gui.pending_bms_enabled);
-		ImGui::SetNextItemWidth(220.0f);
-		ImGui::Combo("I/O port", &g_gui.pending_bms_port, ports,
+		ImGui::TextUnformatted("I/O port");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::Combo("##bms-port", &g_gui.pending_bms_port, ports,
 		             static_cast<int>(std::size(ports)));
 		ImGui::SetNextItemWidth(step_input_width(10));
 		ImGui::InputInt("128KB banks", &g_gui.pending_bms_banks, 1, 16);
@@ -1881,7 +1899,7 @@ static void draw_ems_config_dialog(void) {
 	if (!g_gui.ems_config_open) {
 		return;
 	}
-	prepare_dialog(33.0f, 21.0f, ImGuiCond_Appearing);
+	prepare_dialog(33.0f, 21.0f, ImGuiCond_Always, ImGuiCond_Always);
 	if (ImGui::BeginPopupModal("EMS ボード##ems-config", &g_gui.ems_config_open,
 	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		const bool capacity_valid =
@@ -1897,8 +1915,9 @@ static void draw_ems_config_dialog(void) {
 		ImGui::BeginDisabled(!g_gui.pending_ems_enabled);
 		ImGui::SetNextItemWidth(step_input_width(10));
 		ImGui::InputInt("容量 (MB)", &g_gui.pending_ems_megabytes, 1, 1);
-		ImGui::SetNextItemWidth(320.0f);
-		ImGui::Combo("I/O", &g_gui.pending_ems_io, io_styles,
+		ImGui::TextUnformatted("I/O");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::Combo("##ems-io", &g_gui.pending_ems_io, io_styles,
 		             static_cast<int>(std::size(io_styles)));
 		ImGui::BeginDisabled(g_gui.pending_ems_io != EMSVA_IO_EMJ);
 		ImGui::SetNextItemWidth(80.0f);
@@ -2515,8 +2534,11 @@ static void draw_hostdrv_confirm(void) {
 	if (g_gui.hostdrv_confirm && !ImGui::IsPopupOpen(title)) {
 		ImGui::OpenPopup(title);
 	}
-	if (g_gui.hostdrv_confirm && ImGui::BeginPopupModal(title, nullptr,
-	                                                   ImGuiWindowFlags_AlwaysAutoResize)) {
+	if (!g_gui.hostdrv_confirm) {
+		return;
+	}
+	prepare_dialog(28.0f, 12.0f, ImGuiCond_Always, ImGuiCond_Always);
+	if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		const bool private_ui = !scrnmng_client_capture_hides_paths();
 		if (private_ui) {
 			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
@@ -2550,8 +2572,9 @@ static void draw_folder_browser_popup(void) {
 	if (!g_gui.hostfat_browser_open) {
 		return;
 	}
-	prepare_dialog(38.75f, 30.0f, ImGuiCond_Appearing);
-	if (ImGui::BeginPopupModal(title, &g_gui.hostfat_browser_open, ImGuiWindowFlags_NoCollapse)) {
+	prepare_dialog(38.75f, 30.0f, ImGuiCond_Always, ImGuiCond_Always);
+	if (ImGui::BeginPopupModal(title, &g_gui.hostfat_browser_open,
+	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		if (hostdrv && scrnmng_client_capture_hides_paths()) {
 			g_gui.hostfat_browser_open = false;
 			ImGui::CloseCurrentPopup();
@@ -4471,7 +4494,7 @@ static void draw_extra_rom_menu(void) {
 static void nmode_unavailable_tooltip(void) {
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
 		ImGui::SetTooltip("N モード: feature not available\n"
-		                  "模擬 > 詳細設定… の「N モード」で on/off できます。");
+		                  "模擬 > 詳細設定 > N モード（N-BASIC）を使う で on/off できます。");
 	}
 }
 
@@ -4684,74 +4707,99 @@ static void draw_recent_boots_menu(void) {
 	ImGui::EndMenu();
 }
 
-static void draw_td2_drive_config(void);
+static void draw_td2_drive_count_menu(void);
 
-static void draw_machine_config_sections(ImGuiChildFlags section) {
-	ImGui::TextWrapped("以下の本体・拡張ボード設定は OK を待たずに変更されます。");
-	if (ImGui::BeginChild("machine-memory", ImVec2(0, 0), section, ImGuiWindowFlags_NoScrollbar)) {
-		ImGui::TextUnformatted("メインメモリ容量");
-		static const char *const labels[] = {"256 KB", "384 KB", "512 KB", "640 KB"};
-		int index = (np2cfg.main_ram >= 256 && np2cfg.main_ram <= 640) ? (np2cfg.main_ram - 256) / 128 : -1;
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::Combo("##main-ram", &index, labels, static_cast<int>(std::size(labels)))) {
-			save_main_ram_settings(static_cast<UINT16>(256 + 128 * index), np2cfg.main_ram_auto != 0);
-		}
-		bool automatic = np2cfg.main_ram_auto != 0;
-		if (ImGui::Checkbox("バックアップメモリへ自動反映", &automatic)) {
-			save_main_ram_settings(np2cfg.main_ram, automatic);
+static void draw_advanced_settings_menu(void) {
+	if (!ImGui::BeginMenu("詳細設定")) {
+		return;
+	}
+	if (ImGui::BeginMenu("メインメモリ容量")) {
+		const UINT16 capacities[] = {256, 384, 512, 640};
+		for (UINT16 capacity : capacities) {
+			char label[16];
+			std::snprintf(label, sizeof(label), "%u KB", capacity);
+			if (ImGui::MenuItem(label, nullptr, np2cfg.main_ram == capacity)) {
+				save_main_ram_settings(capacity, np2cfg.main_ram_auto != 0);
+			}
 		}
 		ImGui::TextDisabled("変更は次のリセットで反映");
 		ImGui::TextDisabled("現在の実装容量: %u KB", pccore_mainram_limit() / 1024);
+		ImGui::EndMenu();
 	}
-	ImGui::EndChild();
-	if (ImGui::BeginChild("machine-drives", ImVec2(0, 0), section, ImGuiWindowFlags_NoScrollbar)) {
-		bool boot_hdd = np2cfg.boot_fixed_disk != 0;
-		if (ImGui::Checkbox("HDD から起動", &boot_hdd)) {
-			save_boot_fixed_disk(boot_hdd);
+	if (ImGui::MenuItem("バックアップメモリへ自動反映", nullptr, np2cfg.main_ram_auto != 0)) {
+		save_main_ram_settings(np2cfg.main_ram, np2cfg.main_ram_auto == 0);
+	}
+	if (ImGui::MenuItem("HDD から起動", nullptr, np2cfg.boot_fixed_disk != 0)) {
+		save_boot_fixed_disk(np2cfg.boot_fixed_disk == 0);
+	}
+	draw_td2_drive_count_menu();
+	// M115: PCG-8100/8800 (character generator and three tones) in V1/V2
+	// mode; ports 00h-03h and 0Ch-0Fh, no reset needed.
+	if (ImGui::MenuItem("PCG-8100/8800 (V1/V2)", nullptr, np2cfg.pcg_enable != 0)) {
+		pcg88_set_enabled(np2cfg.pcg_enable == 0);
+		sysmng_update(SYS_UPDATECFG);
+		pccore_redraw();
+	}
+	if (ImGui::MenuItem("I/O バンクメモリ…", nullptr, bmsiocfg.enabled != FALSE)) {
+		open_bms_config_dialog();
+	}
+	if (ImGui::MenuItem("EMS ボード…", nullptr, np2cfg.EXTMEM != 0)) {
+		open_ems_config_dialog();
+	}
+	// M149: Digital Arts HyPER-FRAME+ (C bus, 640x400 24-bit frame
+	// buffer). The ports stay attached; with the board off they answer
+	// like an empty slot, so the toggle takes effect immediately.
+	// M150: PC-8801-17 Video Art Board (88-compatible sessions). The ports
+	// stay attached; off behaves as an empty slot, so no reset is needed.
+	if (ImGui::MenuItem("PC-8801-17 ビデオアートボード", nullptr, np2cfg.vab_enable != 0)) {
+		np2cfg.vab_enable = (np2cfg.vab_enable != 0) ? 0 : 1;
+		sysmng_update(SYS_UPDATECFG);
+	}
+	if (ImGui::BeginMenu("HyPER-FRAME+...")) {
+		BOOL enabled = (np2cfg.hfplus_enable != 0);
+		// Tentative display view: PiP keeps the VA text screen (the
+		// probes' CSV log) visible while the board is driven.
+		static const char *const hfview[HFPLUS_VIEW_COUNT] = {
+		    "右上に出力",
+		    "HyperFrame+ ON",
+		    "HyperFrame+ OFF"};
+		if (ImGui::MenuItem("有効", nullptr, enabled)) {
+			np2cfg.hfplus_enable = enabled ? 0 : 1;
+			sysmng_update(SYS_UPDATECFG);
 		}
 		ImGui::Separator();
-		draw_td2_drive_config();
+		for (UINT view = 0; view < HFPLUS_VIEW_COUNT; view++) {
+			if (ImGui::MenuItem(hfview[view], nullptr,
+			                    hfplus_view == view, enabled)) {
+				hfplus_view = (UINT8)view;
+			}
+		}
+		ImGui::EndMenu();
 	}
-	ImGui::EndChild();
-	if (ImGui::BeginChild("machine-boards", ImVec2(0, 0), section, ImGuiWindowFlags_NoScrollbar)) {
-		ImGui::TextUnformatted("拡張ボード");
-		// M115: PCG changes at once; no reset needed.
-		bool pcg = np2cfg.pcg_enable != 0;
-		if (ImGui::Checkbox("PCG-8100/8800 (V1/V2)", &pcg)) {
-			pcg88_set_enabled(pcg);
-			sysmng_update(SYS_UPDATECFG);
-			pccore_redraw();
-		}
-		if (ImGui::Button("I/O バンクメモリ…")) {
-			open_bms_config_dialog();
-		}
-		ImGui::TextDisabled("%s", bmsiocfg.enabled ? "有効" : "無効");
-		if (ImGui::Button("EMS ボード…")) {
-			open_ems_config_dialog();
-		}
-		ImGui::TextDisabled("%s", np2cfg.EXTMEM ? "有効" : "無効");
-		// M149/M150: the ports stay attached; a disabled board acts like an empty slot.
-		bool vab = np2cfg.vab_enable != 0;
-		if (ImGui::Checkbox("PC-8801-17 ビデオアートボード", &vab)) {
-			np2cfg.vab_enable = vab;
-			sysmng_update(SYS_UPDATECFG);
-		}
-		ImGui::Separator();
-		bool enabled = np2cfg.hfplus_enable != 0;
-		if (ImGui::Checkbox("HyPER-FRAME+ 有効", &enabled)) {
-			np2cfg.hfplus_enable = enabled;
-			sysmng_update(SYS_UPDATECFG);
-		}
-		static const char *const hfview[HFPLUS_VIEW_COUNT] = {"右上に出力", "HyperFrame+ ON", "HyperFrame+ OFF"};
-		int view = hfplus_view;
-		ImGui::BeginDisabled(!enabled);
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::Combo("##hfplus-view", &view, hfview, HFPLUS_VIEW_COUNT)) {
-			hfplus_view = static_cast<UINT8>(view);
-		}
-		ImGui::EndDisabled();
+	ImGui::Separator();
+	if (ImGui::MenuItem(settings_label(SettingsPanel::ndp8087), nullptr, np2cfg.upd8087_enable != 0)) {
+		open_settings_panel(SettingsPanel::ndp8087);
 	}
-	ImGui::EndChild();
+	if (ImGui::MenuItem(settings_label(SettingsPanel::nmode), nullptr, np2cfg.v1v2_nmode_enable != 0)) {
+		open_settings_panel(SettingsPanel::nmode);
+	}
+	if (ImGui::MenuItem(settings_label(SettingsPanel::sgp))) {
+		open_settings_panel(SettingsPanel::sgp);
+	}
+	if (ImGui::MenuItem(settings_label(SettingsPanel::pacing))) {
+		open_settings_panel(SettingsPanel::pacing);
+	}
+	if (ImGui::MenuItem(settings_label(SettingsPanel::hostfat), nullptr, np2oscfg.hostfat_enabled != 0)) {
+		open_settings_panel(SettingsPanel::hostfat);
+	}
+#if defined(VAEG_HOSTDRV_SESSION)
+	if (ImGui::MenuItem(settings_label(SettingsPanel::hostdrv))) {
+		open_settings_panel(SettingsPanel::hostdrv);
+	}
+#elif defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+	ImGui::MenuItem(settings_label(SettingsPanel::hostdrv), "macOS では利用不可", false, false);
+#endif
+	ImGui::EndMenu();
 }
 
 static void draw_emulate_menu(void) {
@@ -4768,9 +4816,7 @@ static void draw_emulate_menu(void) {
 	draw_speed_control();
 	draw_cpu_clock_menu();
 	ImGui::Separator();
-	if (ImGui::MenuItem("詳細設定…")) {
-		open_configure_dialog();
-	}
+	draw_advanced_settings_menu();
 	ImGui::Separator();
 	if (ImGui::MenuItem("終了")) {
 		taskmng_exit();
@@ -5404,7 +5450,7 @@ static void draw_td2_mount_state(int slot) {
 }
 
 /* 2TD1/2TD2 in the FDD menu, with FDD1/FDD2's items; the drive count is
- * under 模擬 > 詳細設定…. */
+ * under 模擬 > 詳細設定. */
 static void draw_td2_drive_items(void) {
 	for (int slot = 0; slot < TD2VA_SLOTS; slot++) {
 		char item[32];
@@ -5430,15 +5476,17 @@ static void draw_td2_drive_items(void) {
 	}
 }
 
-/* 模擬 > 詳細設定… > 2TD ドライブ数 (M174). */
-static void draw_td2_drive_config(void) {
-	ImGui::TextUnformatted("2TD ドライブ数");
+/* 模擬 > 詳細設定 > 2TD ドライブ数 (M174). */
+static void draw_td2_drive_count_menu(void) {
+	if (!ImGui::BeginMenu("2TD ドライブ数")) {
+		return;
+	}
 	static const char *const kCounts[] = {"なし", "1 台（内蔵）", "2 台（内蔵＋外付け）"};
-	int count = np2cfg.td2_drives;
-	ImGui::SetNextItemWidth(-FLT_MIN);
-	if (ImGui::Combo("##td2-drives", &count, kCounts, static_cast<int>(std::size(kCounts)))) {
-		np2cfg.td2_drives = static_cast<UINT8>(count);
-		sysmng_update(SYS_UPDATECFG);
+	for (int n = 0; n < 3; n++) {
+		if (ImGui::MenuItem(kCounts[n], nullptr, np2cfg.td2_drives == n)) {
+			np2cfg.td2_drives = static_cast<UINT8>(n);
+			sysmng_update(SYS_UPDATECFG);
+		}
 	}
 	ImGui::TextDisabled("変更は次のリセットで反映");
 	ImGui::TextDisabled("現在の実装台数: %u", td2va_drives());
@@ -5446,9 +5494,8 @@ static void draw_td2_drive_config(void) {
 	// Like the RAM size: on, the BIOS setup's 大容量FDのドライブ数 is set to
 	// the drive count at every reset; off, it keeps what the PC-key setup
 	// menu stored.
-	bool automatic = np2cfg.td2_auto != 0;
-	if (ImGui::Checkbox("BIOS 設定へ強制反映", &automatic)) {
-		np2cfg.td2_auto = automatic;
+	if (ImGui::MenuItem("BIOS 設定へ強制反映", nullptr, np2cfg.td2_auto != 0)) {
+		np2cfg.td2_auto = (np2cfg.td2_auto != 0) ? 0 : 1;
 		sysmng_update(SYS_UPDATECFG);
 	}
 	static const char *const kBios[] = {"なし", "1 台", "2 台", "なし (3)"};
@@ -5459,6 +5506,7 @@ static void draw_td2_drive_config(void) {
 		ImGui::TextDisabled("BIOS 設定: %s", kBios[bios]);
 	}
 	ImGui::TextDisabled("VA2/VA3 のみ (ROM の INT B9h)");
+	ImGui::EndMenu();
 }
 
 static void draw_tape_menu(void) {
@@ -7628,13 +7676,12 @@ static void draw_hostfat_error_dialog(void) {
 		g_gui.hostfat_error_request = false;
 		ImGui::OpenPopup("HOSTFAT error##hostfat-error");
 	}
-	{
-		const ImGuiViewport *viewport = ImGui::GetMainViewport();
-		ImGui::SetNextWindowSizeConstraints(
-		    ImVec2(0.0f, 0.0f), ImVec2(viewport->WorkSize.x * 0.95f, viewport->WorkSize.y * 0.95f));
+	if (!g_gui.hostfat_error_open) {
+		return;
 	}
+	prepare_dialog(28.0f, 12.0f, ImGuiCond_Always, ImGuiCond_Always);
 	if (ImGui::BeginPopupModal("HOSTFAT error##hostfat-error", &g_gui.hostfat_error_open,
-	                           ImGuiWindowFlags_AlwaysAutoResize)) {
+	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.25f, 0.25f, 1.0f));
 		ImGui::TextUnformatted("HOSTFAT rebuild/reset failed.");
 		ImGui::PopStyleColor();
@@ -8024,8 +8071,8 @@ BOOL gui_guest_keyboard_blocked(void) {
 	}
 	return (g_gui.fdd_browser_open || g_gui.hdd_browser_open || g_gui.hostfat_browser_open ||
 	        g_gui.tape_browser_open || g_gui.td2_browser_open || g_gui.new_fdd_open || g_gui.new_sasi_open ||
-	        g_gui.new_scsi_open || g_gui.keyboard_config_open || g_gui.configure_open ||
-	        g_gui.bms_config_open || g_gui.custom_size_open || g_gui.recording_open || g_gui.state_error_open ||
+	        g_gui.new_scsi_open || g_gui.keyboard_config_open || g_gui.settings_panel != SettingsPanel::none ||
+	        g_gui.bms_config_open || g_gui.ems_config_open || g_gui.custom_size_open || g_gui.recording_open || g_gui.state_error_open ||
 	        g_gui.hostfat_error_open || g_gui.about_open)
 	           ? TRUE
 	           : FALSE;
@@ -8041,8 +8088,8 @@ BOOL gui_guest_mouse_blocked(void) {
 	}
 	return (g_gui.fdd_browser_open || g_gui.hdd_browser_open || g_gui.hostfat_browser_open ||
 	        g_gui.tape_browser_open || g_gui.td2_browser_open || g_gui.new_fdd_open || g_gui.new_sasi_open ||
-	        g_gui.new_scsi_open || g_gui.keyboard_config_open || g_gui.configure_open ||
-	        g_gui.bms_config_open || g_gui.custom_size_open || g_gui.recording_open || g_gui.state_error_open ||
+	        g_gui.new_scsi_open || g_gui.keyboard_config_open || g_gui.settings_panel != SettingsPanel::none ||
+	        g_gui.bms_config_open || g_gui.ems_config_open || g_gui.custom_size_open || g_gui.recording_open || g_gui.state_error_open ||
 	        g_gui.hostfat_error_open || g_gui.about_open)
 	           ? TRUE
 	           : FALSE;
@@ -8137,8 +8184,11 @@ void gui_draw(void) {
 		g_gui.hostfat_error_message = g_gui.hostfat_status;
 		g_gui.hostfat_error_open = true;
 		g_gui.hostfat_error_request = true;
-		g_gui.configure_open = true;
-		g_gui.configure_request = true;
+		if (g_gui.settings_panel == SettingsPanel::none && !g_gui.bms_config_open && !g_gui.ems_config_open) {
+			// Reopen for correction without replacing the pending settings.
+			g_gui.settings_panel = SettingsPanel::hostfat;
+			g_gui.settings_request = true;
+		}
 	}
 	const ImGuiIO &io = ImGui::GetIO();
 	const ImGuiViewport *viewport = ImGui::GetMainViewport();
@@ -8201,8 +8251,12 @@ void gui_draw(void) {
 	draw_new_scsi_dialog();
 	draw_recording_dialog();
 	draw_keyboard_config();
-	draw_configure_dialog();
-	draw_hostfat_error_dialog();
+	draw_settings_panel();
+	draw_bms_config_dialog();
+	draw_ems_config_dialog();
+	if (g_gui.settings_panel == SettingsPanel::none && !g_gui.bms_config_open && !g_gui.ems_config_open) {
+		draw_hostfat_error_dialog();
+	}
 	draw_custom_size_dialog();
 	draw_native_crt_settings();
 	draw_sound_buffer_dialog();
@@ -8910,7 +8964,113 @@ static BOOL runtime_speed_layout_selftest(void) {
 	return result;
 }
 
-static BOOL configure_dialog_layout_selftest(void) {
+static BOOL settings_menu_layout_selftest(void) {
+	static const char *const order[] = {
+	    "メインメモリ容量", "バックアップメモリへ自動反映", "HDD から起動", "2TD ドライブ数",
+	    "PCG-8100/8800 (V1/V2)", "I/O バンクメモリ…", "EMS ボード…",
+	    "PC-8801-17 ビデオアートボード", "HyPER-FRAME+...", "8087…", "N モード（N-BASIC）を使う",
+	    "SGP 速度…", "ホストの待ち時間…", "HOSTFAT…",
+#if defined(VAEG_HOSTDRV_SESSION) || (defined(__APPLE__) && !defined(__EMSCRIPTEN__))
+	    "HOSTDRV…",
+#endif
+	};
+	ImGuiContext *saved = ImGui::GetCurrentContext();
+	ImGuiContext *context = ImGui::CreateContext();
+	ImGui::SetCurrentContext(context);
+	ImGuiIO &io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.DisplaySize = ImVec2(960, 720);
+	io.Fonts->Build();
+	BOOL result = SUCCESS;
+	for (int frame = 0; frame < 3; ++frame) {
+		ImGui::NewFrame();
+		ImGui::Begin("Settings menu test");
+		if (frame == 0) {
+			ImGui::OpenPopup("詳細設定");
+		}
+		ImGui::LogToBuffer();
+		draw_advanced_settings_menu();
+		if (frame == 2) {
+			const char *found = context->LogBuffer.c_str();
+			for (const char *item : order) {
+				found = std::strstr(found, item);
+				if (!found) {
+					std::fprintf(stderr, "selftest: M193_SETTINGS_MENU_ORDER (%s)\n", item);
+					result = FAILURE;
+					break;
+				}
+				found += std::strlen(item);
+			}
+		}
+		ImGui::LogFinish();
+		ImGui::End();
+		ImGui::EndFrame();
+	}
+	ImGui::DestroyContext(context);
+	ImGui::SetCurrentContext(saved);
+	return result;
+}
+
+static BOOL settings_panel_apply_selftest(void) {
+	const GuiState saved_gui = g_gui;
+	const NP2CFG saved_cfg = np2cfg;
+	const NP2OSCFG saved_oscfg = np2oscfg;
+	const UINT saved_updates = sys_updates;
+	static int resets;
+	resets = 0;
+	const auto count_reset = [] { ++resets; };
+
+	np2cfg.baseclock = PCBASECLOCK40;
+	np2cfg.sgp_speed_mode = SGP_SPEED_MODEL_DEFAULT;
+	np2cfg.sgp_multiplier = 1;
+	np2oscfg.pacing_ms = 0;
+	open_settings_panel(SettingsPanel::sgp);
+	g_gui.pending_sgp_mode = SGP_SPEED_CUSTOM;
+	g_gui.pending_sgp_multiplier = 8;
+	g_gui.pending_pacing_ms = 99;  // a different panel's uncommitted edit
+	const bool sgp_staged = np2cfg.sgp_speed_mode == SGP_SPEED_MODEL_DEFAULT && resets == 0;
+	apply_settings_panel(SettingsPanel::sgp, count_reset);
+	const bool sgp_applied = np2cfg.sgp_speed_mode == SGP_SPEED_CUSTOM && np2cfg.sgp_multiplier == 8 &&
+	    np2oscfg.pacing_ms == 0 && resets == 1;
+	open_settings_panel(SettingsPanel::pacing);
+	const bool pacing_reopened = g_gui.pending_pacing_ms == 0;
+	g_gui.pending_pacing_ms = 17;
+	apply_settings_panel(SettingsPanel::pacing, count_reset);
+	apply_settings_panel(SettingsPanel::pacing, count_reset);  // no-op OK
+	const bool pacing_applied = np2oscfg.pacing_ms == 17 && resets == 2;
+
+	np2cfg.v1v2_nmode_enable = 1;
+	np2cfg.boot_mode = BOOTMODE_N;
+	np2cfg.extra_machine[0] = '\0';
+	open_settings_panel(SettingsPanel::nmode);
+	const bool nmode_staged = !g_gui.pending_nmode_enable && np2cfg.v1v2_nmode_enable == 1 && resets == 2;
+	apply_settings_panel(SettingsPanel::nmode, count_reset);
+	const bool nmode_applied = np2cfg.v1v2_nmode_enable == 0 && np2cfg.boot_mode == BOOTMODE_AUTO && resets == 3;
+
+	np2cfg.upd8087_enable = 0;
+	np2cfg.upd8087_host_fpu = 1;
+	open_settings_panel(SettingsPanel::ndp8087);
+	g_gui.pending_ndp8087_host_fpu = false;
+	apply_settings_panel(SettingsPanel::ndp8087, count_reset);
+	const bool host_fpu_applied = np2cfg.upd8087_host_fpu == 0 && !upd8087_host_fpu_active() && resets == 3;
+	g_gui.pending_ndp8087_enabled = true;
+	apply_settings_panel(SettingsPanel::ndp8087, count_reset);
+	const bool ndp_applied = np2cfg.upd8087_enable == 1 && resets == 4;
+
+	g_gui = saved_gui;
+	np2cfg = saved_cfg;
+	np2oscfg = saved_oscfg;
+	sys_updates = saved_updates;
+	upd8087_set_host_fpu(saved_cfg.upd8087_host_fpu != 0);
+	if (!sgp_staged || !sgp_applied || !pacing_reopened || !pacing_applied ||
+	    !nmode_staged || !nmode_applied || !host_fpu_applied || !ndp_applied) {
+		std::fprintf(stderr, "selftest: M193_SETTINGS_PANEL_APPLY\n");
+		return FAILURE;
+	}
+	return SUCCESS;
+}
+
+static BOOL settings_panel_layout_selftest(SettingsPanel panel) {
 	const GuiState saved_gui = g_gui;
 	ImGuiContext *saved_context = ImGui::GetCurrentContext();
 	BOOL result = SUCCESS;
@@ -8925,20 +9085,19 @@ static BOOL configure_dialog_layout_selftest(void) {
 		font.SizePixels = font_size;
 		io.Fonts->AddFontDefault(&font);
 		io.Fonts->Build();
-		open_configure_dialog();
-		bool memory = false, drives = false, boards = false;
-		for (int frame = 0; frame < 5; frame++) {
+		open_settings_panel(panel);
+		for (int frame = 0; frame < 8; frame++) {
 			if (frame == 2) {
 				io.DisplaySize = ImVec2(320, 240);
 			}
 			ImGui::NewFrame();
-			draw_configure_dialog();
-			ImGuiWindow *dialog = ImGui::FindWindowByName("Configure##clock-config");
+			draw_settings_panel();
+			ImGuiWindow *dialog = ImGui::FindWindowByName(settings_label(panel));
 			if (frame >= 2 && (!dialog || dialog->Pos.x < 0 || dialog->Pos.y < 0 ||
 			                   dialog->Pos.x + dialog->Size.x > io.DisplaySize.x + 1.0f ||
 			                   dialog->Pos.y + dialog->Size.y > io.DisplaySize.y + 1.0f)) {
-				std::fprintf(stderr, "selftest: M193_CONFIGURE_DIALOG_RESIZE (font %.0f, frame %d)\n",
-				             font_size, frame);
+				std::fprintf(stderr, "selftest: M193_SETTINGS_PANEL_RESIZE (%s, font %.0f, frame %d)\n",
+				             settings_label(panel), font_size, frame);
 				result = FAILURE;
 			}
 			ImGuiWindow *body = nullptr;
@@ -8946,25 +9105,20 @@ static BOOL configure_dialog_layout_selftest(void) {
 				if (!window->Active) {
 					continue;
 				}
-				if (window->ParentWindow == dialog && std::strstr(window->Name, "/configure-body_")) {
+				if (window->ParentWindow == dialog && std::strstr(window->Name, "/settings-body_")) {
 					body = window;
 				}
-				memory = memory || std::strstr(window->Name, "/machine-memory_");
-				drives = drives || std::strstr(window->Name, "/machine-drives_");
-				boards = boards || std::strstr(window->Name, "/machine-boards_");
 			}
-			if (frame == 3 && body) {
+			// Let the scrollbar and wrapped text settle after the resize.
+			if ((frame == 5 || frame == 6) && body) {
 				ImGui::SetScrollY(body, body->ScrollMax.y);
 			}
-			if (frame == 4 && (!dialog || !body || !memory || !drives || !boards ||
-			                   body->ScrollMax.y <= 0.0f ||
+			if (frame == 7 && (!dialog || !body || body->InnerRect.GetHeight() <= 0.0f ||
 			                   std::abs(body->Scroll.y - body->ScrollMax.y) > 1.0f ||
-			                   dialog->ScrollMax.y > 1.0f || dialog->Pos.y < 0.0f ||
-			                   dialog->Pos.y + dialog->Size.y > io.DisplaySize.y + 1.0f)) {
-				std::fprintf(stderr, "selftest: CONFIGURE_DIALOG_SCROLL (font %.0f, sections %d%d%d, "
-				                     "popup y=%g height=%g scroll max=%g, body scroll=%g/%g)\n",
-				             font_size, memory, drives, boards, dialog ? dialog->Pos.y : -1.0f,
-				             dialog ? dialog->Size.y : -1.0f, dialog ? dialog->ScrollMax.y : -1.0f,
+			                   dialog->ScrollMax.y > 1.0f)) {
+				std::fprintf(stderr, "selftest: M193_SETTINGS_PANEL_SCROLL (%s, font %.0f, "
+				                     "popup scroll max=%g, body scroll=%g/%g)\n",
+				             settings_label(panel), font_size, dialog ? dialog->ScrollMax.y : -1.0f,
 				             body ? body->Scroll.y : -1.0f, body ? body->ScrollMax.y : -1.0f);
 				result = FAILURE;
 			}
@@ -9034,12 +9188,21 @@ static BOOL hostdrv_cli_screenshot_selftest(void) {
 #endif
 
 BOOL gui_overlay_selftest(void) {
+	if (settings_menu_layout_selftest() != SUCCESS || settings_panel_apply_selftest() != SUCCESS)
+		return FAILURE;
 #if defined(VAEG_HOSTDRV_SESSION)
 	if (hostdrv_cli_screenshot_selftest() != SUCCESS)
 		return FAILURE;
 #endif
-	if (configure_dialog_layout_selftest() != SUCCESS)
-		return FAILURE;
+	for (SettingsPanel panel : {SettingsPanel::ndp8087, SettingsPanel::nmode, SettingsPanel::sgp,
+	                            SettingsPanel::pacing, SettingsPanel::hostfat
+#if defined(VAEG_HOSTDRV_SESSION)
+	                            , SettingsPanel::hostdrv
+#endif
+	     }) {
+		if (settings_panel_layout_selftest(panel) != SUCCESS)
+			return FAILURE;
+	}
 	if (runtime_speed_layout_selftest() != SUCCESS)
 		return FAILURE;
 	if (compression_notification_selftest() != SUCCESS)

@@ -75,10 +75,11 @@ their licenses and provenance and must stay with the package.
 HOSTFAT.SYS is the PC-Engine read-only host-folder block driver generated
 from the clean-room source in the VAEG repository. Configure it with
 `DEVICE=HOSTFAT.SYS`; the emulator must be started with `--hostfat-dir` or
-the equivalent GUI setting for a host-folder snapshot to be available.
+the equivalent GUI setting under 模擬 > 詳細設定 > HOSTFAT… for a
+host-folder snapshot to be available.
 
-HOSTDRV.COM: In native VA mode, choose a folder under 模擬 > 詳細設定… >
-HOSTDRV and press 接続, or start vaeg with `--hostdrv-dir <folder>`. Then
+HOSTDRV.COM: In native VA mode, choose a folder under 模擬 > 詳細設定 >
+HOSTDRV… and press 接続, or start vaeg with `--hostdrv-dir <folder>`. Then
 run `HOSTDRV /VAEG` in the MS-DOS 4.0 VA guest. On Windows, use an absolute
 path on a fixed local NTFS drive (for example, `C:\share`); on Linux, use a
 folder on ext4, XFS, or tmpfs. HOSTDRV is unavailable on macOS and the Web.

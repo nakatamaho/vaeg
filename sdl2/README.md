@@ -430,7 +430,7 @@ integration check copied byte-identical data from beyond 60 MiB. PC-88VA
 16 KiB FAT12 clusters; 32 KiB clusters are not accepted by this CONFIG.SYS
 driver path.
 
-HOSTFAT can also be enabled persistently under 模擬 -> 詳細設定…. Selecting
+HOSTFAT can also be enabled persistently under 模擬 -> 詳細設定 -> HOSTFAT…. Selecting
 a folder and pressing OK builds the replacement snapshot on a worker thread,
 leaves the current mounted image unchanged during the build, then atomically
 commits it and resets the guest. Disable HOSTFAT to unmount and reset. Host
@@ -781,8 +781,8 @@ On x86 and x86-64 hosts (GCC or Clang builds: Linux, Windows) the 8087's
 FPTAN, FPATAN, F2XM1, FYL2X and FYL2XP1 run on the host x87 through inline
 assembly (M123): about 50 times faster than the SoftFloat series and within
 one ulp of the exact result. The other instructions, the domain checks and
-the status flags are unchanged. 模擬 > 詳細設定… has the checkbox
-(`NDP8087HostFPU`, on by default; it applies at once, without a reset);
+the status flags are unchanged. 模擬 > 詳細設定 > 8087… has the Host x87
+checkbox (`NDP8087HostFPU`, on by default; OK applies it without a reset);
 off, or on other hosts (macOS arm64), SoftFloat series accurate to a few
 ulp are used, so results may differ between hosts in the last bits.
 
@@ -813,7 +813,7 @@ Use `--bkupmem path` to override either model default, or `--no-bkupmem` to
 disable both backup-memory reads and writes. These two options are mutually
 exclusive. No implicit migration or fallback reads old user-state copies.
 
-`Boot_FixedDisk=true` (the default; 模擬 -> 詳細設定… -> HDD から起動)
+`Boot_FixedDisk=true` (the default; 模擬 -> 詳細設定 -> HDD から起動)
 makes the BIOS setup's 起動ディスク follow the attached media, so a SASI or SCSI
 hard disk boots without opening the setup menu with the PC key. At
 startup/reset vaeg sets bit 7 of B1FC4h (固定ディスク) when a hard disk is
@@ -827,7 +827,7 @@ the BIOS setup's choice while a hard disk is attached; without one the bit
 is cleared in either case.
 
 For VA/VA2 models, `Main_RAM` is the installed conventional-RAM capacity.
-模擬 -> 詳細設定… -> メインメモリ容量 selects 256, 384, 512, or 640 KB and
+模擬 -> 詳細設定 -> メインメモリ容量 selects 256, 384, 512, or 640 KB and
 whether to synchronize the BIOS backup-memory capacity at startup/reset:
 
 ```ini
@@ -945,7 +945,7 @@ existing F12 selections remain unchanged.
 ## Execution Speed And Pacing
 
 The VA base clock stays at 3.9936 MHz; `模擬 -> CPU クロック` (M110) sets
-the V30's execution capacity at once, and `模擬 -> 詳細設定…` the SGP's. CPU x2 is the
+the V30's execution capacity at once, and `模擬 -> 詳細設定 -> SGP 速度…` the SGP's. CPU x2 is the
 standard 7.9872 MHz setting for VA, VA2, and VA3. CPU x1-x32 changes only the
 amount of V30 work available per unit of machine time. Unlike the CPU, the
 SGP model-default clock differs by model.
