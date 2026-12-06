@@ -253,12 +253,19 @@ static void test_paper(void) {
 	SEND(p, "A\f");
 	page = pr201_page(p, 0);
 	/* 210 x 297 mm, centred in the 13.6-inch head travel */
-	CHECK("M164_PR201_A4_GEOMETRY", (page != NULL) && (page->paper_width == 1322) &&
-	                                    (page->paper_height == 1870) &&
-	                                    (page->paper_left == (2176 - 1322) / 2) &&
-	                                    (page->paper == PR201_PAPER_A4V));
+	CHECK("M164_PR201_A4_GEOMETRY",
+	      (page != NULL) && (page->paper_width == 1322) && (page->paper_height == 1870) &&
+	          (page->paper_left == (2176 - 1322) / 2) && (page->paper == PR201_PAPER_A4V));
 	/* the cut sheet is short by the 80/254-inch top and bottom margins */
 	CHECK("M164_PR201_A4_TOP", (page != NULL) && (page->paper_top == -(80 * 160) / 254 + 12));
+	pr201_drop_pages(p, pr201_page_count(p));
+
+	/* without centering the sheet's left edge is the leftmost column */
+	pr201_set_paper_centering(p, 0);
+	SEND(p, "\rA\f"); /* a form feed keeps the head's column */
+	page = pr201_page(p, 0);
+	CHECK("M164_PR201_A4_UNCENTERED", (page != NULL) && (page->paper_left == 0) &&
+	                                      (page->object_count == 1) && (page->objects[0].x == 0));
 	pr201_drop_pages(p, pr201_page_count(p));
 
 	/* line feeds past the bottom of the sheet load the next sheet */

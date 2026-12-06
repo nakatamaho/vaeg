@@ -115,8 +115,12 @@ BOOL printer_pdf_open(const char *path, UINT paper) {
 	}
 	job_paper = (paper == PRINTER_PDF_PAPER_C15) ? PRINTER_PDF_PAPER_C15 : PRINTER_PDF_PAPER_A4;
 	/* Both papers are selectable; the PR201's power-on paper is C15. */
-	(void)pr201_select_paper(printer,
-	                         (paper == PRINTER_PDF_PAPER_C15) ? PR201_PAPER_C15 : PR201_PAPER_A4V);
+	(void)pr201_select_paper(printer, (job_paper == PRINTER_PDF_PAPER_C15) ? PR201_PAPER_C15
+	                                                                       : PR201_PAPER_A4V);
+	/* X88000 centres a cut sheet in the 13.6-inch head travel, which leaves
+	 * the first 2.7 inches of every line off an A4 sheet; with centering off
+	 * (X88000's other setting) the sheet starts at the leftmost column. */
+	pr201_set_paper_centering(printer, 0);
 	result = pr201pdf_open(path, &document);
 	if (result != PR201PDF_OK) {
 		report_pdf_error(result);
