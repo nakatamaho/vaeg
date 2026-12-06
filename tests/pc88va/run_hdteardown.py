@@ -20,7 +20,7 @@
 # IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-"""Run the port-free COM fixture and check its DOS result, not DOSBox's exit alone."""
+"""Check DOS fixture output and HOSTDRV's syntax/profile refusals in DOSBox."""
 
 import os
 from pathlib import Path
@@ -30,7 +30,7 @@ import sys
 import tempfile
 
 
-def main(fixture):
+def main(fixture, hostdrv):
     dosbox = shutil.which("dosbox")
     if dosbox is None:
         print("HDTEARDOWN_SKIP: DOSBox not found")
@@ -38,9 +38,14 @@ def main(fixture):
     with tempfile.TemporaryDirectory(prefix="hdteardown-", dir=fixture.parent) as tmp:
         work = Path(tmp)
         shutil.copyfile(fixture, work / "HDTEAR.COM")
+        shutil.copyfile(hostdrv, work / "HOSTDRV.COM")
         (work / "TEST.BAT").write_bytes(
-            b"@echo off\r\nHDTEAR > RESULT.TXT\r\n"
-            b"if errorlevel 1 goto fail\r\necho PASS>STATUS.TXT\r\ngoto end\r\n"
+            b"@echo off\r\nHDTEAR > RESULT.TXT\r\nif errorlevel 1 goto fail\r\n"
+            b"HOSTDRV /VAEG Q > SYNTAX.TXT\r\n"
+            b"if errorlevel 2 goto fail\r\nif not errorlevel 1 goto fail\r\n"
+            b"ver set 5 0\r\nHOSTDRV /VAEG Q: > PROFILE.TXT\r\n"
+            b"if errorlevel 2 goto fail\r\nif not errorlevel 1 goto fail\r\n"
+            b"echo PASS>STATUS.TXT\r\ngoto end\r\n"
             b":fail\r\necho FAIL>STATUS.TXT\r\n:end\r\n"
         )
         (work / "dosbox.conf").write_text(
@@ -55,13 +60,29 @@ def main(fixture):
         text = result.read_bytes() if result.is_file() else b""
         expected = (b"HOSTDRV: E: is the host folder (read-only)\r\n"
                     b"HOSTDRV: G: is the host folder (writable)\r\n"
+                    b"HOSTDRV: E: is beyond LASTDRIVE; raise LASTDRIVE in CONFIG.SYS\r\n"
+                    b"HOSTDRV: D: is already in use\r\n"
+                    b"HOSTDRV: no free drive letter; raise LASTDRIVE in CONFIG.SYS\r\n"
+                    b"HOSTDRV: already installed\r\n"
+                    b"HOSTDRV: not installed\r\n"
                     b"HDTEARDOWN PASS\r\n")
         print(text.decode("ascii", errors="replace").strip() or "HDTEARDOWN_NO_RESULT")
-        if (proc.returncode or not status.is_file() or status.read_bytes().strip() != b"PASS"
-                or text != expected):
+        if text != expected:
+            print("HDTEARDOWN_FIXTURE_OUTPUT_MISMATCH")
+            return 1
+        for name, message in (
+            ("SYNTAX", b"Usage: HOSTDRV /VAEG [X:] or HOSTDRV /VAEG /U\r\n"),
+            ("PROFILE", b"HOSTDRV: unsupported DOS profile; MS-DOS 4.0 VA is required\r\n"),
+        ):
+            output = work / (name + ".TXT")
+            if not output.is_file() or output.read_bytes() != message:
+                print(f"HDTEARDOWN_{name}_OUTPUT_MISMATCH")
+                return 1
+        if proc.returncode or not status.is_file() or status.read_bytes().strip() != b"PASS":
+            print("HDTEARDOWN_EXIT_STATUS_MISMATCH")
             return 1
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1]).resolve()))
+    sys.exit(main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()))

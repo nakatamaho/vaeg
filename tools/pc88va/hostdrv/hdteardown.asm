@@ -198,6 +198,7 @@ hd_fixture_entry:
     call fixture_check_open_actions
     call fixture_check_time
     call fixture_check_install_notice
+    call fixture_check_presence_notice
     mov dx, fixture_pass
     mov ah, 9
     int 21h
@@ -241,13 +242,18 @@ fixture_check_install_notice:
     cmp word [hd_generation], 42
     jne fixture_fail
 
-    ; A: is physical/default; D: is a free slot in the synthetic table.
+    ; A:-C: are physical; D: is the sole free slot in the synthetic table.
     mov byte [fixture_case], 52
     mov word [hd_cds_base], fixture_install_cds
     mov [hd_cds_base+2], cs
     mov byte [hd_cds_count], 4
-    mov byte [hd_physical], 1
+    mov byte [hd_physical], 3
     mov byte [hd_default], 0
+    mov al, 0ffh
+    call pick_install_cds
+    jc fixture_fail
+    cmp al, 3
+    jne fixture_fail
     mov al, 3
     call pick_install_cds
     jc fixture_fail
@@ -262,6 +268,8 @@ fixture_check_install_notice:
     inc word [hd_cds_base]
     call recheck_install_cds
     jnc fixture_fail
+    cmp dx, refused_cds_changed
+    jne fixture_fail
     dec word [hd_cds_base]
     mov byte [fixture_case], 53
     mov al, 4
@@ -269,6 +277,7 @@ fixture_check_install_notice:
     jnc fixture_fail
     cmp dx, beyond_lastdrive
     jne fixture_fail
+    call print_message
     mov byte [fixture_case], 54
     mov word [fixture_install_cds+3*HD_CDS_SIZE+43h], 4000h
     mov al, 3
@@ -280,7 +289,41 @@ fixture_check_install_notice:
     jnc fixture_fail
     cmp dx, drive_in_use
     jne fixture_fail
+    call print_message
+    mov byte [fixture_case], 56
+    mov al, 0ffh
+    call pick_install_cds
+    jnc fixture_fail
+    cmp dx, no_free_drive
+    jne fixture_fail
+    call print_message
+    cmp byte [fixture_install_queries], 2  ; none of the refusals queried or attached
+    jne fixture_fail
     ret
+
+fixture_check_presence_notice:
+    mov byte [fixture_case], 57
+    mov byte [remove], 0
+    mov ax, HD_MUX
+    call check_install_presence
+    jc fixture_fail
+    mov ax, HD_MUX+1
+    call check_install_presence
+    jnc fixture_fail
+    cmp dx, already_installed
+    jne fixture_fail
+    call print_message
+    mov byte [fixture_case], 58
+    mov byte [remove], 1
+    mov ax, HD_MUX+1
+    call check_install_presence
+    jc fixture_fail
+    mov ax, HD_MUX
+    call check_install_presence
+    jnc fixture_fail
+    cmp dx, not_installed
+    jne fixture_fail
+    jmp print_message
 
 fixture_install_queries db 0
 fixture_install_cds times 4*HD_CDS_SIZE db 0

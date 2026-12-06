@@ -550,7 +550,7 @@ transient:
     xor cx, cx
     mov cl, [80h]
     cmp cx, 127
-    ja refuse
+    ja syntax_error
     mov si, 81h
     mov di, optin
     call skip_spaces
@@ -590,7 +590,7 @@ transient:
     call skip_spaces
     jcxz options_done
 refuse_near:
-    jmp refuse
+    jmp syntax_error
 
 skip_spaces:
     jcxz .done
@@ -620,27 +620,35 @@ options_done:
 .profile:
     mov byte [diagnostic_stage], 2
     call hd_profile
-    jc refuse_near
+    mov dx, refused_profile
+    jc refuse_with_notice
     mov byte [diagnostic_stage], 3
     push ds
     pop es
     mov di, hd_packet
     mov cx, 4160
     call hd_dos_span
-    jc refuse_near
+    mov dx, refused_packet_memory
+    jc refuse_with_notice
     mov ax, HD_MUX
     mov bx, HD_TAG
     int 2fh
+    mov byte [diagnostic_stage], 4
+    cmp byte [remove], 0
+    je .presence
+    mov byte [diagnostic_stage], 10
+.presence:
+    call check_install_presence
+    jc refuse_with_notice
     cmp byte [remove], 0
     jne uninstall
-    mov byte [diagnostic_stage], 4
-    cmp ax, HD_MUX+1
-    je refuse_near
     call check_install_redirector
-    jc refuse_near
+    mov dx, refused_redirector
+    jc refuse_with_notice
     mov byte [diagnostic_stage], 5
     call check_install_nls
-    jc refuse_near
+    mov dx, refused_nls
+    jc refuse_with_notice
     mov byte [diagnostic_stage], 6
     mov al, [requested]
     call pick_install_cds
@@ -660,7 +668,8 @@ options_done:
     mov es, ax
     mov ah, 49h
     int 21h
-    jc refuse_near
+    mov dx, refused_environment
+    jc refuse_with_notice
     mov word [2ch], 0
 .environment_done:
     pushf
@@ -695,8 +704,8 @@ options_done:
     mov ax, HD_MUX
     mov bx, HD_TAG
     int 2fh
-    cmp ax, HD_MUX+1
-    je .failed
+    call check_install_presence
+    jc .presence_failed
     call check_install_redirector
     jc .failed
     cli
@@ -762,8 +771,10 @@ options_done:
     mov byte [diagnostic_stage], 11  ; missing or invalid ATTACH reply
     jmp recovery
 .failed:
+    mov dx, refused_recheck
+.presence_failed:
     popf
-    jmp refuse
+    jmp refuse_with_notice
 .drive_failed:
     popf
     mov byte [diagnostic_stage], 6
@@ -782,14 +793,38 @@ query_refused:
     je host_refused_notice
     jmp host_refused
 
-; Same CDS safety checks for either selection mode, with a distinct refusal
-; for an explicit letter outside the DOS table or unavailable within it.
+; AX is the multiplex probe result. Preserve it and the identity registers
+; for uninstall. On CF=1, DX names the message for the requested operation.
+check_install_presence:
+    cmp byte [remove], 0
+    jne .remove
+    cmp ax, HD_MUX+1
+    mov dx, already_installed
+    je .failed
+    clc
+    ret
+.remove:
+    cmp ax, HD_MUX+1
+    mov dx, not_installed
+    jne .failed
+    clc
+    ret
+.failed:
+    stc
+    ret
+
+; Same CDS safety checks for either selection mode. Report exhaustion or
+; include the requested letter in the specific refusal for an explicit drive.
 pick_install_cds:
-    mov dx, refused
+    mov dx, no_free_drive
     cmp al, 0ffh
     jne .explicit
     jmp hd_pick_cds
 .explicit:
+    mov ah, al
+    add ah, 'A'
+    mov [beyond_lastdrive_letter], ah
+    mov [drive_in_use_letter], ah
     mov dx, beyond_lastdrive
     cmp al, [hd_cds_count]
     jae .out_of_range
@@ -817,7 +852,7 @@ recheck_install_cds:
     mov al, [hd_drive]
     call pick_install_cds
     jc .done
-    mov dx, refused
+    mov dx, refused_cds_changed
     cmp di, [hd_cds]
     jne .bad
     mov ax, es
@@ -871,47 +906,41 @@ show_install_notice:
     mov dx, installed_rw
     mov [installed_rw_letter], al
 .print:
-    push ds
-    mov ah, 09h
-    int 21h
-    pop ds
-    ret
+    jmp print_message
 
 uninstall:
     mov byte [diagnostic_stage], 10
-    cmp ax, HD_MUX+1
-    jne refuse
     cmp cx, HD_ABI
-    jne refuse
+    jne uninstall_refused
     cmp di, hd_identity
-    jne refuse
+    jne uninstall_refused
     mov di, 100h
     mov cx, hd_resident_end-$$
     call hd_dos_span
-    jc refuse
+    jc uninstall_refused
     mov di, hd_identity
     mov si, hd_identity
     mov cx, 8
     repe cmpsb
-    jne refuse
+    jne uninstall_refused
     mov [tsr_segment], es
     mov al, [es:hd_drive]
     cmp al, [hd_default]
-    je refuse
+    je uninstall_refused
     cmp al, [hd_physical]
-    jb refuse
+    jb uninstall_refused
     cmp al, [hd_cds_count]
-    jae refuse
+    jae uninstall_refused
     call hd_check_dependencies
-    jc refuse
+    jc uninstall_refused
     mov cl, HD_CDS_SIZE
     mul cl
     add ax, [hd_cds_base]
     cmp ax, [es:hd_cds]
-    jne refuse
+    jne uninstall_refused
     mov ax, [hd_cds_base+2]
     cmp ax, [es:hd_cds+2]
-    jne refuse
+    jne uninstall_refused
 
     pushf
     cli
@@ -992,7 +1021,9 @@ uninstall:
     jmp recovery
 .not_top:
     popf
-    jmp refuse
+uninstall_refused:
+    mov dx, refused_uninstall
+    jmp refuse_with_notice
 
 ; Use DOS's public profile queries only in transient context. The installed
 ; tables must live in the profile's DOSGroup, not an external provider.
@@ -1063,8 +1094,8 @@ restore_publication:
     mov [es:HD_VECTOR+2], ax
     ret
 
-refuse:
-    mov dx, refused
+syntax_error:
+    mov dx, usage
 refuse_with_notice:
     mov al, 1
     jmp emit
@@ -1081,11 +1112,18 @@ emit:
     call report_dos_refusal
     pop dx
 .print:
-    mov ah, 9
-    int 21h
+    call print_message
     pop ax
     mov ah, 4ch
     int 21h
+
+; DOS stdout, also used by the pre-ATTACH success notice.
+print_message:
+    push ds
+    mov ah, 09h
+    int 21h
+    pop ds
+    ret
 
 ; Called only after accepting /VAEG, and send the stage only to vaeg's
 ; recognized NP2 channel. Preserve the status and message in emit.
@@ -1124,10 +1162,23 @@ installed_ro_letter db '?: is the host folder (read-only)',13,10,'$'
 installed_rw db 'HOSTDRV: '
 installed_rw_letter db '?: is the host folder (writable)',13,10,'$'
 removed db 'HOSTDRV removed',13,10,'$'
-refused db 'HOSTDRV refused; use /VAEG [X:] or /VAEG /U',13,10,'$'
+usage db 'Usage: HOSTDRV /VAEG [X:] or HOSTDRV /VAEG /U',13,10,'$'
 host_refused_message db 'HOSTDRV: host refused the folder (see vaeg HOSTDRV dialog)',13,10,'$'
-beyond_lastdrive db 'HOSTDRV: requested letter is beyond LASTDRIVE',13,10,'$'
-drive_in_use db 'HOSTDRV: requested letter is in use or reserved',13,10,'$'
+no_free_drive db 'HOSTDRV: no free drive letter; raise LASTDRIVE in CONFIG.SYS',13,10,'$'
+beyond_lastdrive db 'HOSTDRV: '
+beyond_lastdrive_letter db '?: is beyond LASTDRIVE; raise LASTDRIVE in CONFIG.SYS',13,10,'$'
+drive_in_use db 'HOSTDRV: '
+drive_in_use_letter db '?: is already in use',13,10,'$'
+already_installed db 'HOSTDRV: already installed',13,10,'$'
+not_installed db 'HOSTDRV: not installed',13,10,'$'
+refused_profile db 'HOSTDRV: unsupported DOS profile; MS-DOS 4.0 VA is required',13,10,'$'
+refused_packet_memory db 'HOSTDRV: packet buffer is outside supported DOS memory',13,10,'$'
+refused_redirector db 'HOSTDRV: DOS redirector is unavailable',13,10,'$'
+refused_nls db 'HOSTDRV: DOS filename character tables are incompatible',13,10,'$'
+refused_environment db 'HOSTDRV: could not release its DOS environment',13,10,'$'
+refused_recheck db 'HOSTDRV: DOS redirector or tables changed during installation',13,10,'$'
+refused_cds_changed db 'HOSTDRV: DOS drive table changed during installation',13,10,'$'
+refused_uninstall db 'HOSTDRV: cannot safely uninstall the resident driver',13,10,'$'
 refused_bms db 'HOSTDRV refused: resident image overlaps BMS; free low memory or load HOSTDRV earlier',13,10,'$'
 reset_required db 'HOSTDRV transaction or cleanup not confirmed; full reset required',13,10,'$'
 

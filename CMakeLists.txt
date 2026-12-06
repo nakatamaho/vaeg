@@ -1240,7 +1240,7 @@ if(VAEG_ENABLE_TESTS)
             LABELS "romless;hostdrv" FIXTURES_SETUP hostdrv_teardown_com)
         add_test(NAME vaeg_hostdrv_teardown_fixture_run
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/run_hdteardown.py"
-                "${CMAKE_CURRENT_BINARY_DIR}/hdtear.com")
+                "${CMAKE_CURRENT_BINARY_DIR}/hdtear.com" "${VAEG_HOSTDRV_COM}")
         set_tests_properties(vaeg_hostdrv_teardown_fixture_run PROPERTIES
             LABELS "romless;hostdrv" FIXTURES_REQUIRED hostdrv_teardown_com SKIP_RETURN_CODE 77 TIMEOUT 30)
         add_test(NAME vaeg_hostdrv_file_fixture_build
