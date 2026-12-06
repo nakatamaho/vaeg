@@ -46,6 +46,23 @@ Public builds enable recording; Linux public builds do not include MP4
 compression. ROMs are not included. No download is needed for the Web
 version.
 
+### MS-DOS 4.0 for PC-88VA (va.4 プレリリースのサンプル)
+
+`msdos4-va4-pre-b208e6d.d88` is attached to this release as a separate
+file. It is not in the packages above.
+
+PC-88VA 用 MS-DOS 4.0（日本語）preview 4 のプレリリース版のサンプルです。
+正式リリース前のもので、エミュレーター（vaeg）での確認のみです。
+HOSTDRV.COM を同梱しています。
+
+Unofficial build from the MIT-licensed Microsoft MS-DOS source. Not
+supported by Microsoft or NEC. Licenses: LICENSE.TXT (MIT) and
+HOSTDRV.TXT (BSD-2-Clause) on the disk.
+
+- Source: https://github.com/FreeDOS-88VA/MS-DOS, branch
+  `release/msdos-va`, commit `b208e6db3638e7887991e9c3d90f835d75b846fd`
+- SHA-256: `2daf5e0e3eedaea01d799e0c3a4a8c57462086c77fb0a09b27d9986976c79d81`
+
 ## Highlights
 
 - **vaeg in your web browser (first version).** Open
