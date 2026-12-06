@@ -53,6 +53,7 @@ option(VAEG_UPD9002_PERF_DIAGNOSTIC
 set(VAEG_ZEX_ARTIFACT_DIR "" CACHE PATH
     "Offline directory containing the five hash-verified ZEX artifacts")
 include(cmake/mp4_policy.cmake)
+include(cmake/hostdrv_script_policy.cmake)
 
 if(MINGW)
     if(NOT VAEG_FETCH_SDL2 OR NOT VAEG_STATIC_SDL2)
@@ -982,9 +983,9 @@ if(VAEG_ENABLE_TESTS)
         VAEG_UPD9002_SSTS_TESTING=1
         "VAEG_UPD9002_HARNESS_MANIFEST_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/upd9002/harness_manifest.csv\""
         "VAEG_UPD9002_FIXTURE_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/upd9002/state_fixtures_m42.txt\"")
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_compile_definitions(vaeg_sdl2 PRIVATE VAEG_HOSTDRV_SCRIPT_TESTING=1)
-    endif()
+endif()
+if(VAEG_ENABLE_HOSTDRV_SCRIPT_QA)
+    target_compile_definitions(vaeg_sdl2 PRIVATE VAEG_HOSTDRV_SCRIPT_TESTING=1)
 endif()
 if(VAEG_Z80_COMPAT_INTEGRATION_TRACE)
     target_compile_definitions(vaeg_sdl2 PRIVATE
@@ -1255,6 +1256,15 @@ if(VAEG_ENABLE_TESTS)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/hdbms.asm")
         set_tests_properties(vaeg_hostdrv_bms_fixture_build PROPERTIES LABELS "romless;hostdrv")
         set(VAEG_HOSTDRV_RELEASE_TEST "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_hostdrv_release.py")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME vaeg_hostdrv_script_policy
+                COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" script-policy "${CMAKE_COMMAND}")
+            add_test(NAME vaeg_hostdrv_script_hook
+                COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" script-hook
+                    "$<TARGET_FILE:vaeg_sdl2>" "$<IF:$<BOOL:${VAEG_ENABLE_HOSTDRV_SCRIPT_QA}>,present,absent>")
+            set_tests_properties(vaeg_hostdrv_script_policy vaeg_hostdrv_script_hook
+                PROPERTIES LABELS "romless;hostdrv")
+        endif()
         add_test(NAME vaeg_hostdrv_com_build
             COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" assembly
                 "${VAEG_NASM_EXECUTABLE}" "${VAEG_HOSTDRV_SOURCE_DIR}" "${VAEG_HOSTDRV_COM}")

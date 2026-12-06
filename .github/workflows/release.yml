@@ -80,6 +80,7 @@ jobs:
           PKG_CONFIG_PATH="$PWD/build/recording-sdk/stage/lib/pkgconfig"
           cmake --preset linux-ci-gcc
           -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_STANDARD_REQUIRED=ON
+          -DVAEG_ENABLE_HOSTDRV_SCRIPT_QA=OFF
           -DVAEG_ENABLE_RECORDING=ON
           -DVAEG_STATIC_FFMPEG=ON
           -DVAEG_PUBLIC_BUILD=ON
@@ -115,6 +116,7 @@ jobs:
           rm -rf dist-package "${asset}"
           mkdir -p "dist-package/${package}/assets" \
             "dist-package/${package}/licenses"
+          python3 tests/pc88va/test_hostdrv_release.py script-hook build/linux-ci-gcc/sdl2/vaeg absent
           install -m 755 build/linux-ci-gcc/sdl2/vaeg "dist-package/${package}/vaeg"
           cp build/linux-ci-gcc/generated/release-identity.json "dist-package/${package}/build-identity.json"
           bash tools/release/stage-recording-assets.sh build/recording-sdk "dist-package/${package}"

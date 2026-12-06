@@ -20,7 +20,9 @@
 # OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 # OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Local DOS/GUI-entry HOSTDRV checks for a Linux VAEG_ENABLE_TESTS build."""
+"""Local Linux DOS/GUI-entry checks; configure with VAEG_ENABLE_TESTS=ON
+and VAEG_ENABLE_HOSTDRV_SCRIPT_QA=ON in a non-public build tree.
+"""
 
 import argparse
 import hashlib
