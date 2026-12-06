@@ -36,7 +36,8 @@ Products,Ltd.」。
   行、ROM の内訳は読点で区切る。同じ理由で「FM3音PSG3音」、「標準:第一
   オプション:第二」、「μPD4990使用年サポートあり」、「2D2HD」にも区切りを
   入れ、「4K」は「4KB」、「文字フォント」は「文字フォント」、価格には
-  「円」を付けた。値そのものは変えていない。
+  「円」を付けた。型名も読みやすくそろえた（「PC8001」は「PC-8001」、
+  「MKII」は「mkII」、「model30」の前に空白）。値そのものは変えていない。
 - 空欄は元のページでも空欄。
 - 記録したのは 20 ページ（シリーズごとに 1 機種。model 10/20 などの
   兄弟機種のページは含まない）。
@@ -48,16 +49,16 @@ Products,Ltd.」。
 
 | 型名 | 発表 | CPU | クロック | ROM | 標準RAM | 標準実装ドライブ | サウンド機能 |
 |---|---|---|---|---|---|---|---|
-| [PC8001](#pc8001) | 79/08 | μPD780C-1 | 4MHz | MAIN 24KB | 16KB |  |  |
+| [PC-8001](#pc-8001) | 79/08 | μPD780C-1 | 4MHz | MAIN 24KB | 16KB |  |  |
 | [PC-8801](#pc-8801) | 81/12 | μPD780C-1 | 4MHz | MAIN 72KB | 64KB |  | オプション |
-| [PC-8001MKII](#pc-8001mkii) | 83/01 | μPD780C-1 | 4MHz | MAIN 32KB | 64KB |  |  |
-| [PC-8801MKIImodel30](#pc-8801mkiimodel30) | 83/11 | μPD780C-1 | 4MHz | MAIN 72KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ |  |
-| [PC-8001MKIISR](#pc-8001mkiisr) | 85/01 | μPD780C-1 | 4MHz | N80SR-BASIC 40KB、N80-BASIC 32KB | 64KB |  | FM3音/PSG3音 |
-| [PC-8801MKIISRmodel30](#pc-8801mkiisrmodel30) | 85/01 | μPD780C-1 | 4MHz | MAIN 96KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
-| [PC-8801MKIITR](#pc-8801mkiitr) | 85/09 | μPD780C-1 | 4MHz | MAIN 96KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
-| [PC-8801MKIIFRmodel30](#pc-8801mkiifrmodel30) | 85/11 | μPD780C-1 | 4MHz | MAIN 96KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
-| [PC-8801MKIIMR](#pc-8801mkiimr) | 85/11 | μPD780C-1 | 4MHz | MAIN 96KB、DISK 2KB | 192KB | 5インチ2D/2HD×2ドライブ | FM3音/SSG3音 |
-| [PC-8801FHmodel30](#pc-8801fhmodel30) | 86/11 | μPD70008AC-8 | 8MHz/4MHz | MAIN 128KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
+| [PC-8001mkII](#pc-8001mkii) | 83/01 | μPD780C-1 | 4MHz | MAIN 32KB | 64KB |  |  |
+| [PC-8801mkII model30](#pc-8801mkii-model30) | 83/11 | μPD780C-1 | 4MHz | MAIN 72KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ |  |
+| [PC-8001mkIISR](#pc-8001mkiisr) | 85/01 | μPD780C-1 | 4MHz | N80SR-BASIC 40KB、N80-BASIC 32KB | 64KB |  | FM3音/PSG3音 |
+| [PC-8801mkIISR model30](#pc-8801mkiisr-model30) | 85/01 | μPD780C-1 | 4MHz | MAIN 96KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
+| [PC-8801mkIITR](#pc-8801mkiitr) | 85/09 | μPD780C-1 | 4MHz | MAIN 96KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
+| [PC-8801mkIIFR model30](#pc-8801mkiifr-model30) | 85/11 | μPD780C-1 | 4MHz | MAIN 96KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
+| [PC-8801mkIIMR](#pc-8801mkiimr) | 85/11 | μPD780C-1 | 4MHz | MAIN 96KB、DISK 2KB | 192KB | 5インチ2D/2HD×2ドライブ | FM3音/SSG3音 |
+| [PC-8801FH model30](#pc-8801fh-model30) | 86/11 | μPD70008AC-8 | 8MHz/4MHz | MAIN 128KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
 | [PC-8801MH](#pc-8801mh) | 86/11 | μPD70008AC-8 | 8MHz/4MHz | MAIN 128KB、DISK 8KB | 192KB | 5インチ2D/2HD×2ドライブ | FM3音/SSG3音 |
 | [PC-88VA](#pc-88va) | 87/03 | μPD9002 | 8MHz/4MHz | MAIN 480KB、辞書 288KB、DISK 8KB | 512KB | 5インチ2D/2HD×2ドライブ | FM3音/SSG3音 |
 | [PC-8801FA](#pc-8801fa) | 87/10 | μPD70008AC-8 | 8MHz/4MHz | MAIN 128KB、DISK 2KB | 64KB | 5インチ2D×2ドライブ | FM6/リズム6/SSG3/ADPCM |
@@ -67,7 +68,7 @@ Products,Ltd.」。
 | [PC-8801FE](#pc-8801fe) | 88/10 | μPD70008AC-8 | 8MHz/4MHz | MAIN 128KB、文字フォント 4KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
 | [PC-8801MA2](#pc-8801ma2) | 88/10 | μPD70008AC-8 | 8MHz/4MHz | MAIN 128KB、文字フォント 2KB | 192KB | 5インチ2D/2HD×2ドライブ | FM6/リズム6/SSG3/ADPCM |
 | [PC-8801FE2](#pc-8801fe2) | 89/10 | μPD70008AC-8 | 8MHz/4MHz（メインメモリアクセス・ノーウエイト） | MAIN 128KB、文字フォント 4KB | 64KB | 5インチ2D×2ドライブ | FM3音/SSG3音 |
-| [PC-8801MCmodel2](#pc-8801mcmodel2) | 89/11 | μPD70008AC-8 | 8MHz/4MHz（メインメモリアクセス・ノーウエイト） | MAIN 128KB、文字フォント 2KB | 192KB | 5インチ2D/2HD×2ドライブ<br>その他: CD-ROMドライブ | FM6/リズム6/SSG3/ADPCM |
+| [PC-8801MC model2](#pc-8801mc-model2) | 89/11 | μPD70008AC-8 | 8MHz/4MHz（メインメモリアクセス・ノーウエイト） | MAIN 128KB、文字フォント 2KB | 192KB | 5インチ2D/2HD×2ドライブ<br>その他: CD-ROMドライブ | FM6/リズム6/SSG3/ADPCM |
 
 ## 精度の計画に関わる点
 
@@ -87,13 +88,13 @@ Products,Ltd.」。
 
 ## 機種ごとの仕様
 
-### PC8001
+### PC-8001
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b020-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC8001 |
+| 型名 | PC-8001 |
 | 価格 | 168000円 |
 | 発表日 | 79/08 |
 | 出荷日 | 79/08 |
@@ -145,13 +146,13 @@ Products,Ltd.」。
 | 外形寸法 | 本体 (mm): W 496 × D 342 × H 107<br>キーボード(mm): W 464 × D 214 × H 73 |
 | 重量 | 本体 (Kg): 7.1<br>キーボード(Kg): 2 |
 
-### PC-8001MKII
+### PC-8001mkII
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b021-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC-8001MKII |
+| 型名 | PC-8001mkII |
 | 価格 | 123000円 |
 | 発表日 | 83/01 |
 | 出荷日 | 83/01 |
@@ -175,13 +176,13 @@ Products,Ltd.」。
 | 外形寸法 | 本体 (mm): W 440 × D 295 × H 85 |
 | 重量 | 本体 (Kg): 4<br>キーボード(Kg) |
 
-### PC-8801MKIImodel30
+### PC-8801mkII model30
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b038-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC-8801MKIImodel30 |
+| 型名 | PC-8801mkII model30 |
 | 価格 | 275000円 |
 | 発表日 | 83/11 |
 | 出荷日 | 83/11 |
@@ -206,13 +207,13 @@ Products,Ltd.」。
 | 外形寸法 | 本体 (mm): W 350 × D 345 × H 125<br>キーボード(mm): W 412 × D 195 × H 32 |
 | 重量 | 本体 (Kg): 12.3<br>キーボード(Kg): 1.4 |
 
-### PC-8001MKIISR
+### PC-8001mkIISR
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b022-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC-8001MKIISR |
+| 型名 | PC-8001mkIISR |
 | 価格 | 108000円 |
 | 発表日 | 85/01 |
 | 出荷日 | 85/01 |
@@ -236,13 +237,13 @@ Products,Ltd.」。
 | 外形寸法 | 本体 (mm): W 440 × D 295 × H 85 |
 | 重量 | 本体 (Kg): 3<br>キーボード(Kg) |
 
-### PC-8801MKIISRmodel30
+### PC-8801mkIISR model30
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b045-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC-8801MKIISRmodel30 |
+| 型名 | PC-8801mkIISR model30 |
 | 価格 | 258000円 |
 | 発表日 | 85/01 |
 | 出荷日 | 85/01 |
@@ -267,13 +268,13 @@ Products,Ltd.」。
 | 外形寸法 | 本体 (mm): W 406 × D 345 × H 127<br>キーボード(mm): W 412 × D 195 × H 32 |
 | 重量 | 本体 (Kg): 9.2<br>キーボード(Kg): 1.4 |
 
-### PC-8801MKIITR
+### PC-8801mkIITR
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b046-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC-8801MKIITR |
+| 型名 | PC-8801mkIITR |
 | 価格 | 288000円 |
 | 発表日 | 85/09 |
 | 出荷日 | 85/09 |
@@ -299,13 +300,13 @@ Products,Ltd.」。
 | 重量 | 本体 (Kg): 9.2<br>キーボード(Kg): 1.4 |
 | 備考 | 本機は、プッシュ回線(PB)をサポートしていません。 |
 
-### PC-8801MKIIFRmodel30
+### PC-8801mkIIFR model30
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b041-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC-8801MKIIFRmodel30 |
+| 型名 | PC-8801mkIIFR model30 |
 | 価格 | 178000円 |
 | 発表日 | 85/11 |
 | 出荷日 | 85/11 |
@@ -330,13 +331,13 @@ Products,Ltd.」。
 | 外形寸法 | 本体 (mm): W 400 × D 345 × H 128.5<br>キーボード(mm): W 412 × D 195 × H 32 |
 | 重量 | 本体 (Kg): 8.5<br>キーボード(Kg): 1.4 |
 
-### PC-8801MKIIMR
+### PC-8801mkIIMR
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b042-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC-8801MKIIMR |
+| 型名 | PC-8801mkIIMR |
 | 価格 | 238000円 |
 | 発表日 | 85/11 |
 | 出荷日 | 85/11 |
@@ -361,13 +362,13 @@ Products,Ltd.」。
 | 外形寸法 | 本体 (mm): W 400 × D 345 × H 128.5<br>キーボード(mm): W 412 × D 195 × H 32 |
 | 重量 | 本体 (Kg): 8.8<br>キーボード(Kg): 1.4 |
 
-### PC-8801FHmodel30
+### PC-8801FH model30
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b030-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC-8801FHmodel30 |
+| 型名 | PC-8801FH model30 |
 | 価格 | 168000円 |
 | 発表日 | 86/11 |
 | 出荷日 | 86/11 |
@@ -688,13 +689,13 @@ Products,Ltd.」。
 | 重量 | 本体 (Kg): 7<br>キーボード(Kg): 1.5 |
 | 備考 | ビデオ入力端子テレビとの接続は、市販のビデオ用ケーブルを使用。ビデオ<br>には録画不可。拡張スロットをもっていない為、サウンドボードII(PC-8801<br>-25)以外のボードは拡張不可。添付ソフトはデモディスク1枚(内容はデモン<br>ストレーションとディスクフォーマット&バックアップユーティリティ)<br>N88-日本語BASICシステムディスク及びマニュアルは、別売のPC-88D41-2W<br>\16.000を使用。ディスプレイモードは、次のキーを押しながらリセットを<br>押すことにより切り替え可。F・8(高解像度)F・9(標準解像度)F・10(ビデオ) |
 
-### PC-8801MCmodel2
+### PC-8801MC model2
 
 出典: <https://support.nec-lavie.jp/support/product/data/spec/cpu/b034-1.html>
 
 | 項目 | 内容 |
 |---|---|
-| 型名 | PC-8801MCmodel2 |
+| 型名 | PC-8801MC model2 |
 | 価格 | 199000円 |
 | 発表日 | 89/11 |
 | 出荷日 | 89/11 |
