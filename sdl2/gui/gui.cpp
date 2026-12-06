@@ -1408,7 +1408,18 @@ static void draw_ndp8087_clock_input(int *value) {
 	ImGui::PopID();
 }
 
-static void apply_settings_panel(SettingsPanel panel, void (*reset)(void) = reset_guest) {
+static constexpr char kWaitForHostfatBuild[] = "Wait for the current HOSTFAT build to finish.";
+
+static bool settings_hostfat_building(void) {
+	HOSTFAT_MANAGER_STATUS status{};
+	hostfat_manager_get_status(&status);
+	return status.state == HOSTFAT_MANAGER_BUILDING;
+}
+
+static bool apply_settings_panel(SettingsPanel panel, void (*reset)(void) = reset_guest) {
+	if (settings_hostfat_building()) {
+		return false;
+	}
 	switch (panel) {
 	case SettingsPanel::sgp:
 		if ((np2cfg.baseclock != PCBASECLOCK40) ||
@@ -1420,7 +1431,7 @@ static void apply_settings_panel(SettingsPanel panel, void (*reset)(void) = rese
 			sysmng_update(SYS_UPDATECFG | SYS_UPDATEOSCFG | SYS_UPDATECLOCK);
 			reset();
 		}
-		return;
+		return true;
 	case SettingsPanel::pacing:
 		if ((np2cfg.baseclock != PCBASECLOCK40) ||
 		    (np2oscfg.pacing_ms != static_cast<UINT16>(g_gui.pending_pacing_ms))) {
@@ -1429,7 +1440,7 @@ static void apply_settings_panel(SettingsPanel panel, void (*reset)(void) = rese
 			sysmng_update(SYS_UPDATECFG | SYS_UPDATEOSCFG | SYS_UPDATECLOCK);
 			reset();
 		}
-		return;
+		return true;
 	case SettingsPanel::ndp8087:
 		// M123: host x87 changes on OK without a reset.
 		if ((np2cfg.upd8087_host_fpu != 0) != g_gui.pending_ndp8087_host_fpu) {
@@ -1444,7 +1455,7 @@ static void apply_settings_panel(SettingsPanel panel, void (*reset)(void) = rese
 			sysmng_update(SYS_UPDATECFG | SYS_UPDATECLOCK);
 			reset();
 		}
-		return;
+		return true;
 	case SettingsPanel::nmode:
 		// M137: the N-BASIC ROM is loaded at reset.
 		if ((np2cfg.v1v2_nmode_enable != 0) != g_gui.pending_nmode_enable) {
@@ -1456,12 +1467,12 @@ static void apply_settings_panel(SettingsPanel panel, void (*reset)(void) = rese
 			sysmng_update(SYS_UPDATECFG);
 			reset();
 		}
-		return;
+		return true;
 	case SettingsPanel::hostfat:
 		break;
 	case SettingsPanel::hostdrv:
 	case SettingsPanel::none:
-		return;
+		return false;
 	}
 
 	const bool hostfat_changed =
@@ -1498,6 +1509,7 @@ static void apply_settings_panel(SettingsPanel panel, void (*reset)(void) = rese
 		}
 	}
 	g_gui.pending_hostfat_rebuild = false;
+	return true;
 }
 #if defined(VAEG_HOSTDRV_SESSION)
 static void draw_hostdrv_config(void);
@@ -1527,6 +1539,11 @@ static void draw_settings_panel(void) {
 	bool open = true;
 	if (ImGui::BeginPopupModal(title, &open, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		const ImGuiStyle &style = ImGui::GetStyle();
+		const bool hostdrv = panel == SettingsPanel::hostdrv;
+		HOSTFAT_MANAGER_STATUS hostfat_manager_status{};
+		if (!hostdrv) {
+			hostfat_manager_get_status(&hostfat_manager_status);
+		}
 		ImGui::BeginChild("settings-body", ImVec2(0.0f, -ImGui::GetFrameHeightWithSpacing()));
 		ImGui::PushTextWrapPos(0.0f);
 		const char *problem = nullptr;
@@ -1630,8 +1647,6 @@ static void draw_settings_panel(void) {
 			ImGui::PopStyleColor();
 			break;
 		case SettingsPanel::hostfat: {
-			HOSTFAT_MANAGER_STATUS hostfat_manager_status{};
-			hostfat_manager_get_status(&hostfat_manager_status);
 			const bool hostfat_action_error =
 			    (g_gui.hostfat_status.rfind("HOSTFAT rebuild failed", 0) == 0) ||
 			    (g_gui.hostfat_status.rfind("HOSTFAT unmount failed", 0) == 0);
@@ -1676,8 +1691,6 @@ static void draw_settings_panel(void) {
 			}
 			if (g_gui.pending_hostfat_enabled && !is_directory(g_gui.pending_hostfat_dir)) {
 				problem = "Select an existing HOSTFAT directory.";
-			} else if (hostfat_manager_status.state == HOSTFAT_MANAGER_BUILDING) {
-				problem = "Wait for the current HOSTFAT build to finish.";
 			}
 			break;
 		}
@@ -1689,7 +1702,10 @@ static void draw_settings_panel(void) {
 		case SettingsPanel::none:
 			break;
 		}
-		if (problem) {
+		const bool hostfat_busy = hostfat_manager_status.state == HOSTFAT_MANAGER_BUILDING;
+		if (hostfat_busy) {
+			ImGui::TextWrapped("%s", kWaitForHostfatBuild);
+		} else if (problem) {
 			ImGui::TextUnformatted(problem);
 		}
 		ImGui::PopTextWrapPos();
@@ -1699,13 +1715,11 @@ static void draw_settings_panel(void) {
 #if defined(VAEG_HOSTDRV_SESSION)
 		private_child = private_child || g_gui.hostdrv_confirm;
 #endif
-		const bool hostdrv = panel == SettingsPanel::hostdrv;
 		const float button_width = (std::min)(unit * 5.5f,
 		    (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x) * 0.5f);
 		if (!hostdrv) {
-			ImGui::BeginDisabled(problem != nullptr);
-			if (ImGui::Button("OK", ImVec2(button_width, 0.0f))) {
-				apply_settings_panel(panel);
+			ImGui::BeginDisabled(problem != nullptr || hostfat_busy);
+			if (ImGui::Button("OK", ImVec2(button_width, 0.0f)) && apply_settings_panel(panel)) {
 				open = false;
 				ImGui::CloseCurrentPopup();
 			}
@@ -1761,6 +1775,9 @@ static void open_bms_config_dialog(void) {
 }
 
 static void apply_bms_config_dialog(void) {
+	if (settings_hostfat_building()) {
+		return;
+	}
 	const UINT16 port = (g_gui.pending_bms_port == 1) ? BMSIO_PORT_COMPAT : BMSIO_PORT_DEFAULT;
 	const BOOL enabled = g_gui.pending_bms_enabled ? TRUE : FALSE;
 	const UINT8 banks = static_cast<UINT8>(g_gui.pending_bms_banks);
@@ -1815,10 +1832,14 @@ static void draw_bms_config_dialog(void) {
 		                   "selectors 1 through the configured bank count choose BMS storage.");
 		ImGui::TextWrapped("Applying a change resets the guest. Disabling BMS or "
 		                   "changing its bank count discards current BMS contents.");
+		const bool hostfat_busy = settings_hostfat_building();
+		if (hostfat_busy) {
+			ImGui::TextWrapped("%s", kWaitForHostfatBuild);
+		}
 
 		const float button_width = 88.0f;
 		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - (button_width * 2.0f + 8.0f));
-		ImGui::BeginDisabled(!banks_valid || !port_valid);
+		ImGui::BeginDisabled(!banks_valid || !port_valid || hostfat_busy);
 		if (ImGui::Button("OK", ImVec2(button_width, 0.0f))) {
 			apply_bms_config_dialog();
 		}
@@ -1879,6 +1900,9 @@ static void open_ems_config_dialog(void) {
 }
 
 static void apply_ems_config_dialog(void) {
+	if (settings_hostfat_building()) {
+		return;
+	}
 	const UINT8 megabytes =
 	    g_gui.pending_ems_enabled ? static_cast<UINT8>(g_gui.pending_ems_megabytes) : 0;
 	const UINT8 io = static_cast<UINT8>(g_gui.pending_ems_io);
@@ -1944,10 +1968,14 @@ static void draw_ems_config_dialog(void) {
 		                   "ページフレームは I/O 153H が拡張スロットを選んでいるときだけ見えます。");
 		ImGui::TextWrapped("変更するとリセットし、EMS の内容は消えます。"
 		                   "ゲスト側に、選んだ I/O に合う EMS ドライバが必要です。");
+		const bool hostfat_busy = settings_hostfat_building();
+		if (hostfat_busy) {
+			ImGui::TextWrapped("%s", kWaitForHostfatBuild);
+		}
 
 		const float button_width = 88.0f;
 		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - (button_width * 2.0f + 8.0f));
-		ImGui::BeginDisabled(!capacity_valid);
+		ImGui::BeginDisabled(!capacity_valid || hostfat_busy);
 		if (ImGui::Button("OK", ImVec2(button_width, 0.0f))) {
 			apply_ems_config_dialog();
 		}
@@ -9046,6 +9074,72 @@ static BOOL settings_menu_layout_selftest(void) {
 	ImGui::DestroyContext(context);
 	ImGui::SetCurrentContext(saved);
 	return result;
+}
+
+BOOL gui_settings_hostfat_guard_selftest(const char *root) {
+	if (hostfat_manager_initialize() != SUCCESS) {
+		std::fprintf(stderr, "selftest: M193_HOSTFAT_GUARD_INIT\n");
+		return FAILURE;
+	}
+	const GuiState saved_gui = g_gui;
+	const NP2CFG saved_cfg = np2cfg;
+	const NP2OSCFG saved_oscfg = np2oscfg;
+	const UINT saved_updates = sys_updates;
+	static int resets;
+	resets = 0;
+	const auto count_reset = [] { ++resets; };
+	np2cfg.baseclock = PCBASECLOCK40;
+	np2cfg.sgp_speed_mode = SGP_SPEED_MODEL_DEFAULT;
+	np2cfg.sgp_multiplier = 1;
+	open_settings_panel(SettingsPanel::sgp);
+	g_gui.pending_sgp_mode = SGP_SPEED_CUSTOM;
+	g_gui.pending_sgp_multiplier = 8;
+
+	const char *failure = nullptr;
+	char error[256]{};
+	if (hostfat_manager_rebuild_async(root, error, sizeof(error)) != SUCCESS ||
+	    !settings_hostfat_building()) {
+		failure = "M193_HOSTFAT_GUARD_BUILD";
+	} else {
+		// The manager stays BUILDING until poll consumes the worker result.
+		for (SettingsPanel panel : {SettingsPanel::ndp8087, SettingsPanel::nmode, SettingsPanel::sgp,
+		                            SettingsPanel::pacing, SettingsPanel::hostfat}) {
+			if (panel != SettingsPanel::sgp) {
+				open_settings_panel(panel);
+			}
+			if (apply_settings_panel(panel, count_reset) || resets != 0 || sys_updates != saved_updates ||
+			    np2cfg.sgp_speed_mode != SGP_SPEED_MODEL_DEFAULT) {
+				failure = "M193_HOSTFAT_APPLY_WHILE_BUILDING";
+				break;
+			}
+		}
+		if (!failure) {
+			UINT event = HOSTFAT_MANAGER_EVENT_NONE;
+			const Uint64 start = SDL_GetTicks64();
+			while ((event = hostfat_manager_poll()) == HOSTFAT_MANAGER_EVENT_NONE &&
+			       SDL_GetTicks64() - start < 5000) {
+				SDL_Delay(1);
+			}
+			if (event != HOSTFAT_MANAGER_EVENT_MOUNTED || settings_hostfat_building()) {
+				failure = "M193_HOSTFAT_GUARD_COMPLETION";
+			} else if (!apply_settings_panel(SettingsPanel::sgp, count_reset) || resets != 1 ||
+			           np2cfg.sgp_speed_mode != SGP_SPEED_CUSTOM || np2cfg.sgp_multiplier != 8) {
+				failure = "M193_HOSTFAT_APPLY_AFTER_BUILD";
+			}
+		}
+	}
+
+	hostfat_manager_shutdown();
+	g_gui = saved_gui;
+	np2cfg = saved_cfg;
+	np2oscfg = saved_oscfg;
+	sys_updates = saved_updates;
+	upd8087_set_host_fpu(saved_cfg.upd8087_host_fpu != 0);
+	if (failure) {
+		std::fprintf(stderr, "selftest: %s\n", failure);
+		return FAILURE;
+	}
+	return SUCCESS;
 }
 
 static BOOL settings_panel_apply_selftest(void) {

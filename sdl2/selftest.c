@@ -3998,6 +3998,12 @@ static int test_viewport(void) {
 			selftest_remove_dir(root);
 			return (fail("recent folders", problem));
 		}
+#if !defined(__EMSCRIPTEN__)
+		if (gui_settings_hostfat_guard_selftest(root) != SUCCESS) {
+			selftest_remove_dir(root);
+			return FAILURE;
+		}
+#endif
 		selftest_remove_dir(root);
 		fprintf(stderr, "selftest: recent folders ok\n");
 	}
