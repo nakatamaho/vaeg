@@ -231,6 +231,16 @@ its non-MAME-qualified provenance was explained. Banking/SAV tests exercise
 production dispatch, not guest CPU I/O-trap routing; display and full SR
 startup remain unfinished. See the task's production banking checkpoint.
 
+M164 (maintainer direction, 2026-11-22) ports X88000's PC-PR201 printer
+from the same pinned 1.5.3 archive: `ParallelPR201.cpp`/`.h` and
+`ParallelPrinter.cpp`/`.h` (command parser and page model) into
+`io/pr201.c`/`.h`, and the page geometry of `X88PrinterDrawer.cpp` into
+`sdl2/pr201_raster.cpp`. Unlike the entries above, this is a port of the
+public-domain logic, stated in each file header. X88000's host-specific
+drawing (GDI, cairo, PostScript) and host fonts are not used: pages are
+rasterized at 160 dpi with the bundled Noto Sans JP and written as PDF by
+vaeg's own `sdl2/pr201_pdf.c`.
+
 Each choice and its status is listed in
 [`v1v2-mode-decisions.md`](../../modernization/v1v2-mode-decisions.md).
 
