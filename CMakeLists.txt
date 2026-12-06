@@ -2607,6 +2607,12 @@ if(VAEG_ENABLE_TESTS)
     set_tests_properties(vaeg_upd780_va2_flags PROPERTIES
         LABELS "romless;compatibility;upd780;host-only" TIMEOUT 60)
 
+    add_test(NAME vaeg_z80diag_format
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_format.py")
+    set_tests_properties(vaeg_z80diag_format PROPERTIES
+        LABELS "romless;compatibility;host-only" TIMEOUT 30)
+
     # M140: mapped FDC RAM payload checks with a synthetic monitor transport.
     # This does not execute a private ROM or establish physical CPU timing.
     add_executable(vaeg_upd780_fdc_probe_runner
@@ -2663,6 +2669,21 @@ if(VAEG_ENABLE_TESTS)
     # M101/M102 probe programs per role: built with z80asm 1.8 and run by
     # vaeg_cpm_runner with each role's production core configuration.
     find_program(VAEG_Z80ASM_EXECUTABLE z80asm)
+    if(VAEG_Z80ASM_EXECUTABLE)
+        add_test(NAME vaeg_z80diag_build
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_build.py"
+                --assembler "${VAEG_Z80ASM_EXECUTABLE}")
+    else()
+        add_test(NAME vaeg_z80diag_build
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa/z80_role_probes.py" skip
+                --reason "z80asm 1.8 unavailable; Z80DIAG build tests NOT_RUN")
+        set_tests_properties(vaeg_z80diag_build PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+    set_tests_properties(vaeg_z80diag_build PROPERTIES
+        LABELS "romless;compatibility;host-only" TIMEOUT 30)
+
     if(VAEG_Z80ASM_EXECUTABLE)
         add_test(NAME vaeg_upd780_fdc_payloads
             COMMAND "${Python3_EXECUTABLE}"

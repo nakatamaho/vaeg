@@ -98,10 +98,21 @@ G192 (human): the self-booting disk starts on the PC-88VA, PC-88VA2 and
 PC-8801MA in each cell of the matrix that exists, and the MS-DOS disk on
 the PC-88VA and PC-88VA2; photographs show the identification; a result
 sector written on each machine reads back with `build.py extract`. Cells
-that do not start are recorded as such. Plus the standard gate (MinGW
+that do not start are recorded as such. If the `Z80DIAG V1 MONITOR` title
+does not appear after starting, treat it as an IPL-stage failure (`IPL ERROR`
+may not be visible). Stop there, take a photograph and report it.
+Plus the standard gate (MinGW
 build, V3 boot, bundled demo, OS boot), since nothing in the emulator
 changes.
 
 ## Record
 
-(empty)
+S1 guest-path coverage is local QA only. The repository-reproducible
+execution test is deferred: S2 adds a synthetic 8255/intelligent FDD peer
+and exercises IPL transfer, IDENT branches, menu input, the transmitted
+result sector, readback, and timeout. The S2 host runner compares guest
+readback with the host decoder for five cases: a valid record, a nonzero
+final padding byte, a nonzero inapplicable ROM window byte with a valid
+CRC, a nonzero inapplicable machine word with a valid CRC, and a CRC
+mismatch. S4 registers that test in CTest.
+S1 CTest covers only host-side image building and format validation.
