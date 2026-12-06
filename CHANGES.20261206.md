@@ -108,10 +108,10 @@ version.
     fixed NTFS drive; on Linux, the folder must be on ext4, XFS or tmpfs.
     Not available on macOS or the Web.
   - If no drive letter is free, raise `LASTDRIVE` in the guest's `CONFIG.SYS` (for example, `LASTDRIVE=Z`) and reboot the guest.
-  - After a warm reset of the guest or a machine reset, the drive can no
-    longer be used until vaeg is restarted. Saving and loading states are
-    refused while HOSTDRV is resident; a warm reset keeps this restriction,
-    and a machine reset clears it.
+  - A GUI connection survives guest and machine resets until DOS installs
+    HOSTDRV. Once installed, reset revokes access. A guest warm reset keeps
+    the resident guard and blocks save/load; a full machine reset clears it.
+    Press 接続 again and reinstall `HOSTDRV.COM` without quitting vaeg.
   - `HOSTDRV.COM` is included in every package; its source is
     `tools/pc88va/hostdrv/hostdrv.asm`.
 
