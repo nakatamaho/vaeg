@@ -1501,7 +1501,13 @@ static void apply_settings_panel(SettingsPanel panel, void (*reset)(void) = rese
 }
 #if defined(VAEG_HOSTDRV_SESSION)
 static void draw_hostdrv_config(void);
-static void draw_hostdrv_confirm(void);
+struct HostdrvConfirmLayout {
+	ImRect clip;
+	ImRect buttons[2];
+	ImVec2 label_sizes[2];
+	ImVec2 padding;
+};
+static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout = nullptr);
 #endif
 
 static void draw_settings_panel(void) {
@@ -2529,7 +2535,7 @@ static void draw_hostdrv_config(void) {
 	                   "HOSTDRV /VAEG /U またはマシンのリセットで切り離します。");
 }
 
-static void draw_hostdrv_confirm(void) {
+static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout) {
 	const char *title = "HOSTDRV 書き込みの確認";
 	if (g_gui.hostdrv_confirm && !ImGui::IsPopupOpen(title)) {
 		ImGui::OpenPopup(title);
@@ -2537,28 +2543,59 @@ static void draw_hostdrv_confirm(void) {
 	if (!g_gui.hostdrv_confirm) {
 		return;
 	}
+	constexpr const char *cancel_label = "キャンセル";
+	constexpr const char *allow_label = "書き込みを許可して接続";
+	const ImGuiStyle &style = ImGui::GetStyle();
+	const ImVec2 work = ImGui::GetMainViewport()->WorkSize;
+	const float font_size = ImGui::GetFontSize();
+	// Keep the complete consent labels and both stacked hit areas in view,
+	// even when the application font is at 300% and the client is small.
+	const float widest = (std::max)({ImGui::CalcTextSize(title).x, ImGui::CalcTextSize(cancel_label).x,
+	                                 ImGui::CalcTextSize(allow_label).x});
+	const float width = work.x * 0.95f - 2.0f * (style.WindowPadding.x + style.FramePadding.x) - 1.0f;
+	const float height = work.y * 0.95f - 2.0f * style.WindowPadding.y -
+	                     6.0f * style.FramePadding.y - 3.0f * style.ItemSpacing.y;
+	// Budget one line each for the title, the scrolling body and both buttons.
+	const float fitted = (std::max)(1.0f, (std::min)({font_size, font_size * width / widest, height / 4.0f}));
+	ImGui::PushFont(nullptr, style.FontSizeBase * fitted / font_size);
 	prepare_dialog(28.0f, 12.0f, ImGuiCond_Always, ImGuiCond_Always);
 	if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
-		const bool private_ui = !scrnmng_client_capture_hides_paths();
-		if (private_ui) {
-			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
-			                      (std::min)(ImGui::GetMainViewport()->WorkSize.x * 0.8f,
-			                                 ImGui::GetFontSize() * 28.0f));
-			ImGui::TextUnformatted(np2oscfg.hostdrv_dir);
-			ImGui::TextUnformatted("ゲストは、このフォルダー内のファイルを変更・削除できます。");
-			ImGui::PopTextWrapPos();
-		}
-		if (ImGui::Button("キャンセル") || ImGui::IsKeyPressed(ImGuiKey_Escape) || !private_ui) {
+		if (scrnmng_client_capture_hides_paths()) {
 			g_gui.hostdrv_write = false;
 			g_gui.hostdrv_confirm = false;
 			ImGui::CloseCurrentPopup();
-		} else if (ImGui::Button("書き込みを許可して接続")) {
-			start_hostdrv_from_picker(true);
-			g_gui.hostdrv_confirm = false;
-			ImGui::CloseCurrentPopup();
+		} else {
+			ImGui::BeginChild("hostdrv-confirm-body", ImVec2(0.0f, -2.0f * ImGui::GetFrameHeightWithSpacing()));
+			ImGui::TextWrapped("%s", np2oscfg.hostdrv_dir);
+			ImGui::TextWrapped("ゲストは、このフォルダー内のファイルを変更・削除できます。");
+			ImGui::EndChild();
+			const bool cancel = ImGui::Button(cancel_label) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+			if (layout) {
+				layout->clip = ImGui::GetCurrentWindow()->ClipRect;
+				layout->padding = style.FramePadding;
+				layout->buttons[0] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+				layout->label_sizes[0] = ImGui::CalcTextSize(cancel_label);
+			}
+			if (cancel) {
+				g_gui.hostdrv_write = false;
+				g_gui.hostdrv_confirm = false;
+				ImGui::CloseCurrentPopup();
+			} else {
+				const bool allow = ImGui::Button(allow_label);
+				if (layout) {
+					layout->buttons[1] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+					layout->label_sizes[1] = ImGui::CalcTextSize(allow_label);
+				}
+				if (allow) {
+					start_hostdrv_from_picker(true);
+					g_gui.hostdrv_confirm = false;
+					ImGui::CloseCurrentPopup();
+				}
+			}
 		}
 		ImGui::EndPopup();
 	}
+	ImGui::PopFont();
 }
 #endif
 
@@ -9132,6 +9169,67 @@ static BOOL settings_panel_layout_selftest(SettingsPanel panel) {
 }
 
 #if defined(VAEG_HOSTDRV_SESSION)
+static BOOL hostdrv_confirm_layout_selftest(void) {
+	const GuiState saved_gui = g_gui;
+	char saved_path[sizeof(np2oscfg.hostdrv_dir)];
+	std::memcpy(saved_path, np2oscfg.hostdrv_dir, sizeof(saved_path));
+	std::snprintf(np2oscfg.hostdrv_dir, sizeof(np2oscfg.hostdrv_dir),
+	              "/synthetic/long-path-for-the-HOSTDRV-confirmation-layout-fixture");
+	g_gui = {};
+	g_gui.hostdrv_confirm = true;
+	ImGuiContext *saved_context = ImGui::GetCurrentContext();
+	ImGuiContext *context = ImGui::CreateContext();
+	ImGui::SetCurrentContext(context);
+	ImGuiIO &io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.DisplaySize = ImVec2(1440, 900);
+	io.FontDefault = load_gui_font(io);
+	io.Fonts->Build();
+	ImGui::GetStyle().ScaleAllSizes(3.0f);
+	ImGui::GetStyle().FontScaleDpi = 3.0f;
+	BOOL result = SUCCESS;
+	for (int frame = 0; frame < 8; ++frame) {
+		if (frame == 3) {
+			io.DisplaySize = ImVec2(320, 240);
+		}
+		ImGui::NewFrame();
+		if (frame == 0) {
+			ImGui::OpenPopup("HOSTDRV parent fixture");
+		}
+		prepare_dialog(32.0f, 19.0f, ImGuiCond_Always, ImGuiCond_Always);
+		HostdrvConfirmLayout layout{};
+		if (ImGui::BeginPopupModal("HOSTDRV parent fixture")) {
+			draw_hostdrv_confirm(&layout);
+			ImGui::EndPopup();
+		}
+		if (frame >= 2) {
+			const ImRect client(ImVec2(0.0f, 0.0f), io.DisplaySize);
+			for (int i = 0; i < 2; ++i) {
+				const ImRect &button = layout.buttons[i];
+				const ImVec2 label = layout.label_sizes[i];
+				if (label.x <= 0.0f || label.y <= 0.0f || !client.Contains(button) ||
+				    !layout.clip.Contains(button) ||
+				    button.GetWidth() + 1.0f < label.x + 2.0f * layout.padding.x ||
+				    button.GetHeight() + 1.0f < label.y + 2.0f * layout.padding.y) {
+					std::fprintf(stderr, "selftest: M193_HOSTDRV_CONFIRM_BOUNDS (frame %d, button %d)\n",
+					             frame, i);
+					result = FAILURE;
+				}
+			}
+			if (layout.buttons[0].Max.y > layout.buttons[1].Min.y) {
+				std::fprintf(stderr, "selftest: M193_HOSTDRV_CONFIRM_STACK (frame %d)\n", frame);
+				result = FAILURE;
+			}
+		}
+		ImGui::EndFrame();
+	}
+	ImGui::DestroyContext(context);
+	ImGui::SetCurrentContext(saved_context);
+	std::memcpy(np2oscfg.hostdrv_dir, saved_path, sizeof(saved_path));
+	g_gui = saved_gui;
+	return result;
+}
+
 static BOOL hostdrv_cli_screenshot_selftest(void) {
 	const GuiState saved_gui = g_gui;
 	char saved_path[sizeof(np2oscfg.hostdrv_dir)];
@@ -9191,7 +9289,7 @@ BOOL gui_overlay_selftest(void) {
 	if (settings_menu_layout_selftest() != SUCCESS || settings_panel_apply_selftest() != SUCCESS)
 		return FAILURE;
 #if defined(VAEG_HOSTDRV_SESSION)
-	if (hostdrv_cli_screenshot_selftest() != SUCCESS)
+	if (hostdrv_confirm_layout_selftest() != SUCCESS || hostdrv_cli_screenshot_selftest() != SUCCESS)
 		return FAILURE;
 #endif
 	for (SettingsPanel panel : {SettingsPanel::ndp8087, SettingsPanel::nmode, SettingsPanel::sgp,
