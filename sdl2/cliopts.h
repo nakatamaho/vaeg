@@ -182,6 +182,7 @@ typedef struct {
 	const char *bkupmem_path;
 	const char *headless_input_script;
 	const char *printer_out;
+	const char *printer_pdf; /* M164: PC-PR201 pages as PDF */
 	UINT printer_busy_frames;
 	const char *serial_in;
 	const char *serial_out;

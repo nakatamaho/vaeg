@@ -25,6 +25,7 @@
 #include "compiler.h"
 #include "np2.h"
 #include "commng.h"
+#include "printer_pdf.h"
 #include "cmver.h"
 #include "cmjasts.h"
 
@@ -148,6 +149,7 @@ static UINT capture_byte(FILE *file, BYTE data) {
 
 void commng_printer_strobe(BYTE data) {
 	capture_byte(printer_out, data);
+	printer_pdf_byte(data);
 }
 
 BOOL commng_serial_attached(void) {

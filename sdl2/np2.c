@@ -29,6 +29,7 @@
 #include "cliopts.h"
 #include "dosio.h"
 #include "commng.h"
+#include "printer_pdf.h"
 #include "inputmng.h"
 #include "scrnmng.h"
 #include "scrndraw.h"
@@ -390,6 +391,7 @@ static void usage(const char *progname) {
 	printf("\t\tshift-up|shift-down|shift-left|shift-right; @enter; @wait N\n");
 	printf("\t--debug-script path --debug-output-dir directory\n");
 	printf("\t--printer-out path --printer-busy-frames count\n");
+	printf("\t--printer-pdf path (PC-PR201 pages as PDF)\n");
 	printf("\t--serial-in path --serial-out path\n");
 	printf("\t--screen-dump path (rendered BMP, or PNG for .png)\n");
 	printf("\t--screenshot FRAME:PATH (completed guest frame; .bmp or .png; repeatable)\n");
@@ -2492,6 +2494,10 @@ int main(int argc, char **argv) {
 	                      options.serial_out) != SUCCESS) {
 		goto np2main_err3;
 	}
+	if (printer_pdf_open(options.printer_pdf) != SUCCESS) {
+		commng_files_close();
+		goto np2main_err3;
+	}
 	soundmng_initialize();
 	soundmng_setenabled(np2oscfg.sound_enabled ? TRUE : FALSE);
 	soundmng_setmastervolume(np2oscfg.master_volume);
@@ -2602,6 +2608,9 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "Error: device file I/O failed\n");
 		run_ok = FAILURE;
 	}
+	if (printer_pdf_close() != SUCCESS) {
+		run_ok = FAILURE;
+	}
 	scsiio_trace_census_report();
 	hostfat_manager_shutdown();
 	dropmedia_shutdown();
@@ -2618,6 +2627,7 @@ int main(int argc, char **argv) {
 	return (run_ok);
 
 np2main_err3:
+	printer_pdf_close(); /* no-op without a job; leaves a valid PDF */
 	vaeg_recording_native_session_cancel();
 	vaeg_recording_mp4_shutdown();
 	gui_shutdown();

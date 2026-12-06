@@ -270,6 +270,8 @@ sdl2/pr201_pdf.c
 sdl2/pr201_pdf.h
 sdl2/pr201_raster.cpp
 sdl2/pr201_raster.h
+sdl2/printer_pdf.c
+sdl2/printer_pdf.h
 sdl2/recording/recording_autorelease_pool.hpp
 sdl2/recording/recording_mp4.cpp
 sdl2/recording/recording_mp4.h
@@ -352,6 +354,7 @@ tests/frontend/recording/test_recording_autorelease_pool.mm
 tests/frontend/recording/test_recording_mp4.cpp
 tests/idp/m69_status_composition.c
 tests/idp/m69_status_composition.h
+tests/pr201/cli.c
 tests/pr201/model.c
 tests/pr201/pdf.c
 tests/pr201/raster.cpp

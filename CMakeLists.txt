@@ -518,6 +518,7 @@ set(VAEG_SDL2_SOURCES
     sdl2/mousestate.c
     sdl2/joymng.c
     sdl2/commng.c
+    sdl2/printer_pdf.c
     sdl2/pr201_pdf.c
     sdl2/pr201_raster.cpp
     sdl2/fontmng.c
@@ -1317,6 +1318,10 @@ if(VAEG_ENABLE_TESTS)
     add_test(NAME vaeg_pr201_raster COMMAND vaeg_pr201_raster_test
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/NotoSansJP-Regular.ttf")
     set_tests_properties(vaeg_pr201_raster PROPERTIES LABELS "romless;printer")
+    add_executable(vaeg_pr201_cli_test tests/pr201/cli.c sdl2/cliopts.c)
+    target_include_directories(vaeg_pr201_cli_test PRIVATE ${VAEG_INCLUDE_DIRS})
+    add_test(NAME vaeg_pr201_cli COMMAND vaeg_pr201_cli_test)
+    set_tests_properties(vaeg_pr201_cli PROPERTIES LABELS "romless;printer;cli")
 
     # M176: the EMJ-4000 EMS board model.
     add_executable(vaeg_emj_test tests/emj/model.c io/emj.c)
