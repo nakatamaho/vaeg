@@ -35,6 +35,22 @@ land.
 
 ## Maintenance Rules
 
+### M193 — Settings could reset the guest during a HOSTFAT rebuild
+
+- **Symptom/scope:** Confirming a reset-requiring settings dialog while a
+  HOSTFAT rebuild was running could reset the guest once at confirmation
+  and again when the new snapshot mounted.
+- **Demonstrated cause:** Moving the settings to separate panels kept the
+  rebuild guard only in the HOSTFAT panel, rather than at every OK action.
+- **Correction:** Disable OK in the settings dialogs during a rebuild and
+  check the manager state again before applying any edits.
+- **Verification:** The [GUI selftest](../../sdl2/gui/gui.cpp) starts a
+  synthetic asynchronous build, checks that confirmation changes nothing
+  while it is pending, then verifies the SGP change and its single reset
+  request after the snapshot mounts.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [af015aac](https://github.com/nakatamaho/vaeg/commit/af015aacc3ed49eda283b49eddd05693d8b007a9).
+
 ### M193 — HOSTDRV installation could omit the drive-letter notice
 
 - **Symptom/scope:** HOSTDRV could install a working drive without printing
