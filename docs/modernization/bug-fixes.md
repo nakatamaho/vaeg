@@ -35,6 +35,34 @@ land.
 
 ## Maintenance Rules
 
+### M193 — HOSTDRV diagnostics could overwrite an unrelated sidecar file
+
+- **Symptom/scope:** Recording a refusal could replace an existing regular
+  `hostdrv.log` next to the settings, even if the file was not vaeg's log.
+- **Demonstrated cause:** The writer verified file type and links but did not
+  distinguish a newly created sidecar from an unrelated existing file.
+- **Correction:** Create the log exclusively, or verify the versioned diagnostic
+  header on the opened file before writing. Keep stderr when the file is unrecognized.
+- **Verification:** The [diagnostic fixture](../../tests/pc88va/hostdrv_linux_write.cpp)
+  checks that an intact log can be updated, then mutates its header and verifies
+  that the bytes stay unchanged and stderr still receives the refusal.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [sidecar ownership check](https://github.com/nakatamaho/vaeg/commit/83114692854daee2e4f9fda18195c86b63d1f399).
+
+### M193 — A release build profile enabled scripted HOSTDRV grants
+
+- **Symptom/scope:** The Linux release build could accept scripted HOSTDRV
+  connections without the interactive write confirmation.
+- **Demonstrated cause:** The release uses a test-enabled preset, and general
+  test enablement also compiled the local QA grant command.
+- **Correction:** Require local Linux QA opt-in and reject it in public builds
+  and presets. Audit the executable before staging the Linux release package.
+- **Verification:** The [build and artifact checks](../../tests/pc88va/test_hostdrv_release.py)
+  exercise selective opt-in, public configuration refusals, and hook presence
+  in QA but not in a public test-enabled executable.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [script-grant boundary](https://github.com/nakatamaho/vaeg/commit/ffe8d6f3778d6a0ec2479509b5e4754a92216066).
+
 ### M193 — HOSTDRV reported usage when no DOS drive letter was free
 
 - **Symptom/scope:** A valid `HOSTDRV /VAEG` command could display a usage
