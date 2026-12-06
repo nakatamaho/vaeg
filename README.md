@@ -36,7 +36,9 @@ remains a useful historical reference.
 
 `vaeg` has the following features:
 
-- builds and runs natively on modern Windows, Linux, and macOS systems;
+- builds and runs natively on modern Windows, Linux, and macOS systems, and
+  in a web browser at <https://nakatamaho.github.io/vaeg/> (a development
+  build that follows `main`; your ROMs and disks stay in the browser);
 - V1/V2 and N modes: PC-8801 software (N88-BASIC V1/V2, N88-DISK BASIC,
   uPD3301 text with semigraphics, graphics, buzzer and port sound) and
   N-BASIC run in the VA's compatibility modes, selected under 模擬 > 起動;
@@ -59,7 +61,11 @@ remains a useful historical reference.
 - 8087 emulation, enabled by default, with its transcendental instructions
   on the host x87 on x86 hosts;
 - partial PC-9801-55-compatible SCSI support;
-- EMS up to 15 MB;
+- EMS up to 15 MB, on an NEC-compatible or EMJ-compatible board;
+- PC-88VA3 2TD (9.3 MB) drives, one internal and one external, with
+  extended D88 images;
+- HOSTDRV: a host folder as an MS-DOS 4.0 drive on Windows and Linux
+  (`HOSTDRV.COM` is included in the packages);
 - the NEC PC-8801-17 Video Art Board (320x200, 65536 colours) and an
   experimental Digital Arts HyPER-FRAME+ (640x400, full colour), each with
   a sample disk under `demos/`;
@@ -92,6 +98,46 @@ remains a useful historical reference.
 - a greatly reduced PC-98-only codebase.
 
 ## News
+
+### 2026-12-06 - Rel.20261206
+
+[Rel.20261206](https://github.com/nakatamaho/vaeg/releases/tag/rel-20261206)
+covers the commits since Rel.20261122 through M193. The main topics:
+
+- **vaeg in your web browser.** The first Web version is at
+  **<https://nakatamaho.github.io/vaeg/>**. Choose your own ROM files and
+  FDD images and press Start; they stay in your browser and are never
+  uploaded. It is the same vaeg, built for WebAssembly from this tree, and
+  it is updated automatically from `main`.
+- **PC-88VA3 2TD drives (9.3 MB).** Up to two 2TD drives (internal and
+  external) for the VA2 model, set in 模擬 > 機種の構成 > 2TD ドライブ数.
+  The ROM setup, PC-Engine and MS-DOS see them; `FORMAT C: /S` under
+  PC-Engine 1.1 makes a bootable 9,297,920-byte disk.
+- **HOSTDRV**: a host folder as an MS-DOS 4.0 drive (Windows and Linux),
+  an NEC- or EMJ-compatible EMS board, VA OPN and CSM fixes, sound that no
+  longer breaks up, PC-8801 S-mode waits and timed FDD mechanics.
+
+The snapshot format is unchanged from Rel.20261122.
+
+<div align="center">
+<img width="80%" src="docs/images/rel-20261206-web-pages.png" alt="vaeg running in a web browser from GitHub Pages"><br>
+<em>The first Web version, running the PC-88VA demonstration disk in a browser</em>
+</div>
+
+<div align="center">
+<table align="center" width="100%">
+<tr>
+<td align="center" width="33%"><img width="100%" src="docs/images/rel-20261206-2td-rom-setup.png" alt="ROM setup screen with the large-capacity FD drive count"><br><em>ROM setup: two 2TD drives</em></td>
+<td align="center" width="33%"><img width="100%" src="docs/images/rel-20261206-2td-format-progress.png" alt="FORMAT C: /S in progress on a 2TD drive"><br><em><code>FORMAT C: /S</code> on the 2TD</em></td>
+<td align="center" width="33%"><img width="100%" src="docs/images/rel-20261206-2td-format-done.png" alt="FORMAT finished with 9297920 bytes total"><br><em>9,297,920 bytes</em></td>
+</tr>
+</table>
+</div>
+
+Packages: Windows x64 (`vaeg-20261206-m193-windows-x64.zip`), Linux x86_64
+(`vaeg-20261206-m193-linux-x86_64.tar.gz`) and macOS arm64
+(`vaeg-20261206-m193-macos-arm64.tar.gz`). See
+[Rel.20261206 changes](CHANGES.20261206.md) for the complete release notes.
 
 ### 2026-11-22 - Rel.20261122
 
