@@ -638,8 +638,8 @@ options_done:
     call check_install_nls
     jc refuse_near
     mov al, [requested]
-    call hd_pick_cds
-    jc refuse_near
+    call pick_install_cds
+    jc refuse_with_notice
     mov [hd_cds], di
     mov [hd_cds+2], es
     mov [hd_drive], al
@@ -660,8 +660,8 @@ options_done:
     pushf
     cli
     mov al, [hd_drive]
-    call hd_pick_cds
-    jc .failed
+    call pick_install_cds
+    jc .drive_failed
     cmp di, [hd_cds]
     jne .failed
     mov ax, es
@@ -713,6 +713,7 @@ options_done:
     mov word [es:HD_VECTOR], hd_interrupt
     mov [es:HD_VECTOR+2], cs
     popf
+    call show_install_notice
     mov ax, 3100h
     mov dx, HD_RESIDENT_PARAGRAPHS
     int 21h                       ; this DOS profile does not return
@@ -732,6 +733,56 @@ options_done:
 .failed:
     popf
     jmp refuse
+.drive_failed:
+    popf
+    jmp refuse_with_notice
+
+; Same CDS safety checks for either selection mode, with a distinct refusal
+; for an explicit letter outside the DOS table or unavailable within it.
+pick_install_cds:
+    mov dx, refused
+    cmp al, 0ffh
+    jne .explicit
+    jmp hd_pick_cds
+.explicit:
+    mov dx, beyond_lastdrive
+    cmp al, [hd_cds_count]
+    jae .out_of_range
+    call hd_pick_cds
+    mov dx, drive_in_use
+    ret
+.out_of_range:
+    stc
+    ret
+
+prepare_install_notice:
+    mov al, [hd_drive]
+    add al, 'A'
+    mov si, installed_ro
+    mov [installed_ro_letter], al
+    cmp byte [hd_writable], 0
+    je .done
+    mov si, installed_rw
+    mov [installed_rw_letter], al
+.done:
+    ret
+
+show_install_notice:
+    ; Fast console output, not a DOS stdout write: no Ctrl-C polling or
+    ; redirected disk I/O after publication and before the TSR call.
+    call prepare_install_notice
+.next:
+    lodsb
+    test al, al
+    jz .done
+    push ds
+    push si
+    int 29h
+    pop si
+    pop ds
+    jmp .next
+.done:
+    ret
 
 uninstall:
     cmp ax, HD_MUX+1
@@ -920,6 +971,7 @@ restore_publication:
 
 refuse:
     mov dx, refused
+refuse_with_notice:
     mov al, 1
     jmp emit
 recovery:
@@ -938,8 +990,14 @@ requested db 0
 remove db 0
 tsr_segment dw 0
 nls_reply times 5 db 0
+installed_ro db 'HOSTDRV: '
+installed_ro_letter db '?: is the host folder (read-only)',13,10,0
+installed_rw db 'HOSTDRV: '
+installed_rw_letter db '?: is the host folder (writable)',13,10,0
 removed db 'HOSTDRV removed',13,10,'$'
 refused db 'HOSTDRV refused; use /VAEG [X:] or /VAEG /U',13,10,'$'
+beyond_lastdrive db 'HOSTDRV: requested letter is beyond LASTDRIVE',13,10,'$'
+drive_in_use db 'HOSTDRV: requested letter is in use or reserved',13,10,'$'
 refused_bms db 'HOSTDRV refused: resident image overlaps BMS; free low memory or load HOSTDRV earlier',13,10,'$'
 reset_required db 'HOSTDRV transaction or cleanup not confirmed; full reset required',13,10,'$'
 

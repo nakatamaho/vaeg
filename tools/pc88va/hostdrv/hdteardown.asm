@@ -197,6 +197,7 @@ hd_fixture_entry:
     call fixture_check_mutations
     call fixture_check_open_actions
     call fixture_check_time
+    call fixture_check_install_notice
     mov dx, fixture_pass
     mov ah, 9
     int 21h
@@ -217,6 +218,58 @@ fixture_fail:
 fixture_exit:
     mov ah, 4ch
     int 21h
+
+fixture_check_install_notice:
+    push cs
+    pop es
+    mov byte [fixture_case], 50
+    mov byte [hd_drive], 4
+    mov byte [hd_writable], 0
+    call prepare_install_notice
+    mov di, expected_read_only
+    mov cx, expected_writable-expected_read_only
+    repe cmpsb
+    jne fixture_fail
+    mov byte [fixture_case], 51
+    mov byte [hd_drive], 6
+    mov byte [hd_writable], 6
+    call prepare_install_notice
+    mov di, expected_writable
+    mov cx, expected_notice_end-expected_writable
+    repe cmpsb
+    jne fixture_fail
+
+    ; A: is physical/default; D: is a free slot in the synthetic table.
+    mov byte [fixture_case], 52
+    mov word [hd_cds_base], fixture_install_cds
+    mov [hd_cds_base+2], cs
+    mov byte [hd_cds_count], 4
+    mov byte [hd_physical], 1
+    mov byte [hd_default], 0
+    mov al, 3
+    call pick_install_cds
+    jc fixture_fail
+    cmp al, 3
+    jne fixture_fail
+    mov byte [fixture_case], 53
+    mov al, 4
+    call pick_install_cds
+    jnc fixture_fail
+    cmp dx, beyond_lastdrive
+    jne fixture_fail
+    mov byte [fixture_case], 54
+    mov word [fixture_install_cds+3*HD_CDS_SIZE+43h], 4000h
+    mov al, 3
+    call pick_install_cds
+    jnc fixture_fail
+    cmp dx, drive_in_use
+    jne fixture_fail
+    ret
+
+expected_read_only db 'HOSTDRV: E: is the host folder (read-only)',13,10,0
+expected_writable db 'HOSTDRV: G: is the host folder (writable)',13,10,0
+expected_notice_end:
+fixture_install_cds times 4*HD_CDS_SIZE db 0
 
 fixture_check_time:
     mov byte [hd_writable], 6
