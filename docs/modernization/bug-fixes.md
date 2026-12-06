@@ -35,6 +35,50 @@ land.
 
 ## Maintenance Rules
 
+### M193 — HOSTDRV paths could appear in scheduled screenshots
+
+- **Symptom/scope:** `--screenshot` could capture the HOSTDRV folder shown
+  in the settings dialog, picker or write confirmation on Linux and Windows.
+- **Demonstrated cause:** CLI screenshots read back the already composed
+  client, but the private-UI predicate covered only continuous capture.
+- **Correction:** Arm the same path-hiding predicate before any client
+  rendering in a CLI screenshot invocation.
+- **Verification:** The [GUI selftest](../../sdl2/gui/gui.cpp) checks that a
+  synthetic path is drawn normally but not in settings or the confirmation
+  when the CLI capture flag is armed.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [96d70e8d](https://github.com/nakatamaho/vaeg/commit/96d70e8d80d043f9d844f04650a7187acc263a7f).
+
+### M193 — Open Configure dialog could move outside a resized client
+
+- **Symptom/scope:** After shrinking the client with Configure still open,
+  the dialog and its controls could be partly outside the client.
+- **Demonstrated cause:** Dialog sizing updated every frame, but centring
+  was applied only on appearance.
+- **Correction:** Update both size and centre on each frame of this dialog.
+- **Verification:** The [layout selftest](../../sdl2/gui/gui.cpp) shrinks an
+  open 1440×900 client to 320×240, checks the bounds and scrolls the body.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [c34cba48](https://github.com/nakatamaho/vaeg/commit/c34cba4895664a21d9e80278e13f28f5dc618986).
+
+### M193 — HOSTDRV picker could show or save a different path
+
+- **Symptom/scope:** A trailing space in a Linux directory name could lead
+  the picker to a different folder; the local INI did not round-trip all
+  names, and its quoted-string writer could read past the input terminator.
+- **Demonstrated cause:** The picker shared HOSTFAT's input normalizer and
+  the INI quoted-string loop used only the destination size as a bound.
+  The legacy reader trims spaces even inside quotes and does not unescape
+  doubled quotes.
+- **Correction:** Browse HOSTDRV paths verbatim; refuse spellings the local
+  INI cannot represent exactly, and stop the quoted writer at the input NUL.
+- **Verification:** The [picker selftest](../../sdl2/gui/gui.cpp) distinguishes
+  a directory with a trailing space from its unspaced decoy and checks the
+  rejected spellings. The [INI selftest](../../sdl2/selftest.c) checks exact
+  bytes on reload of an accepted spelling.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [6025c3a4](https://github.com/nakatamaho/vaeg/commit/6025c3a45860ef58b2d059793f0ac9c991c92502).
+
 ### M185 — BEEP dropped and out of pitch after loading a state
 
 - **Symptom/scope:** After loading a state (reported at the 24 kHz PC-8801
