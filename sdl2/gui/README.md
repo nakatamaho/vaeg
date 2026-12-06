@@ -236,8 +236,10 @@ and EMS dialogs or HOSTDRV's live connection controls.
   code, DOS or transport status, and native error number when one was
   returned. The same records go to stderr and, when settings are enabled
   and the directory is writable, to a bounded `hostdrv.log` beside the
-  active settings file. The log contains no folder names, filenames or
-  file contents and is not part of a saved state. Use the matching
+  active settings file. An existing file without vaeg's diagnostic header
+  is left untouched; stderr still receives the refusal. The log contains
+  no folder names, filenames or file contents and is not part of a saved
+  state. Use the matching
   `HOSTDRV.COM` to get DOS-side preflight codes and the host refusal notice.
   `HD_DOS_*` indicates a guest preflight or cleanup failure; `HD_CHANNEL_*`,
   `HD_QUERY_*`, and `HD_ATTACH_*` identify discovery and installation stages.

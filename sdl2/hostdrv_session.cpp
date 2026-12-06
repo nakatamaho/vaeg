@@ -35,6 +35,7 @@
 #ifdef __linux__
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -51,6 +52,8 @@ bool bound;
 bool interactive;
 std::filesystem::path diagnostic_path, diagnostic_config;
 char diagnostic_last[128];
+constexpr char diagnostic_header[] = "vaeg HOSTDRV diagnostics v1\n";
+constexpr std::size_t diagnostic_header_size = sizeof(diagnostic_header) - 1;
 char diagnostic_log[4096];
 std::size_t diagnostic_size;
 
@@ -60,35 +63,64 @@ void write_diagnostics() {
     // symlink or a Win32 spelling with trailing dots).
     std::error_code ignored;
     if (std::filesystem::equivalent(diagnostic_path, diagnostic_config, ignored)) return;
-    // Don't truncate a link, device or shared inode at the local log name.
+    // Only a new file or an existing regular, single-link file with our
+    // versioned header may be written. Check the same handle we will write.
+    char header[diagnostic_header_size];
 #ifdef _WIN32
-    HANDLE file = CreateFileW(diagnostic_path.c_str(), GENERIC_WRITE | FILE_READ_ATTRIBUTES,
-                              FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return;
+    const auto open_log = [](DWORD disposition) {
+        return CreateFileW(diagnostic_path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                           FILE_SHARE_READ, nullptr, disposition, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    };
+    HANDLE file = open_log(CREATE_NEW);
+    const bool created = file != INVALID_HANDLE_VALUE;
+    if (!created) {
+        const DWORD error = GetLastError();
+        if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS) return;
+        file = open_log(OPEN_EXISTING);
+        if (file == INVALID_HANDLE_VALUE) return;
+    }
     BY_HANDLE_FILE_INFORMATION info{};
+    DWORD count = 0;
     if (GetFileType(file) == FILE_TYPE_DISK && GetFileInformationByHandle(file, &info) &&
         !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
-        info.nNumberOfLinks == 1 && SetEndOfFile(file)) {
-        std::size_t offset = 0;
+        info.nNumberOfLinks == 1 && (created ||
+        (ReadFile(file, header, sizeof(header), &count, nullptr) && count == sizeof(header) &&
+         !std::memcmp(header, diagnostic_header, sizeof(header))))) {
+        std::size_t offset = created ? 0 : diagnostic_header_size;
         while (offset < diagnostic_size) {
             DWORD written = 0;
             if (!WriteFile(file, diagnostic_log + offset, static_cast<DWORD>(diagnostic_size - offset),
                            &written, nullptr) || !written) break;
             offset += written;
         }
+        if (offset == diagnostic_size && !SetEndOfFile(file)) {
+            std::fputs("HOSTDRV: could not trim diagnostic log\n", stderr);
+        }
     }
     CloseHandle(file);
 #elif defined(__linux__)
-    const int fd = open(diagnostic_path.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600);
-    if (fd < 0) return;
+    constexpr int flags = O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
+    int fd = open(diagnostic_path.c_str(), flags | O_CREAT | O_EXCL, 0600);
+    const bool created = fd >= 0;
+    if (!created) {
+        if (errno != EEXIST) return;
+        fd = open(diagnostic_path.c_str(), flags);
+        if (fd < 0) return;
+    }
     struct stat info{};
-    if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_nlink == 1 && ftruncate(fd, 0) == 0) {
-        std::size_t offset = 0;
+    if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_nlink == 1 &&
+        flock(fd, LOCK_EX | LOCK_NB) == 0 && (created ||
+        (read(fd, header, sizeof(header)) == static_cast<ssize_t>(sizeof(header)) &&
+         !std::memcmp(header, diagnostic_header, sizeof(header))))) {
+        std::size_t offset = created ? 0 : diagnostic_header_size;
         while (offset < diagnostic_size) {
             const auto written = write(fd, diagnostic_log + offset, diagnostic_size - offset);
             if (written < 0 && errno == EINTR) continue;
             if (written <= 0) break;
             offset += static_cast<std::size_t>(written);
+        }
+        if (offset == diagnostic_size && ftruncate(fd, static_cast<off_t>(diagnostic_size)) != 0) {
+            std::fputs("HOSTDRV: could not trim diagnostic log\n", stderr);
         }
     }
     close(fd);
@@ -108,10 +140,10 @@ void record_diagnostic(const char *reason, unsigned status, const char *origin, 
     std::fprintf(stderr, "HOSTDRV: %s\n", line);
     const std::size_t size = std::strlen(line);
     while (diagnostic_size + size + 1 > sizeof(diagnostic_log)) {
-        const auto end = static_cast<const char *>(std::memchr(diagnostic_log, '\n', diagnostic_size));
-        const auto trim = static_cast<std::size_t>(end - diagnostic_log + 1);
-        diagnostic_size -= trim;
-        std::memmove(diagnostic_log, diagnostic_log + trim, diagnostic_size);
+        char *const body = diagnostic_log + diagnostic_header_size;
+        const auto end = static_cast<const char *>(std::memchr(body, '\n', diagnostic_size - diagnostic_header_size));
+        diagnostic_size -= static_cast<std::size_t>(end - body + 1);
+        std::memmove(body, end + 1, diagnostic_size - diagnostic_header_size);
     }
     std::memcpy(diagnostic_log + diagnostic_size, line, size);
     diagnostic_size += size;
@@ -157,7 +189,8 @@ void vaeg_hostdrv_diag_init(const char *config_path) {
     diagnostic_path.clear();
     diagnostic_config.clear();
     diagnostic_last[0] = '\0';
-    diagnostic_size = 0;
+    std::memcpy(diagnostic_log, diagnostic_header, diagnostic_header_size);
+    diagnostic_size = diagnostic_header_size;
     hostdrv_diag_bind(record_diagnostic);
     if (!config_path || !*config_path) return;
     try {
