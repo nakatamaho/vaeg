@@ -81,6 +81,7 @@ typedef struct {
 	BOOL framedisp_enabled;
 	VAEG_FRAMEDISP framedisp;
 	BOOL rendered_capture_enabled;
+	BOOL cli_screenshot_active;
 	SDL_Surface *rendered_frame;
 	VAEG_NATIVE_PRESENTER *native_presenter;
 	BOOL native_active;
@@ -1638,8 +1639,13 @@ BOOL scrnmng_displayed_recording_capture_active(void) {
 	return scrnmng.displayed_capture_active;
 }
 
-BOOL scrnmng_client_capture_continuous(void) {
-	return scrnmng.displayed_capture_active || scrnmng.rendered_capture_enabled;
+void scrnmng_set_cli_screenshot_active(BOOL active) {
+	scrnmng.cli_screenshot_active = active;
+}
+
+BOOL scrnmng_client_capture_hides_paths(void) {
+	return scrnmng.displayed_capture_active || scrnmng.rendered_capture_enabled ||
+	       scrnmng.cli_screenshot_active;
 }
 
 VAEG_RECORDING_DISPLAYED_CAPTURE_ERROR scrnmng_displayed_recording_capture_error(void) {

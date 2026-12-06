@@ -2456,7 +2456,7 @@ static void draw_hostdrv_config(void) {
 	const auto status = vaeg_hostdrv_session_status();
 	ImGui::TextWrapped("%s", status_text[status]);
 	const bool available = vaeg_hostdrv_gui_available();
-	const bool private_ui = !scrnmng_client_capture_continuous();
+	const bool private_ui = !scrnmng_client_capture_hides_paths();
 	if (!available) {
 		ImGui::TextWrapped("接続には VA のネイティブモードが必要です。");
 	} else if (!private_ui) {
@@ -2502,7 +2502,7 @@ static void draw_hostdrv_confirm(void) {
 	}
 	if (g_gui.hostdrv_confirm && ImGui::BeginPopupModal(title, nullptr,
 	                                                   ImGuiWindowFlags_AlwaysAutoResize)) {
-		const bool private_ui = !scrnmng_client_capture_continuous();
+		const bool private_ui = !scrnmng_client_capture_hides_paths();
 		if (private_ui) {
 			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
 			                      (std::min)(ImGui::GetMainViewport()->WorkSize.x * 0.8f,
@@ -2537,7 +2537,7 @@ static void draw_folder_browser_popup(void) {
 	}
 	prepare_dialog(38.75f, 30.0f, ImGuiCond_Appearing);
 	if (ImGui::BeginPopupModal(title, &g_gui.hostfat_browser_open, ImGuiWindowFlags_NoCollapse)) {
-		if (hostdrv && scrnmng_client_capture_continuous()) {
+		if (hostdrv && scrnmng_client_capture_hides_paths()) {
 			g_gui.hostfat_browser_open = false;
 			ImGui::CloseCurrentPopup();
 			ImGui::EndPopup();
@@ -8918,7 +8918,67 @@ static BOOL configure_dialog_layout_selftest(void) {
 	return result;
 }
 
+#if defined(VAEG_HOSTDRV_SESSION)
+static BOOL hostdrv_cli_screenshot_selftest(void) {
+	const GuiState saved_gui = g_gui;
+	char saved_path[sizeof(np2oscfg.hostdrv_dir)];
+	std::memcpy(saved_path, np2oscfg.hostdrv_dir, sizeof(saved_path));
+	constexpr char marker[] = "synthetic-hostdrv-private";
+#if defined(_WIN32)
+	std::snprintf(np2oscfg.hostdrv_dir, sizeof(np2oscfg.hostdrv_dir), "C:/%s", marker);
+#else
+	std::snprintf(np2oscfg.hostdrv_dir, sizeof(np2oscfg.hostdrv_dir), "/%s", marker);
+#endif
+	ImGuiContext *saved_context = ImGui::GetCurrentContext();
+	BOOL result = SUCCESS;
+	for (bool confirm : {false, true}) {
+		for (bool screenshot : {false, true}) {
+			g_gui = {};
+			g_gui.hostdrv_confirm = confirm;
+			scrnmng_set_cli_screenshot_active(screenshot);
+			ImGuiContext *context = ImGui::CreateContext();
+			ImGui::SetCurrentContext(context);
+			ImGuiIO &io = ImGui::GetIO();
+			io.IniFilename = nullptr;
+			io.DisplaySize = ImVec2(800, 600);
+			io.Fonts->Build();
+			bool displayed = false;
+			for (int frame = 0; frame < 3; ++frame) {
+				ImGui::NewFrame();
+				ImGui::SetNextWindowSize(ImVec2(600, 400));
+				ImGui::Begin("Synthetic settings");
+				ImGui::LogToBuffer();
+				if (confirm) {
+					draw_hostdrv_confirm();
+				} else {
+					draw_hostdrv_config();
+				}
+				displayed = displayed || std::strstr(context->LogBuffer.c_str(), marker);
+				ImGui::LogFinish();
+				ImGui::End();
+				ImGui::EndFrame();
+			}
+			if (displayed == screenshot) {
+				std::fprintf(stderr, "selftest: M193_HOSTDRV_CLI_SCREENSHOT_PRIVACY (%s, capture %d)\n",
+				             confirm ? "confirmation" : "settings", screenshot);
+				result = FAILURE;
+			}
+			ImGui::DestroyContext(context);
+		}
+	}
+	scrnmng_set_cli_screenshot_active(FALSE);
+	std::memcpy(np2oscfg.hostdrv_dir, saved_path, sizeof(saved_path));
+	g_gui = saved_gui;
+	ImGui::SetCurrentContext(saved_context);
+	return result;
+}
+#endif
+
 BOOL gui_overlay_selftest(void) {
+#if defined(VAEG_HOSTDRV_SESSION)
+	if (hostdrv_cli_screenshot_selftest() != SUCCESS)
+		return FAILURE;
+#endif
 	if (configure_dialog_layout_selftest() != SUCCESS)
 		return FAILURE;
 	if (runtime_speed_layout_selftest() != SUCCESS)

@@ -2442,6 +2442,9 @@ int main(int argc, char **argv) {
 	keystat_initialize();
 
 	scrnmng_initialize();
+	/* CLI screenshots read back an already composed frame. Keep private
+	 * folder UI out of all renders for the scheduled-capture invocation. */
+	scrnmng_set_cli_screenshot_active(options.screenshot_count != 0);
 	scrnmng_set_display(np2oscfg.gui_scale, np2oscfg.gui_aspect);
 	scrnmng_set_scaling(np2oscfg.gui_scaling);
 	scrnmng_set_effect(np2oscfg.gui_effect);
