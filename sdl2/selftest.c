@@ -2911,14 +2911,15 @@ static int test_persistence_controls(void) {
 #if defined(VAEG_HOSTDRV_SESSION)
 	{
 		char saved_dir[MAX_PATH];
-		const char test_dir[] = "C:/Synthetic Host Folder";
+		const char test_dir[] = "C:/Synthetic Folder /nested  Folder";
 		milstr_ncpy(saved_dir, np2oscfg.hostdrv_dir, sizeof(saved_dir));
 		milstr_ncpy(np2oscfg.hostdrv_dir, test_dir, sizeof(np2oscfg.hostdrv_dir));
 		initsave();
 		np2oscfg.hostdrv_dir[0] = '\0';
 		initload();
-		if (strcmp(np2oscfg.hostdrv_dir, test_dir) || vaeg_hostdrv_gui_available() ||
-		    vaeg_hostdrv_session_status() != VAEG_HOSTDRV_DISCONNECTED)
+		if (memcmp(np2oscfg.hostdrv_dir, test_dir, sizeof(test_dir)))
+			detail = "M193_HOSTDRV_INI_PATH_BYTES";
+		if (vaeg_hostdrv_gui_available() || vaeg_hostdrv_session_status() != VAEG_HOSTDRV_DISCONNECTED)
 			detail = "M193_HOSTDRV_PREFERENCE_NOT_GRANT";
 		milstr_ncpy(np2oscfg.hostdrv_dir, saved_dir, sizeof(np2oscfg.hostdrv_dir));
 	}

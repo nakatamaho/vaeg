@@ -2377,14 +2377,20 @@ static void refresh_hdd_browser(void) {
 	g_gui.hdd_browser_refresh = false;
 }
 
+static fs::path folder_browser_path(const std::string &path, bool hostdrv) {
+	return hostdrv ? fs::u8path(path) : vaeg_hostfat::path_from_utf8(path);
+}
+
 static void refresh_hostfat_browser(void) {
 	std::error_code ec;
 	g_gui.hostfat_entries.clear();
-	if (!is_directory(g_gui.hostfat_browser_dir)) {
+	const bool hostdrv = g_gui.folder_browser_hostdrv;
+	fs::path folder = folder_browser_path(g_gui.hostfat_browser_dir, hostdrv);
+	if (!fs::is_directory(folder, ec)) {
 		g_gui.hostfat_browser_dir = home_dir();
+		folder = folder_browser_path(g_gui.hostfat_browser_dir, hostdrv);
 	}
-	for (const auto &entry :
-	     fs::directory_iterator(vaeg_hostfat::path_from_utf8(g_gui.hostfat_browser_dir), ec)) {
+	for (const auto &entry : fs::directory_iterator(folder, ec)) {
 		if (ec) {
 			break;
 		}
@@ -2408,10 +2414,14 @@ static void refresh_hostfat_browser(void) {
 
 static void open_folder_browser(std::string start, bool hostdrv) {
 	g_gui.folder_browser_hostdrv = hostdrv;
-	if (!is_directory(start)) {
+	std::error_code ec;
+	fs::path folder = folder_browser_path(start, hostdrv);
+	if (!fs::is_directory(folder, ec)) {
 		start = home_dir();
+		folder = folder_browser_path(start, hostdrv);
 	}
-	g_gui.hostfat_browser_dir = absolute_path(start);
+	const fs::path absolute = fs::absolute(folder, ec);
+	g_gui.hostfat_browser_dir = ec ? start : absolute.u8string();
 	g_gui.hostfat_browser_open = true;
 	g_gui.hostfat_browser_request = true;
 	g_gui.hostfat_browser_refresh = true;
@@ -2422,10 +2432,14 @@ static void open_hostfat_browser(void) {
 }
 
 #if defined(VAEG_HOSTDRV_SESSION)
-/* A picker preference is an explicit absolute UTF-8 path and must fit in
- * the local text INI without truncation or a new line. */
+/* Only offer paths the local text INI can reload verbatim. Its legacy
+ * parser trims spaces, including inside quotes, and does not unescape quotes. */
+static constexpr char hostdrv_path_error[] =
+    "このパスは INI に保存できません。末尾の空白、二重引用符、制御文字のない短い絶対パスを選んでください。";
+
 static bool hostdrv_path_valid(const std::string &path) {
-	if (path.empty() || path.size() >= sizeof(np2oscfg.hostdrv_dir)) {
+	if (path.empty() || path.size() >= sizeof(np2oscfg.hostdrv_dir) || path.back() == ' ' ||
+	    path.find('"') != std::string::npos) {
 		return false;
 	}
 	const char *end = path.data() + path.size();
@@ -2436,7 +2450,7 @@ static bool hostdrv_path_valid(const std::string &path) {
 			return false;
 		}
 	}
-	return vaeg_hostfat::path_from_utf8(path).is_absolute();
+	return fs::u8path(path).is_absolute();
 }
 
 static void start_hostdrv_from_picker(bool writable) {
@@ -2464,8 +2478,8 @@ static void draw_hostdrv_config(void) {
 		ImGui::TextWrapped("画面の収録中は共有先を表示・変更できません。");
 	}
 	const bool valid_path = hostdrv_path_valid(np2oscfg.hostdrv_dir);
-	if (status == VAEG_HOSTDRV_DISCONNECTED && private_ui && valid_path) {
-		ImGui::TextWrapped("%s", np2oscfg.hostdrv_dir);
+	if (status == VAEG_HOSTDRV_DISCONNECTED && private_ui && np2oscfg.hostdrv_dir[0]) {
+		ImGui::TextWrapped("%s", valid_path ? np2oscfg.hostdrv_dir : hostdrv_path_error);
 	}
 	ImGui::BeginDisabled(!available || !private_ui || status != VAEG_HOSTDRV_DISCONNECTED);
 	if (ImGui::Button("フォルダーを選択…##hostdrv")) {
@@ -2552,7 +2566,12 @@ static void draw_folder_browser_popup(void) {
 		ImGui::Text("Target Dir");
 		ImGui::TextWrapped("%s", g_gui.hostfat_browser_dir.c_str());
 		if (ImGui::Button("Up")) {
-			g_gui.hostfat_browser_dir = parent_dir(g_gui.hostfat_browser_dir);
+			if (hostdrv) {
+				const fs::path parent = fs::u8path(g_gui.hostfat_browser_dir).parent_path();
+				g_gui.hostfat_browser_dir = parent.empty() ? home_dir() : parent.u8string();
+			} else {
+				g_gui.hostfat_browser_dir = parent_dir(g_gui.hostfat_browser_dir);
+			}
 			g_gui.hostfat_browser_refresh = true;
 		}
 		ImGui::SameLine();
@@ -2575,7 +2594,7 @@ static void draw_folder_browser_popup(void) {
 		if (hostdrv) {
 			can_select = hostdrv_path_valid(g_gui.hostfat_browser_dir);
 			if (!can_select) {
-				ImGui::TextWrapped("このパスは共有先として保存できません。");
+				ImGui::TextWrapped("%s", hostdrv_path_error);
 			}
 		}
 #endif
@@ -8297,6 +8316,30 @@ BOOL gui_quick_rotate_selftest(const char *root, char *problem, size_t size) {
 	return SUCCESS;
 }
 
+#if defined(VAEG_HOSTDRV_SESSION) && defined(__linux__)
+static bool hostdrv_folder_spelling_selftest(const std::string &base) {
+	const fs::path decoy = fs::u8path(base) / "shared";
+	const fs::path exact = fs::u8path(base) / "shared ";
+	const fs::path child = exact / "two  spaces";
+	std::error_code ec;
+	if (!fs::create_directory(decoy, ec) || !fs::create_directories(child, ec)) {
+		return false;
+	}
+	const GuiState saved_gui = g_gui;
+	open_folder_browser(exact.u8string(), true);
+	refresh_hostfat_browser();
+	const bool ok = g_gui.hostfat_browser_dir == exact.u8string() &&
+	    g_gui.hostfat_entries.size() == 1 && g_gui.hostfat_entries[0].path == child.u8string() &&
+	    hostdrv_path_valid(child.u8string()) && !hostdrv_path_valid(exact.u8string()) &&
+	    !hostdrv_path_valid((fs::u8path(base) / "has\"quote").u8string());
+	g_gui = saved_gui;
+	fs::remove(child, ec);
+	fs::remove(exact, ec);
+	fs::remove(decoy, ec);
+	return ok;
+}
+#endif
+
 BOOL gui_recent_dirs_selftest(const char *root, char *problem, size_t size) {
 	std::vector<std::string> saved[HIST_COUNT];
 	const bool saved_loaded = g_history_loaded;
@@ -8357,6 +8400,11 @@ BOOL gui_recent_dirs_selftest(const char *root, char *problem, size_t size) {
 		g_history[kind].swap(saved[kind]);
 	}
 	g_history_loaded = saved_loaded;
+#if defined(VAEG_HOSTDRV_SESSION) && defined(__linux__)
+	if (!failed && !hostdrv_folder_spelling_selftest(base)) {
+		failed = "M193_HOSTDRV_FOLDER_SPELLING";
+	}
+#endif
 	for (const std::string &dir : {fdd, hdd, tape, other, media}) {
 		std::error_code error;
 		fs::remove(fs::u8path(dir), error);

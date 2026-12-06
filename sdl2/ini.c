@@ -186,7 +186,7 @@ iwss_extend:
 	if (size > 3) {
 		size -= 3;
 		*work++ = '\"';
-		while (size > 0) {
+		while ((size > 0) && (*ptr != '\0')) {
 			size--;
 			c = *ptr++;
 			if (c == '\"') {
