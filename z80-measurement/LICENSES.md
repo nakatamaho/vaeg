@@ -23,8 +23,22 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Z80DIAG licenses
 
-The stage S1 sources, documentation and tests in this directory are licensed
-under BSD-2-Clause, reproduced above. The standalone disk built in S1 contains
-only code built from those sources and zero padding. No ZEX programs are
-included in S1. The license and corresponding-source information for the ZEX
-programs is reserved for S2.
+The monitor, loader, CP/M shim, builder, documentation and tests are licensed
+under BSD-2-Clause, reproduced above.
+
+## GPL programs in the disk aggregate
+
+ZEXALL and ZEXDOC are separate stock programs, not linked to the monitor,
+shim or emulator. The source notices identify Frank D. Cringle (1994) and
+changes by J.G. Harston (2002) and grant GPL version 2 or, at your option,
+any later version. The bundled licence text is GPL version 3, copied
+verbatim from [`external/zex/LICENSE.txt`](../external/zex/LICENSE.txt).
+
+Complete corresponding source for the programs is under `external/zex/`
+at [4d8a5eb17c99fd23fd7e54feff8e9ec6da056332](https://github.com/nakatamaho/vaeg/commit/4d8a5eb17c99fd23fd7e54feff8e9ec6da056332),
+with the `tools/cpmva/zex/zexbuild.py` assembler adapter. No patches are
+applied to these two programs; the stock hashes are checked. In the Z80DIAG
+source tree, `python3 z80-measurement/build.py --assembler /path/to/z80asm build`
+(z80asm 1.8) produces the disk with both programs, the full licence and a
+corresponding-source notice. See the [track map](README.md#disk-layout-and-record-format).
+The aggregate is separate from vaeg executable packages.

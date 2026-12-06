@@ -2685,6 +2685,25 @@ if(VAEG_ENABLE_TESTS)
         LABELS "romless;compatibility;host-only" TIMEOUT 30)
 
     if(VAEG_Z80ASM_EXECUTABLE)
+        add_executable(vaeg_z80diag_guest tests/z80_compat/z80diag_guest.cpp)
+        target_link_libraries(vaeg_z80diag_guest PRIVATE vaeg_z80_compat_wrapper)
+        target_compile_options(vaeg_z80diag_guest PRIVATE -Wall -fsigned-char)
+        if(VAEG_WERROR)
+            target_compile_options(vaeg_z80diag_guest PRIVATE -Werror)
+        endif()
+        add_test(NAME vaeg_z80diag_guest COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_guest.py"
+            --assembler "${VAEG_Z80ASM_EXECUTABLE}" --guest "$<TARGET_FILE:vaeg_z80diag_guest>")
+    else()
+        add_test(NAME vaeg_z80diag_guest COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa/z80_role_probes.py" skip
+            --reason "z80asm 1.8 unavailable; Z80DIAG guest tests NOT_RUN")
+        set_tests_properties(vaeg_z80diag_guest PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+    set_tests_properties(vaeg_z80diag_guest PROPERTIES
+        LABELS "romless;compatibility;host-only" TIMEOUT 90)
+
+    if(VAEG_Z80ASM_EXECUTABLE)
         add_test(NAME vaeg_upd780_fdc_payloads
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/hardware/upd780/test_fdc_tools.py"

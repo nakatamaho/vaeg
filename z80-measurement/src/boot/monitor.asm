@@ -22,14 +22,20 @@
 ; POSSIBILITY OF SUCH DAMAGE.
 
 ; Keyboard menu and fixed-sector result I/O.
-read_buf: equ 0cc00h
-result_sector: equ 10
+read_buf: equ 0ce00h
+result_sector: equ 14
+monitor_origin: equ 0c100h
+monitor_stack_top: equ 0be00h
+text_origin: equ 0f3c8h
 port40_snapshot: equ 0be05h
 raw_values: equ 0f54ah           ; row below raw_labels, starting at column 26
 
-    org 0c100h
+    org monitor_origin
     ; 80x20 text. Disable DMA while initializing character/attribute cells.
     xor a
+    out (0e6h),a
+entry_pic_state:
+    out (0e4h),a
     out (68h),a              ; 8257 mode set clears the first/last flip-flop
     out (51h),a
     in a,(40h)
@@ -124,25 +130,35 @@ show_crt:
     ld hl,ident_done
     ld de,0f698h
     call line
+    jr press                 ; accept a key already held when the menu becomes ready
 
 menu_loop:
-    ld sp,0be00h
+    ld sp,monitor_stack_top
 release:
+    xor a                    ; IN A,(n) puts A on the upper address byte
     in a,(6)
-    and 0eh
-    cp 0eh
+    and 3fh
+    cp 3fh
     jr nz,release
 press:
+    xor a
     in a,(6)
-    and 0eh
-    cp 0eh
+    and 3fh
+    cp 3fh
     jr z,press
-    cp 0ch
+    cp 3dh
     jr z,ident_key
-    cp 0ah
+    cp 3bh
     jr z,write_key
-    cp 6
-    jr z,read_key
+    cp 37h
+    jp z,read_key
+    cp 2fh
+    jp z,zexall_key
+    cp 1fh
+    jp z,zexdoc_key
+    ld hl,key_invalid
+    ld de,0f788h
+    call line
     jr release
 ident_key:
     ld hl,ident_work
@@ -160,6 +176,7 @@ write_key:
     call line
     ld hl,0f710h
     ld (progress),hl
+    call detect_addressing
     ld hl,record
     call checksum
     ld (hl),e
@@ -176,12 +193,17 @@ write_key:
     ld a,result_sector
     call send
     ld hl,record
-    ld b,0                   ; DJNZ sends 256 bytes
+    ld b,record_size
 write_byte:
     ld a,(hl)
     call send
     inc hl
     djnz write_byte
+    ld b,256-record_size
+write_padding:
+    xor a
+    call send
+    djnz write_padding
     call status
     ld hl,write_done
     ld de,0f710h
@@ -205,6 +227,12 @@ read_key:
     ld a,result_sector
     call send
     call status
+    call receive_sector
+    ld hl,read_buf
+    ld de,record
+    ld b,flags-record
+    jr check_header
+receive_sector:
     ld a,3
     call command
     ld hl,read_buf
@@ -214,9 +242,7 @@ read_byte:
     ld (hl),a
     inc hl
     djnz read_byte
-    ld hl,read_buf
-    ld de,record
-    ld b,flags-record
+    ret
 check_header:
     ld a,(de)
     cp (hl)
@@ -252,6 +278,9 @@ check_window:
     or (hl)
     jr nz,bad_record
 check_padding:
+    ld a,(read_buf+(mapping-record))
+    cp 3
+    jr nc,bad_record
     ld hl,read_buf+(record_crc-record)+2
     ld b,256-(record_crc-record)-2
 check_padding_byte:
@@ -274,6 +303,15 @@ status_error:
     ld hl,disk_error
     jr abort
 io_error:
+    ld hl,(probe_sp)
+    ld a,h
+    or l
+    jr z,io_fatal
+    ld sp,hl
+    ld a,91h
+    out (0ffh),a
+    jp probe_failed
+io_fatal:
     ld hl,timeout
 abort:
     ld a,91h
@@ -291,9 +329,11 @@ crc_stop:
     jr crc_stop
 
 checksum:                    ; HL = header; returns DE = CRC, HL = CRC field
+    ld bc,record_crc-record
+checksum_n:                  ; BC = nonzero byte count
     ld de,0ffffh
-    ld b,record_crc-record
 crc_byte:
+    push bc
     ld a,(hl)
     inc hl
     xor d
@@ -312,7 +352,11 @@ crc_bit:
 crc_next_bit:
     dec c
     jr nz,crc_bit
-    djnz crc_byte
+    pop bc
+    dec bc
+    ld a,b
+    or c
+    jr nz,crc_byte
     ret
 
 line:                        ; HL=NUL-terminated string, DE=row start
@@ -343,9 +387,9 @@ crtc_15k:   db 0ceh,93h,69h,0beh,13h
 crtc_24k:   db 0ceh,93h,73h,38h,13h
 crt_15k_label: db "CRT 15K",0
 crt_24k_label: db "CRT 24K",0
-raw_labels: db "                          F  LO HI 30 31 6E 00 01 40",0
-menu:       db "1 IDENT   2 WRITE RESULT   3 READ RESULT",0
-absent:     db "NOT PRESENT: ZEXALL / ZEXDOC / PROBES / Z80TIME / FDD TESTS",0
+raw_labels: db "                          F  LO HI 30 31 6E 00 01 40 2D",0
+menu:       db "1 IDENT   2 WRITE RESULT   3 READ RESULT   4 ZEXALL   5 ZEXDOC",0
+absent:     db "ESC OR 0: ABORT AT NEXT CONSOLE CALL (HOLD)",0
 ident_work: db "IDENT ...",0
 ident_done: db "IDENT [COMPLETE]",0
 write_work: db "WRITE ...",0
@@ -358,14 +402,18 @@ timeout:    db "[ABORTED: 8255 TIMEOUT]",0
 
 crc_bad: db "IDENT [ABORTED: CRC SELF-TEST]",0
 ; Shared expected vector, also checked by the host format/build tests.
-crc_vector: db "ZD80",1,1,9,0,01h,34h,12h,12h,34h,56h,0,0,02h
-            dw 0b33h
+crc_vector: db "ZD80",2,1,10,0,01h,34h,12h,12h,34h,56h,0,0,02h,1
+            dw 1a76h
 
-record:       db "ZD80",1,1,record_crc-flags,0
+key_invalid: db "[IGNORED: SELECT ONE KEY 1-5]",0
+record:       db "ZD80",2,1,record_crc-flags,0
 flags:        db 0
 machine:      db 0
 machine_high: db 0
 port_values:  ds 5,0
 port40:       db 0
+mapping:      db 0
 record_crc:   dw 0
-              ds 256-($-record),0
+record_size:  equ $-record
+
+    include "shim.asm"

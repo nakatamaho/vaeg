@@ -99,7 +99,7 @@ PC-8801MA in each cell of the matrix that exists, and the MS-DOS disk on
 the PC-88VA and PC-88VA2; photographs show the identification; a result
 sector written on each machine reads back with `build.py extract`. Cells
 that do not start are recorded as such. If the `Z80DIAG V1 MONITOR` title
-does not appear after starting, treat it as an IPL-stage failure (`IPL ERROR`
+does not appear after starting, treat it as an IPL-stage failure (`IPL IO S` or `IPL IO T`
 may not be visible). Stop there, take a photograph and report it.
 Plus the standard gate (MinGW
 build, V3 boot, bundled demo, OS boot), since nothing in the emulator
@@ -107,12 +107,37 @@ changes.
 
 ## Record
 
-S1 guest-path coverage is local QA only. The repository-reproducible
-execution test is deferred: S2 adds a synthetic 8255/intelligent FDD peer
-and exercises IPL transfer, IDENT branches, menu input, the transmitted
-result sector, readback, and timeout. The S2 host runner compares guest
-readback with the host decoder for five cases: a valid record, a nonzero
-final padding byte, a nonzero inapplicable ROM window byte with a valid
-CRC, a nonzero inapplicable machine word with a valid CRC, and a CRC
-mismatch. S4 registers that test in CTest.
-S1 CTest covers only host-side image building and format validation.
+S2 adds the console-only CP/M shim, stock ZEXALL and ZEXDOC menu items,
+a saturating console line count without interrupts, and a multi-sector
+LOG result slot. The monitor reads a TRACK identification record to detect
+2D addressing, displays the mapping as `[TO VERIFY]`, and saves it in
+version 2 of IDENT (including undetermined). It checks program identity
+and loaded CRC before execution, and checks all LOG track identities before
+writing. Payload transfers stop before the physical track end. The monitor
+masks the legacy interrupt controller at entry and before stock ZEX can
+execute `EI`; the Z80 path uses an IM 1 guard to log a latched interrupt. The aggregate carries the corresponding-source notice
+and the full ZEX licence. The exact disk payloads are checked against the
+stock builds and can be compared with the existing role tables through
+`vaeg_cpm_runner`.
+
+The CTest guest harness executes the assembled IPL and monitor with a
+synthetic level-based 8255/intelligent FDD peer, keyboard matrix, CALLN
+stub and Z80 interrupt controller/line model. It checks
+IPL transfer, native and Z80-family IDENT, menu input, both disk-addressing
+conventions, the transmitted IDENT sector, timeout, and short shim runs
+(including `EI`, BDOS 2 and 9, both exit routes, and key abort). It compares
+readback with the host decoder for a valid record, invalid padding, invalid
+inapplicable fields, a CRC mismatch, and an invalid track mapping. This does not establish physical hardware behavior. The MS-DOS
+carrier, tracked images, allow-list, listing, and archive validation remain
+for S3/S4.
+
+The guest/host TRACK validation difference is known and deferred to S3.
+The guest probe currently checks the cylinder but not role, part, or the
+inapplicable program CRC; LOG track validation does not require a zero
+program CRC. S3 will align these checks and add two single-mutation
+negatives against passing fixtures, updating the record CRC in each:
+
+- Change a LOG track's `program_crc` from 0 to 1: expect zero writes and
+  `DISK ADDRESSING`.
+- Change the probe track's role to LOG: expect `undetermined` in IDENT
+  and no exerciser launch.

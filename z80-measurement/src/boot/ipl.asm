@@ -22,15 +22,18 @@
 ; POSSIBILITY OF SUCH DAMAGE.
 
 ; Track 0 sector 1. Both C000h and C003h are entry points.
-monitor_sectors: equ 8
+monitor_sectors: equ 12
+ipl_origin: equ 0c000h
+monitor_origin: equ 0c100h
+monitor_stack_top: equ 0be00h
 
-    org 0c000h
+    org ipl_origin
     jp entry
 entry:
     di
     xor a
     out (53h),a             ; unmask text before any IPL error
-    ld sp,0be00h
+    ld sp,monitor_stack_top
     ; Snapshot inputs before changing memory mapping.
     in a,(30h)
     ld (0be00h),a
@@ -51,7 +54,7 @@ entry:
     out (0ffh),a
     ld a,2
     call command
-    ; Count, drive, linear track, first sector.
+    ; Count, drive, cylinder (head zero), first sector.
     ld a,monitor_sectors
     call send
     ld a,0
@@ -63,7 +66,7 @@ entry:
     call status
     ld a,3
     call command
-    ld hl,0c100h
+    ld hl,monitor_origin
     ld bc,monitor_sectors*256
 load:
     call recv
@@ -73,9 +76,14 @@ load:
     ld a,b
     or c
     jr nz,load
-    jp 0c100h
+    jp monitor_origin
 status_error:
+    ld a,'S'
+    jr show_error
 io_error:
+    ld a,'T'
+show_error:
+    ld (0f3cfh),a            ; IPL IO S = disk status; IPL IO T = 8255 timeout
     ld a,91h
     out (0ffh),a
     ld hl,error_text
@@ -85,6 +93,6 @@ io_error:
 stop:
     jr stop
 error_text:
-    db "IPL ERROR"
+    db "IPL IO "
 error_end:
     include "ppi.asm"

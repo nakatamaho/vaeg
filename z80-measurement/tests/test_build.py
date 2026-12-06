@@ -33,7 +33,8 @@ import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
-from test_format import CRC_VECTOR, HERE, RESULT_OFFSET, builder
+from test_format import IDENT_VECTOR, HERE, RESULT_OFFSET, builder
+from check_exercisers import program_from_image
 
 
 class BuildTest(unittest.TestCase):
@@ -54,15 +55,44 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<I', first, 0x1c)[0], len(first))
         self.assertEqual(first[RESULT_OFFSET:RESULT_OFFSET + 256], bytes(256))
         # Bind the guest's boot-time CRC self-test to the host's wire fixture.
-        self.assertIn(CRC_VECTOR, first[0x2b0 + 272:RESULT_OFFSET])
+        self.assertIn(IDENT_VECTOR, builder.track_sectors(first, 0, range(2, 14)))
+        expected_tracks = ((1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (2, 2),
+                           (3, 0), (3, 1), (3, 2))
+        for cylinder, (role, part) in enumerate(expected_tracks, 1):
+            result = builder.decode_record(builder.track_sectors(first, 2 * cylinder, [15]))
+            self.assertEqual((result['cylinder'], result['head'], result['role'], result['part']),
+                             (cylinder, 0, role, part))
 
     def test_title_hash(self):
-        boot, monitor = builder.binaries(ASSEMBLER)
+        boot, monitor, programs = builder.components(ASSEMBLER)
         prefix = b'Z80DIAG V1  MONITOR '
         start = monitor.index(prefix) + len(prefix)
         zeroed = monitor[:start] + b'00000000' + monitor[start + 8:]
-        expected = hashlib.sha256(boot.ljust(256, b'\0') + zeroed).hexdigest()[:8].upper()
+        expected = hashlib.sha256(boot.ljust(256, b'\0') + zeroed +
+                                  b''.join(programs.values())).hexdigest()[:8].upper()
         self.assertEqual(monitor[start:start + 8], expected.encode('ascii'))
+
+    def test_runner_program_bytes(self):
+        _, _, programs = builder.components(ASSEMBLER)
+        disk = builder.build(ASSEMBLER)
+        for name, stock in programs.items():
+            self.assertEqual(program_from_image(disk, name, stock), stock)
+        # Single byte mutation in the first program sector, with valid D88 geometry.
+        mutated = bytearray(disk)
+        track = 2 * builder.PROGRAM_CYLINDERS['zexall']
+        start, = struct.unpack_from('<I', mutated, 0x20 + 4 * track)
+        mutated[start + 16] ^= 1
+        with self.assertRaisesRegex(ValueError, '^Z80DIAG_PROGRAM_BYTES:'):
+            program_from_image(mutated, 'zexall', programs['zexall'])
+
+    def test_gpl_aggregate(self):
+        disk = builder.build(ASSEMBLER)
+        licence = (HERE.parent / 'external/zex/LICENSE.txt').read_bytes()
+        for start, content in ((builder.LICENSE_TRACK, licence), (builder.NOTICE_TRACK, builder.NOTICE)):
+            tracks = (len(content) + builder.TRACK_SIZE - 1) // builder.TRACK_SIZE
+            stored = b''.join(builder.track_sectors(disk, track, range(1, 17))
+                              for track in range(start, start + tracks))
+            self.assertEqual(stored, content.ljust(len(stored), b'\0'))
 
     def test_reference_check(self):
         result = self.cli('--assembler', ASSEMBLER, '--check')
