@@ -1518,6 +1518,7 @@ struct HostdrvConfirmLayout {
 	ImRect buttons[2];
 	ImVec2 label_sizes[2];
 	ImVec2 padding;
+	float font_size = 0.0f;
 };
 static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout = nullptr);
 #endif
@@ -2571,36 +2572,46 @@ static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout) {
 	if (!g_gui.hostdrv_confirm) {
 		return;
 	}
-	constexpr const char *cancel_label = "キャンセル";
-	constexpr const char *allow_label = "書き込みを許可して接続";
+	const char *cancel_label = "キャンセル";
+	const char *allow_label = "書き込みを許可して接続";
 	const ImGuiStyle &style = ImGui::GetStyle();
 	const ImVec2 work = ImGui::GetMainViewport()->WorkSize;
-	const float font_size = ImGui::GetFontSize();
-	// Keep the complete consent labels and both stacked hit areas in view,
-	// even when the application font is at 300% and the client is small.
-	const float widest = (std::max)({ImGui::CalcTextSize(title).x, ImGui::CalcTextSize(cancel_label).x,
-	                                 ImGui::CalcTextSize(allow_label).x});
-	const float width = work.x * 0.95f - 2.0f * (style.WindowPadding.x + style.FramePadding.x) - 1.0f;
-	const float height = work.y * 0.95f - 2.0f * style.WindowPadding.y -
-	                     6.0f * style.FramePadding.y - 3.0f * style.ItemSpacing.y;
-	// Budget one line each for the title, the scrolling body and both buttons.
-	const float fitted = (std::max)(1.0f, (std::min)({font_size, font_size * width / widest, height / 4.0f}));
-	ImGui::PushFont(nullptr, style.FontSizeBase * fitted / font_size);
+	const float widest = (std::max)(ImGui::CalcTextSize(title).x, ImGui::CalcTextSize(allow_label).x);
+	const float normal_width = widest + 2.0f * (style.WindowPadding.x + style.FramePadding.x);
+	// Title, two buttons and at least one line of scrollable text.
+	const float normal_height = 3.0f * ImGui::GetFrameHeightWithSpacing() +
+	                            ImGui::GetTextLineHeight() + 2.0f * style.WindowPadding.y;
+	const bool compact = normal_width > work.x * 0.95f || normal_height > work.y * 0.95f;
+	ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
+	if (compact) {
+		// Reclaim decoration space, not font size. Even with the menu bar
+		// at 300%, the two actions stay outside the scrolling message.
+		flags |= ImGuiWindowFlags_NoTitleBar;
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 3.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));
+		cancel_label = "取消";
+		allow_label = "書込を許可";
+	}
 	prepare_dialog(28.0f, 12.0f, ImGuiCond_Always, ImGuiCond_Always);
-	if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
+	if (ImGui::BeginPopupModal(title, nullptr, flags)) {
 		if (scrnmng_client_capture_hides_paths()) {
 			g_gui.hostdrv_write = false;
 			g_gui.hostdrv_confirm = false;
 			ImGui::CloseCurrentPopup();
 		} else {
 			ImGui::BeginChild("hostdrv-confirm-body", ImVec2(0.0f, -2.0f * ImGui::GetFrameHeightWithSpacing()));
-			ImGui::TextWrapped("%s", np2oscfg.hostdrv_dir);
+			if (compact) {
+				ImGui::TextWrapped("%s", title);
+			}
 			ImGui::TextWrapped("ゲストは、このフォルダー内のファイルを変更・削除できます。");
+			ImGui::TextWrapped("%s", np2oscfg.hostdrv_dir);
 			ImGui::EndChild();
 			const bool cancel = ImGui::Button(cancel_label) || ImGui::IsKeyPressed(ImGuiKey_Escape);
 			if (layout) {
 				layout->clip = ImGui::GetCurrentWindow()->ClipRect;
 				layout->padding = style.FramePadding;
+				layout->font_size = ImGui::GetFontSize();
 				layout->buttons[0] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 				layout->label_sizes[0] = ImGui::CalcTextSize(cancel_label);
 			}
@@ -2623,7 +2634,9 @@ static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout) {
 		}
 		ImGui::EndPopup();
 	}
-	ImGui::PopFont();
+	if (compact) {
+		ImGui::PopStyleVar(3);
+	}
 }
 #endif
 
@@ -9287,21 +9300,36 @@ static BOOL hostdrv_confirm_layout_selftest(void) {
 			io.DisplaySize = ImVec2(320, 240);
 		}
 		ImGui::NewFrame();
+		if (ImGui::BeginMainMenuBar()) {
+			if (ImGui::BeginMenu("模擬")) {
+				ImGui::EndMenu();
+			}
+			ImGui::EndMainMenuBar();
+		}
 		if (frame == 0) {
 			ImGui::OpenPopup("HOSTDRV parent fixture");
 		}
 		prepare_dialog(32.0f, 19.0f, ImGuiCond_Always, ImGuiCond_Always);
 		HostdrvConfirmLayout layout{};
+		float parent_font_size = 0.0f;
 		if (ImGui::BeginPopupModal("HOSTDRV parent fixture")) {
+			parent_font_size = ImGui::GetFontSize();
 			draw_hostdrv_confirm(&layout);
 			ImGui::EndPopup();
 		}
 		if (frame >= 2) {
-			const ImRect client(ImVec2(0.0f, 0.0f), io.DisplaySize);
+			const auto *viewport = ImGui::GetMainViewport();
+			const ImRect work(viewport->WorkPos, ImVec2(viewport->WorkPos.x + viewport->WorkSize.x,
+			                                          viewport->WorkPos.y + viewport->WorkSize.y));
+			if (viewport->WorkPos.y <= viewport->Pos.y || parent_font_size < 3.0f * kGuiFontSize - 1.0f ||
+			    layout.font_size != parent_font_size) {
+				std::fprintf(stderr, "selftest: M193_HOSTDRV_CONFIRM_FONT_OR_MENU (frame %d)\n", frame);
+				result = FAILURE;
+			}
 			for (int i = 0; i < 2; ++i) {
 				const ImRect &button = layout.buttons[i];
 				const ImVec2 label = layout.label_sizes[i];
-				if (label.x <= 0.0f || label.y <= 0.0f || !client.Contains(button) ||
+				if (label.x <= 0.0f || label.y <= 0.0f || !work.Contains(button) ||
 				    !layout.clip.Contains(button) ||
 				    button.GetWidth() + 1.0f < label.x + 2.0f * layout.padding.x ||
 				    button.GetHeight() + 1.0f < label.y + 2.0f * layout.padding.y) {
