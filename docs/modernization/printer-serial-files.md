@@ -32,6 +32,7 @@ runs. With no capture options there are no host device files.
 | --- | --- |
 | `--printer-out PATH` | Append raw printer bytes. |
 | `--printer-pdf PATH` | Interpret the bytes as an NEC PC-PR201 and write the printed pages to a PDF file (M164; see below). |
+| `--printer-paper a4\|c15` | Paper of the printer PDF: A4 portrait (default) or 15 x 11 inch continuous paper; overrides `PrinterPaper` for the session. |
 | `--printer-busy-frames N` | Assert printer busy for the first N executed guest frames (default 0). Works without a capture file. |
 | `--serial-in PATH` | Replay bytes from a seekable binary file of fixed length. |
 | `--serial-out PATH` | Append raw serial transmit bytes. |
@@ -103,8 +104,15 @@ printer strobe has no output side effect without a capture file.
 interpreter ported from X88000 1.5.3 (`io/pr201.c`). Each page is drawn at
 the printer's 160 dpi as one black-and-white image and appended to the PDF
 as soon as the paper moves past it; the page in progress is finished when
-vaeg exits. The paper is 15 x 11 inch continuous paper, so every PDF page is
-15 x 11 inches. Characters are drawn with the bundled Noto Sans JP font
+vaeg exits. The paper is chosen when the job starts: A4 portrait cut sheets
+(the default; each sheet is a 210 x 297 mm PDF page whose left edge is the
+head's leftmost column, so the first 8.27 inches of each 13.6-inch line are on
+the sheet, with the cut-sheet top and bottom margins) or 15 x 11 inch
+continuous paper (15 x 11 inch pages). It is the `PrinterPaper` setting of
+`vaeg.cfg` (0 = A4, 1 = continuous), set from the GUI's Printer -> 用紙, and
+`--printer-paper` overrides it for a session. The GUI's Printer menu can also
+start a job (PDF に印刷…) and close it (PDF を閉じる); one job is open at a
+time, and a paper change during a job applies to the next one. Characters are drawn with the bundled Noto Sans JP font
 (OFL), stretched to the PR201's character cells: there are no Mincho,
 Gothic or Courier faces, and no printer ROM fonts are used. Semigraphic
 characters, downloaded characters, dot images and ruled lines are drawn
