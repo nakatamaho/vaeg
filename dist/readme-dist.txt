@@ -55,6 +55,7 @@ Keep this relative layout after unpacking:
 
 - vaeg or vaeg.exe
 - HOSTFAT.SYS
+- HOSTDRV.COM
 - SQEMM98.SYS
 - README-PC88VA-drivers.txt
 - SHA256SUMS
@@ -75,6 +76,8 @@ HOSTFAT.SYS is the PC-Engine read-only host-folder block driver generated
 from the clean-room source in the VAEG repository. Configure it with
 `DEVICE=HOSTFAT.SYS`; the emulator must be started with `--hostfat-dir` or
 the equivalent GUI setting for a host-folder snapshot to be available.
+
+HOSTDRV.COM: Start vaeg with `--hostdrv-dir <folder>` and run `HOSTDRV /VAEG` in the MS-DOS 4.0 VA guest (Windows and Linux hosts only).
 
 SQEMM98.SYS is the Open Watcom-built PC-88VA EMS manager for vaeg's EMS
 Board. It loads between EMMVA01.SYS and EMMVA02.SYS; those adapter drivers

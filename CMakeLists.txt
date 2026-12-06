@@ -647,6 +647,7 @@ list(APPEND VAEG_SDL2_SOURCES "${VAEG_APP_ICON_DATA}")
 
 find_program(VAEG_NASM_EXECUTABLE NAMES nasm)
 set(VAEG_HOSTFAT_SYS "${CMAKE_CURRENT_BINARY_DIR}/guest/hostfat.sys")
+set(VAEG_HOSTDRV_COM "${CMAKE_CURRENT_BINARY_DIR}/guest/hostdrv.com")
 set(VAEG_R2FPROBE_COM "${CMAKE_CURRENT_BINARY_DIR}/guest/r2fprobe.com")
 set(VAEG_SGPSPRITE_COM "${CMAKE_CURRENT_BINARY_DIR}/guest/sgpdemo.com")
 set(VAEG_SGPWIRE_COM "${CMAKE_CURRENT_BINARY_DIR}/guest/sgpwire.com")
@@ -665,6 +666,23 @@ if(VAEG_NASM_EXECUTABLE)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostfat/hostfat.asm"
         VERBATIM)
     add_custom_target(hostfat_sys ALL DEPENDS "${VAEG_HOSTFAT_SYS}")
+    set(VAEG_HOSTDRV_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv")
+    add_custom_command(
+        OUTPUT "${VAEG_HOSTDRV_COM}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "${CMAKE_CURRENT_BINARY_DIR}/guest"
+        COMMAND "${VAEG_NASM_EXECUTABLE}" -w+error -f bin -I "${VAEG_HOSTDRV_SOURCE_DIR}/"
+            -o "${VAEG_HOSTDRV_COM}" "${VAEG_HOSTDRV_SOURCE_DIR}/hostdrv.asm"
+        DEPENDS
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hostdrv.asm"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdfiles.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdpacket.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdprofile.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdresident.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdsearch.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdwire.inc"
+        VERBATIM)
+    add_custom_target(hostdrv_com ALL DEPENDS "${VAEG_HOSTDRV_COM}")
     add_custom_command(
         OUTPUT "${VAEG_R2FPROBE_COM}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory
@@ -732,6 +750,7 @@ if(VAEG_NASM_EXECUTABLE)
         VERBATIM)
     add_custom_target(tspmode_com ALL DEPENDS "${VAEG_TSPMODE_COM}")
     message(STATUS "HOSTFAT.SYS: enabled (${VAEG_NASM_EXECUTABLE})")
+    message(STATUS "HOSTDRV.COM: enabled (${VAEG_NASM_EXECUTABLE})")
     message(STATUS "R2FPROBE.COM: enabled (${VAEG_NASM_EXECUTABLE})")
     message(STATUS "SGPDEMO.COM: enabled (${VAEG_NASM_EXECUTABLE})")
     message(STATUS "SGPWIRE.COM: enabled (${VAEG_NASM_EXECUTABLE})")
@@ -740,6 +759,7 @@ if(VAEG_NASM_EXECUTABLE)
     message(STATUS "TSPMODE.COM: enabled (${VAEG_NASM_EXECUTABLE})")
 else()
     message(STATUS "HOSTFAT.SYS: NASM not found; guest-driver target disabled")
+    message(STATUS "HOSTDRV.COM: NASM not found; guest-driver target disabled")
     message(STATUS "R2FPROBE.COM: NASM not found; guest-probe target disabled")
     message(STATUS "SGPDEMO.COM: NASM not found; guest-demo target disabled")
     message(STATUS "SGPWIRE.COM: NASM not found; guest-demo target disabled")
@@ -1229,10 +1249,8 @@ if(VAEG_ENABLE_TESTS)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/hdbms.asm")
         set_tests_properties(vaeg_hostdrv_bms_fixture_build PROPERTIES LABELS "romless;hostdrv")
         add_test(NAME vaeg_hostdrv_com_build
-            COMMAND "${VAEG_NASM_EXECUTABLE}" -w+error -f bin
-                -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/"
-                -o "${CMAKE_CURRENT_BINARY_DIR}/hostdrv.com"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/hostdrv.asm")
+            COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_CURRENT_BINARY_DIR}"
+                --target hostdrv_com --config "$<CONFIG>")
         set_tests_properties(vaeg_hostdrv_com_build PROPERTIES LABELS "romless;hostdrv")
     endif()
     # M144a: independently test the N80 bank/pixel rules before machine wiring.
