@@ -94,6 +94,22 @@ SOURCE_ARCHIVE_PATCHES = {
     "docs/agents/reports/upd9002_instruction_fetch_flag.patch":
         "424541f9d1136f7c0984363c549806ad41f4d17ca430294748c1778d6751125d",
 }
+DIAG_DIR = "z80-measurement/images/"
+# Pin the published images and manifests independently of the archive.
+DIAG_IMAGES = {
+    "z80diag-v1v2.d88": "5f082613b59a4d18e41c81497b5c3aee0caeeee5928ecd6561be3f8ecc325fed",
+    "z80diag-msdos4.d88": "15f95c75543fbec8190d15317d45dd19c1f4aaf89b849265eab156ff9597a862",
+}
+DIAG_MANIFESTS = {
+    "ALLOWED": "7d03570b754b136416d3adc0f4084e7c5aad47d2924c6feb0d675149f027bff9",
+    "SHA256SUMS": "9e3c9b0119a6f2b89649ba72c3791e107823c6a5b0c131a02b2adaefc939863d",
+    "LISTING.md": "bf6389cd185025c5f3c4e08f185ce134861cf7fcdbde6f4fd6d17d0238cdefe6",
+}
+DIAG_MANIFEST_CODES = {
+    "ALLOWED": "DIAG_ALLOWLIST",
+    "SHA256SUMS": "DIAG_SUMS",
+    "LISTING.md": "DIAG_LISTING",
+}
 MODE_RELEASE = "release"
 MODE_SOURCE = "source"
 APPROVED_PATCHES = {
@@ -127,7 +143,8 @@ def is_recorded_source_zex(normalized: str, digest: str) -> bool:
 
 
 def inspect_member(
-    name: str, data: bytes, violations: List[str], mode: str = MODE_RELEASE
+    name: str, data: bytes, violations: List[str], mode: str = MODE_RELEASE,
+    *, diagnostic_media: bool = False,
 ) -> None:
     normalized = name.replace("\\", "/").lstrip("./")
     path = PurePosixPath(normalized)
@@ -143,7 +160,12 @@ def inspect_member(
             violations.append(f"LEGACY_PATH deleted legacy Z80 path: {name}")
     if digest in DELETED_LEGACY_HASHES:
         violations.append(f"LEGACY_CONTENT copied legacy Z80 content: {name} ({digest})")
-    if path.suffix.lower() in PRIVATE_ASSET_SUFFIXES:
+    if digest in DIAG_IMAGES.values():
+        if mode == MODE_RELEASE:
+            violations.append(f'DIAG_RELEASE diagnostic image in release archive: {name}')
+        elif not diagnostic_media:
+            violations.append(f'DIAG_PATH diagnostic image at another path: {name}')
+    elif not diagnostic_media and path.suffix.lower() in PRIVATE_ASSET_SUFFIXES:
         violations.append(f"PRIVATE_MEDIA private-media filename class: {name}")
     parts = path.parts
     if "external" in parts:
@@ -168,31 +190,61 @@ def inspect_member(
             violations.append(f"PATCH_UNAPPROVED unapproved patch artifact: {name}")
 
 
+def inspect_members(names, read, mode):
+    """Validate archive content; permit one common top-level wrapper in source mode."""
+    names = list(names)
+    first = names[0][1].partition('/')[0] if names else ''
+    prefix = (first + '/' if first not in ('', '.', '..', DIAG_DIR.split('/')[0])
+              and all(name.startswith(first + '/') for _, name in names) else '')
+    directory = prefix + DIAG_DIR
+    violations = []
+    seen = set()
+    manifests = {}
+    for member, name in names:
+        data = read(member)
+        diagnostic = False
+        if mode == MODE_SOURCE:
+            basename = name[len(directory):] if name.startswith(directory) else None
+            if basename in DIAG_IMAGES:
+                diagnostic = True
+                if basename in seen:
+                    violations.append(f'DIAG_DUPLICATE duplicate image: {name}')
+                seen.add(basename)
+                if hashlib.sha256(data).hexdigest() != DIAG_IMAGES[basename]:
+                    violations.append(f'DIAG_HASH changed diagnostic image: {name}')
+            elif name.startswith(directory) and name.lower().endswith('.d88'):
+                diagnostic = True
+                violations.append(f'DIAG_UNLISTED unlisted diagnostic image: {name}')
+            if basename in DIAG_MANIFESTS:
+                if basename in manifests:
+                    violations.append(f'DIAG_DUPLICATE duplicate manifest: {name}')
+                else:
+                    manifests[basename] = hashlib.sha256(data).hexdigest()
+        inspect_member(name, data, violations, mode, diagnostic_media=diagnostic)
+    if mode == MODE_SOURCE:
+        for basename in DIAG_IMAGES.keys() - seen:
+            violations.append(f'DIAG_MISSING missing diagnostic image: {directory}{basename}')
+        for basename, digest in DIAG_MANIFESTS.items():
+            if manifests.get(basename) != digest:
+                code = DIAG_MANIFEST_CODES[basename]
+                violations.append(f'{code} missing or changed manifest: {directory}{basename}')
+    return len(names), violations
+
+
 def inspect_tar(path: Path, mode: str = MODE_RELEASE) -> Tuple[int, List[str]]:
-    count = 0
-    violations: List[str] = []
     with tarfile.open(path, "r:*") as archive:
-        for member in archive.getmembers():
-            if not member.isfile():
-                continue
-            extracted = archive.extractfile(member)
-            if extracted is None:
-                continue
-            inspect_member(member.name, extracted.read(), violations, mode)
-            count += 1
-    return count, violations
+        def read(member):
+            with archive.extractfile(member) as stream:
+                return stream.read()
+
+        return inspect_members(((member, member.name) for member in archive if member.isfile()),
+                               read, mode)
 
 
 def inspect_zip(path: Path, mode: str = MODE_RELEASE) -> Tuple[int, List[str]]:
-    count = 0
-    violations: List[str] = []
     with zipfile.ZipFile(path) as archive:
-        for member in archive.infolist():
-            if member.is_dir():
-                continue
-            inspect_member(member.filename, archive.read(member), violations, mode)
-            count += 1
-    return count, violations
+        return inspect_members(((member, member.filename) for member in archive.infolist()
+                                if not member.is_dir()), archive.read, mode)
 
 
 def main() -> int:
@@ -204,7 +256,7 @@ def main() -> int:
         choices=(MODE_RELEASE, MODE_SOURCE),
         default=MODE_RELEASE,
         help="release (default) rejects all ZEX material; source accepts only "
-        "the ADR-0015 recorded external/zex files",
+        "the ADR-0015 recorded external/zex files and diagnostic images",
     )
     parser.add_argument("archives", type=Path, nargs="+")
     args = parser.parse_args()

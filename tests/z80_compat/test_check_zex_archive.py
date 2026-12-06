@@ -149,6 +149,90 @@ class ReleaseModeTest(unittest.TestCase):
         self.assertEqual(codes(violations), ["ZEX_CONTENT"])
 
 
+DIAG_FILES = [(checker.DIAG_DIR + name, (ROOT / checker.DIAG_DIR / name).read_bytes())
+              for name in (*checker.DIAG_IMAGES, *checker.DIAG_MANIFESTS)]
+
+
+class DiagnosticMediaTest(unittest.TestCase):
+    def setUp(self):
+        self.fixture = [PLAIN, *DIAG_FILES]
+        self.assertEqual(self.audit(self.fixture), [])
+
+    def audit(self, members, mode=checker.MODE_SOURCE):
+        return codes(checker.inspect_members(((data, name) for name, data in members),
+                                             lambda data: data, mode)[1])
+
+    def test_common_archive_wrapper(self):
+        self.assertEqual(self.audit([('vaeg-source/' + name, data)
+                                    for name, data in self.fixture]), [])
+
+    def test_copied_to_another_path(self):
+        name, data = DIAG_FILES[0]
+        self.assertEqual(self.audit(self.fixture + [('nested/' + name, data)]), ['DIAG_PATH'])
+
+    def test_changed_byte(self):
+        name, data = DIAG_FILES[0]
+        self.fixture[1] = (name, bytes([data[0] ^ 1]) + data[1:])
+        self.assertEqual(self.audit(self.fixture), ['DIAG_HASH'])
+
+    def test_unlisted(self):
+        self.assertEqual(self.audit(self.fixture + [(checker.DIAG_DIR + 'other.d88', b'other')]),
+                         ['DIAG_UNLISTED'])
+
+    def test_missing(self):
+        del self.fixture[1]
+        self.assertEqual(self.audit(self.fixture), ['DIAG_MISSING'])
+
+    def test_generic_private_disk(self):
+        self.assertEqual(self.audit(self.fixture + [('other.d88', b'other')]), ['PRIVATE_MEDIA'])
+
+    def manifest_index(self, basename):
+        return next(i for i, (name, _) in enumerate(self.fixture)
+                    if name == checker.DIAG_DIR + basename)
+
+    def test_modified_allowlist(self):
+        i = self.manifest_index('ALLOWED')
+        name, data = self.fixture[i]
+        self.fixture[i] = (name, data + b'other.d88\n')
+        self.assertEqual(self.audit(self.fixture), ['DIAG_ALLOWLIST'])
+
+    def test_modified_manifest_hash(self):
+        i = self.manifest_index('SHA256SUMS')
+        name, data = self.fixture[i]
+        self.fixture[i] = (name, b'0' + data[1:])
+        self.assertEqual(self.audit(self.fixture), ['DIAG_SUMS'])
+
+    def test_modified_payload_name(self):
+        i = self.manifest_index('SHA256SUMS')
+        name, data = self.fixture[i]
+        old = b'  z80diag-v1v2.d88/ipl\n'
+        self.assertEqual(data.count(old), 1)
+        self.fixture[i] = (name, data.replace(old, b'  z80diag-v1v2.d88/other\n', 1))
+        self.assertEqual(self.audit(self.fixture), ['DIAG_SUMS'])
+
+    def test_replaced_listing(self):
+        i = self.manifest_index('LISTING.md')
+        self.fixture[i] = (self.fixture[i][0], b'# Replacement listing\n')
+        self.assertEqual(self.audit(self.fixture), ['DIAG_LISTING'])
+
+    def test_missing_listing(self):
+        del self.fixture[self.manifest_index('LISTING.md')]
+        self.assertEqual(self.audit(self.fixture), ['DIAG_LISTING'])
+
+    def test_duplicate_listing(self):
+        self.fixture.append(self.fixture[self.manifest_index('LISTING.md')])
+        self.assertEqual(self.audit(self.fixture), ['DIAG_DUPLICATE'])
+
+    def test_image_in_release(self):
+        fixture = [PLAIN]
+        self.assertEqual(self.audit(fixture, checker.MODE_RELEASE), [])
+        name, data = DIAG_FILES[0]
+        for image_name in (name, 'z80diag.bin'):
+            with self.subTest(name=image_name):
+                self.assertEqual(self.audit(fixture + [(image_name, data)], checker.MODE_RELEASE),
+                                 ['DIAG_RELEASE'])
+
+
 class IntegrationTest(unittest.TestCase):
     def run_checker(self, mode, archive):
         return subprocess.run(
@@ -162,7 +246,7 @@ class IntegrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / "source.tar.gz"
             with tarfile.open(archive, "w:gz") as output:
-                for name, data in [PLAIN, *ZEX_FILES.items(),
+                for name, data in [PLAIN, *ZEX_FILES.items(), *DIAG_FILES,
                                    *[(path, (ROOT / path).read_bytes())
                                      for path in checker.SOURCE_ARCHIVE_PATCHES]]:
                     info = tarfile.TarInfo(name)
