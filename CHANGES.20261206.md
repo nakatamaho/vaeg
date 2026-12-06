@@ -107,6 +107,7 @@ version.
   - On Windows, give an absolute path with a drive letter to a folder on a
     fixed NTFS drive; on Linux, the folder must be on ext4, XFS or tmpfs.
     Not available on macOS or the Web.
+  - If no drive letter is free, raise `LASTDRIVE` in the guest's `CONFIG.SYS` (for example, `LASTDRIVE=Z`) and reboot the guest.
   - After a warm reset of the guest or a machine reset, the drive can no
     longer be used until vaeg is restarted. Saving and loading states are
     refused while HOSTDRV is resident; a warm reset keeps this restriction,

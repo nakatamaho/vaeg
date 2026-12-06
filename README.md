@@ -117,6 +117,7 @@ covers the commits since Rel.20261122 through M193. The main topics:
 - **HOSTDRV**: a host folder as an MS-DOS 4.0 drive (Windows and Linux),
   an NEC- or EMJ-compatible EMS board, VA OPN and CSM fixes, sound that no
   longer breaks up, PC-8801 S-mode waits and timed FDD mechanics.
+  If HOSTDRV has no free drive letter, raise `LASTDRIVE` in the guest's `CONFIG.SYS` and reboot.
 
 <div align="center">
 <img width="80%" src="docs/images/rel-20261206-web-pages.png" alt="vaeg running in a web browser from GitHub Pages"><br>

@@ -35,6 +35,21 @@ land.
 
 ## Maintenance Rules
 
+### M193 — HOSTDRV reported usage when no DOS drive letter was free
+
+- **Symptom/scope:** A valid `HOSTDRV /VAEG` command could display a usage
+  error when all DOS drive letters through `LASTDRIVE` were already in use.
+- **Demonstrated cause:** The automatic drive picker correctly rejected every
+  occupied or reserved DOS slot, but its failure used the argument-error message.
+- **Correction:** Report drive-letter exhaustion with the `CONFIG.SYS` hint;
+  give explicit letters and install/uninstall preflight failures their own
+  messages. Leave DOS safety checks and host authorization unchanged.
+- **Verification:** The [DOS fixture](../../tests/pc88va/run_hdteardown.py)
+  checks exact stdout for exhaustion, out-of-range and occupied letters,
+  presence/absence of the resident driver, syntax errors and unsupported DOS.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [preflight notices](https://github.com/nakatamaho/vaeg/commit/81453bdf3b52f4e3ea6ecfb1c94160c6bd755323).
+
 ### M193 — A pre-install HOSTDRV GUI connection was lost during boot
 
 - **Symptom/scope:** Resetting the machine after an explicit GUI connection

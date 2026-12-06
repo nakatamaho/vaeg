@@ -84,8 +84,9 @@ run `HOSTDRV /VAEG` in the MS-DOS 4.0 VA guest. On Windows, use an absolute
 path on a fixed local NTFS drive (for example, `C:\share`); on Linux, use a
 folder on ext4, XFS, or tmpfs. HOSTDRV is unavailable on macOS and the Web.
 On success HOSTDRV prints the assigned drive letter and whether it is
-read-only or writable. An explicit letter beyond LASTDRIVE or already in
-use is refused with a specific message.
+read-only or writable. If no letter is free or the requested letter is
+beyond LASTDRIVE, raise LASTDRIVE in the guest's CONFIG.SYS and reboot.
+If the requested letter is already in use, choose a different letter.
 
 The GUI remembers only the folder in the local INI, not permission to share
 it. Each connection is read-only unless you opt into and confirm writes.
