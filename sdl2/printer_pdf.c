@@ -24,6 +24,8 @@
 #include "printer_pdf.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "pr201.h"
 #include "pr201_pdf.h"
@@ -35,7 +37,7 @@ extern const unsigned int vaeg_gui_font_ttf_size;
 
 static PR201 *printer;
 static PR201PDF *document;
-static const char *document_path;
+static char *document_path;
 static BOOL raster_ready;
 static BOOL job_failed;
 
@@ -79,16 +81,28 @@ static void output_pages(void) {
 	}
 }
 
-BOOL printer_pdf_open(const char *path) {
+BOOL printer_pdf_open(const char *path, UINT paper) {
 	int result;
+	size_t length;
 
 	if (path == NULL) {
 		return SUCCESS;
 	}
+	if (document != NULL) {
+		fprintf(stderr, "Error: printer PDF: a job is already open\n");
+		return FAILURE;
+	}
 	job_failed = FALSE;
-	document_path = path;
+	length = strlen(path) + 1;
+	document_path = (char *)malloc(length);
+	if (document_path == NULL) {
+		fprintf(stderr, "Error: printer PDF: out of memory\n");
+		return FAILURE;
+	}
+	memcpy(document_path, path, length);
 	if (pr201_raster_init(vaeg_gui_font_ttf, (size_t)vaeg_gui_font_ttf_size) != 0) {
 		fprintf(stderr, "Error: printer PDF: the font could not be loaded\n");
+		printer_pdf_close();
 		return FAILURE;
 	}
 	raster_ready = TRUE;
@@ -98,6 +112,9 @@ BOOL printer_pdf_open(const char *path) {
 		printer_pdf_close();
 		return FAILURE;
 	}
+	/* Both papers are selectable; the PR201's power-on paper is C15. */
+	(void)pr201_select_paper(printer,
+	                         (paper == PRINTER_PDF_PAPER_C15) ? PR201_PAPER_C15 : PR201_PAPER_A4V);
 	result = pr201pdf_open(path, &document);
 	if (result != PR201PDF_OK) {
 		report_pdf_error(result);
@@ -170,6 +187,8 @@ BOOL printer_pdf_close(void) {
 		pr201_raster_shutdown();
 		raster_ready = FALSE;
 	}
+	free(document_path);
+	document_path = NULL;
 	ok = job_failed ? FAILURE : SUCCESS;
 	job_failed = FALSE;
 	return ok;

@@ -32,15 +32,23 @@
  * page is rasterized at 160 dpi and appended to the PDF at once, and the
  * page in progress is finished by printer_pdf_close().  Like the raw
  * printer capture, the job is not rolled back by guest resets or state
- * loads. */
+ * loads.  The paper is chosen when a job starts. */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Starts a job writing to path (replaced if it exists); SUCCESS or
- * FAILURE with a message on stderr.  path NULL is no job and SUCCESS. */
-BOOL printer_pdf_open(const char *path);
+/* Papers of a job (the PrinterPaper configuration value). */
+enum {
+	PRINTER_PDF_PAPER_A4 = 0,  /* A4 portrait cut sheet (default) */
+	PRINTER_PDF_PAPER_C15 = 1, /* 15 x 11 inch continuous paper */
+	PRINTER_PDF_PAPER_COUNT
+};
+
+/* Starts a job writing to path (replaced if it exists) on the given paper
+ * (an invalid value is A4); SUCCESS or FAILURE with a message on stderr.
+ * path NULL is no job and SUCCESS. */
+BOOL printer_pdf_open(const char *path, UINT paper);
 BOOL printer_pdf_attached(void);
 void printer_pdf_byte(BYTE data);
 /* Finishes the job; FAILURE if the PDF could not be written completely. */

@@ -327,6 +327,9 @@ typedef struct {
 	BOOL td2_drives;
 	UINT8 saved_td2_drives;
 	UINT8 applied_td2_drives;
+	BOOL printer_paper;
+	BYTE saved_printer_paper;
+	BYTE applied_printer_paper;
 } CLI_SAVED_CONFIG;
 
 static UINT framecnt;
@@ -392,6 +395,7 @@ static void usage(const char *progname) {
 	printf("\t--debug-script path --debug-output-dir directory\n");
 	printf("\t--printer-out path --printer-busy-frames count\n");
 	printf("\t--printer-pdf path (PC-PR201 pages as PDF)\n");
+	printf("\t--printer-paper a4|c15 (PDF paper: A4 portrait or 15x11 inch continuous)\n");
 	printf("\t--serial-in path --serial-out path\n");
 	printf("\t--screen-dump path (rendered BMP, or PNG for .png)\n");
 	printf("\t--screenshot FRAME:PATH (completed guest frame; .bmp or .png; repeatable)\n");
@@ -1259,6 +1263,8 @@ static void save_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *s
 	}
 	saved->td2_drives = options->td2_drives != 0;
 	saved->saved_td2_drives = np2cfg.td2_drives;
+	saved->printer_paper = options->printer_paper != VAEG_CLI_PRINTER_PAPER_UNSET;
+	saved->saved_printer_paper = np2oscfg.printer_paper;
 }
 
 static void apply_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *saved) {
@@ -1389,6 +1395,12 @@ static void apply_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *
 		np2cfg.td2_drives = (UINT8)(options->td2_drives - 1);
 		saved->applied_td2_drives = np2cfg.td2_drives;
 	}
+	if (saved->printer_paper) {
+		np2oscfg.printer_paper = (options->printer_paper == VAEG_CLI_PRINTER_PAPER_C15)
+		                             ? PRINTER_PDF_PAPER_C15
+		                             : PRINTER_PDF_PAPER_A4;
+		saved->applied_printer_paper = np2oscfg.printer_paper;
+	}
 }
 
 static void update_applied_display(CLI_SAVED_CONFIG *saved) {
@@ -1509,6 +1521,9 @@ static void restore_cli_config(const VAEG_CLI_OPTIONS *options, const CLI_SAVED_
 	if (saved->td2_drives && (np2cfg.td2_drives == saved->applied_td2_drives)) {
 		np2cfg.td2_drives = saved->saved_td2_drives;
 	}
+	if (saved->printer_paper && (np2oscfg.printer_paper == saved->applied_printer_paper)) {
+		np2oscfg.printer_paper = saved->saved_printer_paper;
+	}
 }
 
 BOOL np2_cli_override_selftest(void) {
@@ -1561,6 +1576,7 @@ BOOL np2_cli_override_selftest(void) {
 	milstr_ncpy(np2oscfg.keyboard_host_layout, "jis", sizeof(np2oscfg.keyboard_host_layout));
 	file_cpyname(np2oscfg.fdd_image[0], "saved1.d88", sizeof(np2oscfg.fdd_image[0]));
 	file_cpyname(np2oscfg.fdd_image[1], "saved2.d88", sizeof(np2oscfg.fdd_image[1]));
+	np2oscfg.printer_paper = PRINTER_PDF_PAPER_A4;
 	mouseifvacfg.device = MOUSEIFVA_JOYPAD;
 	opngen_setbackend(OPN_BACKEND_YMFM);
 	ymfm_opn_setfidelity(YMFMBRIDGE_FIDELITY_MINIMUM);
@@ -1600,6 +1616,7 @@ BOOL np2_cli_override_selftest(void) {
 	options.scsi_mode[5] = VAEG_CLI_MEDIA_UNSET;
 	options.scsi_mode[6] = VAEG_CLI_MEDIA_PATH;
 	options.scsi_path[6] = "cli6.hdd";
+	options.printer_paper = VAEG_CLI_PRINTER_PAPER_C15;
 	save_cli_config(&options, &saved);
 	file_cpyname(np2cfg.model, str_VA1, sizeof(np2cfg.model));
 	apply_cli_config(&options, &saved);
@@ -1621,7 +1638,7 @@ BOOL np2_cli_override_selftest(void) {
 	    !strcmp(np2cfg.scsihdd[0], "cli0.hdd") && (np2cfg.scsihdd[1][0] == '\0') &&
 	    !strcmp(np2cfg.scsihdd[2], "saved2.hdd") && !strcmp(np2cfg.scsihdd[3], "saved3.hdd") &&
 	    !strcmp(np2cfg.scsihdd[4], "saved4.hdd") && !strcmp(np2cfg.scsihdd[5], "saved5.hdd") &&
-	    !strcmp(np2cfg.scsihdd[6], "cli6.hdd");
+	    !strcmp(np2cfg.scsihdd[6], "cli6.hdd") && (np2oscfg.printer_paper == PRINTER_PDF_PAPER_C15);
 	restore_cli_config(&options, &saved);
 	result = result && !memcmp(&np2cfg, &baseline_cfg, sizeof(np2cfg)) &&
 	         !memcmp(&np2oscfg, &baseline_oscfg, sizeof(np2oscfg)) &&
@@ -2494,7 +2511,7 @@ int main(int argc, char **argv) {
 	                      options.serial_out) != SUCCESS) {
 		goto np2main_err3;
 	}
-	if (printer_pdf_open(options.printer_pdf) != SUCCESS) {
+	if (printer_pdf_open(options.printer_pdf, np2oscfg.printer_paper) != SUCCESS) {
 		commng_files_close();
 		goto np2main_err3;
 	}

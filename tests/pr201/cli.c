@@ -66,6 +66,10 @@ int main(void) {
 	char *same_raw[] = {"vaeg", "--printer-pdf", "x.pdf", "--printer-out", "x.pdf"};
 	char *same_serial_out[] = {"vaeg", "--printer-pdf", "x.pdf", "--serial-out", "x.pdf"};
 	char *same_serial_in[] = {"vaeg", "--serial-in", "x.pdf", "--printer-pdf", "x.pdf"};
+	char *paper_a4[] = {"vaeg", "--printer-paper", "a4"};
+	char *paper_c15[] = {"vaeg", "--printer-paper", "c15"};
+	char *paper_a3[] = {"vaeg", "--printer-paper", "a3"};
+	char *paper_missing[] = {"vaeg", "--printer-paper"};
 
 	CHECK("M164_CLI_VALID", PARSE(valid, &options, error) == SUCCESS);
 	CHECK("M164_CLI_PATH", (options.printer_pdf != NULL) &&
@@ -79,6 +83,15 @@ int main(void) {
 	          (strstr(error, "--printer-pdf must be distinct") != NULL));
 	CHECK("M164_CLI_SAME_SERIAL_IN", (PARSE(same_serial_in, &options, error) != SUCCESS) &&
 	                                     (strstr(error, "--serial-in must be distinct") != NULL));
+	CHECK("M164_CLI_PAPER_UNSET", (PARSE(valid, &options, error) == SUCCESS) &&
+	                                  (options.printer_paper == VAEG_CLI_PRINTER_PAPER_UNSET));
+	CHECK("M164_CLI_PAPER_A4", (PARSE(paper_a4, &options, error) == SUCCESS) &&
+	                               (options.printer_paper == VAEG_CLI_PRINTER_PAPER_A4));
+	CHECK("M164_CLI_PAPER_C15", (PARSE(paper_c15, &options, error) == SUCCESS) &&
+	                                (options.printer_paper == VAEG_CLI_PRINTER_PAPER_C15));
+	CHECK("M164_CLI_PAPER_A3", (PARSE(paper_a3, &options, error) != SUCCESS) &&
+	                               (strstr(error, "--printer-paper accepts a4 or c15") != NULL));
+	CHECK("M164_CLI_PAPER_MISSING", PARSE(paper_missing, &options, error) != SUCCESS);
 	if (failures != 0) {
 		printf("%u failure(s)\n", failures);
 		return 1;

@@ -111,6 +111,7 @@ extern BEEPCFG beepcfg;
 #include "viewport.h"
 #include "frontpanel.h"
 #include "machine_status.h"
+#include "printer_pdf.h"
 #include "ymfmbridge.h"
 #if defined(VAEG_UPD9002_M42_TESTING)
 #include "tests/upd9002/direct_harness.h"
@@ -2866,6 +2867,7 @@ static int test_profile_ini(void) {
 static int test_persistence_controls(void) {
 	char saved_crt[sizeof(np2oscfg.gui_shader_parameters)];
 	const BYTE saved_recording_source = np2oscfg.recording_source;
+	const BYTE saved_printer_paper = np2oscfg.printer_paper;
 	const BYTE saved_machine_status = np2oscfg.machine_status;
 	const BYTE saved_front_panel = np2oscfg.front_panel;
 	const BYTE saved_info = np2oscfg.DISPCLK;
@@ -2976,6 +2978,22 @@ static int test_persistence_controls(void) {
 				detail = "M142_COMPAT_EXPLICIT_SETTINGS";
 		}
 	}
+	/* M164: the paper of the next printer PDF job; an invalid value is A4. */
+	for (BYTE paper = PRINTER_PDF_PAPER_A4; paper < PRINTER_PDF_PAPER_COUNT; paper++) {
+		np2oscfg.printer_paper = paper;
+		initsave();
+		np2oscfg.printer_paper = (BYTE)(1 - paper);
+		initload();
+		if (np2oscfg.printer_paper != paper)
+			detail = "M164_PRINTER_PAPER_CONFIG";
+	}
+	np2oscfg.printer_paper = 7;
+	initsave();
+	np2oscfg.printer_paper = PRINTER_PDF_PAPER_C15;
+	initload();
+	if (np2oscfg.printer_paper != PRINTER_PDF_PAPER_A4)
+		detail = "M164_PRINTER_PAPER_INVALID";
+	np2oscfg.printer_paper = saved_printer_paper;
 	np2oscfg.recording_source = 255;
 	initsave();
 	np2oscfg.recording_source = VAEG_RECORDING_SOURCE_DISPLAYED;

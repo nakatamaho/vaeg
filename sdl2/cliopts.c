@@ -296,6 +296,15 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 			} else {
 				options->serial_out = value;
 			}
+		} else if (!strcmp(argument, "--printer-paper")) {
+			value = option_value(argc, argv, &position, argument, error, error_size);
+			if (value != NULL && !strcmp(value, "a4")) {
+				options->printer_paper = VAEG_CLI_PRINTER_PAPER_A4;
+			} else if (value != NULL && !strcmp(value, "c15")) {
+				options->printer_paper = VAEG_CLI_PRINTER_PAPER_C15;
+			} else {
+				return set_error(error, error_size, "--printer-paper accepts a4 or c15", value);
+			}
 		} else if (!strcmp(argument, "--printer-busy-frames")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
 			if (value == NULL || parse_uint(value, &options->printer_busy_frames) != SUCCESS) {
