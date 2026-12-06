@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M191 — Web 版を GitHub Pages に自動で公開する
 
-Status: **G191 PASSED (2026-12-06, build 734d269d); both campaigns closed (presenter OCR and reference approval deferred by the maintainer); merge pending.**
+Status: **DONE — G191 PASSED (2026-12-06, build 734d269d); both campaigns closed (presenter OCR and reference approval deferred by the maintainer); merged into main as 1fbf7f69 and deployed.**
 Branch: `milestone/m191-pages`（origin/main `11028b7f` から）; commit prefix
 `M191:`.
 
@@ -181,3 +181,10 @@ G191: ブランチでのビルドのジョブが通り、その成果物を保�
 - 役割の変更（2026-12-06、保守者）: 実装は pi（`openai-codex/gpt-6.2-sol`、
   thinking high）、レビューは別の pi のセッション（同じモデル、thinking
   high）、判断は Claude Opus 5.5。
+- 2026-12-06: main に `--no-ff` でマージ（`1fbf7f69`）。保守者の承認のもと、
+  push の前に `gh api` で Pages の Source を GitHub Actions にし、
+  `github-pages` 環境の公開元を main だけに絞った（ポリシーは `main` の
+  1 件）。`1fbf7f69` の Pages のワークフロー（run 47585041664）は build と
+  deploy の両方が成功し、いつもの `build`（run 47585041658）も成功した。
+  https://nakatamaho.github.io/vaeg/ は HTTP 200 を返し、`vaeg.wasm` と
+  UTF-8 の `notices.html` が配信されている。
