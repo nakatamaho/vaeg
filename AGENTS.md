@@ -334,6 +334,15 @@ Release notes may summarize the ledger but do not replace it.
   release's `LICENSE.TXT` on the disk and its boot sector and files checked
   by hash.  The raw D88, PC-Engine system files, private media, ROMs, and
   source templates remain untracked and must never be committed.
+  A maintainer-approved exception (2026-12-06) admits raw `.d88` images of
+  the free diagnostic disks under `z80-measurement/images/` only, so that
+  they can be written to a disk as downloaded: each image is listed in
+  that directory's allow-list, is rebuilt byte-for-byte by
+  `z80-measurement/build.py` from the repository's sources, and holds only
+  source-built, freely distributable files (ADR-0015 Amendment 1 for the
+  ZEX programs; the M106 exception for the MS-DOS 4.0 system files). No
+  other raw D88 is tracked, and a disk returned from a machine is not
+  tracked as an image.
 - Treat private integration asset identities as sensitive. Tracked files must
   use neutral stable test identifiers; do not record private filenames,
   absolute paths, or hashes unless the maintainer explicitly authorizes that
