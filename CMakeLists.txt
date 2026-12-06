@@ -352,6 +352,7 @@ set(VAEG_CORE_SOURCES
     io/pit.c
     io/cmt.c
     io/pcg88.c
+    io/pr201.c
     io/n80_crtc.c
     io/upd3301.c
     io/pc88_text_dma.c
@@ -1296,6 +1297,11 @@ if(VAEG_ENABLE_TESTS)
     set_tests_properties(vaeg_td2 PROPERTIES LABELS "romless;td2;disk")
 
     # M164: the PC-PR201 printer, its page rasterizer and the PDF writer.
+    add_executable(vaeg_pr201_test tests/pr201/model.c io/pr201.c)
+    target_include_directories(vaeg_pr201_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/io")
+    target_compile_features(vaeg_pr201_test PRIVATE c_std_99)
+    add_test(NAME vaeg_pr201 COMMAND vaeg_pr201_test)
+    set_tests_properties(vaeg_pr201 PROPERTIES LABELS "romless;printer")
     add_executable(vaeg_pr201_pdf_test tests/pr201/pdf.c sdl2/pr201_pdf.c)
     target_include_directories(vaeg_pr201_pdf_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdl2")
     target_compile_features(vaeg_pr201_pdf_test PRIVATE c_std_99)

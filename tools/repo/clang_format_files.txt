@@ -169,6 +169,8 @@ io/pic.c
 io/pic.h
 io/pit.c
 io/pit.h
+io/pr201.c
+io/pr201.h
 io/serial.c
 io/serial.h
 io/sgp.c
@@ -348,6 +350,7 @@ tests/frontend/recording/test_recording_autorelease_pool.mm
 tests/frontend/recording/test_recording_mp4.cpp
 tests/idp/m69_status_composition.c
 tests/idp/m69_status_composition.h
+tests/pr201/model.c
 tests/pr201/pdf.c
 tests/upd3301/clock.c
 tests/upd3301/controller.c
