@@ -2684,6 +2684,41 @@ if(VAEG_ENABLE_TESTS)
     set_tests_properties(vaeg_z80diag_build PROPERTIES
         LABELS "romless;compatibility;host-only" TIMEOUT 30)
 
+    set(nasm_dir "")
+    if(VAEG_NASM_EXECUTABLE)
+        get_filename_component(nasm_dir "${VAEG_NASM_EXECUTABLE}" DIRECTORY)
+    endif()
+    find_program(VAEG_NDISASM_EXECUTABLE NAMES ndisasm HINTS "${nasm_dir}")
+
+    set(z80diag_dos_tools_available FALSE)
+    if(VAEG_Z80ASM_EXECUTABLE AND VAEG_NASM_EXECUTABLE AND VAEG_NDISASM_EXECUTABLE)
+        execute_process(COMMAND "${VAEG_Z80ASM_EXECUTABLE}" --version
+            RESULT_VARIABLE z80asm_status OUTPUT_VARIABLE z80asm_banner ERROR_QUIET)
+        if(z80asm_status STREQUAL "0" AND z80asm_banner MATCHES "^Z80 assembler version 1\\.8([\r\n]|$)")
+            set(z80diag_dos_tools_available TRUE)
+        endif()
+    endif()
+
+    foreach(dos_case IN ITEMS com media)
+        set(dos_test "vaeg_z80diag_dos_${dos_case}")
+        if(z80diag_dos_tools_available)
+            set(dos_args)
+            if(dos_case STREQUAL "media")
+                list(APPEND dos_args --media)
+            endif()
+            add_test(NAME "${dos_test}" COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_dos.py"
+                --assembler "${VAEG_Z80ASM_EXECUTABLE}" --nasm "${VAEG_NASM_EXECUTABLE}"
+                --ndisasm "${VAEG_NDISASM_EXECUTABLE}" ${dos_args})
+        else()
+            add_test(NAME "${dos_test}" COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa/z80_role_probes.py" skip
+                --reason "z80asm 1.8, NASM or ndisasm unavailable; Z80DIAG DOS tests NOT_RUN")
+        endif()
+        set_tests_properties("${dos_test}" PROPERTIES SKIP_RETURN_CODE 77
+            LABELS "romless;compatibility;host-only" TIMEOUT 30)
+    endforeach()
+
     if(VAEG_Z80ASM_EXECUTABLE)
         add_executable(vaeg_z80diag_guest tests/z80_compat/z80diag_guest.cpp)
         target_link_libraries(vaeg_z80diag_guest PRIVATE vaeg_z80_compat_wrapper)

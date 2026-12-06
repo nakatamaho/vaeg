@@ -23,12 +23,7 @@
 
 ; Collect IDENT payload and select the machine label.
 identify:
-    ld hl,00ffh
-    push hl
-    pop af                   ; no flag writes before PUSH AF
-    push af
-    pop hl
-    ld a,l
+    include "flags.asm"
     ld (flags),a
     and 28h
     cp 28h

@@ -181,13 +181,16 @@ bdos_key_held:
     cp log_text/256
     jp nz,program_key_abort
 bdos_dispatch:
-    ld a,c
-    or a
-    jp z,program_complete
-    cp 2
-    jr z,bdos_char
-    cp 9
-    jp nz,program_bdos_abort   ; unsupported call, not an OS
+    include "dispatch.asm"
+bdos_zero:
+    jp program_complete
+bdos_two:
+    jp bdos_char
+bdos_nine:
+    jp bdos_print
+bdos_other:
+    jp program_bdos_abort
+bdos_print:
     push bc
     push de
     push hl
@@ -381,10 +384,19 @@ detect_addressing:
     jr nz,probe_failed
     ld a,(read_buf+8)
     ld hl,address_cylinder
+    ld c,1
     cp 2
-    jr z,set_mapping
+    jr z,probe_fields
     ld hl,address_linear
+    dec c
     cp 1
+    jr nz,probe_failed
+probe_fields:
+    push hl
+    ld a,1                    ; both possibilities are ZEXALL tracks
+    call check_track_fields
+    pop hl
+    ld a,(read_buf+8)
     jr z,set_mapping
 probe_failed:
     ld hl,address_unknown
@@ -407,12 +419,7 @@ verify_track:                 ; A=role, B=cylinder, C=part
     jp nz,bad_address
     pop bc
     pop af
-    ld hl,read_buf+10
-    cp (hl)
-    jr nz,bad_address
-    inc hl
-    ld a,c
-    cp (hl)
+    call check_track_fields
     jr nz,bad_address
     ld a,(read_buf+8)
     cp b
@@ -420,6 +427,30 @@ verify_track:                 ; A=role, B=cylinder, C=part
 bad_address:
     ld hl,address_error
     jp abort
+
+check_track_fields:           ; A=expected role, C=expected part
+    ld hl,read_buf+10
+    cp (hl)
+    ret nz
+    inc hl
+    ld a,c
+    cp (hl)
+    ret nz
+    cp 0
+    jr nz,require_zero_crc
+    dec hl
+    ld a,(hl)
+    inc hl
+    cp 3
+    jr z,require_zero_crc
+    xor a                     ; first program track carries its payload CRC
+    ret
+require_zero_crc:
+    inc hl
+    ld a,(hl)
+    inc hl
+    or (hl)
+    ret
 
 read_track_id:
     ld c,2

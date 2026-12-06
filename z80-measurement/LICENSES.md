@@ -23,13 +23,16 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Z80DIAG licenses
 
-The monitor, loader, CP/M shim, builder, documentation and tests are licensed
-under BSD-2-Clause, reproduced above.
+The monitor, loader, CP/M shim, native DOS carrier, builder, documentation
+and tests are licensed under BSD-2-Clause, reproduced above.
 
 ## GPL programs in the disk aggregate
 
 ZEXALL and ZEXDOC are separate stock programs, not linked to the monitor,
-shim or emulator. The source notices identify Frank D. Cringle (1994) and
+shim, DOS carrier or emulator. The DOS disk stores the unchanged stock
+programs as `ZEXALL.CIM` and `ZEXDOC.CIM`, not in `Z80DIAG.COM`. They are
+loaded and run separately at `0100h` in the compatible mode. The DOS disk
+carries `ZEXGPL.TXT` and `ZEXSRC.TXT`. The source notices identify Frank D. Cringle (1994) and
 changes by J.G. Harston (2002) and grant GPL version 2 or, at your option,
 any later version. The bundled licence text is GPL version 3, copied
 verbatim from [`external/zex/LICENSE.txt`](../external/zex/LICENSE.txt).
@@ -38,7 +41,20 @@ Complete corresponding source for the programs is under `external/zex/`
 at [4d8a5eb17c99fd23fd7e54feff8e9ec6da056332](https://github.com/nakatamaho/vaeg/commit/4d8a5eb17c99fd23fd7e54feff8e9ec6da056332),
 with the `tools/cpmva/zex/zexbuild.py` assembler adapter. No patches are
 applied to these two programs; the stock hashes are checked. In the Z80DIAG
-source tree, `python3 z80-measurement/build.py --assembler /path/to/z80asm build`
-(z80asm 1.8) produces the disk with both programs, the full licence and a
-corresponding-source notice. See the [track map](README.md#disk-layout-and-record-format).
-The aggregate is separate from vaeg executable packages.
+source tree, build the aggregates with z80asm 1.8 (and NASM for MS-DOS):
+
+```sh
+python3 z80-measurement/build.py --assembler /path/to/z80asm --carrier v1v2 build
+python3 z80-measurement/build.py --assembler /path/to/z80asm --nasm /path/to/nasm --carrier msdos4 build
+```
+
+Both include the full licence and a corresponding-source notice. See the
+[track map](README.md#disk-layout-and-record-format). The aggregates are
+separate from vaeg executable packages.
+
+## MS-DOS 4.0 system files
+
+The DOS disk recipe uses only the pinned FreeDOS-88VA `msdos4-va.2`
+vanilla system files and boot sector under the M106 exception, with the
+release MIT licence at `LICENSE.TXT`. The system licence does not apply
+to the ZEX programs or Z80DIAG source.

@@ -21,13 +21,14 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 
-# Z80DIAG — standalone 2D disk (stage S2)
+# Z80DIAG — standalone 2D and MS-DOS 4.0 carriers (stage S3)
 
 Z80DIAG V1 is a diagnostic monitor for the PC-88VA and PC-88VA2 in V1/V2
 and for the PC-8801MA in V1/V2 (N only if the firmware boots the IPL).
 The monitor runs IDENT and the stock ZEXALL and ZEXDOC exercisers via a
-minimal CP/M shim. It is not a CP/M system. The probe set, Z80TIME,
-FDD-unit tests and MS-DOS carrier are not included.
+minimal CP/M shim. The separate MS-DOS carrier targets the PC-88VA and
+PC-88VA2 in V3. Neither carrier is a CP/M system. Z80TIME and the FDD-unit
+probes are separate instruments.
 
 ## Build and run
 
@@ -100,7 +101,76 @@ installed by the firmware (`50h`, `51h`, `53h`, `60h`–`68h`).
   wait (about 6.8 seconds at 8 MHz or 13.6 at 4 MHz, excluding bus waits)
   allows motor start, recalibration and rotation without false aborts.
 
-## Identification rules
+## MS-DOS 4.0 carrier (V3)
+
+Add `--carrier msdos4` to build just the DOS D88, or `--carrier both`
+for both disks. The DOS build also needs NASM (`--nasm PATH` overrides
+`PATH`). It uses the existing `msdos4-va.2` cache and pinned hashes
+(`VAEG_CACHE_DIR` overrides the cache root; a miss may download). Its
+root contains only the M106 vanilla system files, `Z80DIAG.COM`,
+`ZEXALL.CIM`, `ZEXDOC.CIM`, `ZEXGPL.TXT` and `ZEXSRC.TXT`. The original release `AUTOEXEC.BAT` is
+unchanged; the diagnostic does not auto-start. `--carrier msdos4 --check`
+compares with a tracked reference once supplied in S4.
+
+From a writable copy, run `Z80DIAG`. Choose `1` IDENT, `2` ZEXALL,
+`3` ZEXDOC, or `Q` to return to DOS. The title shows the instrument
+version, the first eight SHA-256 hex digits of the complete COM with its
+hash field set to ASCII zeroes, and the native machine word and label
+(**[TO VERIFY]** on hardware). Hold STOP or `0` to abort at the next
+console call after the first output, not in the middle of a test group.
+
+The COM keeps the PSP, native code, result buffers and native stack in the
+original DOS allocation. It checks the allocation size on the loader's
+stack before moving SP, then shrinks the block and allocates a separate
+32 KiB block. In that block, offsets `0000h` and `0005h` jump to warm exit and
+BDOS; stock ZEX starts at `0100h`, the bridge starts at `2500h`, and the
+compatible stack grows down from `7E00h` (also the BDOS trampoline). The
+native stack owns the BRKEM/CALLN frames. The compatible flag probe and
+BDOS dispatch through the four relative branches are copied byte for byte
+from the assembled monitor; the absolute jumps at the branch targets and
+console implementation differ between carriers. The separate, unchanged
+stock `.CIM` files are byte-identical to the standalone disk payloads.
+The COM contains their expected lengths and CRC-16 values, not their code;
+it loads and verifies the selected file before BRKEM. The `.CIM` suffix
+prevents normal launch from the DOS prompt as native code.
+
+The program borrows vectors `70h`/`75h` only during the compatible run,
+saving and restoring them under CLI. Environments with TSRs using those
+vectors are **[TO VERIFY]**. Both V3 PICs remain masked throughout, even
+when ZEX executes `EI`. For BDOS 2/9, the CALLN handler appends to the
+bounded buffer and outputs each byte to text BIOS INT 83h AH=00h, never
+calling DOS. STOP/`0` are read directly from the keyboard matrix. BDOS 0,
+warm exit and abort redirect the CALLN return IP to RETEM. The native path
+restores the vectors and masks before DOS file I/O. The program ignores
+DOS INT 23h and fails INT 24h requests so a held key or DOS critical error
+cannot terminate it during result saving. This does not mask NMI. Display
+and cursor consistency with DOS, V3 interrupt routing, flag preservation,
+and physical keyboard and PIC behavior are **[TO VERIFY]** on hardware.
+
+`IDENT.REC` is a 256-byte IDENT v3 record: saved F, native machine word
+(little-endian), raw native reads of `30h`, `31h`, `6Eh`, `40h`, and entry
+byte 1 (BRKEM from V3). No track or overlay fields apply. These port reads
+are raw values, not measured clock/mode indicators. Before starting a run,
+the program deletes its previous result files and checks that it can write.
+After RETEM, an exerciser run writes and closes `ZEX.LOG` (exact console
+bytes, no Ctrl-Z terminator) before saving the authoritative `LOG.REC`
+(LOG v2). On a write failure, `R` retries from deletion with the result
+still in memory (the disk may be replaced); `M` returns to the menu.
+`LOG [COMPLETE]` means program exit, not CRC agreement.
+`extract` accepts `.REC` files or the `.d88` containing them, even if the
+image is write-protected. With `--record log`, `LOG.REC` is required;
+`ZEX.LOG`, if present on the DOS disk or alongside a raw record, must
+match the recorded console bytes or extraction fails with
+`Z80DIAG_TEXT_MISMATCH`. For example:
+
+```sh
+python3 z80-measurement/build.py --carrier msdos4 --output-dir ../z80diag-build
+python3 z80-measurement/build.py extract ../z80diag-build/z80diag-msdos4.d88 --record ident
+python3 z80-measurement/build.py extract IDENT.REC
+python3 z80-measurement/build.py extract LOG.REC --record log
+```
+
+## Identification rules (standalone 2D)
 
 - **[TO VERIFY]** After `POP AF` with F=FFh, immediately `PUSH AF` and inspect
   the saved F. Bits 5 and 3 both clear suggest uPD9002; both set suggest a
@@ -186,9 +256,9 @@ the track table bounds and requires unique sector IDs in the requested set.
 | Offset | Size | Contents |
 | --- | ---: | --- |
 | 0 | 4 | ASCII `ZD80` |
-| 4 | 1 | Record format version, currently 2 |
+| 4 | 1 | Record format version: 2 (standalone IDENT, LOG and TRACK), 3 (DOS IDENT only) |
 | 5 | 1 | Record type, 1 = IDENT, 2 = LOG, 3 = TRACK |
-| 6 | 2 | Payload length, little-endian (IDENT = 10, TRACK = 6) |
+| 6 | 2 | Payload length, little-endian (IDENT v2 = 10, IDENT v3 = 8, TRACK = 6) |
 | 8 | length | Payload |
 | 8 + length | 2 | CRC-16/CCITT over header and payload, little-endian |
 | 10 + length | rest | Reserved zero padding (not covered by CRC) |
@@ -232,7 +302,13 @@ bounds or sector count), `Z80DIAG_D88_DUPLICATE` (duplicate result ID), or
 CTest `vaeg_z80diag_format`, `vaeg_z80diag_build` and `vaeg_z80diag_guest`
 cover wire validation, deterministic packaging, and execution of the built
 IPL and monitor with a synthetic bus. The latter two skip when z80asm is
-unavailable. The full stock runs are a separate, long-running host check:
+unavailable. `vaeg_z80diag_dos_com` checks the COM structure, the shared
+bytes and result-file extraction without emulator or system image;
+`vaeg_z80diag_dos_media` additionally checks deterministic assembly of the
+DOS disk and skips if the pinned image is not cached (no download in CTest).
+Both DOS tests require z80asm 1.8, NASM and ndisasm (included with NASM)
+and skip if any is unavailable. The full stock runs are a separate,
+long-running host check:
 
 ```sh
 python3 z80-measurement/tests/check_exercisers.py --assembler /path/to/z80asm \

@@ -55,8 +55,9 @@ machine; it changes no emulator behaviour.
      record type, length, check sum), written by the monitor and read
      back by `build.py extract`;
    - the CP/M shim (page zero, BDOS 2 and 9, warm-boot exit) and the
-     ZEXALL and ZEXDOC programs built from `external/zex/` with its
-     recorded patches, as menu items. Running them on the machines is A2;
+     ZEXALL and ZEXDOC programs assembled unpatched from `external/zex/`
+     (stock bytes; `external/zex/patches/` is not applied, see
+     `z80-measurement/LICENSES.md`), as menu items. Running them on the machines is A2;
      here they prove the shim.
 3. The MS-DOS 4.0 disk `z80diag-msdos4.d88` (PC-88VA and PC-88VA2 in V3):
    `Z80DIAG.COM` on the `msdos4-va.2` system (M106 exception), machine
@@ -131,13 +132,23 @@ inapplicable fields, a CRC mismatch, and an invalid track mapping. This does not
 carrier, tracked images, allow-list, listing, and archive validation remain
 for S3/S4.
 
-The guest/host TRACK validation difference is known and deferred to S3.
-The guest probe currently checks the cylinder but not role, part, or the
-inapplicable program CRC; LOG track validation does not require a zero
-program CRC. S3 will align these checks and add two single-mutation
-negatives against passing fixtures, updating the record CRC in each:
+S3 adds the MS-DOS 4.0 build recipe and `Z80DIAG.COM`, with a separate
+compatible-mode segment, shared flag-probe and BDOS dispatch bytes,
+separate stock `.CIM` files checked before BRKEM, and text BIOS console
+service with both PICs masked. Native DOS file I/O runs outside CALLN;
+result files are deleted before launch, with the authoritative LOG record
+written last on return and a retry option on failure. IDENT v3 identifies
+the V3 BRKEM entry without changing the LOG v2 or standalone formats.
+Extraction accepts record files and the DOS filesystem as well as the
+standalone sectors. The COM structure and cache-only disk checks are
+separate CTest cases. Tracked images and archive validation remain S4.
+
+S3 also aligns the deferred TRACK checks: the probe validates the expected
+role and part, and requires zero program CRC when inapplicable, as does
+LOG preflight. Two single-mutation negatives start from passing fixtures
+and recalculate the record CRC:
 
 - Change a LOG track's `program_crc` from 0 to 1: expect zero writes and
   `DISK ADDRESSING`.
-- Change the probe track's role to LOG: expect `undetermined` in IDENT
+- Change the probe track's role from ZEXALL to ZEXDOC: expect `undetermined` in IDENT
   and no exerciser launch.

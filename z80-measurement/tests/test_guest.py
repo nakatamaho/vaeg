@@ -182,6 +182,19 @@ class GuestTest(unittest.TestCase):
                 result = self.run_guest(case, role='linear', record='ident')
                 self.assertEqual(result['track_mapping'], 'undetermined')
 
+    def test_probe_role(self):
+        self.assertEqual(self.run_guest('write', role='linear', record='ident')['track_mapping'], 'linear')
+        self.run_guest('load-all', role='linear')
+        mutated = bytearray(self.flat)
+        offset = self.track_id(builder.ADDRESS_PROBE)
+        self.assertEqual(mutated[offset + 10], 1)
+        mutated[offset + 10] = 2
+        self.repair_track_crc(mutated, offset)
+        result = self.run_guest('write-unknown', mutated, role='linear', record='ident')
+        self.assertEqual(result['track_mapping'], 'undetermined')
+        self.assertEqual(self.run_guest('bad-address', mutated, role='linear'),
+                         'Z80DIAG_DISK_ADDRESSING')
+
     def test_payload_crc(self):
         self.run_guest('load-all')
         mutated = bytearray(self.flat)
@@ -199,6 +212,17 @@ class GuestTest(unittest.TestCase):
                 mutated[offset + 11] ^= 1
                 self.repair_track_crc(mutated, offset)
                 self.assertEqual(self.run_guest('bad-log', mutated), 'Z80DIAG_DISK_ADDRESSING')
+
+    def test_log_track_program_crc(self):
+        program, _ = tiny_program(False)
+        passing = self.program_disk('zexall', program)
+        self.run_guest('jp0', passing, record='log')
+        offset = self.track_id(2 * builder.LOG_CYLINDER)
+        self.assertEqual(passing[offset + 12:offset + 14], b'\0\0')
+        mutated = bytearray(passing)
+        mutated[offset + 12] = 1
+        self.repair_track_crc(mutated, offset)
+        self.assertEqual(self.run_guest('bad-log', mutated), 'Z80DIAG_DISK_ADDRESSING')
 
     def program_disk(self, name, program):
         disk = bytearray(self.flat)
