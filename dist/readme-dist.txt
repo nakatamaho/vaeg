@@ -89,11 +89,12 @@ use is refused with a specific message.
 
 The GUI remembers only the folder in the local INI, not permission to share
 it. Each connection is read-only unless you opt into and confirm writes.
-Before guest installation you can disconnect in the GUI; once installed, use
-`HOSTDRV /VAEG /U` in the guest. A guest warm reset revokes access but keeps
-the resident-state guard; a full machine reset also clears that guard.
-State save/load is refused while guarded. Once the guard is clear, press
-接続 again (or restart with `--hostdrv-dir`) and reinstall in the guest.
+Before guest installation a GUI connection survives boot or reset, and you
+can still disconnect it in the GUI. Once installed, use `HOSTDRV /VAEG /U`
+in the guest. A guest warm reset revokes installed access but keeps the
+resident-state guard; a full machine reset also clears that guard. State
+save/load is refused while guarded. Once the guard is clear, press 接続
+again (or restart with `--hostdrv-dir`) and reinstall in the guest.
 
 SQEMM98.SYS is the Open Watcom-built PC-88VA EMS manager for vaeg's EMS
 Board. It loads between EMMVA01.SYS and EMMVA02.SYS; those adapter drivers

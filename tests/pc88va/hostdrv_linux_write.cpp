@@ -243,6 +243,14 @@ void gui_session(const fs::path &root) {
     check(vaeg_hostdrv_gui_start(path.c_str(), 0) && guest.call(HD_QUERY) == 0 &&
           guest.word(HD_CAPS) == HD_CAP_RO, "GUI_OFFER_VISIBLE_TO_GUEST");
     guest.generation = guest.dword(HD_GENERATION);
+    for (const int discarded : {0, 1}) {
+        hostdrv_reset(discarded);
+        check(!hostdrv_state_guarded() && vaeg_hostdrv_session_status() == VAEG_HOSTDRV_OFFERED_RO &&
+              guest.call(HD_ATTACH) == 21 && guest.call(HD_QUERY) == 0 &&
+              guest.word(HD_CAPS) == HD_CAP_RO && guest.dword(HD_GENERATION) > guest.generation,
+              "GUI_BOOT_RETAINS_ONLY_UNINSTALLED_OFFER");
+        guest.generation = guest.dword(HD_GENERATION);
+    }
     check(guest.call(HD_ATTACH) == 0 && hostdrv_state_guarded() &&
           vaeg_hostdrv_session_status() == VAEG_HOSTDRV_INSTALLED_RO &&
           !vaeg_hostdrv_gui_detach(), "GUI_PRESERVES_RESIDENT_GUARD");
@@ -256,6 +264,10 @@ void gui_session(const fs::path &root) {
     check(vaeg_hostdrv_gui_start(path.c_str(), 1) && guest.call(HD_QUERY) == 0 &&
           guest.word(HD_CAPS) == (HD_CAP_RW | HD_CAP_TIME) &&
           guest.dword(HD_GENERATION) > guest.generation && vaeg_hostdrv_gui_detach(), "GUI_NEW_WRITABLE_GRANT");
+    check(vaeg_hostdrv_gui_start(path.c_str(), 0), "GUI_ENABLE_BEFORE_LOAD");
+    hostdrv_load_uninstalled(hostdrv_get_marks());
+    check(guest.call(HD_QUERY) == 21 && vaeg_hostdrv_session_status() == VAEG_HOSTDRV_DISCONNECTED &&
+          vaeg_hostdrv_gui_detach(), "GUI_STATE_LOAD_NEVER_REGRANTS");
     vaeg_hostdrv_gui_enable(0);
 }
 

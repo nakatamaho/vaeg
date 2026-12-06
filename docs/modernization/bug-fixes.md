@@ -35,6 +35,24 @@ land.
 
 ## Maintenance Rules
 
+### M193 — A pre-install HOSTDRV GUI connection was lost during boot
+
+- **Symptom/scope:** Resetting the machine after an explicit GUI connection
+  but before DOS installs HOSTDRV left nothing for the installer to attach.
+- **Demonstrated cause:** The HOSTDRV lifecycle callback applied the same
+  revocation to a GUI offer without a resident redirector as to an
+  installed session.
+- **Correction:** Preserve only the explicitly offered root and access mode
+  while no resident guard exists, and advance the generation on reset.
+  A resident session still loses all host authority on reset; only a full
+  machine reset or confirmed uninstall clears its guard. State loading
+  still revokes even an uninstalled offer.
+- **Verification:** The [session tests](../../tests/pc88va/hostdrv_linux_write.cpp)
+  cover an uninstalled offer across both reset paths, stale generations,
+  revocation with a resident guard, explicit reconnection, and state load.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [lifecycle correction](../../sdl2/hostdrv_service.cpp) in this entry's commit.
+
 ### M193 — Settings could reset the guest during a HOSTFAT rebuild
 
 - **Symptom/scope:** Confirming a reset-requiring settings dialog while a

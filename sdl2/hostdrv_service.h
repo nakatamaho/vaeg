@@ -39,8 +39,10 @@ public:
     };
 
     // Bind before enable; caller must unbind before destroying this service.
+    enum class OfferReset { revoke, retain_uninstalled };
+
     bool bind_lifecycle();
-    bool enable(const std::string &path, bool writable = false);
+    bool enable(const std::string &path, bool writable = false, OfferReset reset = OfferReset::revoke);
     void revoke();
     // Caller must prove the prior DOS image and its references were discarded.
     void discard_dos_image();
@@ -52,6 +54,8 @@ public:
     static unsigned dispatch(void *context, const std::uint8_t *request, std::uint8_t *reply);
 
 private:
+    void reset(bool discarded);
+
     struct File {
         std::optional<PlatformRoot::Handle> handle;
         bool hidden = false;
@@ -97,6 +101,7 @@ private:
     std::uint32_t next_token_ = 0;
     bool attached_ = false;
     bool writable_ = false;
+    OfferReset offer_reset_ = OfferReset::revoke;
     bool time_warning_logged_ = false;
 };
 

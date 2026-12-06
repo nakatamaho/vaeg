@@ -41,13 +41,14 @@ hostdrv::Service session;
 bool bound;
 bool interactive;
 
-bool start_authorized(const char *path, bool writable, bool report_path) {
+bool start_authorized(const char *path, bool writable, bool report_path,
+                      hostdrv::Service::OfferReset reset = hostdrv::Service::OfferReset::revoke) {
     if (bound || !path || !*path || !session.bind_lifecycle()) {
         return false;
     }
     bound = true;
     try {
-        if (session.enable(path, writable)) {
+        if (session.enable(path, writable, reset)) {
             hostdrv_bind_exclusive_transport(hostdrv::Service::dispatch, &session);
             if (writable && report_path) {
                 std::fputs("HOSTDRV: writable session for ", stderr);
@@ -130,7 +131,8 @@ int vaeg_hostdrv_gui_start(const char *utf8_path, int writable) {
     // picker already supplies UTF-8; do not route it through the CLI/argv
     // conversion or bypass the strict platform root selection in enable().
     vaeg_hostdrv_session_stop();
-    return start_authorized(utf8_path, writable != 0, false);
+    return start_authorized(utf8_path, writable != 0, false,
+                            hostdrv::Service::OfferReset::retain_uninstalled);
 }
 
 int vaeg_hostdrv_gui_detach(void) {

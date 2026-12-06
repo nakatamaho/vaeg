@@ -175,13 +175,7 @@ bool dos_civil_time(unsigned clock, unsigned date, std::time_t &out) {
 bool Service::bind_lifecycle() {
     static const HD_LIFECYCLE ops{
         [](void *ctx) { return int(static_cast<Service *>(ctx)->guarded()); },
-        [](void *ctx, int discarded) {
-            auto &service = *static_cast<Service *>(ctx);
-            if (discarded)
-                service.discard_dos_image();
-            else
-                service.revoke();
-        },
+        [](void *ctx, int discarded) { static_cast<Service *>(ctx)->reset(discarded != 0); },
         [](void *ctx) {
             const auto marks = static_cast<Service *>(ctx)->marks();
             return HD_MARKS{marks.generation, marks.serial};
@@ -193,7 +187,7 @@ bool Service::bind_lifecycle() {
     return !guarded() && !names_ && hostdrv_bind_lifecycle(&ops, this);
 }
 
-bool Service::enable(const std::string &path, bool writable) {
+bool Service::enable(const std::string &path, bool writable, OfferReset reset) {
     if (guarded() || names_ || marks_.generation == token_max) {
         return false;
     }
@@ -210,6 +204,7 @@ bool Service::enable(const std::string &path, bool writable) {
     }
     names_.emplace(std::move(*root));
     writable_ = writable;
+    offer_reset_ = reset;
     time_warning_logged_ = false;
     ++marks_.generation;
     return true;
@@ -227,9 +222,25 @@ void Service::revoke() {
     }
     searches_.clear();
     names_.reset();
+    offer_reset_ = OfferReset::revoke;
     attached_ = false;
     next_token_ = 0;
     // No enabled generation survives. The next enable must advance the mark.
+}
+
+void Service::reset(bool discarded) {
+    if (!guarded() && names_ && offer_reset_ == OfferReset::retain_uninstalled &&
+        marks_.generation != token_max) {
+        // No TSR, tokens or searches were issued. Retain only the original
+        // GUI-selected root object and policy; invalidate any preboot QUERY.
+        ++marks_.generation;
+        return;
+    }
+    if (discarded) {
+        discard_dos_image();
+    } else {
+        revoke();
+    }
 }
 
 void Service::discard_dos_image() {
