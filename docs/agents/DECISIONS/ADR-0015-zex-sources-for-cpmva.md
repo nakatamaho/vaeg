@@ -79,12 +79,12 @@ disks are never distributed by the project.
 
 ### Context
 
-The machine records of M101, M102, M103a and M140 were taken under CP/MVA,
-which needs a PC-Engine system disk and CP/M 2.2. The programs could be
-published as sources, but the instrument as a whole could not: nobody else
-can build the disk that ran them. The N/V1/V2 accuracy plan
-([`z80-accuracy-wait-plan.md`](../plans/z80-accuracy-wait-plan.md)) takes
-the measurements again with a free instrument, which must be a disk image
+CP/MVA disks are built by each user from a PC-Engine system disk and
+CP/M 2.2, which are not free, so an instrument that depends on them cannot
+be published as a whole: only a reader who holds those inputs can build
+it. The N/V1/V2 accuracy plan
+([`z80-accuracy-wait-plan.md`](../plans/z80-accuracy-wait-plan.md)) makes
+these measurements with a free instrument, which must be a disk image
 anyone can write and run. That image has to carry the assembled
 exercisers, which the fourth item of the decision above forbids.
 

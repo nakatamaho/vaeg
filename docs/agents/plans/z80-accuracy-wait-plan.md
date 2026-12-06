@@ -47,11 +47,9 @@ and is labelled `[INFERRED]` wherever it is recorded (section 8).
 
 ## 2. What already exists, and why it is measured again
 
-The earlier machine records were taken with instruments that cannot be
-published: the exercisers and probes ran under CP/MVA, which needs a
-PC-Engine system disk and CP/M 2.2, and the FDD-unit programs were started
-from that same CP/M disk. A reader with the same machine cannot repeat
-them. Z80TIME is free (MS-DOS 4.0) but reaches the compatible mode by
+Instruments built on CP/MVA cannot be published: CP/MVA needs a PC-Engine
+system disk and CP/M 2.2, which are not free, so a reader with the same
+machine could not rebuild them. Z80TIME is free (MS-DOS 4.0) but reaches the compatible mode by
 `BRKEM` from V3, not by a V1/V2 start.
 
 This plan therefore **repeats those measurements with the free disk of
