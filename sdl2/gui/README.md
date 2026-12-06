@@ -195,8 +195,10 @@ are listed first:
   change and resets the guest; Cancel leaves the running guest as it was.
 
 The other entries each open their own dialog or confirmation. Cancel,
-Escape, and window close discard pending edits in the OK dialogs, and OK
-is disabled while a HOSTFAT snapshot build is running.
+Escape, and window close discard pending edits in the OK dialogs. While a
+HOSTFAT snapshot is building, OK is disabled in 8087, N mode, SGP, host
+pacing and HOSTFAT. This does not block the independent I/O bank memory
+and EMS dialogs or HOSTDRV's live connection controls.
 
 - 8087… shows the active and requested clock for the single machine-owned
   8087 (no FPO2 attachment). The clock field accepts 1,000,000 through

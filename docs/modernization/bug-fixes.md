@@ -42,12 +42,15 @@ land.
   and again when the new snapshot mounted.
 - **Demonstrated cause:** Moving the settings to separate panels kept the
   rebuild guard only in the HOSTFAT panel, rather than at every OK action.
-- **Correction:** Disable OK in the settings dialogs during a rebuild and
-  check the manager state again before applying any edits.
+- **Correction:** Disable OK in the 8087, N mode, SGP, pacing and HOSTFAT
+  dialogs during a rebuild and check the manager state again before
+  applying their edits. The machine-menu BMS and EMS actions retain their
+  independent reset behavior. HOSTDRV has no OK action and does not reset
+  the guest when connecting or detaching.
 - **Verification:** The [GUI selftest](../../sdl2/gui/gui.cpp) starts a
-  synthetic asynchronous build, checks that confirmation changes nothing
-  while it is pending, then verifies the SGP change and its single reset
-  request after the snapshot mounts.
+  synthetic asynchronous build, checks the five blocked OK actions and
+  the independent BMS and EMS changes, then verifies the SGP change and
+  its reset request after the snapshot mounts.
 - **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
   [af015aac](https://github.com/nakatamaho/vaeg/commit/af015aacc3ed49eda283b49eddd05693d8b007a9).
 

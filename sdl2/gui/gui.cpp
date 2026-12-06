@@ -1541,6 +1541,8 @@ static void draw_settings_panel(void) {
 	if (ImGui::BeginPopupModal(title, &open, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		const ImGuiStyle &style = ImGui::GetStyle();
 		const bool hostdrv = panel == SettingsPanel::hostdrv;
+		// HOSTDRV offers or revokes access in the live session; it has no
+		// OK/apply action and does not reset the guest.
 		HOSTFAT_MANAGER_STATUS hostfat_manager_status{};
 		if (!hostdrv) {
 			hostfat_manager_get_status(&hostfat_manager_status);
@@ -1775,10 +1777,7 @@ static void open_bms_config_dialog(void) {
 	g_gui.bms_config_request = true;
 }
 
-static void apply_bms_config_dialog(void) {
-	if (settings_hostfat_building()) {
-		return;
-	}
+static void apply_bms_settings(void (*reset)(void) = reset_guest) {
 	const UINT16 port = (g_gui.pending_bms_port == 1) ? BMSIO_PORT_COMPAT : BMSIO_PORT_DEFAULT;
 	const BOOL enabled = g_gui.pending_bms_enabled ? TRUE : FALSE;
 	const UINT8 banks = static_cast<UINT8>(g_gui.pending_bms_banks);
@@ -1791,10 +1790,8 @@ static void apply_bms_config_dialog(void) {
 		bmsiocfg.portmask = BMSIO_PORT_MASK;
 		bmsiocfg.numbanks = banks;
 		sysmng_update(SYS_UPDATECFG);
-		reset_guest();
+		reset();
 	}
-	g_gui.bms_config_open = false;
-	ImGui::CloseCurrentPopup();
 }
 
 static void draw_bms_config_dialog(void) {
@@ -1833,16 +1830,13 @@ static void draw_bms_config_dialog(void) {
 		                   "selectors 1 through the configured bank count choose BMS storage.");
 		ImGui::TextWrapped("Applying a change resets the guest. Disabling BMS or "
 		                   "changing its bank count discards current BMS contents.");
-		const bool hostfat_busy = settings_hostfat_building();
-		if (hostfat_busy) {
-			ImGui::TextWrapped("%s", kWaitForHostfatBuild);
-		}
-
 		const float button_width = 88.0f;
 		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - (button_width * 2.0f + 8.0f));
-		ImGui::BeginDisabled(!banks_valid || !port_valid || hostfat_busy);
+		ImGui::BeginDisabled(!banks_valid || !port_valid);
 		if (ImGui::Button("OK", ImVec2(button_width, 0.0f))) {
-			apply_bms_config_dialog();
+			apply_bms_settings();
+			g_gui.bms_config_open = false;
+			ImGui::CloseCurrentPopup();
 		}
 		ImGui::EndDisabled();
 		ImGui::SameLine();
@@ -1900,10 +1894,7 @@ static void open_ems_config_dialog(void) {
 	g_gui.ems_config_request = true;
 }
 
-static void apply_ems_config_dialog(void) {
-	if (settings_hostfat_building()) {
-		return;
-	}
+static void apply_ems_settings(void (*reset)(void) = reset_guest) {
 	const UINT8 megabytes =
 	    g_gui.pending_ems_enabled ? static_cast<UINT8>(g_gui.pending_ems_megabytes) : 0;
 	const UINT8 io = static_cast<UINT8>(g_gui.pending_ems_io);
@@ -1916,10 +1907,8 @@ static void apply_ems_config_dialog(void) {
 		emjvacfg.io = io;
 		emjvacfg.sw1 = sw1;
 		sysmng_update(SYS_UPDATECFG);
-		reset_guest();
+		reset();
 	}
-	g_gui.ems_config_open = false;
-	ImGui::CloseCurrentPopup();
 }
 
 static void draw_ems_config_dialog(void) {
@@ -1969,16 +1958,13 @@ static void draw_ems_config_dialog(void) {
 		                   "ページフレームは I/O 153H が拡張スロットを選んでいるときだけ見えます。");
 		ImGui::TextWrapped("変更するとリセットし、EMS の内容は消えます。"
 		                   "ゲスト側に、選んだ I/O に合う EMS ドライバが必要です。");
-		const bool hostfat_busy = settings_hostfat_building();
-		if (hostfat_busy) {
-			ImGui::TextWrapped("%s", kWaitForHostfatBuild);
-		}
-
 		const float button_width = 88.0f;
 		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - (button_width * 2.0f + 8.0f));
-		ImGui::BeginDisabled(!capacity_valid || hostfat_busy);
+		ImGui::BeginDisabled(!capacity_valid);
 		if (ImGui::Button("OK", ImVec2(button_width, 0.0f))) {
-			apply_ems_config_dialog();
+			apply_ems_settings();
+			g_gui.ems_config_open = false;
+			ImGui::CloseCurrentPopup();
 		}
 		ImGui::EndDisabled();
 		ImGui::SameLine();
@@ -9097,6 +9083,8 @@ BOOL gui_settings_hostfat_guard_selftest(const char *root) {
 	const GuiState saved_gui = g_gui;
 	const NP2CFG saved_cfg = np2cfg;
 	const NP2OSCFG saved_oscfg = np2oscfg;
+	const auto saved_bms = bmsiocfg;
+	const auto saved_emj = emjvacfg;
 	const UINT saved_updates = sys_updates;
 	static int resets;
 	resets = 0;
@@ -9127,6 +9115,20 @@ BOOL gui_settings_hostfat_guard_selftest(const char *root) {
 			}
 		}
 		if (!failure) {
+			// The original machine-menu dialogs retain their own reset policy.
+			open_bms_config_dialog();
+			g_gui.pending_bms_banks = (bmsiocfg.numbanks == 1) ? 2 : 1;
+			apply_bms_settings(count_reset);
+			open_ems_config_dialog();
+			g_gui.pending_ems_enabled = true;
+			g_gui.pending_ems_megabytes = (np2cfg.EXTMEM == 1) ? 2 : 1;
+			apply_ems_settings(count_reset);
+			if (resets != 2 || bmsiocfg.numbanks != g_gui.pending_bms_banks ||
+			    np2cfg.EXTMEM != g_gui.pending_ems_megabytes || !settings_hostfat_building()) {
+				failure = "M193_HOSTFAT_MACHINE_DIALOGS_INDEPENDENT";
+			}
+		}
+		if (!failure) {
 			UINT event = HOSTFAT_MANAGER_EVENT_NONE;
 			const Uint64 start = SDL_GetTicks64();
 			while ((event = hostfat_manager_poll()) == HOSTFAT_MANAGER_EVENT_NONE &&
@@ -9135,7 +9137,7 @@ BOOL gui_settings_hostfat_guard_selftest(const char *root) {
 			}
 			if (event != HOSTFAT_MANAGER_EVENT_MOUNTED || settings_hostfat_building()) {
 				failure = "M193_HOSTFAT_GUARD_COMPLETION";
-			} else if (!apply_settings_panel(SettingsPanel::sgp, count_reset) || resets != 1 ||
+			} else if (!apply_settings_panel(SettingsPanel::sgp, count_reset) || resets != 3 ||
 			           np2cfg.sgp_speed_mode != SGP_SPEED_CUSTOM || np2cfg.sgp_multiplier != 8) {
 				failure = "M193_HOSTFAT_APPLY_AFTER_BUILD";
 			}
@@ -9146,6 +9148,8 @@ BOOL gui_settings_hostfat_guard_selftest(const char *root) {
 	g_gui = saved_gui;
 	np2cfg = saved_cfg;
 	np2oscfg = saved_oscfg;
+	bmsiocfg = saved_bms;
+	emjvacfg = saved_emj;
 	sys_updates = saved_updates;
 	upd8087_set_host_fpu(saved_cfg.upd8087_host_fpu != 0);
 	if (failure) {
