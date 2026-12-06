@@ -247,6 +247,7 @@ M36–M41 archive status.
 | M193 | tasks/M193_release_20261206.md | Rel.20261206 notes (2TD, Web version, HOSTDRV), README News, HOSTDRV.COM in every release package | **G193 passed** (2026-12-06, Windows build a8ae2c2d); merged into main; Rel.20261206 publication authorized by the maintainer (2026-12-06). |
 | M194 | tasks/M194_i8087_rename.md | Rename the 8087 core from uPD8087 to i8087 (sources, symbols, docs and the state-file section name); the `NDP8087*` settings keys unchanged; no behavior change | **PLANNED; implementation NOT_STARTED; G194 human gate PENDING.** Carried over at the maintainer's request (2026-12-06). |
 | M195 | tasks/M195_8801_mode_labels.md | PC-8801 family mode labels per model: PC-8801/mkII show V1 and N, mkIISR/TR/FR/MR V1, V2 and N (no S); models with H/S keep the S/H labels; display only | **PLANNED; implementation NOT_STARTED; G195 human gate PENDING.** Carried over at the maintainer's request (2026-12-06). |
+| M196 | tasks/M196_archive_disk_swap.md | Swap among every disk image of an archive (e.g. a zip with three or more disks) from the FDD1/FDD2 menus, keeping the unmounted ones in the extraction storage | **PLANNED; implementation NOT_STARTED; G196 human gate PENDING.** Carried over at the maintainer's request (2026-12-06). |
 | M99999 | tasks/M99999_readme_attribution.md | Record the maintained-fork attribution and original project link in the top-level README | **G99999 passed** (documentation check) |
 
 Historical parallel ID assignment: the [main-CPU role task](tasks/M139_upd780_or_upd9002_check.md)
