@@ -87,6 +87,7 @@ uint32_t hostdrv_exchange(int *busy, uint8_t *ram, hostdrv_dispatch dispatch, vo
  * Changing the adapter does not implement mount or DOS residency policy.
  */
 void hostdrv_bind_exclusive_transport(hostdrv_dispatch dispatch, void *context);
+int hostdrv_native_mode(void);
 
 #ifdef __cplusplus
 }

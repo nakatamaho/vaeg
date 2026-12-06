@@ -1638,6 +1638,10 @@ BOOL scrnmng_displayed_recording_capture_active(void) {
 	return scrnmng.displayed_capture_active;
 }
 
+BOOL scrnmng_client_capture_continuous(void) {
+	return scrnmng.displayed_capture_active || scrnmng.rendered_capture_enabled;
+}
+
 VAEG_RECORDING_DISPLAYED_CAPTURE_ERROR scrnmng_displayed_recording_capture_error(void) {
 	return scrnmng.displayed_capture_error;
 }

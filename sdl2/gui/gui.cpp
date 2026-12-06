@@ -64,6 +64,9 @@
 #include "diskdrv.h"
 #include "dosio.h"
 #include "dropmedia.h"
+#if defined(VAEG_HOSTDRV_SESSION)
+#include "hostdrv_session.h"
+#endif
 #include "hostfat_manager.h"
 #include "hostfat_path.h"
 #include "fddfile.h"
@@ -173,7 +176,7 @@ static const ScsiImageChoice kScsiImageChoices[kScsiImageCount] = {
 static void reset_guest(void);
 static bool is_directory(const std::string &path);
 static void open_hostfat_browser(void);
-static void draw_hostfat_browser_popup(void);
+static void draw_folder_browser_popup(void);
 static void draw_state_error_dialog(void);
 static void state_capture_software(void);
 static void history_record_boot(void);
@@ -344,8 +347,14 @@ struct GuiState {
 	bool hostfat_browser_open = false;
 	bool hostfat_browser_request = false;
 	bool hostfat_browser_refresh = false;
+	bool folder_browser_hostdrv = false;
 	std::string hostfat_browser_dir;
 	std::vector<BrowserEntry> hostfat_entries;
+#if defined(VAEG_HOSTDRV_SESSION)
+	bool hostdrv_write = false;
+	bool hostdrv_confirm = false;
+	const char *hostdrv_error = nullptr;
+#endif
 	std::string hostfat_status;
 	bool hostfat_error_open = false;
 	bool hostfat_error_request = false;
@@ -1282,6 +1291,11 @@ static void open_configure_dialog(void) {
 	g_gui.pending_hostfat_enabled = np2oscfg.hostfat_enabled != 0;
 	milstr_ncpy(g_gui.pending_hostfat_dir, np2oscfg.hostfat_dir, sizeof(g_gui.pending_hostfat_dir));
 	g_gui.pending_hostfat_rebuild = false;
+#if defined(VAEG_HOSTDRV_SESSION)
+	g_gui.hostdrv_write = false;
+	g_gui.hostdrv_confirm = false;
+	g_gui.hostdrv_error = nullptr;
+#endif
 	g_gui.configure_open = true;
 	g_gui.configure_request = true;
 }
@@ -1459,6 +1473,10 @@ static void apply_configure_dialog(void) {
 static void draw_machine_config_sections(ImGuiChildFlags section);
 static void draw_bms_config_dialog(void);
 static void draw_ems_config_dialog(void);
+#if defined(VAEG_HOSTDRV_SESSION)
+static void draw_hostdrv_config(void);
+static void draw_hostdrv_confirm(void);
+#endif
 
 static void draw_configure_dialog(void) {
 	if (g_gui.configure_request) {
@@ -1644,6 +1662,18 @@ static void draw_configure_dialog(void) {
 			}
 		}
 		ImGui::EndChild();
+#if defined(VAEG_HOSTDRV_SESSION) || (defined(__APPLE__) && !defined(__EMSCRIPTEN__))
+		if (ImGui::BeginChild("hostdrv-config", ImVec2(0, 0), section, ImGuiWindowFlags_NoScrollbar)) {
+			ImGui::TextUnformatted("HOSTDRV");
+			ImGui::Separator();
+#if defined(VAEG_HOSTDRV_SESSION)
+			draw_hostdrv_config();
+#else
+			ImGui::TextDisabled("macOS では HOSTDRV を利用できません。");
+#endif
+		}
+		ImGui::EndChild();
+#endif
 		ImGui::EndChild();
 
 		if (!cpu_valid) {
@@ -1670,12 +1700,18 @@ static void draw_configure_dialog(void) {
 		ImGui::EndDisabled();
 		ImGui::SameLine();
 		bool child_open = g_gui.bms_config_open || g_gui.ems_config_open || g_gui.hostfat_browser_open;
+#if defined(VAEG_HOSTDRV_SESSION)
+		child_open = child_open || g_gui.hostdrv_confirm;
+#endif
 		if (ImGui::Button("Cancel", ImVec2(button_width, 0.0f)) ||
 		    (!child_open && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
 			g_gui.configure_open = false;
 			ImGui::CloseCurrentPopup();
 		}
-		draw_hostfat_browser_popup();
+		draw_folder_browser_popup();
+#if defined(VAEG_HOSTDRV_SESSION)
+		draw_hostdrv_confirm();
+#endif
 		draw_bms_config_dialog();
 		draw_ems_config_dialog();
 		ImGui::EndPopup();
@@ -2369,8 +2405,8 @@ static void refresh_hostfat_browser(void) {
 	g_gui.hostfat_browser_refresh = false;
 }
 
-static void open_hostfat_browser(void) {
-	std::string start = g_gui.pending_hostfat_dir;
+static void open_folder_browser(std::string start, bool hostdrv) {
+	g_gui.folder_browser_hostdrv = hostdrv;
 	if (!is_directory(start)) {
 		start = home_dir();
 	}
@@ -2380,17 +2416,133 @@ static void open_hostfat_browser(void) {
 	g_gui.hostfat_browser_refresh = true;
 }
 
-static void draw_hostfat_browser_popup(void) {
+static void open_hostfat_browser(void) {
+	open_folder_browser(g_gui.pending_hostfat_dir, false);
+}
+
+#if defined(VAEG_HOSTDRV_SESSION)
+/* A picker preference is an explicit absolute UTF-8 path and must fit in
+ * the local text INI without truncation or a new line. */
+static bool hostdrv_path_valid(const std::string &path) {
+	if (path.empty() || path.size() >= sizeof(np2oscfg.hostdrv_dir)) {
+		return false;
+	}
+	const char *end = path.data() + path.size();
+	for (const char *p = path.data(); p < end;) {
+		unsigned codepoint = 0;
+		p += ImTextCharFromUtf8(&codepoint, p, end);
+		if (codepoint < 0x20 || codepoint == 0x7f || codepoint == 0xfffd) {
+			return false;
+		}
+	}
+	return vaeg_hostfat::path_from_utf8(path).is_absolute();
+}
+
+static void start_hostdrv_from_picker(bool writable) {
+	g_gui.hostdrv_write = false;
+	if (hostdrv_path_valid(np2oscfg.hostdrv_dir) &&
+	    vaeg_hostdrv_gui_start(np2oscfg.hostdrv_dir, writable)) {
+		g_gui.hostdrv_error = nullptr;
+	} else {
+		g_gui.hostdrv_error = "接続できません。対応するローカルのフォルダーを選んでください。";
+	}
+}
+
+static void draw_hostdrv_config(void) {
+	static const char *const status_text[] = {
+	    "未接続", "接続済み（読み取り専用）", "接続済み（書き込み可）",
+	    "ゲストで導入済み（読み取り専用）", "ゲストで導入済み（書き込み可）",
+	    "接続解除済み（ゲストに常駐中）"};
+	const auto status = vaeg_hostdrv_session_status();
+	ImGui::TextWrapped("%s", status_text[status]);
+	const bool available = vaeg_hostdrv_gui_available();
+	const bool private_ui = !scrnmng_client_capture_continuous();
+	if (!available) {
+		ImGui::TextWrapped("接続には VA のネイティブモードが必要です。");
+	} else if (!private_ui) {
+		ImGui::TextWrapped("画面の収録中は共有先を表示・変更できません。");
+	}
+	const bool valid_path = hostdrv_path_valid(np2oscfg.hostdrv_dir);
+	if (status == VAEG_HOSTDRV_DISCONNECTED && private_ui && valid_path) {
+		ImGui::TextWrapped("%s", np2oscfg.hostdrv_dir);
+	}
+	ImGui::BeginDisabled(!available || !private_ui || status != VAEG_HOSTDRV_DISCONNECTED);
+	if (ImGui::Button("フォルダーを選択…##hostdrv")) {
+		open_folder_browser(np2oscfg.hostdrv_dir, true);
+	}
+	ImGui::Checkbox("書き込みを許可##hostdrv", &g_gui.hostdrv_write);
+	ImGui::BeginDisabled(!valid_path);
+	if (ImGui::Button("接続##hostdrv")) {
+		if (g_gui.hostdrv_write) {
+			g_gui.hostdrv_confirm = true;
+		} else {
+			start_hostdrv_from_picker(false);
+		}
+	}
+	ImGui::EndDisabled();
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::BeginDisabled(status != VAEG_HOSTDRV_OFFERED_RO && status != VAEG_HOSTDRV_OFFERED_RW);
+	if (ImGui::Button("切り離し##hostdrv") && vaeg_hostdrv_gui_detach()) {
+		g_gui.hostdrv_write = false;
+		g_gui.hostdrv_error = nullptr;
+	}
+	ImGui::EndDisabled();
+	if (g_gui.hostdrv_error) {
+		ImGui::TextWrapped("%s", g_gui.hostdrv_error);
+	}
+	ImGui::TextWrapped("接続後、ゲストで HOSTDRV /VAEG を実行してください。常駐中は "
+	                   "HOSTDRV /VAEG /U またはマシンのリセットで切り離します。");
+}
+
+static void draw_hostdrv_confirm(void) {
+	const char *title = "HOSTDRV 書き込みの確認";
+	if (g_gui.hostdrv_confirm && !ImGui::IsPopupOpen(title)) {
+		ImGui::OpenPopup(title);
+	}
+	if (g_gui.hostdrv_confirm && ImGui::BeginPopupModal(title, nullptr,
+	                                                   ImGuiWindowFlags_AlwaysAutoResize)) {
+		const bool private_ui = !scrnmng_client_capture_continuous();
+		if (private_ui) {
+			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
+			                      (std::min)(ImGui::GetMainViewport()->WorkSize.x * 0.8f,
+			                                 ImGui::GetFontSize() * 28.0f));
+			ImGui::TextUnformatted(np2oscfg.hostdrv_dir);
+			ImGui::TextUnformatted("ゲストは、このフォルダー内のファイルを変更・削除できます。");
+			ImGui::PopTextWrapPos();
+		}
+		if (ImGui::Button("キャンセル") || ImGui::IsKeyPressed(ImGuiKey_Escape) || !private_ui) {
+			g_gui.hostdrv_write = false;
+			g_gui.hostdrv_confirm = false;
+			ImGui::CloseCurrentPopup();
+		} else if (ImGui::Button("書き込みを許可して接続")) {
+			start_hostdrv_from_picker(true);
+			g_gui.hostdrv_confirm = false;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+}
+#endif
+
+static void draw_folder_browser_popup(void) {
+	const bool hostdrv = g_gui.folder_browser_hostdrv;
+	const char *title = hostdrv ? "HOSTDRV フォルダーの選択" : "Select HOSTFAT folder##hostfat-browser";
 	if (g_gui.hostfat_browser_request) {
-		ImGui::OpenPopup("Select HOSTFAT folder##hostfat-browser");
+		ImGui::OpenPopup(title);
 		g_gui.hostfat_browser_request = false;
 	}
 	if (!g_gui.hostfat_browser_open) {
 		return;
 	}
 	prepare_dialog(38.75f, 30.0f, ImGuiCond_Appearing);
-	if (ImGui::BeginPopupModal("Select HOSTFAT folder##hostfat-browser",
-	                           &g_gui.hostfat_browser_open, ImGuiWindowFlags_NoCollapse)) {
+	if (ImGui::BeginPopupModal(title, &g_gui.hostfat_browser_open, ImGuiWindowFlags_NoCollapse)) {
+		if (hostdrv && scrnmng_client_capture_continuous()) {
+			g_gui.hostfat_browser_open = false;
+			ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+			return;
+		}
 		if (g_gui.hostfat_browser_refresh) {
 			refresh_hostfat_browser();
 		}
@@ -2417,12 +2569,34 @@ static void draw_hostfat_browser_popup(void) {
 			}
 		}
 		ImGui::EndChild();
+		bool can_select = true;
+#if defined(VAEG_HOSTDRV_SESSION)
+		if (hostdrv) {
+			can_select = hostdrv_path_valid(g_gui.hostfat_browser_dir);
+			if (!can_select) {
+				ImGui::TextWrapped("このパスは共有先として保存できません。");
+			}
+		}
+#endif
+		ImGui::BeginDisabled(!can_select);
 		if (ImGui::Button("Select this folder")) {
-			copy_path(g_gui.pending_hostfat_dir, sizeof(g_gui.pending_hostfat_dir),
-			          g_gui.hostfat_browser_dir);
+#if defined(VAEG_HOSTDRV_SESSION)
+			if (hostdrv) {
+				std::memcpy(np2oscfg.hostdrv_dir, g_gui.hostfat_browser_dir.c_str(),
+				            g_gui.hostfat_browser_dir.size() + 1);
+				g_gui.hostdrv_write = false;
+				g_gui.hostdrv_error = nullptr;
+				sysmng_update(SYS_UPDATEOSCFG);
+			} else
+#endif
+			{
+				copy_path(g_gui.pending_hostfat_dir, sizeof(g_gui.pending_hostfat_dir),
+				          g_gui.hostfat_browser_dir);
+			}
 			g_gui.hostfat_browser_open = false;
 			ImGui::CloseCurrentPopup();
 		}
+		ImGui::EndDisabled();
 		ImGui::SameLine();
 		if (ImGui::Button("Cancel##hostfat-folder") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
 			g_gui.hostfat_browser_open = false;

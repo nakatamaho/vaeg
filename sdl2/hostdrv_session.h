@@ -32,6 +32,24 @@ extern "C" {
 int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv);
 void vaeg_hostdrv_session_stop(void);
 
+/* Emulator thread only. The interactive frontend enables this after startup;
+ * selftest and scripted runs never grant GUI access. */
+void vaeg_hostdrv_gui_enable(int enabled);
+int vaeg_hostdrv_gui_available(void);
+int vaeg_hostdrv_gui_start(const char *utf8_path, int writable);
+int vaeg_hostdrv_gui_detach(void);
+
+typedef enum {
+    VAEG_HOSTDRV_DISCONNECTED,
+    VAEG_HOSTDRV_OFFERED_RO,
+    VAEG_HOSTDRV_OFFERED_RW,
+    VAEG_HOSTDRV_INSTALLED_RO,
+    VAEG_HOSTDRV_INSTALLED_RW,
+    VAEG_HOSTDRV_REVOKED_RESIDENT
+} VAEG_HOSTDRV_STATUS;
+
+VAEG_HOSTDRV_STATUS vaeg_hostdrv_session_status(void);
+
 #ifdef __cplusplus
 }
 #endif

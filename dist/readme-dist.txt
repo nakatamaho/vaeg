@@ -77,15 +77,19 @@ from the clean-room source in the VAEG repository. Configure it with
 `DEVICE=HOSTFAT.SYS`; the emulator must be started with `--hostfat-dir` or
 the equivalent GUI setting for a host-folder snapshot to be available.
 
-HOSTDRV.COM: Start vaeg with `--hostdrv-dir <folder>` and run `HOSTDRV /VAEG`
-in the MS-DOS 4.0 VA guest. On Windows, use an absolute drive-letter path
-on a fixed local NTFS drive (for example, `C:\share`); on Linux, use a folder
-on ext4, XFS, or tmpfs. HOSTDRV is unavailable on macOS hosts.
+HOSTDRV.COM: In native VA mode, choose a folder under 模擬 > 詳細設定… >
+HOSTDRV and press 接続, or start vaeg with `--hostdrv-dir <folder>`. Then
+run `HOSTDRV /VAEG` in the MS-DOS 4.0 VA guest. On Windows, use an absolute
+path on a fixed local NTFS drive (for example, `C:\share`); on Linux, use a
+folder on ext4, XFS, or tmpfs. HOSTDRV is unavailable on macOS and the Web.
 
-A guest warm reset or a machine reset revokes access to the shared drive.
-To use HOSTDRV again, restart vaeg with `--hostdrv-dir` and reinstall it in
-the guest. State save and load are refused while HOSTDRV is resident. A warm
-reset does not clear that restriction; a full machine reset does.
+The GUI remembers only the folder in the local INI, not permission to share
+it. Each connection is read-only unless you opt into and confirm writes.
+Before guest installation you can disconnect in the GUI; once installed, use
+`HOSTDRV /VAEG /U` in the guest. A guest warm reset revokes access but keeps
+the resident-state guard; a full machine reset also clears that guard.
+State save/load is refused while guarded. Once the guard is clear, press
+接続 again (or restart with `--hostdrv-dir`) and reinstall in the guest.
 
 SQEMM98.SYS is the Open Watcom-built PC-88VA EMS manager for vaeg's EMS
 Board. It loads between EMMVA01.SYS and EMMVA02.SYS; those adapter drivers

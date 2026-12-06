@@ -59,6 +59,9 @@
 #include "hostfat.h"
 #include "hostdrv_wire.h"
 #include "io/hostdrv_lifecycle.h"
+#if defined(VAEG_HOSTDRV_SESSION)
+#include "hostdrv_session.h"
+#endif
 #include "hostfat_snapshot.h"
 #include "hostfat_manager.h"
 #include "ini.h"
@@ -2905,6 +2908,21 @@ static int test_persistence_controls(void) {
 	if (strcmp(read_crt, np2oscfg.gui_shader_parameters) != 0) {
 		detail = "CRT parameters did not round-trip through the main config";
 	}
+#if defined(VAEG_HOSTDRV_SESSION)
+	{
+		char saved_dir[MAX_PATH];
+		const char test_dir[] = "C:/Synthetic Host Folder";
+		milstr_ncpy(saved_dir, np2oscfg.hostdrv_dir, sizeof(saved_dir));
+		milstr_ncpy(np2oscfg.hostdrv_dir, test_dir, sizeof(np2oscfg.hostdrv_dir));
+		initsave();
+		np2oscfg.hostdrv_dir[0] = '\0';
+		initload();
+		if (strcmp(np2oscfg.hostdrv_dir, test_dir) || vaeg_hostdrv_gui_available() ||
+		    vaeg_hostdrv_session_status() != VAEG_HOSTDRV_DISCONNECTED)
+			detail = "M193_HOSTDRV_PREFERENCE_NOT_GRANT";
+		milstr_ncpy(np2oscfg.hostdrv_dir, saved_dir, sizeof(np2oscfg.hostdrv_dir));
+	}
+#endif
 	/* Independent footer visibility and existing per-field choices survive
 	 * the real production configuration writer/reader. */
 	for (BYTE show = 0; show < 2; show++) {

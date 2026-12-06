@@ -45,6 +45,8 @@ public:
     // Caller must prove the prior DOS image and its references were discarded.
     void discard_dos_image();
     bool guarded() const { return installation_ != 0; }
+    bool offered() const { return names_.has_value(); }
+    bool writable() const { return writable_; }
     Marks marks() const { return marks_; }
     bool load_uninstalled(Marks saved);
     static unsigned dispatch(void *context, const std::uint8_t *request, std::uint8_t *reply);

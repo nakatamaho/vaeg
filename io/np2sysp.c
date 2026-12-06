@@ -108,9 +108,13 @@ void hostdrv_bind_exclusive_transport(hostdrv_dispatch dispatch, void *context) 
 	}
 }
 
-static BOOL hostdrv_native_enabled(void) {
-	return hostdrv_service && !pccore_main_cpu_is_upd780() && !memoryva_88_mode &&
+int hostdrv_native_mode(void) {
+	return !pccore_main_cpu_is_upd780() && !memoryva_88_mode &&
 	       CPU_COMPAT_MODE == UPD9002_COMPAT_NATIVE;
+}
+
+static BOOL hostdrv_native_enabled(void) {
+	return hostdrv_service && hostdrv_native_mode();
 }
 
 static void np2sysp_hostdrvcheck(const void *arg1, long arg2) {

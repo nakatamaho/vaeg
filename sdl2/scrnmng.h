@@ -116,6 +116,7 @@ BOOL scrnmng_start_displayed_recording_capture(
 	VAEG_RECORDING_DISPLAYED_CAPTURE_CALLBACK callback, void *context);
 void scrnmng_stop_displayed_recording_capture(void);
 BOOL scrnmng_displayed_recording_capture_active(void);
+BOOL scrnmng_client_capture_continuous(void);
 VAEG_RECORDING_DISPLAYED_CAPTURE_ERROR scrnmng_displayed_recording_capture_error(void);
 void scrnmng_log_geometry(const char *reason);
 BOOL scrnmng_texture_uniform(BOOL *uniform);

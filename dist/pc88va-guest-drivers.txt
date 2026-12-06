@@ -37,7 +37,9 @@ HOSTDRV.COM
 -----------
 
 HOSTDRV.COM makes a host folder available as a drive in MS-DOS 4.0 VA.
-Start vaeg with `--hostdrv-dir <folder>`, then run `HOSTDRV /VAEG` in the guest.
+In native VA mode, choose and connect a folder under 模擬 > 詳細設定… >
+HOSTDRV, or start vaeg with `--hostdrv-dir <folder>`. Then run `HOSTDRV /VAEG`
+in the guest. The GUI does not automatically reconnect a remembered folder.
 The host-side service is available only on Windows and Linux; the guest
 program is included in the macOS package but cannot mount a folder there.
 The license at the top of this README applies to HOSTDRV.COM.

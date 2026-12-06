@@ -39,20 +39,43 @@
 namespace {
 hostdrv::Service session;
 bool bound;
-}
+bool interactive;
 
-int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv) {
-#if !defined(__linux__) && !defined(_WIN32)
-    if (writable) {
-        return 0;
-    }
-#endif
-    if (bound || !path || !session.bind_lifecycle()) {
-        return 0;
+bool start_authorized(const char *path, bool writable, bool report_path) {
+    if (bound || !path || !*path || !session.bind_lifecycle()) {
+        return false;
     }
     bound = true;
     try {
+        if (session.enable(path, writable)) {
+            hostdrv_bind_exclusive_transport(hostdrv::Service::dispatch, &session);
+            if (writable && report_path) {
+                std::fputs("HOSTDRV: writable session for ", stderr);
+                for (const auto *p = reinterpret_cast<const unsigned char *>(path); *p; ++p) {
+                    if (*p < 0x20 || *p == 0x7f || *p == '\\') {
+                        std::fprintf(stderr, "\\x%02x", unsigned(*p));
+                    } else {
+                        std::fputc(*p, stderr);
+                    }
+                }
+                std::fputc('\n', stderr);
+            }
+            return true;
+        }
+    } catch (const std::bad_alloc &) {
+        // Fail without leaving authority or exceptions at the C boundary.
+    }
+    vaeg_hostdrv_session_stop();
+    return false;
+}
+}
+
+int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv) {
+    if (bound || !path) {
+        return 0;
+    }
 #ifdef _WIN32
+    try {
         // MinGW main() may have lost characters in the active ANSI code page.
         // Recover only the argument that the normal CLI parser selected.
         int count = 0;
@@ -62,45 +85,24 @@ int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **
         while (index < argc && argv[index] != path) ++index;
         if (!wide || count != argc || index == argc ||
             std::wcscmp(wide.get()[index - 1], L"--hostdrv-dir")) {
-            vaeg_hostdrv_session_stop();
             return 0;
         }
         const auto *value = wide.get()[index];
         const int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, nullptr, 0, nullptr, nullptr);
-        std::string native(length, '\0');
-        const bool enabled = length > 1 &&
-            WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, native.data(), length, nullptr, nullptr) == length &&
-            (native.pop_back(), session.enable(native, writable != 0));
-#else
-        (void)argc;
-        (void)argv;
-        const bool enabled = session.enable(path, writable != 0);
-#endif
-        if (enabled) {
-            hostdrv_bind_exclusive_transport(hostdrv::Service::dispatch, &session);
-            if (writable) {
-                std::fputs("HOSTDRV: writable session for ", stderr);
-#ifdef _WIN32
-                const auto *selected = native.c_str();
-#else
-                const auto *selected = path;
-#endif
-                for (const auto *p = reinterpret_cast<const unsigned char *>(selected); *p; ++p) {
-                    if (*p < 0x20 || *p == 0x7f || *p == '\\') {
-                        std::fprintf(stderr, "\\x%02x", unsigned(*p));
-                    } else {
-                        std::fputc(*p, stderr);
-                    }
-                }
-                std::fputc('\n', stderr);
-            }
-            return 1;
+        if (length <= 1) {
+            return 0;
         }
+        std::string native(length, '\0');
+        return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, native.data(), length, nullptr, nullptr) == length &&
+            start_authorized(native.c_str(), writable != 0, true);
     } catch (const std::bad_alloc &) {
-        // Fail startup without leaving authority or exceptions at the C boundary.
+        return 0;
     }
-    vaeg_hostdrv_session_stop();
-    return 0;
+#else
+    (void)argc;
+    (void)argv;
+    return start_authorized(path, writable != 0, true);
+#endif
 }
 
 void vaeg_hostdrv_session_stop(void) {
@@ -110,4 +112,41 @@ void vaeg_hostdrv_session_stop(void) {
         hostdrv_bind_lifecycle(nullptr, nullptr);
         bound = false;
     }
+}
+
+void vaeg_hostdrv_gui_enable(int enabled) {
+    interactive = enabled != 0;
+}
+
+int vaeg_hostdrv_gui_available(void) {
+    return interactive && hostdrv_native_mode();
+}
+
+int vaeg_hostdrv_gui_start(const char *utf8_path, int writable) {
+    if (!vaeg_hostdrv_gui_available() || session.guarded() || session.offered()) {
+        return 0;
+    }
+    // Only the interactive frontend calls this after explicit approval. The
+    // picker already supplies UTF-8; do not route it through the CLI/argv
+    // conversion or bypass the strict platform root selection in enable().
+    vaeg_hostdrv_session_stop();
+    return start_authorized(utf8_path, writable != 0, false);
+}
+
+int vaeg_hostdrv_gui_detach(void) {
+    if (!interactive || !bound || session.guarded()) {
+        return 0;
+    }
+    vaeg_hostdrv_session_stop();
+    return 1;
+}
+
+VAEG_HOSTDRV_STATUS vaeg_hostdrv_session_status(void) {
+    if (session.offered()) {
+        if (session.guarded()) {
+            return session.writable() ? VAEG_HOSTDRV_INSTALLED_RW : VAEG_HOSTDRV_INSTALLED_RO;
+        }
+        return session.writable() ? VAEG_HOSTDRV_OFFERED_RW : VAEG_HOSTDRV_OFFERED_RO;
+    }
+    return session.guarded() ? VAEG_HOSTDRV_REVOKED_RESIDENT : VAEG_HOSTDRV_DISCONNECTED;
 }

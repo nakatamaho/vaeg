@@ -184,7 +184,8 @@ NP2OSCFG np2oscfg = {0,
                      0,
                      VAEG_RECORDING_SOURCE_NATIVE,
                      0,
-                     1};
+                     1,
+                     ""};
 BOOL np2_debug = FALSE;
 
 static const UINT smoke_timeout_frames = 600;
@@ -2500,6 +2501,7 @@ int main(int argc, char **argv) {
 	if (taskmng_isavail()) {
 		pccore_reset();
 #if defined(VAEG_HOSTDRV_SESSION)
+		vaeg_hostdrv_gui_enable(!options.smoke && !options.debug_script && !options.headless_input_script);
 		if (options.hostdrv_path != NULL &&
 		    (pccore_main_cpu_is_upd780() ||
 		     !vaeg_hostdrv_session_start(options.hostdrv_path, options.hostdrv_write, argc, argv))) {
@@ -2587,6 +2589,7 @@ int main(int argc, char **argv) {
 	bkupmemva_save();
 	pccore_term();
 #if defined(VAEG_HOSTDRV_SESSION)
+	vaeg_hostdrv_gui_enable(0);
 	vaeg_hostdrv_session_stop();
 #endif
 	if (commng_files_close() != SUCCESS) {
