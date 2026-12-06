@@ -54,7 +54,7 @@ RDEMS 1.52, CONFIG.SYS must load the drivers in this order:
     DEVICE=EMMVA02.SYS
     DEVICE=RDEMS.SYS -P40 -A
 
-Enable a 1 through 13MB EMS Board capacity in vaeg before booting that disk.
+In vaeg, select the NEC-compatible EMS board, 1-15 MB, before booting that disk.
 SQEMM98 messages use the PC-Engine Text BIOS.
 
 Licenses and integrity
