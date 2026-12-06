@@ -24,9 +24,10 @@ POSSIBILITY OF SUCH DAMAGE.
 
 # M144b — PC-PR201 printer emulation and PDF export
 
-Status: **PLANNED; implementation NOT_STARTED; G144b human gate PENDING.**
-Planned branch: `milestone/m144b-pr201-pdf`; commit prefix: `M144b:`.
-The branch has not been created by this planning change.
+Status: **RETIRED (maintainer direction 2026-11-22, confirmed 2026-12-06);
+superseded by [M164](M164_pr201_pdf.md).** No M144b branch was created and
+nothing was implemented under this ID; the requirements below carry over to
+M164.
 
 ## Authorization and boundary
 
