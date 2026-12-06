@@ -74,7 +74,7 @@ M146), like the NEC-style frame. Window 0 wins when two windows overlap.
 
 ## Settings
 
-Menu: 模擬 > 機種の構成 > EMS ボード… : 容量 (MB), I/O (NEC 互換 / EMJ
+Menu: 模擬 > 詳細設定 > EMS ボード… : 容量 (MB), I/O (NEC 互換 / EMJ
 互換) and ボード番号 (SW1) for the EMJ style; applying resets the guest.
 Configuration file keys `ExMemory` (MB, 0 = no board), `EMS_IO__` (0 NEC,
 1 EMJ) and `EMJ_SW1_` (hex). State files keep the I/O style and the EMJ

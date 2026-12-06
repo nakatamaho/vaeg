@@ -36,6 +36,9 @@ typedef struct {
 	BOOL key_hold;
 	UINT key_role;
 	UINT modifier_role;
+#if defined(VAEG_HOSTDRV_SCRIPT_TESTING)
+	UINT hostdrv_action;
+#endif
 } HEADLESS_INPUT_COMMAND;
 
 typedef struct {

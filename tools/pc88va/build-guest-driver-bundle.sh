@@ -31,6 +31,7 @@ repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 output=
 cache_dir=
 hostfat_driver=
+hostdrv_program=
 sqemm_driver=
 sqemm_license=
 work_dir=
@@ -45,6 +46,7 @@ usage() {
 		'Options:' \
 		'  --cache DIR             Select the SQEMM source-download cache.' \
 		'  --hostfat FILE          Use and validate an existing HOSTFAT.SYS.' \
+		'  --hostdrv FILE          Use and validate an existing HOSTDRV.COM.' \
 		'  --sqemm-driver FILE     Use and validate an existing SQEMM98.SYS.' \
 		'  --sqemm-license FILE    License paired with --sqemm-driver.' \
 		'' \
@@ -81,6 +83,12 @@ while (($#)); do
 	--hostfat)
 		(($# >= 2)) || die '--hostfat requires a path'
 		hostfat_driver=$2
+		shift 2
+		;;
+	--hostdrv)
+		(($# >= 2)) && [[ -n $2 && $2 != --* ]] ||
+			die 'HOSTDRV_INPUT_MISSING: --hostdrv requires a path'
+		hostdrv_program=$2
 		shift 2
 		;;
 	--sqemm-driver)
@@ -134,6 +142,15 @@ fi
 python3 "$script_dir/hostfat/check_driver.py" \
 	--input "$stage_dir/HOSTFAT.SYS"
 
+if [[ -z ${hostdrv_program} ]]; then
+	command -v nasm >/dev/null 2>&1 || die 'nasm is required to build HOSTDRV.COM'
+	hostdrv_program=$work_dir/hostdrv.com
+	nasm -w+error -f bin -I "$script_dir/hostdrv/" -o "$hostdrv_program" \
+		"$script_dir/hostdrv/hostdrv.asm"
+fi
+python3 "$script_dir/hostdrv/stage_bundle_program.py" \
+	--input "$hostdrv_program" --output "$stage_dir/HOSTDRV.COM"
+
 if [[ -n ${sqemm_driver} ]]; then
 	[[ -f ${sqemm_driver} ]] || die 'SQEMM98 input does not exist'
 	[[ -f ${sqemm_license} ]] || die 'SQEMM98 license input does not exist'
@@ -169,6 +186,7 @@ actual_sqemm=${actual_sqemm%% *}
 	cd "$stage_dir"
 	sha256sum \
 		HOSTFAT.SYS \
+		HOSTDRV.COM \
 		SQEMM98.SYS \
 		README-PC88VA-drivers.txt \
 		licenses/HOSTFAT.txt \

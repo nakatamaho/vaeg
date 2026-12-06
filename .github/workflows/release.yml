@@ -80,6 +80,7 @@ jobs:
           PKG_CONFIG_PATH="$PWD/build/recording-sdk/stage/lib/pkgconfig"
           cmake --preset linux-ci-gcc
           -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_STANDARD_REQUIRED=ON
+          -DVAEG_ENABLE_HOSTDRV_SCRIPT_QA=OFF
           -DVAEG_ENABLE_RECORDING=ON
           -DVAEG_STATIC_FFMPEG=ON
           -DVAEG_PUBLIC_BUILD=ON
@@ -99,6 +100,7 @@ jobs:
           tools/pc88va/build-guest-driver-bundle.sh
           --output build/pc88va-guest-drivers
           --hostfat build/linux-ci-gcc/guest/hostfat.sys
+          --hostdrv build/linux-ci-gcc/guest/hostdrv.com
       - name: Upload PC-88VA guest-driver bundle
         uses: actions/upload-artifact@v4
         with:
@@ -114,10 +116,16 @@ jobs:
           rm -rf dist-package "${asset}"
           mkdir -p "dist-package/${package}/assets" \
             "dist-package/${package}/licenses"
+          python3 tests/pc88va/test_hostdrv_release.py script-hook build/linux-ci-gcc/sdl2/vaeg absent
           install -m 755 build/linux-ci-gcc/sdl2/vaeg "dist-package/${package}/vaeg"
           cp build/linux-ci-gcc/generated/release-identity.json "dist-package/${package}/build-identity.json"
           bash tools/release/stage-recording-assets.sh build/recording-sdk "dist-package/${package}"
           cp -R build/pc88va-guest-drivers/. "dist-package/${package}/"
+          (
+            cd "dist-package/${package}"
+            grep -Exq '[0-9a-f]{64}  HOSTDRV\.COM' SHA256SUMS || { echo 'HOSTDRV_MANIFEST_ENTRY_MISSING' >&2; exit 1; }
+            sha256sum --check SHA256SUMS
+          )
           install -m 644 assets/OFL.txt "dist-package/${package}/assets/"
           install -m 644 assets/NOTICE.md "dist-package/${package}/assets/"
           install -m 644 external/suzukiplan-z80/LICENSE.txt \
@@ -246,10 +254,6 @@ jobs:
         with:
           name: vaeg-release-pc88va-guest-drivers
           path: build/pc88va-guest-drivers
-      - name: Verify PC-88VA guest-driver bundle
-        run: |
-          cd build/pc88va-guest-drivers
-          sha256sum --check SHA256SUMS
       - name: Verify Windows runtime imports
         run: python3 tools/release/check-static-windows-imports.py --binary build/mingw-ci/sdl2/vaeg.exe
       - name: Stage package
@@ -264,6 +268,11 @@ jobs:
           cp build/mingw-ci/generated/release-identity.json "dist-package/${package}/build-identity.json"
           bash tools/release/stage-recording-assets.sh build/recording-sdk "dist-package/${package}"
           cp -R build/pc88va-guest-drivers/. "dist-package/${package}/"
+          (
+            cd "dist-package/${package}"
+            grep -Exq '[0-9a-f]{64}  HOSTDRV\.COM' SHA256SUMS || { echo 'HOSTDRV_MANIFEST_ENTRY_MISSING' >&2; exit 1; }
+            sha256sum --check SHA256SUMS
+          )
           cp assets/OFL.txt "dist-package/${package}/assets/"
           cp assets/NOTICE.md "dist-package/${package}/assets/"
           cp external/suzukiplan-z80/LICENSE.txt \
@@ -352,10 +361,6 @@ jobs:
         with:
           name: vaeg-release-pc88va-guest-drivers
           path: build/pc88va-guest-drivers
-      - name: Verify PC-88VA guest-driver bundle
-        run: |
-          cd build/pc88va-guest-drivers
-          shasum -a 256 --check SHA256SUMS
       - name: Package
         run: |
           set -euo pipefail
@@ -372,6 +377,11 @@ jobs:
           cp build/macos-ci/generated/release-identity.json "dist-package/${package}/build-identity.json"
           bash tools/release/stage-recording-assets.sh build/recording-sdk "dist-package/${package}"
           cp -R build/pc88va-guest-drivers/. "dist-package/${package}/"
+          (
+            cd "dist-package/${package}"
+            grep -Exq '[0-9a-f]{64}  HOSTDRV\.COM' SHA256SUMS || { echo 'HOSTDRV_MANIFEST_ENTRY_MISSING' >&2; exit 1; }
+            shasum -a 256 --check SHA256SUMS
+          )
           install -m 644 assets/OFL.txt "dist-package/${package}/assets/"
           install -m 644 assets/NOTICE.md "dist-package/${package}/assets/"
           install -m 644 external/suzukiplan-z80/LICENSE.txt \

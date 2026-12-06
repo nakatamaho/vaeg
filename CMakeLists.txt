@@ -53,6 +53,7 @@ option(VAEG_UPD9002_PERF_DIAGNOSTIC
 set(VAEG_ZEX_ARTIFACT_DIR "" CACHE PATH
     "Offline directory containing the five hash-verified ZEX artifacts")
 include(cmake/mp4_policy.cmake)
+include(cmake/hostdrv_script_policy.cmake)
 
 if(MINGW)
     if(NOT VAEG_FETCH_SDL2 OR NOT VAEG_STATIC_SDL2)
@@ -647,6 +648,7 @@ list(APPEND VAEG_SDL2_SOURCES "${VAEG_APP_ICON_DATA}")
 
 find_program(VAEG_NASM_EXECUTABLE NAMES nasm)
 set(VAEG_HOSTFAT_SYS "${CMAKE_CURRENT_BINARY_DIR}/guest/hostfat.sys")
+set(VAEG_HOSTDRV_COM "${CMAKE_CURRENT_BINARY_DIR}/guest/hostdrv.com")
 set(VAEG_R2FPROBE_COM "${CMAKE_CURRENT_BINARY_DIR}/guest/r2fprobe.com")
 set(VAEG_SGPSPRITE_COM "${CMAKE_CURRENT_BINARY_DIR}/guest/sgpdemo.com")
 set(VAEG_SGPWIRE_COM "${CMAKE_CURRENT_BINARY_DIR}/guest/sgpwire.com")
@@ -665,6 +667,23 @@ if(VAEG_NASM_EXECUTABLE)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostfat/hostfat.asm"
         VERBATIM)
     add_custom_target(hostfat_sys ALL DEPENDS "${VAEG_HOSTFAT_SYS}")
+    set(VAEG_HOSTDRV_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv")
+    add_custom_command(
+        OUTPUT "${VAEG_HOSTDRV_COM}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "${CMAKE_CURRENT_BINARY_DIR}/guest"
+        COMMAND "${VAEG_NASM_EXECUTABLE}" -w+error -f bin -I "${VAEG_HOSTDRV_SOURCE_DIR}/"
+            -o "${VAEG_HOSTDRV_COM}" "${VAEG_HOSTDRV_SOURCE_DIR}/hostdrv.asm"
+        DEPENDS
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hostdrv.asm"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdfiles.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdpacket.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdprofile.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdresident.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdsearch.inc"
+            "${VAEG_HOSTDRV_SOURCE_DIR}/hdwire.inc"
+        VERBATIM)
+    add_custom_target(hostdrv_com ALL DEPENDS "${VAEG_HOSTDRV_COM}")
     add_custom_command(
         OUTPUT "${VAEG_R2FPROBE_COM}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory
@@ -732,6 +751,7 @@ if(VAEG_NASM_EXECUTABLE)
         VERBATIM)
     add_custom_target(tspmode_com ALL DEPENDS "${VAEG_TSPMODE_COM}")
     message(STATUS "HOSTFAT.SYS: enabled (${VAEG_NASM_EXECUTABLE})")
+    message(STATUS "HOSTDRV.COM: enabled (${VAEG_NASM_EXECUTABLE})")
     message(STATUS "R2FPROBE.COM: enabled (${VAEG_NASM_EXECUTABLE})")
     message(STATUS "SGPDEMO.COM: enabled (${VAEG_NASM_EXECUTABLE})")
     message(STATUS "SGPWIRE.COM: enabled (${VAEG_NASM_EXECUTABLE})")
@@ -740,6 +760,7 @@ if(VAEG_NASM_EXECUTABLE)
     message(STATUS "TSPMODE.COM: enabled (${VAEG_NASM_EXECUTABLE})")
 else()
     message(STATUS "HOSTFAT.SYS: NASM not found; guest-driver target disabled")
+    message(STATUS "HOSTDRV.COM: NASM not found; guest-driver target disabled")
     message(STATUS "R2FPROBE.COM: NASM not found; guest-probe target disabled")
     message(STATUS "SGPDEMO.COM: NASM not found; guest-demo target disabled")
     message(STATUS "SGPWIRE.COM: NASM not found; guest-demo target disabled")
@@ -963,6 +984,9 @@ if(VAEG_ENABLE_TESTS)
         "VAEG_UPD9002_HARNESS_MANIFEST_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/upd9002/harness_manifest.csv\""
         "VAEG_UPD9002_FIXTURE_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/upd9002/state_fixtures_m42.txt\"")
 endif()
+if(VAEG_ENABLE_HOSTDRV_SCRIPT_QA)
+    target_compile_definitions(vaeg_sdl2 PRIVATE VAEG_HOSTDRV_SCRIPT_TESTING=1)
+endif()
 if(VAEG_Z80_COMPAT_INTEGRATION_TRACE)
     target_compile_definitions(vaeg_sdl2 PRIVATE
         VAEG_Z80_COMPAT_INTEGRATION_TRACE=1)
@@ -1117,12 +1141,13 @@ if(VAEG_ENABLE_TESTS)
     add_test(NAME vaeg_hostdrv_names COMMAND vaeg_hostdrv_names_test)
     set_tests_properties(vaeg_hostdrv_names PROPERTIES LABELS "romless;hostdrv")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_executable(vaeg_hostdrv_linux_test tests/pc88va/hostdrv_linux.cpp sdl2/hostdrv_linux.cpp)
+        add_executable(vaeg_hostdrv_linux_test tests/pc88va/hostdrv_linux.cpp
+            sdl2/hostdrv_linux.cpp io/hostdrv_wire.c)
         target_include_directories(vaeg_hostdrv_linux_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME vaeg_hostdrv_linux COMMAND vaeg_hostdrv_linux_test)
         set_tests_properties(vaeg_hostdrv_linux PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
         add_executable(vaeg_hostdrv_linux_namespace_test tests/pc88va/hostdrv_linux_namespace.cpp
-            sdl2/hostdrv_linux.cpp sdl2/hostdrv_namespace.cpp sdl2/hostdrv_names.cpp)
+            sdl2/hostdrv_linux.cpp sdl2/hostdrv_namespace.cpp sdl2/hostdrv_names.cpp io/hostdrv_wire.c)
         target_include_directories(vaeg_hostdrv_linux_namespace_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME vaeg_hostdrv_linux_namespace COMMAND vaeg_hostdrv_linux_namespace_test)
         set_tests_properties(vaeg_hostdrv_linux_namespace PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
@@ -1146,6 +1171,8 @@ if(VAEG_ENABLE_TESTS)
             -Wl,--wrap=unlinkat -Wl,--wrap=syscall -Wl,--wrap=fstat)
         add_test(NAME vaeg_hostdrv_linux_write COMMAND vaeg_hostdrv_linux_write_test)
         set_tests_properties(vaeg_hostdrv_linux_write PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
+        add_test(NAME vaeg_hostdrv_diagnostics COMMAND vaeg_hostdrv_linux_write_test --diagnostic-fixture)
+        set_tests_properties(vaeg_hostdrv_diagnostics PROPERTIES LABELS "romless;hostdrv" TIMEOUT 30)
         add_test(NAME vaeg_hostdrv_linux_retirement COMMAND vaeg_hostdrv_linux_write_test --retirement-fixture)
         set_tests_properties(vaeg_hostdrv_linux_retirement PROPERTIES LABELS "romless;hostdrv" TIMEOUT 90)
         add_test(NAME vaeg_hostdrv_linux_mount COMMAND sh -c
@@ -1214,7 +1241,7 @@ if(VAEG_ENABLE_TESTS)
             LABELS "romless;hostdrv" FIXTURES_SETUP hostdrv_teardown_com)
         add_test(NAME vaeg_hostdrv_teardown_fixture_run
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/run_hdteardown.py"
-                "${CMAKE_CURRENT_BINARY_DIR}/hdtear.com")
+                "${CMAKE_CURRENT_BINARY_DIR}/hdtear.com" "${VAEG_HOSTDRV_COM}")
         set_tests_properties(vaeg_hostdrv_teardown_fixture_run PROPERTIES
             LABELS "romless;hostdrv" FIXTURES_REQUIRED hostdrv_teardown_com SKIP_RETURN_CODE 77 TIMEOUT 30)
         add_test(NAME vaeg_hostdrv_file_fixture_build
@@ -1228,12 +1255,23 @@ if(VAEG_ENABLE_TESTS)
                 -o "${CMAKE_CURRENT_BINARY_DIR}/hdbms.com"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/hdbms.asm")
         set_tests_properties(vaeg_hostdrv_bms_fixture_build PROPERTIES LABELS "romless;hostdrv")
+        set(VAEG_HOSTDRV_RELEASE_TEST "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_hostdrv_release.py")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME vaeg_hostdrv_script_policy
+                COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" script-policy "${CMAKE_COMMAND}")
+            add_test(NAME vaeg_hostdrv_script_hook
+                COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" script-hook
+                    "$<TARGET_FILE:vaeg_sdl2>" "$<IF:$<BOOL:${VAEG_ENABLE_HOSTDRV_SCRIPT_QA}>,present,absent>")
+            set_tests_properties(vaeg_hostdrv_script_policy vaeg_hostdrv_script_hook
+                PROPERTIES LABELS "romless;hostdrv")
+        endif()
         add_test(NAME vaeg_hostdrv_com_build
-            COMMAND "${VAEG_NASM_EXECUTABLE}" -w+error -f bin
-                -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/"
-                -o "${CMAKE_CURRENT_BINARY_DIR}/hostdrv.com"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/hostdrv.asm")
+            COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" assembly
+                "${VAEG_NASM_EXECUTABLE}" "${VAEG_HOSTDRV_SOURCE_DIR}" "${VAEG_HOSTDRV_COM}")
         set_tests_properties(vaeg_hostdrv_com_build PROPERTIES LABELS "romless;hostdrv")
+        add_test(NAME vaeg_hostdrv_bundle_inputs
+            COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" bundle "${VAEG_HOSTDRV_COM}")
+        set_tests_properties(vaeg_hostdrv_bundle_inputs PROPERTIES LABELS "romless;hostdrv")
     endif()
     # M144a: independently test the N80 bank/pixel rules before machine wiring.
     # Independent LSI command core; not wired into the VA/TSP device path.

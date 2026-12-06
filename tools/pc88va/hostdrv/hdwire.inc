@@ -75,6 +75,9 @@ hd_exchange:
     jmp hd_fixture_exchange
 %else
     hd_lock
+%ifdef HD_INSTALL_DIAGNOSTICS
+    mov byte [hd_host_denied], 0
+%endif
     mov dx, 07edh
     mov ax, hd_packet
     out dx, al
@@ -97,8 +100,18 @@ hd_exchange:
     in al, dx                       ; read every byte, even on failure
     cmp al, 'H'
     jne .fail
+%ifdef HD_INSTALL_DIAGNOSTICS
+    cmp ch, 'R'
+    jne .fail
+    test cl, cl
+    jz .packet
+    mov byte [hd_host_denied], 1   ; the emulator reported a transport refusal
+    jmp .fail
+.packet:
+%else
     cmp cx, 'R' << 8
     jne .fail
+%endif
     cmp word [hd_packet], 'HD'
     jne .fail
     cmp word [hd_packet+2], 'S1'
@@ -147,3 +160,6 @@ hd_signature db 'HDR1', 0
 hd_busy db 0
 hd_expected_verb dw 0
 hd_expected_seq dw 0
+%ifdef HD_INSTALL_DIAGNOSTICS
+hd_host_denied db 0
+%endif

@@ -55,10 +55,11 @@ Keep this relative layout after unpacking:
 
 - vaeg or vaeg.exe
 - HOSTFAT.SYS
+- HOSTDRV.COM
 - SQEMM98.SYS
 - README-PC88VA-drivers.txt
 - SHA256SUMS
-- CHANGES.20260814.md
+- CHANGES.<release>.md
 - assets/OFL.txt
 - assets/NOTICE.md
 - licenses/HOSTFAT.txt
@@ -74,7 +75,27 @@ their licenses and provenance and must stay with the package.
 HOSTFAT.SYS is the PC-Engine read-only host-folder block driver generated
 from the clean-room source in the VAEG repository. Configure it with
 `DEVICE=HOSTFAT.SYS`; the emulator must be started with `--hostfat-dir` or
-the equivalent GUI setting for a host-folder snapshot to be available.
+the equivalent GUI setting under 模擬 > 詳細設定 > HOSTFAT… for a
+host-folder snapshot to be available.
+
+HOSTDRV.COM: In native VA mode, choose a folder under 模擬 > 詳細設定 >
+HOSTDRV… and press 接続, or start vaeg with `--hostdrv-dir <folder>`. Then
+run `HOSTDRV /VAEG` in the MS-DOS 4.0 VA guest. On Windows, use an absolute
+path on a fixed local NTFS drive (for example, `C:\share`); on Linux, use a
+folder on ext4, XFS, or tmpfs. HOSTDRV is unavailable on macOS and the Web.
+On success HOSTDRV prints the assigned drive letter and whether it is
+read-only or writable. If no letter is free or the requested letter is
+beyond LASTDRIVE, raise LASTDRIVE in the guest's CONFIG.SYS and reboot.
+If the requested letter is in use or reserved, choose a different letter.
+
+The GUI remembers only the folder in the local INI, not permission to share
+it. Each connection is read-only unless you opt into and confirm writes.
+Before guest installation a GUI connection survives boot or reset, and you
+can still disconnect it in the GUI. Once installed, use `HOSTDRV /VAEG /U`
+in the guest. A guest warm reset revokes installed access but keeps the
+resident-state guard; a full machine reset also clears that guard. State
+save/load is refused while guarded. After a full machine reset, press 接続
+again and reinstall in the guest without quitting vaeg.
 
 SQEMM98.SYS is the Open Watcom-built PC-88VA EMS manager for vaeg's EMS
 Board. It loads between EMMVA01.SYS and EMMVA02.SYS; those adapter drivers

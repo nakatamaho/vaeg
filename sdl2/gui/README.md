@@ -173,39 +173,83 @@ check or stall software waiting for the FM timer.
 `pc_model=88VA1`, each with 自動 (the ROM decides from the boot disk), V2 H,
 V2 S, V1 H, V1 S (V1/V2 even with a V3 disk or no disk, M111) and, with an
 N-BASIC ROM, N; the choice is saved as `BootMode`. The 8087 is on by default on both (M110) and is switched off in
-模擬 -> 詳細設定…. The VA selection uses the unsuffixed ROM names, while
+模擬 -> 詳細設定 -> 8087…. The VA selection uses the unsuffixed ROM names, while
 the VA2 uses MAME-compatible `*_va2.rom` names. Both sets are read beside the executable. Selection immediately uses
 the existing guest-reset flow, including preservation of configured FDD and
 SASI media. Missing ROMs are reported with the selected model and expected
 root.
 
-## 詳細設定 And Pacing
+## 詳細設定 submenu
 
-模擬 -> 詳細設定… opens a transactional settings modal. Pending values do
-not touch core or saved configuration until OK. SGP Model default, Follow
-CPU, and Custom x1-x16 change SGP execution capacity; the CPU multiplier
-is set from 模擬 -> CPU クロック (M110), at once and without a reset. Model default is 3.9936 MHz on VA and 7.9872
-MHz on VA2/VA3; the dialog displays the resulting effective SGP clock. OK
-validates and resets through the existing FDD-preserving path. Cancel, Escape,
-and window close discard edits.
+模擬 -> 詳細設定 is a submenu, not a single dialog. The machine settings
+are listed first:
 
-The same modal contains the persistent HOSTFAT read-only host-folder setting.
-Browse selects a directory without exposing files as selectable media.
-Rebuild + reset on OK creates the fixed FAT12-max snapshot on a worker thread,
-reports scan/copy/preparation progress, and keeps both the GUI and the old
-mounted snapshot available until the replacement is complete. Commit is an
-atomic pointer swap followed by a guest reset. A build error preserves the old
-mount. Disabling HOSTFAT explicitly unmounts it and resets the guest. Host
-folder changes are never reflected live inside a mounted FAT view.
+- メインメモリ容量, バックアップメモリへ自動反映, HDD から起動,
+  and 2TD ドライブ数 (including BIOS 設定へ強制反映) change the configured
+  values immediately; the hardware and BIOS changes take effect at the next
+  guest reset.
+- PCG-8100/8800 (V1/V2), PC-8801-17 ビデオアートボード, and the
+  enable and view choices under HyPER-FRAME+... take effect immediately
+  without resetting.
+- I/O バンクメモリ… and EMS ボード… open individual dialogs. OK applies a
+  change and resets the guest; Cancel leaves the running guest as it was.
 
-The settings modal also contains the Intel 8087 (NDP) setting, on by
-default (M110). The checkbox enables the single machine-owned 8087, and the integer clock field
-accepts 1,000,000 through 20,000,000 Hz. Presets are 5, 8, and 10 MHz; custom
-values remain persisted as integer Hz in `vaeg.cfg` under `NDP8087Hz`.
-Pending values are shown separately from the active oscillator and are marked
-as reset-required until the guest reset performed by OK. The modal reports the
-active clock, keeps the one-device policy visible, and does not expose an FPO2
-attachment control.
+The other entries each open their own dialog or confirmation. Cancel,
+Escape, and window close discard pending edits in the OK dialogs. While a
+HOSTFAT snapshot is building, OK is disabled in 8087, N mode, SGP, host
+pacing and HOSTFAT. This does not block the independent I/O bank memory
+and EMS dialogs or HOSTDRV's live connection controls.
+
+- 8087… shows the active and requested clock for the single machine-owned
+  8087 (no FPO2 attachment). The clock field accepts 1,000,000 through
+  20,000,000 Hz, with 5, 8, and 10 MHz presets; custom values are stored as
+  integer Hz under `NDP8087Hz`. OK resets the guest if enable or clock
+  changes. The Host x87 option alone takes effect on OK without a reset.
+- N モード（N-BASIC）を使う confirms the change before applying it and
+  resetting the guest on OK.
+- SGP 速度… offers Model default, Follow CPU, and Custom x1-x16 and displays
+  the effective SGP clock. Model default is 3.9936 MHz on VA and 7.9872 MHz
+  on VA2/VA3. OK applies a change through the FDD-preserving reset path.
+  The CPU multiplier remains under 模擬 -> CPU クロック and applies
+  immediately without reset.
+- ホストの待ち時間… sets the minimum host interval per guest frame in
+  milliseconds (0 disables the extra delay). OK applies a change and
+  resets the guest.
+- HOSTFAT… edits the persistent read-only host folder. Browse selects a
+  directory; OK starts a replacement snapshot when enable or folder changes,
+  or when Rebuild + reset on OK was selected. The worker reports progress,
+  leaving the GUI and old snapshot available. Success atomically replaces
+  the snapshot and resets the guest; failure preserves the old mount.
+  Disabling on OK unmounts and resets. Host changes are never reflected live
+  inside a mounted FAT view.
+- HOSTDRV… selects a host folder but does not grant access until 接続.
+  Read-only is the default; each writable connection requires explicit
+  confirmation. Choose the write policy before connecting; it is locked
+  until disconnection. 切り離し is available before the guest installs
+  HOSTDRV, and a connected but uninstalled offer survives a machine reset.
+  While resident, use `HOSTDRV /VAEG /U` or reset the machine and reconnect.
+  A guest warm reset revokes installed access but retains the resident
+  guard, so if the TSR cannot be unloaded, use the emulator's リセット.
+  A remembered path never reconnects automatically. The entry is disabled
+  on macOS and omitted on the Web.
+- On Linux and Windows, HOSTDRV's `最後の拒否理由` shows the latest refusal
+  code, DOS or transport status, and native error number when one was
+  returned. The same records go to stderr and, when settings are enabled
+  and the directory is writable, to a bounded `hostdrv.log` beside the
+  active settings file. An existing file without vaeg's diagnostic header
+  is left untouched; stderr still receives the refusal. The log contains
+  no folder names, filenames or file contents and is not part of a saved
+  state. Use the matching
+  `HOSTDRV.COM` to get DOS-side preflight codes and the host refusal notice.
+  `HD_DOS_*` indicates a guest preflight or cleanup failure; `HD_CHANNEL_*`,
+  `HD_QUERY_*`, and `HD_ATTACH_*` identify discovery and installation stages.
+  Successful QUERY and ATTACH do not reopen the approved folder. A
+  `win32_no_delete_open=32` during folder selection or a later lookup is a
+  sharing conflict, not evidence that the installer failed at that stage.
+  Check the conflicting handle or try a different ordinary local NTFS
+  folder; directory opens that protect containment still exclude delete
+  sharing. Reparse points (including cloud placeholders with reparse tags)
+  and alternate short-name aliases are not fallback access paths.
 
 State loads remain strict by default. A missing or different HOSTFAT identity
 opens a modal rejection instead of leaving its error hidden in the closed State

@@ -71,7 +71,7 @@ the guessed parts below).
   2-1, the setup screen's drive count, follow it at every reset while
   `TD2_Auto` ("BIOS 設定へ強制反映", default on) is set, as the RAM size
   does; with it off they keep what the setup screen stored. Both settings
-  are under 模擬 > 機種の構成 > 2TD ドライブ数.
+  are under 模擬 > 詳細設定 > 2TD ドライブ数.
   `TD2FILE0`/`TD2FILE1` or `--2td1`/`--2td2` select the images. In the GUI,
   2TD1 and 2TD2 follow FDD1 and FDD2 in the FDD menu with the same items
   (open, history, eject, the inserted image), its 新しい FDD/2TD イメージ

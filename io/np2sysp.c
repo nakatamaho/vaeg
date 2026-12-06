@@ -96,6 +96,7 @@ static const char str_hostfatcheck[] = "check_hostfat";
 static const char str_hostfatread[] = "read_hostfat1";
 static const char str_hostdrvcheck[] = "hostdrv?1";
 static const char str_hostdrvrequest[] = "hostdrv!1";
+static const char str_hostdrvdiagnostic[] = "hostdrv.d1";
 
 static hostdrv_dispatch hostdrv_service;
 static void *hostdrv_context;
@@ -108,13 +109,22 @@ void hostdrv_bind_exclusive_transport(hostdrv_dispatch dispatch, void *context) 
 	}
 }
 
-static BOOL hostdrv_native_enabled(void) {
-	return hostdrv_service && !pccore_main_cpu_is_upd780() && !memoryva_88_mode &&
+int hostdrv_native_mode(void) {
+	return !pccore_main_cpu_is_upd780() && !memoryva_88_mode &&
 	       CPU_COMPAT_MODE == UPD9002_COMPAT_NATIVE;
 }
 
+static BOOL hostdrv_native_enabled(void) {
+	return hostdrv_service && hostdrv_native_mode();
+}
+
 static void np2sysp_hostdrvcheck(const void *arg1, long arg2) {
-	np2sysp_outstr(hostdrv_native_enabled() ? "HDR1" : str_null, 0);
+	const BOOL enabled = hostdrv_native_enabled();
+	if (!enabled) {
+		hostdrv_diag_clear();
+		hostdrv_diag_report(hostdrv_native_mode() ? "HD_CHANNEL_UNBOUND" : "HD_CHANNEL_NOT_NATIVE", HD_DISABLED);
+	}
+	np2sysp_outstr(enabled ? "HDR1" : str_null, 0);
 	(void)arg1;
 	(void)arg2;
 }
@@ -129,6 +139,22 @@ static void np2sysp_hostdrvrequest(const void *arg1, long arg2) {
 		ram = mem + address;
 	}
 	np2sysp.inpval = hostdrv_exchange(&hostdrv_busy, ram, dispatch, hostdrv_context);
+	(void)arg1;
+	(void)arg2;
+}
+
+static void np2sysp_hostdrvdiagnostic(const void *arg1, long arg2) {
+	/* Guest-only preflight failures can occur before there is any HOSTDRV
+	 * packet. Accept only enumerated stages, never guest text or addresses. */
+	static const char *const reasons[] = {
+	    NULL, "HD_QUERY_INVALID_REPLY", "HD_DOS_PROFILE", "HD_DOS_PACKET_MEMORY", "HD_DOS_REDIRECTOR",
+	    "HD_DOS_NLS", "HD_DOS_DRIVE", "HD_DOS_ENVIRONMENT", "HD_DOS_RECHECK", "HD_DOS_BMS",
+	    "HD_DOS_UNINSTALL", "HD_ATTACH_INVALID_REPLY", "HD_DOS_TSR_RETURN"};
+	const UINT32 stage = np2sysp.outval;
+	if (hostdrv_native_enabled() && stage > 0 && stage < NELEMENTS(reasons)) {
+		hostdrv_diag_clear();
+		hostdrv_diag_report(reasons[stage], 0);
+	}
 	(void)arg1;
 	(void)arg2;
 }
@@ -182,6 +208,7 @@ static const SYSPCMD np2spcmd[] = {
     {str_hostfatread, np2sysp_hostfatread, NULL, 0},
     {str_hostdrvcheck, np2sysp_hostdrvcheck, NULL, 0},
     {str_hostdrvrequest, np2sysp_hostdrvrequest, NULL, 0},
+    {str_hostdrvdiagnostic, np2sysp_hostdrvdiagnostic, NULL, 0},
 };
 
 static BOOL np2syspcmp(const char *p) {

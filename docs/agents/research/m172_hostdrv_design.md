@@ -603,12 +603,13 @@ INT 24 dialog or retry on a malformed packet.
 |---|---|---|
 | Installed | Session attached; guest TSR, CDS and possibly SFTs live | Reject save and load, even with zero open files. Any reset revokes host session and tokens. |
 | Detached-but-resident | No host handles or searches, but TSR/CDS/SFTs may remain (also covers ambiguous install/teardown) | Same save/load guard. Owned I/O fails not ready, searches end, local closes still retire refs. No reattach into this TSR. |
+| Offered (M193 GUI, before ATTACH) | The user authorized a pinned root and access mode, but DOS has no resident redirector or handles | Reset retains only this offer and advances the generation; an old QUERY cannot attach. Loading a state revokes the offer. The CLI startup offer keeps its original boot policy. |
 | Uninstalled | Neither resident guest state nor an active session | Ordinary save/load allowed; no mapping authority serialized or restored. Reset keeps this state. |
 
 Set the guard at `ATTACH`, before hooking/publishing the CDS. Installation
 rollback also requires detach and confirmed teardown; ambiguity keeps the
-barrier. On force detach or reset, close host handles, discard searches and
-aliases, revoke the generation and block reuse. `machine/pccore.c:944–948`
+barrier. For resident sessions, on force detach or reset close host handles,
+discard searches and aliases, revoke the generation and block reuse. `machine/pccore.c:944–948`
 (`CPU_RESETREQ` → `CPU_SHUT()`) must revoke but cannot clear the guard:
 it is not the `hardwarereset` → `pccore_reset()` path at `:1020–1024`.
 The latter may clear it only after discarding the guest DOS image and all

@@ -64,9 +64,17 @@ hd_submit:
     ; Possible RW effect, or a lost allocation. Revoke once, never retry
     ; the original request. The guard remains even if revoke is confirmed.
     mov byte [hd_latched], 1
+%ifdef HD_INSTALL_DIAGNOSTICS
+    mov al, [hd_host_denied]
+    push ax
+%endif
     mov al, 1dh
     call hd_session_prepare
     call hd_submit_once
+%ifdef HD_INSTALL_DIAGNOSTICS
+    pop ax
+    mov [hd_host_denied], al
+%endif
 .failed:
     mov ax, 31
     stc

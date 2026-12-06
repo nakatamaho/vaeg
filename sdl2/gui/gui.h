@@ -50,6 +50,7 @@ void gui_draw(void);
 int gui_status_bar_height(void);
 void gui_render(void);
 BOOL gui_overlay_selftest(void);
+BOOL gui_settings_hostfat_guard_selftest(const char *root);
 BOOL gui_file_filter_selftest(void);
 /* M122: recent-folder lists; `root` is an empty, writable test directory */
 BOOL gui_recent_dirs_selftest(const char *root, char *problem, size_t size);

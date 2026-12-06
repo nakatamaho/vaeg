@@ -62,6 +62,7 @@ BOOL initcrtchanged(void);
 void initsave(void);
 int initsave_checked(void);
 void initsetpath(const char *path);
+const char *initactivepath(void);
 void initsetenabled(BOOL enabled);
 
 #ifdef __cplusplus

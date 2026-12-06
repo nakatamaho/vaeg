@@ -65,10 +65,10 @@ example:
 vaeg.exe --hostfat-dir "C:\Users\name\Documents\vaeg-share"
 ```
 
-The GUI equivalent is **Emulate -> Configure -> HOSTFAT read-only host
-folder**. Browse selects the folder and **OK** starts a replacement snapshot
-build. **Rebuild + reset on OK** makes host changes visible to the guest only
-after the rebuild has succeeded and the guest has been reset.
+The GUI equivalent is **模擬 > 詳細設定 > HOSTFAT…**. Browse selects the
+folder and **OK** starts a replacement snapshot build. **Rebuild + reset on
+OK** makes host changes visible to the guest only after the rebuild has
+succeeded and the guest has been reset.
 
 The current snapshot remains mounted while a rebuild is running. If the
 folder is invalid, contains an unsupported entry, or cannot be copied

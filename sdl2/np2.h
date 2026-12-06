@@ -109,6 +109,8 @@ typedef struct {
 	BYTE recording_create_mp4;
 	/* Independent information bar; absent configuration defaults to ON. */
 	BYTE machine_status;
+	/* Local picker preference only; never an active HOSTDRV grant. */
+	char hostdrv_dir[MAX_PATH];
 } NP2OSCFG;
 
 #if defined(SIZE_QVGA)

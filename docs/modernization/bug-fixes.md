@@ -35,6 +35,150 @@ land.
 
 ## Maintenance Rules
 
+### M193 — HOSTDRV diagnostics could overwrite an unrelated sidecar file
+
+- **Symptom/scope:** Recording a refusal could replace an existing regular
+  `hostdrv.log` next to the settings, even if the file was not vaeg's log.
+- **Demonstrated cause:** The writer verified file type and links but did not
+  distinguish a newly created sidecar from an unrelated existing file.
+- **Correction:** Create the log exclusively, or verify the versioned diagnostic
+  header on the opened file before writing. Keep stderr when the file is unrecognized.
+- **Verification:** The [diagnostic fixture](../../tests/pc88va/hostdrv_linux_write.cpp)
+  checks that an intact log can be updated, then mutates its header and verifies
+  that the bytes stay unchanged and stderr still receives the refusal.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [sidecar ownership check](https://github.com/nakatamaho/vaeg/commit/83114692854daee2e4f9fda18195c86b63d1f399).
+
+### M193 — A release build profile enabled scripted HOSTDRV grants
+
+- **Symptom/scope:** The Linux release build could accept scripted HOSTDRV
+  connections without the interactive write confirmation.
+- **Demonstrated cause:** The release uses a test-enabled preset, and general
+  test enablement also compiled the local QA grant command.
+- **Correction:** Require local Linux QA opt-in and reject it in public builds
+  and presets. Audit the executable before staging the Linux release package.
+- **Verification:** The [build and artifact checks](../../tests/pc88va/test_hostdrv_release.py)
+  exercise selective opt-in, public configuration refusals, and hook presence
+  in QA but not in a public test-enabled executable.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [script-grant boundary](https://github.com/nakatamaho/vaeg/commit/ffe8d6f3778d6a0ec2479509b5e4754a92216066).
+
+### M193 — HOSTDRV reported usage when no DOS drive letter was free
+
+- **Symptom/scope:** A valid `HOSTDRV /VAEG` command could display a usage
+  error when all DOS drive letters through `LASTDRIVE` were already in use.
+- **Demonstrated cause:** The automatic drive picker correctly rejected every
+  occupied or reserved DOS slot, but its failure used the argument-error message.
+- **Correction:** Report drive-letter exhaustion with the `CONFIG.SYS` hint;
+  give explicit letters and install/uninstall preflight failures their own
+  messages. Leave DOS safety checks and host authorization unchanged.
+- **Verification:** The [DOS fixture](../../tests/pc88va/run_hdteardown.py)
+  checks exact stdout for exhaustion, out-of-range and occupied letters,
+  presence/absence of the resident driver, syntax errors and unsupported DOS.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [preflight notices](https://github.com/nakatamaho/vaeg/commit/81453bdf3b52f4e3ea6ecfb1c94160c6bd755323).
+
+### M193 — A pre-install HOSTDRV GUI connection was lost during boot
+
+- **Symptom/scope:** Resetting the machine after an explicit GUI connection
+  but before DOS installs HOSTDRV left nothing for the installer to attach.
+- **Demonstrated cause:** The HOSTDRV lifecycle callback applied the same
+  revocation to a GUI offer without a resident redirector as to an
+  installed session.
+- **Correction:** Preserve only the explicitly offered root and access mode
+  while no resident guard exists, and advance the generation on reset.
+  A resident session still loses all host authority on reset; only a full
+  machine reset or confirmed uninstall clears its guard. State loading
+  still revokes even an uninstalled offer.
+- **Verification:** The [session tests](../../tests/pc88va/hostdrv_linux_write.cpp)
+  cover an uninstalled offer across both reset paths, stale generations,
+  revocation with a resident guard, explicit reconnection, and state load.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [lifecycle correction](../../sdl2/hostdrv_service.cpp) in this entry's commit.
+
+### M193 — Settings could reset the guest during a HOSTFAT rebuild
+
+- **Symptom/scope:** Confirming a reset-requiring settings dialog while a
+  HOSTFAT rebuild was running could reset the guest once at confirmation
+  and again when the new snapshot mounted.
+- **Demonstrated cause:** Moving the settings to separate panels kept the
+  rebuild guard only in the HOSTFAT panel, rather than at every OK action.
+- **Correction:** Disable OK in the 8087, N mode, SGP, pacing and HOSTFAT
+  dialogs during a rebuild and check the manager state again before
+  applying their edits. The machine-menu BMS and EMS actions retain their
+  independent reset behavior. HOSTDRV has no OK action and does not reset
+  the guest when connecting or detaching.
+- **Verification:** The [GUI selftest](../../sdl2/gui/gui.cpp) starts a
+  synthetic asynchronous build, checks the five blocked OK actions and
+  the independent BMS and EMS changes, then verifies the SGP change and
+  its reset request after the snapshot mounts.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [af015aac](https://github.com/nakatamaho/vaeg/commit/af015aacc3ed49eda283b49eddd05693d8b007a9).
+
+### M193 — HOSTDRV installation could omit the drive-letter notice
+
+- **Symptom/scope:** HOSTDRV could install a working drive without printing
+  its assigned letter and access mode.
+- **Demonstrated cause:** The success path sent its notice through `INT 29h`,
+  unlike the DOS stdout service used by the other HOSTDRV messages.
+- **Correction:** Use DOS `INT 21h/AH=09h` after QUERY but before ATTACH.
+  A DOS output abort therefore leaves neither a host attachment nor a CDS
+  or vector pointing into a freed process. Refresh the DOS profile and
+  recheck the slot and hook before ATTACH; publish without further DOS
+  calls once ATTACH is confirmed.
+- **Verification:** The [synthetic DOS fixture](../../tests/pc88va/run_hdteardown.py)
+  checks both complete stdout lines, requires QUERY only through the return
+  from the notice, and rejects occupied or relocated slots on recheck.
+- **Milestone/commits:** [M193](../agents/tasks/M193_release_20261206.md);
+  notice introduced in [d1bb3698](https://github.com/nakatamaho/vaeg/commit/d1bb369853e2c3e192f28c7d31bf1f2731e55645),
+  switched to DOS output in [ff79d5d6](https://github.com/nakatamaho/vaeg/commit/ff79d5d6a3c4d3b6f1cac678a6ab3c7546b3120f),
+  with the final [installation ordering](../../tools/pc88va/hostdrv/hostdrv.asm)
+  in the commit updating this entry.
+
+### M193 — HOSTDRV paths could appear in scheduled screenshots
+
+- **Symptom/scope:** `--screenshot` could capture the HOSTDRV folder shown
+  in the settings dialog, picker or write confirmation on Linux and Windows.
+- **Demonstrated cause:** CLI screenshots read back the already composed
+  client, but the private-UI predicate covered only continuous capture.
+- **Correction:** Arm the same path-hiding predicate before any client
+  rendering in a CLI screenshot invocation.
+- **Verification:** The [GUI selftest](../../sdl2/gui/gui.cpp) checks that a
+  synthetic path is drawn normally but not in settings or the confirmation
+  when the CLI capture flag is armed.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [96d70e8d](https://github.com/nakatamaho/vaeg/commit/96d70e8d80d043f9d844f04650a7187acc263a7f).
+
+### M193 — Open Configure dialog could move outside a resized client
+
+- **Symptom/scope:** After shrinking the client with Configure still open,
+  the dialog and its controls could be partly outside the client.
+- **Demonstrated cause:** Dialog sizing updated every frame, but centring
+  was applied only on appearance.
+- **Correction:** Update both size and centre on each frame of this dialog.
+- **Verification:** The [layout selftest](../../sdl2/gui/gui.cpp) shrinks an
+  open 1440×900 client to 320×240, checks the bounds and scrolls the body.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [c34cba48](https://github.com/nakatamaho/vaeg/commit/c34cba4895664a21d9e80278e13f28f5dc618986).
+
+### M193 — HOSTDRV picker could show or save a different path
+
+- **Symptom/scope:** A trailing space in a Linux directory name could lead
+  the picker to a different folder; the local INI did not round-trip all
+  names, and its quoted-string writer could read past the input terminator.
+- **Demonstrated cause:** The picker shared HOSTFAT's input normalizer and
+  the INI quoted-string loop used only the destination size as a bound.
+  The legacy reader trims spaces even inside quotes and does not unescape
+  doubled quotes.
+- **Correction:** Browse HOSTDRV paths verbatim; refuse spellings the local
+  INI cannot represent exactly, and stop the quoted writer at the input NUL.
+- **Verification:** The [picker selftest](../../sdl2/gui/gui.cpp) distinguishes
+  a directory with a trailing space from its unspaced decoy and checks the
+  rejected spellings. The [INI selftest](../../sdl2/selftest.c) checks exact
+  bytes on reload of an accepted spelling.
+- **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
+  [6025c3a4](https://github.com/nakatamaho/vaeg/commit/6025c3a45860ef58b2d059793f0ac9c991c92502).
+
 ### M185 — BEEP dropped and out of pitch after loading a state
 
 - **Symptom/scope:** After loading a state (reported at the 24 kHz PC-8801

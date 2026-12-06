@@ -22,6 +22,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 #include "hostdrv_namespace.h"
+#include "io/hostdrv_wire.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -138,6 +139,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
                 if (name->native) {
                     pending.insert(*name->native);
                 }
+                hostdrv_diag_clear(); // skipped entries are not the cause of later refusals
                 continue;
             }
 #endif
@@ -147,6 +149,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
                 if (protected_keys && name->native) {
                     rejected.insert(*name->native);
                 }
+                hostdrv_diag_clear();
                 continue;
             }
             return backend_error(reason);

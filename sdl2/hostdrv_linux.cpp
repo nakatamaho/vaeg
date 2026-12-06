@@ -22,6 +22,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 #include "hostdrv_linux.h"
+#include "io/hostdrv_wire.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -91,10 +92,13 @@ bool valid_relative(std::string_view path) {
 bool supported_filesystem(int fd) {
     struct statfs fs {};
     if (fstatfs(fd, &fs) != 0) {
+        hostdrv_diag_hint("errno_root_fs", errno);
         return false;
     }
     // Positive allowlist: no remote, stacked, userspace or unknown providers.
-    return fs.f_type == EXT4_SUPER_MAGIC || fs.f_type == XFS_SUPER_MAGIC || fs.f_type == TMPFS_MAGIC;
+    const bool supported = fs.f_type == EXT4_SUPER_MAGIC || fs.f_type == XFS_SUPER_MAGIC || fs.f_type == TMPFS_MAGIC;
+    if (!supported) hostdrv_diag_hint("policy_root_fs", 0);
+    return supported;
 }
 
 int identity_error(int reason) {
@@ -131,7 +135,9 @@ bool LinuxRoot::Handle::close_checked() noexcept {
 }
 
 bool LinuxRoot::Handle::metadata(struct stat &st) const {
-    return fstat(fd_, &st) == 0;
+    if (fstat(fd_, &st) == 0) return true;
+    hostdrv_diag_hint("errno_stat", errno);
+    return false;
 }
 
 bool LinuxRoot::Handle::metadata(HostMetadata &info, bool writable) const {
@@ -173,8 +179,16 @@ std::optional<LinuxRoot> LinuxRoot::select(const std::string &path, bool writabl
     }
     constexpr unsigned dir_flags = O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
     Handle root(anchored_open(AT_FDCWD, path.c_str(), dir_flags, false, true));
+    if (root.fd_ < 0) {
+        hostdrv_diag_hint("errno_root_open", errno);
+        return std::nullopt;
+    }
     struct stat identity {};
-    if (!root.metadata(identity) || !supported_filesystem(root.fd_)) {
+    if (!root.metadata(identity)) {
+        hostdrv_diag_hint("errno_root_stat", errno);
+        return std::nullopt;
+    }
+    if (!supported_filesystem(root.fd_)) {
         return std::nullopt;
     }
 
@@ -185,6 +199,7 @@ std::optional<LinuxRoot> LinuxRoot::select(const std::string &path, bool writabl
         const auto pin = result.resolve("");
         struct statvfs volume {};
         if (fstatvfs(result.root_.fd_, &volume) == 0 && (volume.f_flag & ST_RDONLY)) {
+            hostdrv_diag_hint("policy_read_only_volume", 0);
             return std::nullopt;
         }
         if (pin && result.checked_parent("", *pin)) {
@@ -198,10 +213,19 @@ std::optional<LinuxRoot> LinuxRoot::select(const std::string &path, bool writabl
     // NO_XDEV prevents substituted mounts on self/fd or its ancestors.
     Handle proc(anchored_open(AT_FDCWD, "/proc", dir_flags, false, true));
     struct statfs fs {};
-    if (fstatfs(proc.fd_, &fs) != 0 || fs.f_type != PROC_SUPER_MAGIC) {
+    if (proc.fd_ < 0 || fstatfs(proc.fd_, &fs) != 0) {
+        hostdrv_diag_hint("errno_procfs", errno);
+        return std::nullopt;
+    }
+    if (fs.f_type != PROC_SUPER_MAGIC) {
+        hostdrv_diag_hint("policy_procfs_required", 0);
         return std::nullopt;
     }
     Handle refs(anchored_open(proc.fd_, "self/fd", dir_flags, true, false));
+    if (refs.fd_ < 0) {
+        hostdrv_diag_hint("errno_procfs_fds", errno);
+        return std::nullopt;
+    }
     LinuxRoot result(std::move(root), std::move(refs), identity.st_dev);
     const auto check = result.resolve("");
     if (!check || !result.upgrade(*check, true)) {
@@ -212,6 +236,7 @@ std::optional<LinuxRoot> LinuxRoot::select(const std::string &path, bool writabl
 
 std::optional<LinuxRoot::Handle> LinuxRoot::resolve(std::string_view raw_path, int *error) const {
     const auto reject = [error](int reason) -> std::optional<Handle> {
+        hostdrv_diag_hint("errno_lookup", reason);
         if (error) {
             *error = reason;
         }
@@ -232,7 +257,9 @@ std::optional<LinuxRoot::Handle> LinuxRoot::resolve(std::string_view raw_path, i
     if (info.st_dev != device_ ||
         !(S_ISDIR(info.st_mode) || (S_ISREG(info.st_mode) && info.st_nlink == 1 &&
                                    info.st_size >= 0 && info.st_size <= 0x7fffffff))) {
-        return reject(EPERM);
+        if (error) *error = EPERM;
+        hostdrv_diag_hint("policy_ineligible_object", 0);
+        return std::nullopt;
     }
     if (error) {
         *error = 0;
@@ -247,6 +274,7 @@ std::optional<LinuxRoot::Handle> LinuxRoot::upgrade(const Handle &pin, bool dire
     };
     struct stat before {}, after {};
     if (!pin.metadata(before)) {
+        hostdrv_diag_hint("errno_before_reopen_stat", errno);
         if (error) *error = identity_error(errno);
         return std::nullopt;
     }
@@ -259,9 +287,11 @@ std::optional<LinuxRoot::Handle> LinuxRoot::upgrade(const Handle &pin, bool dire
     Handle data(openat(proc_fds_.fd_, number.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOATIME |
                                                         (directory ? O_DIRECTORY : 0)));
     if (data.fd_ < 0) {
+        hostdrv_diag_hint("errno_no_atime_open", errno);
         return std::nullopt;
     }
     if (!data.metadata(after)) {
+        hostdrv_diag_hint("errno_after_reopen_stat", errno);
         if (error) *error = identity_error(errno);
         return std::nullopt;
     }
@@ -343,6 +373,7 @@ bool LinuxRoot::read(const Handle &file, std::uint32_t offset, void *buffer, std
                 continue;
             }
             if (done == 0) {
+                hostdrv_diag_hint("errno_read", errno);
                 return false;
             }
             // Report bytes already read. The next operation starts at the
@@ -360,9 +391,11 @@ bool LinuxRoot::read(const Handle &file, std::uint32_t offset, void *buffer, std
 
 bool LinuxRoot::capacity(std::uint64_t &total) const {
     struct statvfs info {};
-    if (fstatvfs(root_.fd_, &info) != 0 || info.f_frsize == 0) {
+    if (fstatvfs(root_.fd_, &info) != 0) {
+        hostdrv_diag_hint("errno_disk_space", errno);
         return false;
     }
+    if (info.f_frsize == 0) return false;
     const auto max = std::numeric_limits<std::uint64_t>::max();
     total = info.f_blocks > max / info.f_frsize ? max : info.f_blocks * std::uint64_t(info.f_frsize);
     return true;
@@ -383,6 +416,7 @@ bool regular(const struct stat &st) {
 }
 
 unsigned dos_error(int reason) {
+    hostdrv_diag_hint("errno", reason);
     switch (reason) {
     case ENOENT: return 2;
     case ENOTDIR: return 3;
@@ -409,6 +443,7 @@ std::optional<LinuxRoot::Handle> LinuxRoot::checked_parent(std::string_view raw,
     const std::string path(raw.empty() ? "." : raw);
     Handle parent(anchored_open(root_.fd_, path.c_str(), O_RDONLY | O_DIRECTORY | data_flags, true, true));
     if (parent.fd_ < 0) {
+        hostdrv_diag_hint("errno_parent_open", errno);
         return reject(errno);
     }
     const auto match = parent.same_object(expected);
@@ -624,6 +659,7 @@ unsigned LinuxRoot::flush(const Handle &file) {
 bool LinuxRoot::capacity_rw(std::uint64_t &total, std::uint64_t &available) const {
     struct statvfs info {};
     if (fstatvfs(root_.fd_, &info)) {
+        hostdrv_diag_hint("errno_disk_space", errno);
         return false;
     }
     const auto bytes = [unit = std::uint64_t(info.f_frsize ? info.f_frsize : info.f_bsize)](std::uint64_t blocks) {
@@ -654,6 +690,7 @@ bool LinuxRoot::enumerate(std::string_view raw_path, const Handle &expected, std
     }
     DIR *stream = fdopendir(data->fd_);
     if (!stream) {
+        hostdrv_diag_hint("errno_fdopendir", errno);
         return false;
     }
     // fdopendir owns the descriptor on success.
@@ -666,6 +703,7 @@ bool LinuxRoot::enumerate(std::string_view raw_path, const Handle &expected, std
         const auto *entry = readdir(stream);
         if (!entry) {
             if (errno != 0) {
+                hostdrv_diag_hint("errno_readdir", errno);
                 return false;
             }
             break;

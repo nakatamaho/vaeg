@@ -186,7 +186,7 @@ iwss_extend:
 	if (size > 3) {
 		size -= 3;
 		*work++ = '\"';
-		while (size > 0) {
+		while ((size > 0) && (*ptr != '\0')) {
 			size--;
 			c = *ptr++;
 			if (c == '\"') {
@@ -344,6 +344,10 @@ void initsetenabled(BOOL enabled) {
 	}
 }
 
+const char *initactivepath(void) {
+	return config_enabled && active_config_path[0] ? active_config_path : NULL;
+}
+
 static void select_config_path(char *path, int size) {
 	file_cpyname(path, (configured_config_path[0] != '\0') ? configured_config_path : config_file,
 	             size);
@@ -416,6 +420,9 @@ static const INITBL iniitem[] = {
     {"PacingMs", INITYPE_UINT16, &np2oscfg.pacing_ms, 0},
     {"HOSTFAT", INITYPE_BOOL, &np2oscfg.hostfat_enabled, 0},
     {"HOSTFATDIR", INITYPE_STR, np2oscfg.hostfat_dir, MAX_PATH},
+#if defined(VAEG_HOSTDRV_SESSION)
+    {"HOSTDRVDIR", INITYPE_STR, np2oscfg.hostdrv_dir, MAX_PATH},
+#endif
     {"SNDboard", INITYPE_HEX16, &np2cfg.SOUND_SW, 0},
     {"BEEP_vol", INITYPE_UINT8, &np2cfg.BEEP_VOL, 0},
     {"BEEP_level", INITYPE_UINT8, &np2cfg.beep_level, 0},

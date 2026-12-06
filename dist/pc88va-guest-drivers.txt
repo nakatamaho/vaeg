@@ -33,6 +33,17 @@ driver on a PC-Engine boot disk and add this line to CONFIG.SYS:
 Start vaeg with `--hostfat-dir` or enable the HOSTFAT read-only host folder in
 the GUI. Keep the driver from the same vaeg distribution as the executable.
 
+HOSTDRV.COM
+-----------
+
+HOSTDRV.COM makes a host folder available as a drive in MS-DOS 4.0 VA.
+In native VA mode, choose and connect a folder under 模擬 > 詳細設定 >
+HOSTDRV…, or start vaeg with `--hostdrv-dir <folder>`. Then run `HOSTDRV /VAEG`
+in the guest. The GUI does not automatically reconnect a remembered folder.
+The host-side service is available only on Windows and Linux; the guest
+program is included in the macOS package but cannot mount a folder there.
+The license at the top of this README applies to HOSTDRV.COM.
+
 SQEMM98.SYS
 -----------
 
@@ -45,7 +56,7 @@ RDEMS 1.52, CONFIG.SYS must load the drivers in this order:
     DEVICE=EMMVA02.SYS
     DEVICE=RDEMS.SYS -P40 -A
 
-Enable a 1 through 13MB EMS Board capacity in vaeg before booting that disk.
+In vaeg, select the NEC-compatible EMS board, 1-15 MB, before booting that disk.
 SQEMM98 messages use the PC-Engine Text BIOS.
 
 Licenses and integrity
@@ -53,5 +64,5 @@ Licenses and integrity
 
 `licenses/HOSTFAT.txt` contains the HOSTFAT license.
 `licenses/SQEMM98.txt` contains the SQEMM upstream license and the PC-88VA
-port license. `SHA256SUMS` covers both drivers, this README, and both license
-files.
+port license. `SHA256SUMS` covers all three guest programs, this README,
+and both license files.

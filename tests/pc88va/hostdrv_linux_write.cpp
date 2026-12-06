@@ -67,6 +67,8 @@ int ledger_error, ledger_fd = -1, checked_parent_error;
 unsigned ledger_stats;
 unsigned renames;
 hostdrv_dispatch bound_dispatch;
+void *bound_context;
+bool native_mode;
 
 void check(bool pass, const char *code) {
     if (!pass) {
@@ -86,6 +88,7 @@ struct Exchange {
     std::uint32_t generation = 0;
     std::uint16_t seq = 0;
     int busy = 0;
+    bool use_gui_session = false;
 
     unsigned call(unsigned op, std::string_view path = {}, unsigned options = 0, std::uint32_t token = 0,
                   std::uint32_t offset = 0, std::string_view data = {}, unsigned attr = 0, bool malformed = false) {
@@ -141,7 +144,9 @@ struct Exchange {
         hostdrv_put16(packet.data() + HD_INPUT, path.size() + data.size());
         hostdrv_put16(packet.data() + HD_CAPACITY, capacity + malformed);
         const auto request = packet;
-        const auto result = hostdrv_exchange(&busy, packet.data(), service.dispatch, &service);
+        const auto result = hostdrv_exchange(&busy, packet.data(),
+            use_gui_session ? bound_dispatch : service.dispatch,
+            use_gui_session ? bound_context : &service);
         check(!busy, "BUSY_UNWOUND");
         if (result != (HD_REPLY_BASE | HD_COMPLETED)) {
             check(packet == request, "TRANSPORT_FAILURE_NO_PACKET_WRITE");
@@ -183,6 +188,84 @@ struct Exchange {
     unsigned close(std::uint32_t id) { return call(HD_CLOSE, {}, 0, id); }
 };
 
+void diagnostic_fixture(const fs::path &dir) {
+    check(fs::create_directory(dir), "DIAG_DIR");
+    const auto root = dir / "DO_NOT_LOG_PATH";
+    const auto cfg = (dir / "settings.cfg").string();
+    const auto log = dir / "hostdrv.log";
+    check(fs::create_directory(root), "DIAG_ROOT");
+    std::ofstream(root / "OWNER") << "DO_NOT_LOG_CONTENTS";
+    vaeg_hostdrv_diag_init(cfg.c_str());
+
+    Exchange x;
+    check(x.attach(root), "DIAG_ATTACH_BASELINE");
+    check(x.call(HD_OPEN, "OWNER", 0x42) == 0 && x.close(x.token()) == 0 &&
+          !*vaeg_hostdrv_diag_last() && !fs::exists(log), "DIAG_OPEN_BASELINE");
+    open_error = EIO;
+    const std::string header = "vaeg HOSTDRV diagnostics v1\n";
+    const auto lookup = "HD_LOOKUP_REFUSED status=31 errno=" + std::to_string(EIO);
+    check(x.call(HD_OPEN, "OWNER", 0x42) == 31 && !open_error && vaeg_hostdrv_diag_last() == lookup &&
+          contents(log) == header + lookup + '\n', "DIAG_LOOKUP_NATIVE_ERROR");
+
+    Exchange y;
+    check(y.service.enable(root.string()) && y.call(HD_QUERY) == 0, "DIAG_QUERY_BASELINE");
+    y.generation = y.dword(HD_GENERATION) + 1;
+    check(y.call(HD_ATTACH) == 21 && !std::strcmp(vaeg_hostdrv_diag_last(), "HD_ATTACH_STALE_OFFER status=21"),
+          "DIAG_STALE_GENERATION_NO_LEAKED_ERRNO");
+    --y.generation;
+    check(y.call(HD_ATTACH) == 0, "DIAG_ATTACH_CORRECT_GENERATION");
+    y.service.discard_dos_image();
+    check(y.call(HD_QUERY) == 21 && !std::strcmp(vaeg_hostdrv_diag_last(), "HD_QUERY_NO_OFFER status=21"),
+          "DIAG_QUERY_WITHOUT_OFFER");
+
+    for (unsigned i = 1; i <= 256; ++i) {
+        hostdrv_diag_hint("fixture", i);
+        hostdrv_diag_report("HD_TEST", 0);
+    }
+    const auto bounded = contents(log);
+    check(bounded.size() <= 4096 && bounded.rfind(header + "HD_TEST status=0 fixture=", 0) == 0 &&
+          bounded.substr(bounded.rfind('\n', bounded.size() - 2) + 1) == "HD_TEST status=0 fixture=256\n" &&
+          bounded.find("DO_NOT_LOG") == std::string::npos, "DIAG_BOUNDED_RECORDS");
+
+    const auto sidecar = dir / "sidecar";
+    check(fs::create_directory(sidecar), "DIAG_SIDECAR");
+    const auto side_cfg = (sidecar / "settings.cfg").string();
+    const auto target = dir / "sentinel";
+    std::ofstream(target) << "untouched";
+    fs::create_symlink(fs::absolute(target), sidecar / "hostdrv.log");
+    vaeg_hostdrv_diag_init(side_cfg.c_str());
+    check(y.call(HD_QUERY) == 21 && contents(target) == "untouched", "DIAG_LOG_REFUSES_SYMLINK");
+    const auto existing = dir / "existing";
+    check(fs::create_directory(existing), "DIAG_EXISTING_DIR");
+    const auto existing_cfg = (existing / "settings.cfg").string();
+    const auto existing_log = existing / "hostdrv.log";
+    const auto query = "HD_QUERY_NO_OFFER status=21\n";
+    std::ofstream(existing_log, std::ios::binary) << bounded;
+    vaeg_hostdrv_diag_init(existing_cfg.c_str());
+    check(y.call(HD_QUERY) == 21 && contents(existing_log) == header + query, "DIAG_LOG_OWN_HEADER_BASELINE");
+    auto foreign = contents(existing_log);
+    foreign[0] = '!';
+    std::ofstream(existing_log, std::ios::binary) << foreign;
+    vaeg_hostdrv_diag_init(existing_cfg.c_str());
+    int capture[2];
+    check(pipe(capture) == 0, "DIAG_FOREIGN_PIPE");
+    const int saved = dup(STDERR_FILENO);
+    check(saved >= 0 && dup2(capture[1], STDERR_FILENO) >= 0 && close(capture[1]) == 0, "DIAG_FOREIGN_CAPTURE");
+    const auto status = y.call(HD_QUERY);
+    std::fflush(stderr);
+    check(dup2(saved, STDERR_FILENO) >= 0 && close(saved) == 0, "DIAG_FOREIGN_RESTORE");
+    char buf[128];
+    const auto n = read(capture[0], buf, sizeof(buf));
+    check(close(capture[0]) == 0 && status == 21 && n > 0 &&
+          std::string(buf, static_cast<std::size_t>(n)) == std::string("HOSTDRV: ") + query &&
+          contents(existing_log) == foreign, "DIAG_LOG_FOREIGN_HEADER_STDERR_ONLY");
+    fs::create_symlink(fs::absolute(log), cfg);
+    vaeg_hostdrv_diag_init(cfg.c_str());
+    check(y.call(HD_QUERY) == 21 && contents(log) == bounded, "DIAG_LOG_REFUSES_CONFIG_ALIAS");
+    vaeg_hostdrv_diag_init(nullptr);
+    hostdrv_diag_bind(nullptr);
+}
+
 void cli(const fs::path &root) {
     char program[] = "vaeg", flag[] = "--hostdrv-write", opt[] = "--hostdrv-dir";
     auto path = root.string();
@@ -215,6 +298,55 @@ void cli(const fs::path &root) {
     }
     check(close(capture[0]) == 0 && started && !bound_dispatch && fs::is_empty(root) &&
           log == "HOSTDRV: writable session for " + path + "\n", "ONE_LOG_LINE_WITH_ROOT_AND_NO_PROBE");
+}
+
+void gui_session(const fs::path &root) {
+    const auto path = fs::absolute(root).string();
+    native_mode = true;
+    check(!vaeg_hostdrv_gui_start(path.c_str(), 0) && !bound_dispatch, "GUI_DISABLED_BY_DEFAULT");
+    vaeg_hostdrv_gui_enable(1);
+    native_mode = false;
+    check(!vaeg_hostdrv_gui_start(path.c_str(), 0) && !bound_dispatch, "GUI_NATIVE_REQUIRED");
+    native_mode = true;
+    open_error = ENOSYS;
+    check(!vaeg_hostdrv_gui_start(path.c_str(), 0) && !bound_dispatch, "GUI_NO_WEAK_ROOT_FALLBACK");
+    check(vaeg_hostdrv_gui_start(path.c_str(), 0) && bound_dispatch &&
+          vaeg_hostdrv_session_status() == VAEG_HOSTDRV_OFFERED_RO, "GUI_OFFER_READ_ONLY");
+    check(!vaeg_hostdrv_gui_start(path.c_str(), 1), "GUI_NO_UPGRADE_IN_PLACE");
+    check(vaeg_hostdrv_gui_detach() && !bound_dispatch &&
+          vaeg_hostdrv_session_status() == VAEG_HOSTDRV_DISCONNECTED, "GUI_DETACH_UNINSTALLED");
+
+    Exchange guest;
+    guest.use_gui_session = true;
+    check(vaeg_hostdrv_gui_start(path.c_str(), 0) && guest.call(HD_QUERY) == 0 &&
+          guest.word(HD_CAPS) == HD_CAP_RO, "GUI_OFFER_VISIBLE_TO_GUEST");
+    guest.generation = guest.dword(HD_GENERATION);
+    for (const int discarded : {0, 1}) {
+        hostdrv_reset(discarded);
+        check(!hostdrv_state_guarded() && vaeg_hostdrv_session_status() == VAEG_HOSTDRV_OFFERED_RO &&
+              guest.call(HD_ATTACH) == 21 && guest.call(HD_QUERY) == 0 &&
+              guest.word(HD_CAPS) == HD_CAP_RO && guest.dword(HD_GENERATION) > guest.generation,
+              "GUI_BOOT_RETAINS_ONLY_UNINSTALLED_OFFER");
+        guest.generation = guest.dword(HD_GENERATION);
+    }
+    check(guest.call(HD_ATTACH) == 0 && hostdrv_state_guarded() &&
+          vaeg_hostdrv_session_status() == VAEG_HOSTDRV_INSTALLED_RO &&
+          !vaeg_hostdrv_gui_detach(), "GUI_PRESERVES_RESIDENT_GUARD");
+    hostdrv_reset(0);
+    check(guest.call(HD_QUERY) == 21 && hostdrv_state_guarded() &&
+          vaeg_hostdrv_session_status() == VAEG_HOSTDRV_REVOKED_RESIDENT &&
+          !vaeg_hostdrv_gui_detach() && !vaeg_hostdrv_gui_start(path.c_str(), 0), "GUI_WARM_RESET_REVOKES");
+    hostdrv_reset(1);
+    check(guest.call(HD_QUERY) == 21 && !hostdrv_state_guarded() &&
+          vaeg_hostdrv_session_status() == VAEG_HOSTDRV_DISCONNECTED, "GUI_FULL_RESET_NO_REGRANT");
+    check(vaeg_hostdrv_gui_start(path.c_str(), 1) && guest.call(HD_QUERY) == 0 &&
+          guest.word(HD_CAPS) == (HD_CAP_RW | HD_CAP_TIME) &&
+          guest.dword(HD_GENERATION) > guest.generation && vaeg_hostdrv_gui_detach(), "GUI_NEW_WRITABLE_GRANT");
+    check(vaeg_hostdrv_gui_start(path.c_str(), 0), "GUI_ENABLE_BEFORE_LOAD");
+    hostdrv_load_uninstalled(hostdrv_get_marks());
+    check(guest.call(HD_QUERY) == 21 && vaeg_hostdrv_session_status() == VAEG_HOSTDRV_DISCONNECTED &&
+          vaeg_hostdrv_gui_detach(), "GUI_STATE_LOAD_NEVER_REGRANTS");
+    vaeg_hostdrv_gui_enable(0);
 }
 
 unsigned fd_count() {
@@ -327,8 +459,10 @@ BOOL vaeg_sound_rate_valid(UINT) { std::abort(); }
 BOOL vaeg_sound_buffer_valid(UINT) { std::abort(); }
 BOOL pccore_cpu_multiple_valid(UINT) { std::abort(); }
 BOOL sgp_speed_multiplier_valid(UINT) { std::abort(); }
-void hostdrv_bind_exclusive_transport(hostdrv_dispatch dispatch, void *) {
+int hostdrv_native_mode(void) { return native_mode; }
+void hostdrv_bind_exclusive_transport(hostdrv_dispatch dispatch, void *context) {
     bound_dispatch = dispatch;
+    bound_context = context;
 }
 ssize_t __real_pwrite(int, const void *, size_t, off_t);
 ssize_t __wrap_pwrite(int fd, const void *data, size_t count, off_t offset) {
@@ -470,6 +604,10 @@ int main(int argc, char **argv) {
         retirement_fixture(scratch.path / "retirement");
         return 0;
     }
+    if (argc == 2 && std::strcmp(argv[1], "--diagnostic-fixture") == 0) {
+        diagnostic_fixture(scratch.path / "diagnostics");
+        return 0;
+    }
     const auto identity_root = scratch.path / "identity";
     check(fs::create_directory(identity_root), "IDENTITY_ROOT");
     identity_fixture(identity_root);
@@ -478,6 +616,7 @@ int main(int argc, char **argv) {
     checked_parent_fixture(parent_root);
     unlinks = syncs = 0;
     cli(root);
+    gui_session(root);
     const auto outside = scratch.path / "outside";
     std::ofstream(outside) << "sentinel";
     Exchange x;
