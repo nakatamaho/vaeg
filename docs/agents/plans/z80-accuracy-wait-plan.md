@@ -91,9 +91,19 @@ Open items those milestones left, which this plan takes up:
 
 | Machine | Main CPU | Basis |
 |---|---|---|
-| PC-8001, mkII, mkIISR; PC-8801, mkII, SR, FR, MR | uPD780C-1 (Z80A), 4 MHz | maintainer (2026-12-06); for the PC-8001 also [the PC-8001 notes](http://cmpslv3.stars.ne.jp/Pc80/EnrPc.htm) `[DOC]` |
-| PC-8801FH, MH and later, the MA included | uPD70008 | maintainer (2026-12-06) `[DOC]` |
-| PC-88VA, VA2 | uPD9002, whose compatible mode is stated to be uPD70008-compatible (an emulation inside the chip) | maintainer; M101-M135 `[MEASURED]` for how far it is one |
+| PC-8001, mkII, mkIISR; PC-8801, mkII, SR, TR, FR, MR | uPD780C-1, 4 MHz | NEC's product pages `[DOC]` |
+| PC-8801FH, MH, FA, MA, FE, MA2 | uPD70008AC-8, 8 MHz / 4 MHz | same |
+| PC-8801FE2, MC | uPD70008AC-8, 8 MHz / 4 MHz, "main memory access without wait" | same |
+| PC-88VA, VA2, VA3 | uPD9002, 8 MHz / 4 MHz; its compatible mode is stated to be uPD70008-compatible (an emulation inside the chip) | same; maintainer; M101-M135 `[MEASURED]` for how far it is one |
+
+The pages are recorded, model by model, in
+[`pc8801-pc8001-specifications.md`](../../modernization/pc8801-pc8001-specifications.md).
+They name no part or clock for the FDD-unit CPU; their ROM row gives the
+disk ROM's size (2 KB on the 2D models and the mkIIMR, 8 KB on the MH,
+MA and VA, 16 KB on the VA2 and VA3). Only the FE2 and MC carry the
+no-wait remark, so the MA is a machine of the generation with main-memory
+waits at 8 MHz: what B1 and B2 measure on it stands for the FH to MA2,
+not for the FE2 and MC.
 
 FDD-unit CPU, uPD780C-1 (Z80A) at 4 MHz throughout the series, as far as
 the sources found on 2026-12-06 go:
