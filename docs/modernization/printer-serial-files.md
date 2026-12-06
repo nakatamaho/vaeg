@@ -31,6 +31,7 @@ runs. With no capture options there are no host device files.
 | Option | Behavior |
 | --- | --- |
 | `--printer-out PATH` | Append raw printer bytes. |
+| `--printer-pdf PATH` | Interpret the bytes as an NEC PC-PR201 and write the printed pages to a PDF file (M164; see below). |
 | `--printer-busy-frames N` | Assert printer busy for the first N executed guest frames (default 0). Works without a capture file. |
 | `--serial-in PATH` | Replay bytes from a seekable binary file of fixed length. |
 | `--serial-out PATH` | Append raw serial transmit bytes. |
@@ -40,8 +41,8 @@ printer data at `0010h` and XPSTB/PBSY in bit 0 of `0040h`. Capture
 samples the `0010h` latch on the falling edge of active-low XPSTB. PBSY
 reads as 0 when ready and 1 when busy. Busy is a status input, not a
 capture filter: a guest that strobes despite busy still produces a byte.
-Capture includes any guest startup strobes. There is no printer command
-interpretation or print rendering.
+Capture includes any guest startup strobes. `--printer-out` stores the
+bytes as they are; only `--printer-pdf` interprets them.
 
 Either serial option attaches the backend. CTS, DSR and DCD are asserted;
 there is no host flow control. Input arrives through the `0020h`/`0021h`
@@ -95,3 +96,20 @@ Two unintended changes found in review were removed:
 The remaining USART changes (RX polling and RXRDY, TX enable, async timing,
 internal reset) are gated on attachment and preserve cassette routing. The
 printer strobe has no output side effect without a capture file.
+
+## PC-PR201 pages as PDF (M164)
+
+`--printer-pdf PATH` feeds the same strobed bytes to a PC-PR201 command
+interpreter ported from X88000 1.5.3 (`io/pr201.c`). Each page is drawn at
+the printer's 160 dpi as one black-and-white image and appended to the PDF
+as soon as the paper moves past it; the page in progress is finished when
+vaeg exits. The paper is 15 x 11 inch continuous paper, so every PDF page is
+15 x 11 inches. Characters are drawn with the bundled Noto Sans JP font
+(OFL), stretched to the PR201's character cells: there are no Mincho,
+Gothic or Courier faces, and no printer ROM fonts are used. Semigraphic
+characters, downloaded characters, dot images and ruled lines are drawn
+from their dot or shape definitions. The option can be combined with
+`--printer-out` (different paths); a PDF job, like the raw capture, is not
+rolled back by guest resets or state loads. Unknown commands, malformed
+parameters and content beyond the per-page limits are reported on stderr
+when vaeg exits.
