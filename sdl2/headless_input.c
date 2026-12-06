@@ -29,6 +29,11 @@
 #include "kbdinject.h"
 #include "headless_input.h"
 #include "fdd/diskdrv.h"
+#if defined(VAEG_HOSTDRV_SCRIPT_TESTING)
+#include "gui/gui.h"
+#include "hostdrv_session.h"
+#include "taskmng.h"
+#endif
 
 #include <errno.h>
 #include <stdio.h>
@@ -122,6 +127,66 @@ static BOOL headless_input_script_add_text(HEADLESS_INPUT_SCRIPT *script, const 
 	command->text = text;
 	return SUCCESS;
 }
+
+#if defined(VAEG_HOSTDRV_SCRIPT_TESTING)
+enum { HD_SCRIPT_CONNECT_RO = 1, HD_SCRIPT_CONNECT_RW, HD_SCRIPT_EXPECT, HD_SCRIPT_RESET, HD_SCRIPT_EXIT };
+
+static BOOL headless_input_hostdrv_action(HEADLESS_INPUT_SCRIPT *script, const char *line, UINT length) {
+	static const struct {
+		const char *name;
+		UINT action;
+		BOOL argument;
+	} actions[] = {
+	    {"connect-ro", HD_SCRIPT_CONNECT_RO, TRUE}, {"connect-rw", HD_SCRIPT_CONNECT_RW, TRUE},
+	    {"expect", HD_SCRIPT_EXPECT, TRUE}, {"reset", HD_SCRIPT_RESET, FALSE},
+	    {"exit", HD_SCRIPT_EXIT, FALSE}};
+	for (UINT i = 0; i < NELEMENTS(actions); ++i) {
+		const UINT size = (UINT)strlen(actions[i].name);
+		const UINT start = size + (actions[i].argument ? 1 : 0);
+		if ((actions[i].argument ? (length <= start || line[size] != ' ') : length != size) ||
+		    memcmp(line, actions[i].name, size)) {
+			continue;
+		}
+		if (headless_input_script_add_text(script, line + start, length - start, FALSE) != SUCCESS) {
+			return FAILURE;
+		}
+		script->commands[script->command_count - 1].hostdrv_action = actions[i].action;
+		return SUCCESS;
+	}
+	fprintf(stderr, "HOSTDRV_SCRIPT_INVALID_ACTION\n");
+	return FAILURE;
+}
+
+static BOOL headless_input_hostdrv_run(const HEADLESS_INPUT_COMMAND *command, UINT frames) {
+	static const char *const names[] = {"disconnected", "offered-ro", "offered-rw",
+	                                   "installed-ro", "installed-rw", "revoked-resident"};
+	const UINT action = command->hostdrv_action;
+	if (action == HD_SCRIPT_CONNECT_RO || action == HD_SCRIPT_CONNECT_RW) {
+		// Exercise the same explicitly authorized UTF-8 entry the GUI uses.
+		// This action is not compiled into distribution builds.
+		vaeg_hostdrv_gui_enable(1);
+		const int connected = vaeg_hostdrv_gui_start(command->text, action == HD_SCRIPT_CONNECT_RW);
+		vaeg_hostdrv_gui_enable(0);
+		if (!connected) {
+			fprintf(stderr, "HOSTDRV_SCRIPT_CONNECT_FAILED frame=%u\n", frames);
+			return FAILURE;
+		}
+		fprintf(stderr, "HOSTDRV_SCRIPT_CONNECTED frame=%u\n", frames);
+	} else if (action == HD_SCRIPT_EXPECT) {
+		const VAEG_HOSTDRV_STATUS status = vaeg_hostdrv_session_status();
+		if (strcmp(command->text, names[status])) {
+			fprintf(stderr, "HOSTDRV_SCRIPT_STATUS_MISMATCH actual=%s frame=%u\n", names[status], frames);
+			return FAILURE;
+		}
+		fprintf(stderr, "HOSTDRV_SCRIPT_STATUS_OK %s frame=%u\n", names[status], frames);
+	} else if (action == HD_SCRIPT_RESET) {
+		gui_reset_guest();
+	} else if (action == HD_SCRIPT_EXIT) {
+		taskmng_exit();
+	}
+	return SUCCESS;
+}
+#endif
 
 static BOOL headless_input_script_add_disk_swap(HEADLESS_INPUT_SCRIPT *script, UINT drive,
                                                 const char *path, UINT length) {
@@ -308,6 +373,11 @@ static BOOL headless_input_script_add_line(HEADLESS_INPUT_SCRIPT *script, const 
 	            {"caps", KBDROLE_CAPS, KBDROLE_STOP},
 	            {"kana", KBDROLE_KANA, KBDROLE_STOP}};
 	UINT key;
+#if defined(VAEG_HOSTDRV_SCRIPT_TESTING)
+	if (length >= 9 && memcmp(line, "@hostdrv ", 9) == 0) {
+		return headless_input_hostdrv_action(script, line + 9, length - 9);
+	}
+#endif
 	if (length >= 6 && memcmp(line, "@text ", 6) == 0) {
 		return headless_input_script_add_text(script, line + 6, length - 6, FALSE);
 	}
@@ -496,6 +566,12 @@ BOOL headless_input_script_after_frame(HEADLESS_INPUT_SCRIPT *script, UINT frame
 		return SUCCESS;
 	}
 	command = &script->commands[script->command_index++];
+#if defined(VAEG_HOSTDRV_SCRIPT_TESTING)
+	if (command->hostdrv_action) {
+		script->next_frame = frames + HEADLESS_INPUT_COMMAND_DELAY_FRAMES;
+		return headless_input_hostdrv_run(command, frames);
+	}
+#endif
 	if (command->key_press) {
 		script->held_key = kbdmap_guest_code((KBDMAP_ROLE)command->key_role);
 		script->held_modifier = (command->modifier_role == KBDROLE_STOP)

@@ -982,6 +982,9 @@ if(VAEG_ENABLE_TESTS)
         VAEG_UPD9002_SSTS_TESTING=1
         "VAEG_UPD9002_HARNESS_MANIFEST_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/upd9002/harness_manifest.csv\""
         "VAEG_UPD9002_FIXTURE_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/upd9002/state_fixtures_m42.txt\"")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(vaeg_sdl2 PRIVATE VAEG_HOSTDRV_SCRIPT_TESTING=1)
+    endif()
 endif()
 if(VAEG_Z80_COMPAT_INTEGRATION_TRACE)
     target_compile_definitions(vaeg_sdl2 PRIVATE
