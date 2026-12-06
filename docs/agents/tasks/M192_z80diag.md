@@ -99,8 +99,9 @@ G192 (human): the self-booting disk starts on the PC-88VA, PC-88VA2 and
 PC-8801MA in each cell of the matrix that exists, and the MS-DOS disk on
 the PC-88VA and PC-88VA2; photographs show the identification; a result
 sector written on each machine reads back with `build.py extract`. Cells
-that do not start are recorded as such. If the `Z80DIAG V1 MONITOR` title
-does not appear after starting, treat it as an IPL-stage failure (`IPL IO S` or `IPL IO T`
+that do not start are recorded as such. If `Z80DIAG V1  MONITOR` (normally
+followed by the eight-digit title hash) does not appear after starting,
+treat it as an IPL-stage failure (`IPL IO S` or `IPL IO T`
 may not be visible). Stop there, take a photograph and report it.
 Plus the standard gate (MinGW
 build, V3 boot, bundled demo, OS boot), since nothing in the emulator
@@ -152,3 +153,15 @@ and recalculate the record CRC:
   `DISK ADDRESSING`.
 - Change the probe track's role from ZEXALL to ZEXDOC: expect `undetermined` in IDENT
   and no exerciser launch.
+
+S4 supplies both reproducible raw D88 distributions, the exact allow-list,
+whole-image and logical payload hashes, and a generated content/licence
+listing. `build.py --check` compares both images and all manifests offline;
+missing host prerequisites produce `NOT_RUN`. The source-archive audit
+requires the diagnostic images at their recorded paths with pinned hashes
+and matching manifest entries; release archives keep rejecting them. CTest
+covers the distribution comparison, listing generation and archive-policy
+negatives. The README documents disk writing, IDENT save/readback and the
+physical G192 checklist. No hardware acceptance is recorded.
+
+Residual risk: release archive auditing does not inspect nested archives or detect arbitrary D88 contents under other extensions; both checks are deferred.

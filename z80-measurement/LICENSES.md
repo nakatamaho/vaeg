@@ -48,13 +48,20 @@ python3 z80-measurement/build.py --assembler /path/to/z80asm --carrier v1v2 buil
 python3 z80-measurement/build.py --assembler /path/to/z80asm --nasm /path/to/nasm --carrier msdos4 build
 ```
 
-Both include the full licence and a corresponding-source notice. See the
-[track map](README.md#disk-layout-and-record-format). The aggregates are
-separate from vaeg executable packages.
+Both include the full GPL licence and a corresponding-source notice.
+On the standalone disk they occupy raw tracks; on the DOS disk they are
+root files. See the [generated payload and licence listing](images/LISTING.md)
+and [track map](README.md#disk-layout-and-record-format). Distribute the
+images with this document and the corresponding source; label each image
+as containing GPL programs. Neither image belongs in a vaeg executable
+package.
 
 ## MS-DOS 4.0 system files
 
 The DOS disk recipe uses only the pinned FreeDOS-88VA `msdos4-va.2`
 vanilla system files and boot sector under the M106 exception, with the
-release MIT licence at `LICENSE.TXT`. The system licence does not apply
-to the ZEX programs or Z80DIAG source.
+release MIT licence at `LICENSE.TXT` on the disk. The
+[upstream release](https://github.com/FreeDOS-88VA/MS-DOS/releases/tag/msdos4-va.2)
+provides the system source; the boot sector and each system file are
+identified in [SHA256SUMS](images/SHA256SUMS). The system licence does not
+apply to the ZEX programs or Z80DIAG source.

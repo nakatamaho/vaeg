@@ -21,7 +21,7 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 
-# Z80DIAG — standalone 2D and MS-DOS 4.0 carriers (stage S3)
+# Z80DIAG — standalone 2D and MS-DOS 4.0 carriers
 
 Z80DIAG V1 is a diagnostic monitor for the PC-88VA and PC-88VA2 in V1/V2
 and for the PC-8801MA in V1/V2 (N only if the firmware boots the IPL).
@@ -42,9 +42,21 @@ python3 z80-measurement/build.py extract ../z80diag-build/returned.d88 --record 
 ```
 
 The default output directory is `z80diag-build` beside the checkout. The
-optional `build` subcommand is the default action. `--check` does not write
-anything; until a reference is installed under `images/`, it exits 1 with
-`Z80DIAG_NOT_TRACKED`. The builder reuses the pinned ZEX assembler adapter
+optional `build` subcommand is the default action. `--check` always checks
+both images and their three manifests without rewriting the distribution or
+fetching dependencies. It needs z80asm 1.8, NASM, ndisasm and the cached
+`msdos4-va.2` image. Missing prerequisites are `NOT_RUN` (exit 77), not
+success. An incompatible z80asm version is `Z80DIAG_ASSEMBLER_VERSION`
+(exit 1), not `NOT_RUN`. To regenerate the distribution, run
+`build.py --output-dir DIR listing` (with the tool options before `listing`)
+into a directory outside the checkout. [LISTING.md](images/LISTING.md) is
+generated, not edited by hand.
+When regenerated images or manifests change, update `DIAG_IMAGES` and
+`DIAG_MANIFESTS` in [`check_zex_archive.py`](../tests/z80_compat/check_zex_archive.py)
+in the same change.
+[ALLOWED](images/ALLOWED) lists the exact image names; [SHA256SUMS](images/SHA256SUMS)
+lists whole images and logical payloads (`image/key`, not host files).
+The builder reuses the pinned ZEX assembler adapter
 for the IPL and monitor. It searches `PATH` for `z80asm`, or accepts an
 explicit `--assembler PATH`; it does not download tools. `extract` does not
 require an assembler. The title hash is the first eight uppercase hex digits
@@ -109,8 +121,7 @@ for both disks. The DOS build also needs NASM (`--nasm PATH` overrides
 (`VAEG_CACHE_DIR` overrides the cache root; a miss may download). Its
 root contains only the M106 vanilla system files, `Z80DIAG.COM`,
 `ZEXALL.CIM`, `ZEXDOC.CIM`, `ZEXGPL.TXT` and `ZEXSRC.TXT`. The original release `AUTOEXEC.BAT` is
-unchanged; the diagnostic does not auto-start. `--carrier msdos4 --check`
-compares with a tracked reference once supplied in S4.
+unchanged; the diagnostic does not auto-start. `--check` verifies both carriers.
 
 From a writable copy, run `Z80DIAG`. Choose `1` IDENT, `2` ZEXALL,
 `3` ZEXDOC, or `Q` to return to DOS. The title shows the instrument
@@ -165,10 +176,50 @@ match the recorded console bytes or extraction fails with
 
 ```sh
 python3 z80-measurement/build.py --carrier msdos4 --output-dir ../z80diag-build
-python3 z80-measurement/build.py extract ../z80diag-build/z80diag-msdos4.d88 --record ident
+python3 z80-measurement/build.py extract ../z80diag-build/returned-msdos4.d88 --record ident
 python3 z80-measurement/build.py extract IDENT.REC
 python3 z80-measurement/build.py extract LOG.REC --record log
 ```
+
+## Physical disks and G192 checklist
+
+These are single-disk D88 containers with a track-offset table and sector
+headers, not flat sector dumps. Use a writer and drive that support the
+selected format; do not write the D88 container bytes as raw sectors.
+Use separate writable work disks, verify the intended destination before
+overwriting it, and read back an untouched write to check sector contents.
+
+| Carrier | Physical floppy | Geometry | Start |
+| --- | --- | --- | --- |
+| [z80diag-v1v2.d88](images/z80diag-v1v2.d88) | Double-sided 2D | 40 cylinders × 2 heads × 16 sectors × 256 bytes, IDs 1–16 | Boot in drive 1; wait for `Z80DIAG V1  MONITOR` followed by the eight-digit title hash |
+| [z80diag-msdos4.d88](images/z80diag-msdos4.d88) | Double-sided 2HD | 80 cylinders × 2 heads × 8 sectors × 1,024 bytes, IDs 1–8; FAT12 | Boot in V3; type `Z80DIAG` at the DOS prompt |
+
+1. **PC-88VA and PC-88VA2:** test V1 and V2 at H and S on each machine.
+   Also test the DOS carrier in V3 on each. **PC-8801MA:** test V1S, V1H
+   and V2 at both 4 and 8 MHz; try N where the machine allows it. Record
+   unavailable cells separately from cells that start but fail.
+2. For each cell, record the physical model, mode and clock settings.
+   Photograph the whole screen with title, eight-digit program hash and
+   IDENT output visible; include the settings in the photo or its label.
+   Treat reported machine and mode clues as `[TO VERIFY]`, not proof by
+   themselves. For the standalone carrier press `1` to refresh IDENT, `2`
+   to save and `3` to validate; photograph the save/read status as well.
+   For DOS press `1` to save IDENT, photograph the result/status and use
+   `Q` to exit when done.
+3. **No standalone title** is an IPL-stage failure for the gate, even if
+   neither `IPL IO S` nor `IPL IO T` is visible. Stop that cell without
+   trying menu keys. Photograph the screen (even if blank) and report the
+   model, settings and what appeared. On the DOS path distinguish failure
+   to reach the DOS prompt from failure to reach the diagnostic title.
+4. Return one readback per tested cell with a saved result, plus the photos
+   and a cell-to-file mapping. Use distinct filenames so later writes
+   cannot hide earlier results. Read the standalone disk back as a D88 and
+   run `build.py extract returned.d88` to validate IDENT. For DOS, return
+   the readback D88 or copy `IDENT.REC` as binary and run `build.py extract
+   IDENT.REC`. Keep returned media and raw results out of Git. Full ZEX
+   sweeps are A2, not required for G192. If a sweep is run, preserve IDENT
+   first, and return `LOG.REC` and `ZEX.LOG` together on DOS; extract with
+   `--record log`. The standard MinGW/V3/demo/OS gate is separate.
 
 ## Identification rules (standalone 2D)
 
@@ -307,8 +358,13 @@ bytes and result-file extraction without emulator or system image;
 `vaeg_z80diag_dos_media` additionally checks deterministic assembly of the
 DOS disk and skips if the pinned image is not cached (no download in CTest).
 Both DOS tests require z80asm 1.8, NASM and ndisasm (included with NASM)
-and skip if any is unavailable. The full stock runs are a separate,
-long-running host check:
+and skip if any is unavailable. `vaeg_z80diag_check` compares both
+published images and all manifests against a fresh offline build.
+`vaeg_z80diag_listing` tests listing generation and mismatch codes without
+assembly tools. `vaeg_zex_archive_audit` tests the source-only image
+exception and unchanged executable-package policy.
+
+The full stock runs are a separate, long-running host check:
 
 ```sh
 python3 z80-measurement/tests/check_exercisers.py --assembler /path/to/z80asm \

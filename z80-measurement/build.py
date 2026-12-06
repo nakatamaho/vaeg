@@ -143,16 +143,27 @@ def check_ranges(ranges, limit):
         end = start + length
 
 
-def components(assembler=None, *, with_symbols=False):
+def validate_assembler(assembler):
     # Only the build path needs the pinned tool and its adapter.
-    sys.path.insert(0, str(HERE.parent / 'tools' / 'cpmva' / 'zex'))
-    from zexbuild import (BuildError, assemble_with_symbols, build_stock,
-                          check_assembler)
+    adapter = str(HERE.parent / 'tools' / 'cpmva' / 'zex')
+    if adapter not in sys.path:
+        sys.path.insert(0, adapter)
+    from zexbuild import BuildError, check_assembler
 
     assembler = assembler or shutil.which('z80asm')
     if assembler is None:
         raise FormatError('Z80DIAG_ASSEMBLER_MISSING', 'z80asm 1.8 is required')
     assembler = str(Path(shutil.which(assembler) or assembler).resolve())
+    try:
+        check_assembler(assembler)
+    except BuildError as error:
+        raise FormatError(f'Z80DIAG_{error.code}', str(error)) from error
+    return assembler
+
+
+def components(assembler=None, *, with_symbols=False):
+    assembler = validate_assembler(assembler)
+    from zexbuild import BuildError, assemble_with_symbols, build_stock
 
     def assemble(name):
         source = (HERE / 'src' / 'boot' / f'{name}.asm').read_text(encoding='ascii')
@@ -164,7 +175,6 @@ def components(assembler=None, *, with_symbols=False):
         return assemble_with_symbols(source, assembler, name)
 
     try:
-        check_assembler(assembler)
         boot, ipl_symbols = assemble('ipl')
         image, symbols = assemble('monitor')
         programs = {name: build_stock(name, assembler) for name in PROGRAM_CYLINDERS}
@@ -186,8 +196,8 @@ def binaries(assembler=None):
     return boot, monitor
 
 
-def build(assembler=None):
-    boot, monitor, programs = components(assembler)
+def build(assembler=None, *, _parts=None):
+    boot, monitor, programs = _parts or components(assembler)
     licence = (HERE.parent / 'external/zex/LICENSE.txt').read_bytes()
     if any(not 0 < len(program) <= PROGRAM_TRACK_COUNT * PAYLOAD_SIZE
            for program in programs.values()):
@@ -294,14 +304,14 @@ def dos_files(image, media=None, *, require_system=True):
         raise FormatError('Z80DIAG_MSDOS4', str(error)) from error
 
 
-def build_dos(assembler=None, nasm=None, *, cached_only=False):
+def build_dos(assembler=None, nasm=None, *, cached_only=False, _parts=None):
     media = dos_builder()
     if cached_only and not media.DEFAULT_SOURCE.is_file():
         raise FormatError('Z80DIAG_CACHE_MISSING', 'pinned MS-DOS image is not cached')
     helper = media.load_module('z80diag_vanilla', media.BOOTABLE_BUILDER)
     module = helper.load_pcengine_module()
     module.fat_now = lambda: (media.FIXED_FAT_TIME, media.FIXED_FAT_DATE)
-    parts = components(assembler, with_symbols=True)  # build_stock verifies stock SHA-256
+    parts = _parts or components(assembler, with_symbols=True)  # verifies stock SHA-256
     payload = {'Z80DIAG.COM': dos_program(assembler, nasm, _parts=parts), 'ZEXGPL.TXT':
                (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(), 'ZEXSRC.TXT': NOTICE,
                **{f'{name.upper()}.CIM': data for name, data in parts[2].items()}}
@@ -453,15 +463,118 @@ def decode_record(data):
                 port_40=p40, rom_window=[rom0, rom1] if xy == 0x28 else None)
 
 
+def distribution(assembler, nasm, *, cached_only):
+    parts = components(assembler, with_symbols=True)
+    boot, monitor, programs, _ = parts
+    standalone = build(_parts=parts[:3])
+    dos = build_dos(nasm=nasm, cached_only=cached_only, _parts=parts)
+    disk, files = dos_files(dos)
+    licence_size = (HERE.parent / 'external/zex/LICENSE.txt').stat().st_size
+
+    def linear(track, length):
+        data = b''.join(track_sectors(standalone, t, range(1, SECTORS + 1))
+                        for t in range(track, track + (length + TRACK_SIZE - 1) // TRACK_SIZE))
+        return data[:length]
+
+    bsd = 'BSD-2-Clause'
+    gpl = 'GPL-2.0-or-later'
+    release = '[FreeDOS-88VA msdos4-va.2](https://github.com/FreeDOS-88VA/MS-DOS/releases/tag/msdos4-va.2)'
+    raw = [
+        ('ipl', 'T0 S1', linear(0, len(boot)), '`src/boot/ipl.asm`', bsd),
+        ('monitor', 'T0 S2–13', linear(0, SECTOR_SIZE + len(monitor))[SECTOR_SIZE:],
+         '`src/boot/monitor.asm`, `src/ident/`, `src/shim/`', bsd),
+    ]
+    for name, program in programs.items():
+        tracks = head_zero_tracks(PROGRAM_CYLINDERS[name], PROGRAM_TRACK_COUNT)
+        stored = b''.join(track_sectors(standalone, t, PAYLOAD_SECTORS) for t in tracks)
+        raw.append((name, 'T' + ', '.join(map(str, tracks)) + ' S1–12', stored[:len(program)],
+                    f'`external/zex/{name}.src`', gpl))
+    raw.extend([
+        ('gpl', 'T20–28 from S1', linear(LICENSE_TRACK, licence_size),
+         '`external/zex/LICENSE.txt`', 'GPL v3 licence text'),
+        ('notice', 'T30 from S1', linear(NOTICE_TRACK, len(NOTICE)), '`build.py`', bsd),
+        ('ident-slot', 'T0 S14', result_sector(standalone), '`build.py` (empty)', bsd),
+        ('log-slot', 'T14, 16, 18 S1–12', log_sectors(standalone), '`build.py` (empty)', bsd),
+    ])
+    for cylinder in TRACK_ROLES:
+        track = 2 * cylinder
+        raw.append((f'track-{track}', f'T{track} S{ADDRESS_SECTOR}',
+                    track_sectors(standalone, track, [ADDRESS_SECTOR]), '`build.py`', bsd))
+
+    origins = {
+        'Z80DIAG.COM': ('`src/dos/`, `src/ident/`, `src/shim/`', bsd),
+        'ZEXALL.CIM': ('`external/zex/zexall.src`', gpl),
+        'ZEXDOC.CIM': ('`external/zex/zexdoc.src`', gpl),
+        'ZEXGPL.TXT': ('`external/zex/LICENSE.txt`', 'GPL v3 licence text'),
+        'ZEXSRC.TXT': ('`build.py`', bsd),
+    }
+    fat = [('boot-sector', 'C0 H0 S1', disk.boot_sector, release, 'MIT')]
+    for name, data in sorted(files.items()):
+        source, licence = origins.get(name, (release, 'MIT'))
+        fat.append((name, f'FAT root: `{name}`', data, source, licence))
+    return distribution_files([(IMAGE_NAME, standalone, raw), (DOS_IMAGE_NAME, dos, fat)])
+
+
+def distribution_files(carriers):
+    # Use the project's Markdown licence header for the generated document.
+    header = (HERE / 'README.md').read_text(encoding='utf-8').split('-->', 1)[0] + '-->\n'
+    listing = [header, '# Z80DIAG disk contents', '',
+               'Generated by `../build.py listing`; do not edit.', '',
+               'Sources are relative to the repository or to `z80-measurement/`.',
+               'T is a zero-based linear track (`2 × cylinder + head`); S is a sector ID.',
+               'Byte counts and hashes exclude unused sector/file padding, except for',
+               'the explicitly listed raw record slots and TRACK sectors. Other raw space',
+               'is zero-filled. D88 framing and FAT filesystem metadata are covered by',
+               'the whole-image hashes. MS-DOS system hashes are pinned by the M106 builder.']
+    sums = []
+    files = {}
+
+    def add_sum(name, data):
+        sums.append(f'{hashlib.sha256(data).hexdigest()}  {name}\n')
+
+    for name, image, payloads in carriers:
+        files[name] = image
+        add_sum(name, image)
+        listing.extend(['', f'## [{name}]({name})', '',
+                        f'D88 image: {len(image):,} bytes.', '',
+                        '| Payload | Location | Bytes | Source | Licence |',
+                        '| --- | --- | ---: | --- | --- |'])
+        for key, location, data, source, licence in payloads:
+            add_sum(f'{name}/{key}', data)
+            listing.append(f'| `{key}` | {location} | {len(data):,} | {source} | {licence} |')
+    return {**files, 'ALLOWED': ''.join(f'{name}\n' for name in files).encode('ascii'),
+            'SHA256SUMS': ''.join(sums).encode('ascii'),
+            'LISTING.md': ('\n'.join(listing) + '\n').encode('utf-8')}
+
+
+def check_distribution(reference, generated):
+    entries = {path.name: path for path in reference.iterdir()}
+    for path in entries.values():
+        if path.is_symlink() or not path.is_file():
+            raise FormatError('Z80DIAG_DISTRIBUTION_EXTRA', f'{path.name} is not a regular file')
+    if entries.keys() != generated.keys():
+        missing = sorted(generated.keys() - entries.keys())
+        extra = sorted(entries.keys() - generated.keys())
+        raise FormatError('Z80DIAG_DISTRIBUTION_EXTRA', f'missing entries: {missing}; extra entries: {extra}')
+    codes = {'ALLOWED': 'Z80DIAG_ALLOWLIST_MISMATCH', 'SHA256SUMS': 'Z80DIAG_SUMS_MISMATCH',
+             'LISTING.md': 'Z80DIAG_LISTING_MISMATCH'}
+    for name, data in generated.items():
+        if entries[name].read_bytes() != data:
+            raise FormatError(codes.get(name, 'Z80DIAG_BUILD_MISMATCH'),
+                              f'{name} differs from fresh build')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, default=HERE.parent.parent / 'z80diag-build')
     parser.add_argument('--assembler', help='path to z80asm 1.8 (default: search PATH)')
     parser.add_argument('--nasm', help='path to NASM (default: search PATH)')
     parser.add_argument('--carrier', choices=('v1v2', 'msdos4', 'both'), default='v1v2')
-    parser.add_argument('--check', action='store_true')
+    parser.add_argument('--ndisasm', help='path to the DOS QA prerequisite ndisasm (default: PATH)')
+    parser.add_argument('--check', action='store_true', help='verify both distributions, offline')
     subs = parser.add_subparsers(dest='action')
     subs.add_parser('build', help='build the D88 (default action)')
+    subs.add_parser('listing', help='generate both images and their manifests out of tree')
     extract = subs.add_parser('extract', help='verify and decode a record file or D88 result as JSON')
     extract.add_argument('image', type=Path)
     extract.add_argument('--record', choices=('ident', 'log', 'track'), default='ident')
@@ -514,27 +627,48 @@ def main(argv=None):
             if args.output:
                 args.output.write_text(text + '\n', encoding='utf-8')
             print(text)
+        elif args.check or args.action == 'listing':
+            if args.check:
+                assembler = args.assembler or 'z80asm'
+                if not shutil.which(assembler):
+                    print(f'NOT_RUN: required tool unavailable: {assembler}', file=sys.stderr)
+                    return 77
+                if args.assembler is not None:
+                    validate_assembler(args.assembler)
+                for tool in (args.nasm or 'nasm', args.ndisasm or 'ndisasm'):
+                    if not shutil.which(tool):
+                        print(f'NOT_RUN: required tool unavailable: {tool}', file=sys.stderr)
+                        return 77
+                if not dos_builder().DEFAULT_SOURCE.is_file():
+                    print('NOT_RUN: pinned MS-DOS image is not cached', file=sys.stderr)
+                    return 77
+            generated = distribution(args.assembler, args.nasm, cached_only=args.check)
+            if args.check:
+                check_distribution(HERE / 'images', generated)
+                print('Both Z80DIAG images and manifests match a fresh build')
+            else:
+                output = args.output_dir.resolve()
+                if output.is_relative_to(HERE.parent):
+                    raise FormatError('Z80DIAG_LAYOUT', 'write generated files out of tree')
+                output.mkdir(parents=True, exist_ok=True)
+                for name, data in generated.items():
+                    path = output / name
+                    if path.resolve().is_relative_to(HERE.parent):
+                        raise FormatError('Z80DIAG_LAYOUT', 'write generated files out of tree')
+                    path.write_bytes(data)
         else:
             for carrier, name in (('v1v2', IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME)):
                 if args.carrier not in (carrier, 'both'):
                     continue
                 disk = (build(args.assembler) if carrier == 'v1v2' else
                         build_dos(args.assembler, args.nasm))
-                if args.check:
-                    tracked = HERE / 'images' / name
-                    if not tracked.is_file():
-                        raise FormatError('Z80DIAG_NOT_TRACKED', f'no reference image: {tracked}')
-                    if disk != tracked.read_bytes():
-                        raise FormatError('Z80DIAG_BUILD_MISMATCH', 'reference image differs')
-                    print(f'{tracked}: matches fresh build')
-                else:
-                    output = args.output_dir.resolve()
-                    if output.is_relative_to(HERE.parent):
-                        raise FormatError('Z80DIAG_LAYOUT', 'write generated D88 files out of tree')
-                    output.mkdir(parents=True, exist_ok=True)
-                    path = output / name
-                    path.write_bytes(disk)
-                    print(f'{path}  {hashlib.sha256(disk).hexdigest()}')
+                output = args.output_dir.resolve()
+                if output.is_relative_to(HERE.parent):
+                    raise FormatError('Z80DIAG_LAYOUT', 'write generated D88 files out of tree')
+                output.mkdir(parents=True, exist_ok=True)
+                path = output / name
+                path.write_bytes(disk)
+                print(f'{path}  {hashlib.sha256(disk).hexdigest()}')
     except FormatError as error:
         print(f'{error.code}: {error}', file=sys.stderr)
         return 1

@@ -25,6 +25,7 @@
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -38,9 +39,9 @@ from check_exercisers import program_from_image
 
 
 class BuildTest(unittest.TestCase):
-    def cli(self, *args):
+    def cli(self, *args, env=None):
         return subprocess.run([sys.executable, str(HERE / 'build.py'), *map(str, args)],
-                              capture_output=True, text=True, check=False)
+                              capture_output=True, text=True, check=False, env=env)
 
     def test_determinism(self):
         with tempfile.TemporaryDirectory(prefix='z80diag-') as temp:
@@ -94,13 +95,18 @@ class BuildTest(unittest.TestCase):
                               for track in range(start, start + tracks))
             self.assertEqual(stored, content.ljust(len(stored), b'\0'))
 
-    def test_reference_check(self):
-        result = self.cli('--assembler', ASSEMBLER, '--check')
-        if (HERE / 'images' / builder.IMAGE_NAME).is_file():
-            self.assertEqual(result.returncode, 0, result.stderr)
-        else:
-            self.assertEqual(result.returncode, 1)
-            self.assertEqual(result.stderr.partition(':')[0], 'Z80DIAG_NOT_TRACKED')
+    def test_check_assembler_version_before_cache(self):
+        with tempfile.TemporaryDirectory(prefix='z80diag-empty-cache-') as cache:
+            env = dict(os.environ, VAEG_CACHE_DIR=cache)
+            # The preflight only looks up these executables; neither should run.
+            args = ('--check', '--nasm', sys.executable, '--ndisasm', sys.executable)
+            baseline = self.cli(*args, '--assembler', ASSEMBLER, env=env)
+            self.assertEqual(baseline.returncode, 77, baseline.stderr)
+            self.assertEqual(baseline.stderr.strip(), 'NOT_RUN: pinned MS-DOS image is not cached')
+            # Python is runnable and answers --version, but is not z80asm 1.8.
+            result = self.cli(*args, '--assembler', sys.executable, env=env)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(result.stderr.partition(':')[0], 'Z80DIAG_ASSEMBLER_VERSION')
 
 
 if __name__ == '__main__':
