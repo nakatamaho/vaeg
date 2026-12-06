@@ -35,7 +35,7 @@ org 100h
 %include 'hdresident.inc'
 
 start:
-    mov [hd_previous], word previous
+    mov word [hd_previous], previous
     mov [hd_previous+2], cs
     mov [caller_sp], sp
     mov byte [stage], '1'
