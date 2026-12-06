@@ -142,6 +142,23 @@ below each 外す command and exposes its full path on hover. The separate
 PC-Engine support-disk assembly flow remains available for bootable media
 such as `pcengine110-scsi-support.d88`.
 
+## Printer Menu
+
+Printer -> PDF に印刷… opens a save window like the tape window: choose a
+folder and type or pick a file name (a bare name goes in the folder shown),
+then Print to this file. An existing file is replaced only after a second
+press, and a printer or serial device file of the session is refused. The
+guest's PC-PR201 output then goes to that PDF, as with `--printer-pdf`;
+PDF を閉じる finishes the page in progress and completes the file, and
+quitting vaeg closes an open job the same way. Only one printer PDF job is
+open at a time, whether started from the GUI or the command line. The menu
+shows the open file, its paper and the pages written so far.
+
+Printer -> 用紙 chooses A4 縦 (the default) or 15×11 インチ連続用紙 for the
+next job; it is saved as `PrinterPaper` in `vaeg.cfg` (0 = A4, 1 =
+continuous), and `--printer-paper` overrides it for a session. A change
+while a job is open applies to the next job, never to the open PDF.
+
 ## Sound Menu
 
 音 -> FM の方式 selects `ymfm` (the default) or `NP2` and persists the choice as

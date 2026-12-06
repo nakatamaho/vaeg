@@ -3995,6 +3995,12 @@ static int test_viewport(void) {
 	if (gui_file_filter_selftest() != SUCCESS)
 		return FAILURE;
 	{
+		char printer_pdf[MAX_PATH];
+		SPRINTF(printer_pdf, "vaeg-selftest-%lu-printer.pdf", (unsigned long)getpid());
+		if (gui_printer_pdf_selftest(printer_pdf) != SUCCESS)
+			return FAILURE;
+	}
+	{
 		char root[MAX_PATH];
 		char problem[128];
 		SPRINTF(root, "vaeg-selftest-%lu-boot-media", (unsigned long)getpid());

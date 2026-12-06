@@ -40,6 +40,7 @@ static PR201PDF *document;
 static char *document_path;
 static BOOL raster_ready;
 static BOOL job_failed;
+static UINT job_paper;
 
 static void report_pdf_error(int code) {
 	static const char *const text[] = {"ok",           "cannot create the file", "write failed",
@@ -112,6 +113,7 @@ BOOL printer_pdf_open(const char *path, UINT paper) {
 		printer_pdf_close();
 		return FAILURE;
 	}
+	job_paper = (paper == PRINTER_PDF_PAPER_C15) ? PRINTER_PDF_PAPER_C15 : PRINTER_PDF_PAPER_A4;
 	/* Both papers are selectable; the PR201's power-on paper is C15. */
 	(void)pr201_select_paper(printer,
 	                         (paper == PRINTER_PDF_PAPER_C15) ? PR201_PAPER_C15 : PR201_PAPER_A4V);
@@ -126,6 +128,18 @@ BOOL printer_pdf_open(const char *path, UINT paper) {
 
 BOOL printer_pdf_attached(void) {
 	return document != NULL;
+}
+
+const char *printer_pdf_path(void) {
+	return (document != NULL) ? document_path : NULL;
+}
+
+UINT printer_pdf_paper(void) {
+	return (document != NULL) ? job_paper : PRINTER_PDF_PAPER_A4;
+}
+
+unsigned printer_pdf_page_count(void) {
+	return pr201pdf_page_count(document);
 }
 
 void printer_pdf_byte(BYTE data) {

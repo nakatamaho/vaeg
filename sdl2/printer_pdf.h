@@ -50,6 +50,11 @@ enum {
  * path NULL is no job and SUCCESS. */
 BOOL printer_pdf_open(const char *path, UINT paper);
 BOOL printer_pdf_attached(void);
+/* The open job's path, paper and pages written so far (NULL, A4 and 0
+ * without a job). */
+const char *printer_pdf_path(void);
+UINT printer_pdf_paper(void);
+unsigned printer_pdf_page_count(void);
 void printer_pdf_byte(BYTE data);
 /* Finishes the job; FAILURE if the PDF could not be written completely. */
 BOOL printer_pdf_close(void);
