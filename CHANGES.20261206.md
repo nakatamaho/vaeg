@@ -113,6 +113,12 @@ version.
     and a machine reset clears it.
   - `HOSTDRV.COM` is included in every package; its source is
     `tools/pc88va/hostdrv/hostdrv.asm`.
+
+<div align="center">
+<img width="50%" src="https://raw.githubusercontent.com/nakatamaho/vaeg/rel-20261206/docs/images/rel-20261206-hostdrv.png" alt="HOSTDRV under MS-DOS 4.0 VA: drive E: shows a file of the host folder"><br>
+<em>HOSTDRV under MS-DOS 4.0 VA: the host folder becomes drive E:</em>
+</div>
+
 - **One EMS board, NEC- or EMJ-compatible.** 模擬 > 詳細設定… >
   EMS ボード... selects the capacity and either the NEC-compatible
   (08E1H–08E9H) or the EMJ-compatible (6nEEH–7nEFH, such as the Melco

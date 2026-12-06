@@ -133,6 +133,11 @@ covers the commits since Rel.20261122 through M193. The main topics:
 </table>
 </div>
 
+<div align="center">
+<img width="50%" src="docs/images/rel-20261206-hostdrv.png" alt="HOSTDRV under MS-DOS 4.0 VA: drive E: shows a file of the host folder"><br>
+<em>HOSTDRV: the host folder as drive E: under MS-DOS 4.0 VA</em>
+</div>
+
 Packages: Windows x64 (`vaeg-20261206-m193-windows-x64.zip`), Linux x86_64
 (`vaeg-20261206-m193-linux-x86_64.tar.gz`) and macOS arm64
 (`vaeg-20261206-m193-macos-arm64.tar.gz`). See
