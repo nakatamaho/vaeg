@@ -149,12 +149,6 @@ version.
 - Front-panel lamps are named FDD1/FDD2, and the menu font's licence
   (Proggy fonts) is listed in About.
 
-## Save states
-
-No snapshot format change was made in this release: the new parts (2TD, EMS
-board, HOSTDRV and others) are optional sections. Snapshots taken while
-HOSTDRV is installed are refused.
-
 ## Known issues and checks not run
 
 - After switching disks and resetting, a disk is sometimes not read until
