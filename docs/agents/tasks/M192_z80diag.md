@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M192 — Z80DIAG: the free diagnostic disks and identification (A1)
 
-Status: **IN PROGRESS.** No gate decision yet.
+Status: **Candidate complete (S1-S4); G192 pending.** No gate decision yet.
 Branch: `milestone/m192-z80diag` (from origin/main `11028b7f`); commit prefix
 `M192:`.
 Plan: [`z80-accuracy-wait-plan.md`](../plans/z80-accuracy-wait-plan.md),
