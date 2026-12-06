@@ -1081,7 +1081,8 @@ static void draw_recording_menu(void) {
 	}
 }
 
-static void prepare_dialog(float width_em, float height_em, ImGuiCond size_cond);
+static void prepare_dialog(float width_em, float height_em, ImGuiCond size_cond,
+                           ImGuiCond pos_cond = ImGuiCond_Appearing);
 
 static void draw_recording_dialog(void) {
 	if (!g_gui.recording_open) {
@@ -1306,14 +1307,14 @@ static void open_configure_dialog(void) {
  * resizing; ImGui keeps a resized window's size for the session. The
  * window is centred each time it appears.
  */
-static void prepare_dialog(float width_em, float height_em, ImGuiCond size_cond) {
+static void prepare_dialog(float width_em, float height_em, ImGuiCond size_cond, ImGuiCond pos_cond) {
 	const ImGuiViewport *viewport = ImGui::GetMainViewport();
 	const float unit = ImGui::GetFontSize();
 	const ImVec2 limit(viewport->WorkSize.x * 0.95f, viewport->WorkSize.y * 0.95f);
 
 	ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
 	                               viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
-	                        ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	                        pos_cond, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSize(
 	    ImVec2((std::min)(width_em * unit, limit.x), (std::min)(height_em * unit, limit.y)),
 	    size_cond);
@@ -1487,7 +1488,7 @@ static void draw_configure_dialog(void) {
 		return;
 	}
 	// Size against the viewport each frame; only the body scrolls.
-	prepare_dialog(36.0f, 34.0f, ImGuiCond_Always);
+	prepare_dialog(36.0f, 34.0f, ImGuiCond_Always, ImGuiCond_Always);
 	const float unit = ImGui::GetFontSize();
 	if (ImGui::BeginPopupModal("Configure##clock-config", &g_gui.configure_open,
 	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
@@ -8871,7 +8872,7 @@ static BOOL configure_dialog_layout_selftest(void) {
 		ImGui::SetCurrentContext(context);
 		ImGuiIO &io = ImGui::GetIO();
 		io.IniFilename = nullptr;
-		io.DisplaySize = ImVec2(320, 240);
+		io.DisplaySize = ImVec2(1440, 900);
 		ImFontConfig font;
 		font.SizePixels = font_size;
 		io.Fonts->AddFontDefault(&font);
@@ -8879,9 +8880,19 @@ static BOOL configure_dialog_layout_selftest(void) {
 		open_configure_dialog();
 		bool memory = false, drives = false, boards = false;
 		for (int frame = 0; frame < 5; frame++) {
+			if (frame == 2) {
+				io.DisplaySize = ImVec2(320, 240);
+			}
 			ImGui::NewFrame();
 			draw_configure_dialog();
 			ImGuiWindow *dialog = ImGui::FindWindowByName("Configure##clock-config");
+			if (frame >= 2 && (!dialog || dialog->Pos.x < 0 || dialog->Pos.y < 0 ||
+			                   dialog->Pos.x + dialog->Size.x > io.DisplaySize.x + 1.0f ||
+			                   dialog->Pos.y + dialog->Size.y > io.DisplaySize.y + 1.0f)) {
+				std::fprintf(stderr, "selftest: M193_CONFIGURE_DIALOG_RESIZE (font %.0f, frame %d)\n",
+				             font_size, frame);
+				result = FAILURE;
+			}
 			ImGuiWindow *body = nullptr;
 			for (auto *window : context->Windows) {
 				if (!window->Active) {
