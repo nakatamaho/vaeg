@@ -2521,12 +2521,16 @@ static void draw_hostdrv_config(void) {
 	if (status == VAEG_HOSTDRV_DISCONNECTED && private_ui && np2oscfg.hostdrv_dir[0]) {
 		ImGui::TextWrapped("%s", valid_path ? np2oscfg.hostdrv_dir : hostdrv_path_error);
 	}
-	ImGui::BeginDisabled(!available || !private_ui || status != VAEG_HOSTDRV_DISCONNECTED);
+	const bool disconnected = status == VAEG_HOSTDRV_DISCONNECTED;
+	ImGui::BeginDisabled(!available || !disconnected);
+	ImGui::BeginDisabled(!private_ui);
 	if (ImGui::Button("フォルダーを選択…##hostdrv")) {
 		open_folder_browser(np2oscfg.hostdrv_dir, true);
 	}
+	ImGui::EndDisabled();
+	// This preference neither exposes the folder nor grants access.
 	ImGui::Checkbox("書き込みを許可##hostdrv", &g_gui.hostdrv_write);
-	ImGui::BeginDisabled(!valid_path);
+	ImGui::BeginDisabled(!valid_path || !private_ui);
 	if (ImGui::Button("接続##hostdrv")) {
 		if (g_gui.hostdrv_write) {
 			g_gui.hostdrv_confirm = true;
@@ -2543,11 +2547,17 @@ static void draw_hostdrv_config(void) {
 		g_gui.hostdrv_error = nullptr;
 	}
 	ImGui::EndDisabled();
+	if (!disconnected) {
+		ImGui::TextWrapped("書き込み設定は、切り離してから変更できます。");
+	}
+	if (status == VAEG_HOSTDRV_REVOKED_RESIDENT) {
+		ImGui::TextWrapped("常駐情報が残っています。再接続するには、模擬 > リセットを実行してください。");
+	}
 	if (g_gui.hostdrv_error) {
 		ImGui::TextWrapped("%s", g_gui.hostdrv_error);
 	}
-	ImGui::TextWrapped("接続後、ゲストで HOSTDRV /VAEG を実行してください。常駐中は "
-	                   "HOSTDRV /VAEG /U またはマシンのリセットで切り離します。");
+	ImGui::TextWrapped("接続後、ゲストで HOSTDRV /VAEG（オプションは大文字）を実行してください。"
+	                   "常駐中は HOSTDRV /VAEG /U またはマシンのリセットで切り離します。");
 }
 
 static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout) {

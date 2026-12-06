@@ -224,10 +224,14 @@ and EMS dialogs or HOSTDRV's live connection controls.
   inside a mounted FAT view.
 - HOSTDRV… selects a host folder but does not grant access until 接続.
   Read-only is the default; each writable connection requires explicit
-  confirmation. 切り離し is available before the guest installs HOSTDRV;
-  while resident, use `HOSTDRV /VAEG /U` or reset the machine. A remembered
-  path never reconnects automatically. The entry is disabled on macOS and
-  omitted on the Web.
+  confirmation. Choose the write policy before connecting; it is locked
+  until disconnection. 切り離し is available before the guest installs
+  HOSTDRV, and a connected but uninstalled offer survives a machine reset.
+  While resident, use `HOSTDRV /VAEG /U` or reset the machine and reconnect.
+  A guest warm reset revokes installed access but retains the resident
+  guard, so if the TSR cannot be unloaded, use the emulator's リセット.
+  A remembered path never reconnects automatically. The entry is disabled
+  on macOS and omitted on the Web.
 
 State loads remain strict by default. A missing or different HOSTFAT identity
 opens a modal rejection instead of leaving its error hidden in the closed State
