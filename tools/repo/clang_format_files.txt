@@ -264,6 +264,8 @@ sdl2/np2.c
 sdl2/np2.h
 sdl2/pacing.c
 sdl2/pacing.h
+sdl2/pr201_pdf.c
+sdl2/pr201_pdf.h
 sdl2/recording/recording_autorelease_pool.hpp
 sdl2/recording/recording_mp4.cpp
 sdl2/recording/recording_mp4.h
@@ -346,6 +348,7 @@ tests/frontend/recording/test_recording_autorelease_pool.mm
 tests/frontend/recording/test_recording_mp4.cpp
 tests/idp/m69_status_composition.c
 tests/idp/m69_status_composition.h
+tests/pr201/pdf.c
 tests/upd3301/clock.c
 tests/upd3301/controller.c
 tests/upd3301/state.c

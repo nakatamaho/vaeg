@@ -517,6 +517,7 @@ set(VAEG_SDL2_SOURCES
     sdl2/mousestate.c
     sdl2/joymng.c
     sdl2/commng.c
+    sdl2/pr201_pdf.c
     sdl2/fontmng.c
     sdl2/gui/gui.cpp)
 if(VAEG_ENABLE_RECORDING)
@@ -1293,6 +1294,14 @@ if(VAEG_ENABLE_TESTS)
     target_compile_features(vaeg_td2_test PRIVATE c_std_99)
     add_test(NAME vaeg_td2 COMMAND vaeg_td2_test)
     set_tests_properties(vaeg_td2 PROPERTIES LABELS "romless;td2;disk")
+
+    # M164: the PC-PR201 printer, its page rasterizer and the PDF writer.
+    add_executable(vaeg_pr201_pdf_test tests/pr201/pdf.c sdl2/pr201_pdf.c)
+    target_include_directories(vaeg_pr201_pdf_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdl2")
+    target_compile_features(vaeg_pr201_pdf_test PRIVATE c_std_99)
+    add_test(NAME vaeg_pr201_pdf COMMAND vaeg_pr201_pdf_test
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(vaeg_pr201_pdf PROPERTIES LABELS "romless;printer")
 
     # M176: the EMJ-4000 EMS board model.
     add_executable(vaeg_emj_test tests/emj/model.c io/emj.c)
