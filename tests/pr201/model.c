@@ -255,7 +255,26 @@ static void test_paper(void) {
 	/* 210 x 297 mm, centred in the 13.6-inch head travel */
 	CHECK("M164_PR201_A4_GEOMETRY", (page != NULL) && (page->paper_width == 1322) &&
 	                                    (page->paper_height == 1870) &&
-	                                    (page->paper_left == (2176 - 1322) / 2));
+	                                    (page->paper_left == (2176 - 1322) / 2) &&
+	                                    (page->paper == PR201_PAPER_A4V));
+	/* the cut sheet is short by the 80/254-inch top and bottom margins */
+	CHECK("M164_PR201_A4_TOP", (page != NULL) && (page->paper_top == -(80 * 160) / 254 + 12));
+	pr201_drop_pages(p, pr201_page_count(p));
+
+	/* line feeds past the bottom of the sheet load the next sheet */
+	{
+		int i;
+		SEND(p, "A");
+		for (i = 0; i < 70; i++) {
+			pr201_write(p, '\n');
+		}
+		SEND(p, "B");
+		pr201_flush(p);
+		CHECK("M164_PR201_A4_NEXT_SHEET", pr201_page_count(p) == 2);
+		page = pr201_page(p, 1);
+		CHECK("M164_PR201_A4_NEXT_SHEET_TEXT",
+		      (page != NULL) && (page->paper == PR201_PAPER_A4V) && (page->object_count == 1));
+	}
 	pr201_destroy(p);
 }
 
