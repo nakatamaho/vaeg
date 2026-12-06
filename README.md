@@ -112,7 +112,8 @@ covers the commits since Rel.20261122 through M193. The main topics:
 - **PC-88VA3 2TD drives (9.3 MB).** Up to two 2TD drives (internal and
   external) for the VA2 model, set in 模擬 > 機種の構成 > 2TD ドライブ数.
   The ROM setup, PC-Engine and MS-DOS see them; `FORMAT C: /S` under
-  PC-Engine 1.1 makes a bootable 9,297,920-byte disk.
+  PC-Engine 1.1 formats a new 2TD image as a bootable disk with
+  9,297,920 bytes of disk space.
 - **HOSTDRV**: a host folder as an MS-DOS 4.0 drive (Windows and Linux),
   an NEC- or EMJ-compatible EMS board, VA OPN and CSM fixes, sound that no
   longer breaks up, PC-8801 S-mode waits and timed FDD mechanics.
@@ -127,7 +128,7 @@ covers the commits since Rel.20261122 through M193. The main topics:
 <tr>
 <td align="center" width="33%"><img width="100%" src="docs/images/rel-20261206-2td-rom-setup.png" alt="ROM setup screen with the large-capacity FD drive count"><br><em>ROM setup: two 2TD drives</em></td>
 <td align="center" width="33%"><img width="100%" src="docs/images/rel-20261206-2td-format-progress.png" alt="FORMAT C: /S in progress on a 2TD drive"><br><em><code>FORMAT C: /S</code> on the 2TD</em></td>
-<td align="center" width="33%"><img width="100%" src="docs/images/rel-20261206-2td-format-done.png" alt="FORMAT finished with 9297920 bytes total"><br><em>9,297,920 bytes</em></td>
+<td align="center" width="33%"><img width="100%" src="docs/images/rel-20261206-2td-format-done.png" alt="FORMAT finished with 9297920 bytes total"><br><em>9,297,920 bytes of disk space</em></td>
 </tr>
 </table>
 </div>

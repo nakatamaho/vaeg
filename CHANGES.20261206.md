@@ -74,11 +74,13 @@ version.
     at the next reset. With "BIOS 設定へ強制反映" (on by default) the count
     is written into the ROM setup's 大容量FDのドライブ数 at each reset.
   - FDD menu: 2TD1 (内蔵) and 2TD2 (外付け) open, history and eject, and
-    FDD > 新しい FDD/2TD イメージ > 2TD... creates a blank 2TD image.
+    FDD > 新しい FDD/2TD イメージ > 2TD... opens a dialog that creates
+    a blank 2TD image.
     Command line: `--2td-drives 0|1|2`, `--2td1 PATH`, `--2td2 PATH`.
   - 2TD images are extended D88 files (`.2td` or `.d88`, 480 tracks).
-    A new image is like a new disk from the factory: under PC-Engine 1.1,
-    `FORMAT C: /S` gives 9,297,920 bytes, and after the system is
+    A new image is like a new disk from the factory. Under PC-Engine 1.1,
+    `FORMAT C: /S` formats it (9,297,920 bytes of disk space, as FORMAT
+    reports; the image file itself is larger), and after the system is
     transferred the machine boots from the 2TD without a floppy.
   - The front panel has 2TD1 and 2TD2 access lamps.
   - Only VA2-ROM sessions have 2TD drives. 3.5-inch 2DD/2HD D88 images in
@@ -89,7 +91,7 @@ version.
 <tr>
 <td align="center" width="33%"><img width="100%" src="https://raw.githubusercontent.com/nakatamaho/vaeg/rel-20261206/docs/images/rel-20261206-2td-rom-setup.png" alt="ROM setup screen with the large-capacity FD drive count"><br><em>ROM setup: 大容量FDのドライブ数 (2TD drives) set to 2台</em></td>
 <td align="center" width="33%"><img width="100%" src="https://raw.githubusercontent.com/nakatamaho/vaeg/rel-20261206/docs/images/rel-20261206-2td-format-progress.png" alt="FORMAT C: /S in progress on a 2TD drive under PC-Engine 1.1"><br><em>PC-Engine 1.1: <code>FORMAT C: /S</code> on the 2TD</em></td>
-<td align="center" width="33%"><img width="100%" src="https://raw.githubusercontent.com/nakatamaho/vaeg/rel-20261206/docs/images/rel-20261206-2td-format-done.png" alt="FORMAT finished with 9297920 bytes total"><br><em>Formatted: 9,297,920 bytes</em></td>
+<td align="center" width="33%"><img width="100%" src="https://raw.githubusercontent.com/nakatamaho/vaeg/rel-20261206/docs/images/rel-20261206-2td-format-done.png" alt="FORMAT finished with 9297920 bytes total"><br><em>Formatted: 9,297,920 bytes of disk space</em></td>
 </tr>
 </table>
 </div>
@@ -98,11 +100,12 @@ version.
   Start vaeg with `--hostdrv-dir PATH`, then run `HOSTDRV /VAEG [X:]` under
   MS-DOS 4.0 VA; `HOSTDRV /VAEG /U` removes it. The folder is read-only
   unless `--hostdrv-write` is also given.
-  - Windows needs a local NTFS folder; Linux accepts ext4, XFS and tmpfs.
+  - On Windows, give an absolute path with a drive letter to a folder on a
+    fixed NTFS drive; on Linux, the folder must be on ext4, XFS or tmpfs.
     Not available on macOS or the Web.
   - While HOSTDRV is installed, saving and loading states are refused.
-    After a reset the drive is gone, and vaeg must be restarted to use it
-    again.
+    After the guest restarts or the machine is reset, the drive can no
+    longer be used until vaeg is restarted.
   - `HOSTDRV.COM` is included in every package; its source is
     `tools/pc88va/hostdrv/hostdrv.asm`.
 - **One EMS board, NEC- or EMJ-compatible.** 模擬 > 機種の構成 >
