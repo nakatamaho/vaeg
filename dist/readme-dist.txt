@@ -59,7 +59,7 @@ Keep this relative layout after unpacking:
 - SQEMM98.SYS
 - README-PC88VA-drivers.txt
 - SHA256SUMS
-- CHANGES.20260814.md
+- CHANGES.<release>.md
 - assets/OFL.txt
 - assets/NOTICE.md
 - licenses/HOSTFAT.txt
@@ -77,7 +77,15 @@ from the clean-room source in the VAEG repository. Configure it with
 `DEVICE=HOSTFAT.SYS`; the emulator must be started with `--hostfat-dir` or
 the equivalent GUI setting for a host-folder snapshot to be available.
 
-HOSTDRV.COM: Start vaeg with `--hostdrv-dir <folder>` and run `HOSTDRV /VAEG` in the MS-DOS 4.0 VA guest (Windows and Linux hosts only).
+HOSTDRV.COM: Start vaeg with `--hostdrv-dir <folder>` and run `HOSTDRV /VAEG`
+in the MS-DOS 4.0 VA guest. On Windows, use an absolute drive-letter path
+on a fixed local NTFS drive (for example, `C:\share`); on Linux, use a folder
+on ext4, XFS, or tmpfs. HOSTDRV is unavailable on macOS hosts.
+
+A guest warm reset or a machine reset revokes access to the shared drive.
+To use HOSTDRV again, restart vaeg with `--hostdrv-dir` and reinstall it in
+the guest. State save and load are refused while HOSTDRV is resident. A warm
+reset does not clear that restriction; a full machine reset does.
 
 SQEMM98.SYS is the Open Watcom-built PC-88VA EMS manager for vaeg's EMS
 Board. It loads between EMMVA01.SYS and EMMVA02.SYS; those adapter drivers
