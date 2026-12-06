@@ -261,13 +261,16 @@ bool Service::load_uninstalled(Marks saved) {
 unsigned Service::dispatch(void *context, const std::uint8_t *req, std::uint8_t *reply) {
     auto &service = *static_cast<Service *>(context);
     // The legacy profile must not publish even an error packet for a new verb.
+    hostdrv_diag_clear();
     if ((!service.writable_ && req[HD_OPCODE] >= HD_WRITE) || !hostdrv_request_valid(req)) {
+        hostdrv_diag_report("HD_REQUEST_REJECTED", HD_BAD_PACKET);
         return HD_BAD_PACKET;
     }
     hostdrv_response_init(reply, req, 0);
     try {
         return service.execute(req, reply);
     } catch (const std::bad_alloc &) {
+        hostdrv_diag_report("HD_OUT_OF_MEMORY", 31);
         hostdrv_response_init(reply, req, 31);
         return HD_COMPLETED;
     }
@@ -276,8 +279,10 @@ unsigned Service::dispatch(void *context, const std::uint8_t *req, std::uint8_t 
 unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
     const auto generation = hostdrv_get32(req + HD_GENERATION);
     unsigned status = 21;
+    const char *reason = "HD_OPERATION_REFUSED";
     switch (req[HD_OPCODE]) {
     case HD_QUERY:
+        reason = "HD_QUERY_NO_OFFER";
         if (names_) {
             hostdrv_put32(reply + HD_GENERATION, marks_.generation);
             hostdrv_put16(reply + HD_CAPS, writable_ ? (HD_CAP_RW | HD_CAP_TIME) : HD_CAP_RO);
@@ -286,8 +291,10 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
         break;
     case HD_ATTACH:
         if (guarded()) {
+            hostdrv_diag_report("HD_ATTACH_RESIDENT", HD_BUSY);
             return HD_BUSY;
         }
+        reason = names_ ? "HD_ATTACH_STALE_OFFER" : "HD_ATTACH_NO_OFFER";
         if (names_ && generation == marks_.generation) {
             installation_ = generation;
             attached_ = true;
@@ -304,6 +311,7 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
     case HD_DETACH:
         if (attached_ && generation == installation_) {
             if (!files_.empty() || !searches_.empty()) {
+                hostdrv_diag_report("HD_DETACH_OPEN_REFERENCES", HD_BUSY);
                 return HD_BUSY;
             }
             revoke();
@@ -315,6 +323,7 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
 #if defined(__linux__) || defined(_WIN32)
             status = writable_ ? operate_rw(req, reply) : operate(req, reply);
             if (status == PlatformRoot::uncertain) {
+                hostdrv_diag_report("HD_OPERATION_UNCERTAIN", HD_UNCERTAIN);
                 revoke();
                 return HD_UNCERTAIN;
             }
@@ -325,8 +334,18 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
         break;
     }
     if (status) {
+        switch (req[HD_OPCODE]) {
+        case HD_STAT: case HD_OPEN: case HD_OPEN_ACTION: case HD_FIND_FIRST: case HD_FIND_NEXT:
+            reason = "HD_LOOKUP_REFUSED";
+            break;
+        }
+        // End of enumeration is normal, not a failed install or lookup.
+        if (!(status == 18 && (req[HD_OPCODE] == HD_FIND_NEXT || req[HD_OPCODE] == HD_FIND_FIRST))) {
+            hostdrv_diag_report(reason, status);
+        }
         hostdrv_response_init(reply, req, status);
     }
+    hostdrv_diag_clear();
     return HD_COMPLETED;
 }
 

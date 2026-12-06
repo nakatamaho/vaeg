@@ -2273,6 +2273,9 @@ int main(int argc, char **argv) {
 		return (run_ok);
 	}
 	initload();
+#if defined(VAEG_HOSTDRV_SESSION)
+	vaeg_hostdrv_diag_init(initactivepath());
+#endif
 	romva_machine_hook = extrarom_apply;
 	if (options.list_extra_roms) {
 		char missing[MAX_PATH];

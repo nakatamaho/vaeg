@@ -29,6 +29,7 @@ org 100h
 %define HD_VECTOR (2fh * 4)
 %define HD_VALIDATE_RW_QUERY
 %define HD_RESIDENT_RW
+%define HD_INSTALL_DIAGNOSTICS
 
 %ifdef HD_SYNTHETIC_FIXTURE
     jmp hd_fixture_entry
@@ -602,6 +603,7 @@ skip_spaces:
     ret
 
 options_done:
+    mov byte [diagnostic_stage], 9  ; accepted /VAEG; check BMS overlap
     cmp byte [remove], 0
     jne .profile
     ; Include the PSP and all paragraphs kept by INT 21h/31h. The
@@ -616,8 +618,10 @@ options_done:
     mov al, 1
     jmp emit
 .profile:
+    mov byte [diagnostic_stage], 2
     call hd_profile
     jc refuse_near
+    mov byte [diagnostic_stage], 3
     push ds
     pop es
     mov di, hd_packet
@@ -629,12 +633,15 @@ options_done:
     int 2fh
     cmp byte [remove], 0
     jne uninstall
+    mov byte [diagnostic_stage], 4
     cmp ax, HD_MUX+1
     je refuse_near
     call check_install_redirector
     jc refuse_near
+    mov byte [diagnostic_stage], 5
     call check_install_nls
     jc refuse_near
+    mov byte [diagnostic_stage], 6
     mov al, [requested]
     call pick_install_cds
     jc refuse_with_notice
@@ -646,6 +653,7 @@ options_done:
     mov [hd_cds_image+47h], cs
     mov [hd_cds_image+54h], cs
 
+    mov byte [diagnostic_stage], 7
     mov ax, [2ch]
     test ax, ax
     jz .environment_done
@@ -660,7 +668,7 @@ options_done:
     call recheck_install_cds
     jc .drive_failed
     call hd_discover
-    jc .failed
+    jc .host_failed
     xor ax, ax
     mov es, ax
     mov ax, [es:HD_VECTOR]
@@ -673,10 +681,11 @@ options_done:
     ; DOS stdout call may abort via INT 23h/24h, so no ATTACH or guest
     ; publication is allowed until it returns and we revalidate the slot.
     call query_and_show_install_notice
-    jc refuse
+    jc query_refused
 
     pushf
     cli
+    mov byte [diagnostic_stage], 8
     ; DOS/redirector probes can run code themselves. Refresh their results
     ; first, then do the final CDS and vector checks without further DOS calls.
     call hd_profile
@@ -703,7 +712,7 @@ options_done:
     cmp ax, [hd_previous+2]
     jne .failed
     call hd_discover
-    jc .failed
+    jc .host_failed
     mov cx, [hd_generation]
     mov dx, [hd_generation+2]
     mov al, 0ah
@@ -711,7 +720,7 @@ options_done:
     call hd_submit
     jc .attach_ambiguous
     test ax, ax
-    jnz .failed
+    jnz .host_failed
 
     ; No DOS calls or other fallible operations between ATTACH and publication.
     push ds
@@ -743,16 +752,35 @@ options_done:
     cld
     call restore_publication
     popf
+    mov byte [diagnostic_stage], 12
     jmp recovery
 .attach_ambiguous:
     popf
+    mov byte [diagnostic_stage], 0
+    cmp byte [hd_host_denied], 0
+    jne recovery
+    mov byte [diagnostic_stage], 11  ; missing or invalid ATTACH reply
     jmp recovery
 .failed:
     popf
     jmp refuse
 .drive_failed:
     popf
+    mov byte [diagnostic_stage], 6
     jmp refuse_with_notice
+.host_failed:
+    popf
+host_refused:
+    ; The host already recorded the channel or request refusal. Don't
+    ; overwrite it with a guest preflight stage.
+    mov byte [diagnostic_stage], 0
+host_refused_notice:
+    mov dx, host_refused_message
+    jmp refuse_with_notice
+query_refused:
+    cmp byte [diagnostic_stage], 1
+    je host_refused_notice
+    jmp host_refused
 
 ; Same CDS safety checks for either selection mode, with a distinct refusal
 ; for an explicit letter outside the DOS table or unavailable within it.
@@ -809,7 +837,12 @@ query_and_show_install_notice:
     xor dx, dx
     call hd_prepare
     call hd_submit_once           ; QUERY only, no attachment or rollback
-    jc .failed
+    jnc .status
+    cmp byte [hd_host_denied], 0
+    jne .failed
+    mov byte [diagnostic_stage], 1  ; missing or invalid QUERY reply
+    jmp .failed
+.status:
     test ax, ax
     jnz .failed
     mov ax, [hd_packet+8]
@@ -845,6 +878,7 @@ show_install_notice:
     ret
 
 uninstall:
+    mov byte [diagnostic_stage], 10
     cmp ax, HD_MUX+1
     jne refuse
     cmp cx, HD_ABI
@@ -1039,13 +1073,48 @@ recovery:
     mov al, 2
 emit:
     push ax
+    test al, al
+    jz .print
+    cmp byte [diagnostic_stage], 0
+    je .print
+    push dx
+    call report_dos_refusal
+    pop dx
+.print:
     mov ah, 9
     int 21h
     pop ax
     mov ah, 4ch
     int 21h
 
+; Called only after accepting /VAEG, and send the stage only to vaeg's
+; recognized NP2 channel. Preserve the status and message in emit.
+report_dos_refusal:
+    pushf
+    cli
+    cld
+    mov si, hd_np2
+    call hd_command
+    mov si, hd_np2
+    mov cx, 4
+    call hd_expect
+    jc .done
+    mov dx, 07edh
+    mov al, [diagnostic_stage]
+    out dx, al
+    xor al, al
+    out dx, al
+    out dx, al
+    out dx, al
+    mov si, diagnostic_command
+    call hd_command
+.done:
+    popf
+    ret
+
 optin db '/VAEG'
+diagnostic_command db 'hostdrv.d1',0
+diagnostic_stage db 0
 requested db 0
 remove db 0
 tsr_segment dw 0
@@ -1056,6 +1125,7 @@ installed_rw db 'HOSTDRV: '
 installed_rw_letter db '?: is the host folder (writable)',13,10,'$'
 removed db 'HOSTDRV removed',13,10,'$'
 refused db 'HOSTDRV refused; use /VAEG [X:] or /VAEG /U',13,10,'$'
+host_refused_message db 'HOSTDRV: host refused the folder (see vaeg HOSTDRV dialog)',13,10,'$'
 beyond_lastdrive db 'HOSTDRV: requested letter is beyond LASTDRIVE',13,10,'$'
 drive_in_use db 'HOSTDRV: requested letter is in use or reserved',13,10,'$'
 refused_bms db 'HOSTDRV refused: resident image overlaps BMS; free low memory or load HOSTDRV earlier',13,10,'$'

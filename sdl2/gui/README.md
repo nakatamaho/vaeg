@@ -232,6 +232,22 @@ and EMS dialogs or HOSTDRV's live connection controls.
   guard, so if the TSR cannot be unloaded, use the emulator's リセット.
   A remembered path never reconnects automatically. The entry is disabled
   on macOS and omitted on the Web.
+- On Linux and Windows, HOSTDRV's `最後の拒否理由` shows the latest refusal
+  code, DOS or transport status, and native error number when one was
+  returned. The same records go to stderr and, when settings are enabled
+  and the directory is writable, to a bounded `hostdrv.log` beside the
+  active settings file. The log contains no folder names, filenames or
+  file contents and is not part of a saved state. Use the matching
+  `HOSTDRV.COM` to get DOS-side preflight codes and the host refusal notice.
+  `HD_DOS_*` indicates a guest preflight or cleanup failure; `HD_CHANNEL_*`,
+  `HD_QUERY_*`, and `HD_ATTACH_*` identify discovery and installation stages.
+  Successful QUERY and ATTACH do not reopen the approved folder. A
+  `win32_no_delete_open=32` during folder selection or a later lookup is a
+  sharing conflict, not evidence that the installer failed at that stage.
+  Check the conflicting handle or try a different ordinary local NTFS
+  folder; directory opens that protect containment still exclude delete
+  sharing. Reparse points (including cloud placeholders with reparse tags)
+  and alternate short-name aliases are not fallback access paths.
 
 State loads remain strict by default. A missing or different HOSTFAT identity
 opens a modal rejection instead of leaving its error hidden in the closed State

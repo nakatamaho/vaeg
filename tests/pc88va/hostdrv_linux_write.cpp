@@ -188,6 +188,59 @@ struct Exchange {
     unsigned close(std::uint32_t id) { return call(HD_CLOSE, {}, 0, id); }
 };
 
+void diagnostic_fixture(const fs::path &dir) {
+    check(fs::create_directory(dir), "DIAG_DIR");
+    const auto root = dir / "DO_NOT_LOG_PATH";
+    const auto cfg = (dir / "settings.cfg").string();
+    const auto log = dir / "hostdrv.log";
+    check(fs::create_directory(root), "DIAG_ROOT");
+    std::ofstream(root / "OWNER") << "DO_NOT_LOG_CONTENTS";
+    vaeg_hostdrv_diag_init(cfg.c_str());
+
+    Exchange x;
+    check(x.attach(root), "DIAG_ATTACH_BASELINE");
+    check(x.call(HD_OPEN, "OWNER", 0x42) == 0 && x.close(x.token()) == 0 &&
+          !*vaeg_hostdrv_diag_last() && !fs::exists(log), "DIAG_OPEN_BASELINE");
+    open_error = EIO;
+    const auto lookup = "HD_LOOKUP_REFUSED status=31 errno=" + std::to_string(EIO);
+    check(x.call(HD_OPEN, "OWNER", 0x42) == 31 && !open_error && vaeg_hostdrv_diag_last() == lookup &&
+          contents(log) == lookup + '\n', "DIAG_LOOKUP_NATIVE_ERROR");
+
+    Exchange y;
+    check(y.service.enable(root.string()) && y.call(HD_QUERY) == 0, "DIAG_QUERY_BASELINE");
+    y.generation = y.dword(HD_GENERATION) + 1;
+    check(y.call(HD_ATTACH) == 21 && !std::strcmp(vaeg_hostdrv_diag_last(), "HD_ATTACH_STALE_OFFER status=21"),
+          "DIAG_STALE_GENERATION_NO_LEAKED_ERRNO");
+    --y.generation;
+    check(y.call(HD_ATTACH) == 0, "DIAG_ATTACH_CORRECT_GENERATION");
+    y.service.discard_dos_image();
+    check(y.call(HD_QUERY) == 21 && !std::strcmp(vaeg_hostdrv_diag_last(), "HD_QUERY_NO_OFFER status=21"),
+          "DIAG_QUERY_WITHOUT_OFFER");
+
+    for (unsigned i = 1; i <= 256; ++i) {
+        hostdrv_diag_hint("fixture", i);
+        hostdrv_diag_report("HD_TEST", 0);
+    }
+    const auto bounded = contents(log);
+    check(bounded.size() <= 4096 && bounded.rfind("HD_TEST status=0 fixture=", 0) == 0 &&
+          bounded.substr(bounded.rfind('\n', bounded.size() - 2) + 1) == "HD_TEST status=0 fixture=256\n" &&
+          bounded.find("DO_NOT_LOG") == std::string::npos, "DIAG_BOUNDED_RECORDS");
+
+    const auto sidecar = dir / "sidecar";
+    check(fs::create_directory(sidecar), "DIAG_SIDECAR");
+    const auto side_cfg = (sidecar / "settings.cfg").string();
+    const auto target = dir / "sentinel";
+    std::ofstream(target) << "untouched";
+    fs::create_symlink(fs::absolute(target), sidecar / "hostdrv.log");
+    vaeg_hostdrv_diag_init(side_cfg.c_str());
+    check(y.call(HD_QUERY) == 21 && contents(target) == "untouched", "DIAG_LOG_REFUSES_SYMLINK");
+    fs::create_symlink(fs::absolute(log), cfg);
+    vaeg_hostdrv_diag_init(cfg.c_str());
+    check(y.call(HD_QUERY) == 21 && contents(log) == bounded, "DIAG_LOG_REFUSES_CONFIG_ALIAS");
+    vaeg_hostdrv_diag_init(nullptr);
+    hostdrv_diag_bind(nullptr);
+}
+
 void cli(const fs::path &root) {
     char program[] = "vaeg", flag[] = "--hostdrv-write", opt[] = "--hostdrv-dir";
     auto path = root.string();
@@ -524,6 +577,10 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && std::strcmp(argv[1], "--retirement-fixture") == 0) {
         retirement_fixture(scratch.path / "retirement");
+        return 0;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "--diagnostic-fixture") == 0) {
+        diagnostic_fixture(scratch.path / "diagnostics");
         return 0;
     }
     const auto identity_root = scratch.path / "identity";

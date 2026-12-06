@@ -32,6 +32,10 @@ extern "C" {
 int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv);
 void vaeg_hostdrv_session_stop(void);
 
+/* NULL config path keeps diagnostics on stderr only. */
+void vaeg_hostdrv_diag_init(const char *config_path);
+const char *vaeg_hostdrv_diag_last(void);
+
 /* Emulator thread only. The interactive frontend enables this after startup;
  * selftest and scripted runs never grant GUI access. */
 void vaeg_hostdrv_gui_enable(int enabled);

@@ -22,6 +22,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 #include "hostdrv_windows.h"
+#include "io/hostdrv_wire.h"
 
 #include <winternl.h>
 #include <algorithm>
@@ -103,6 +104,19 @@ void trace(WindowsRoot::Diagnostic diagnostic, const char *stage, std::wstring_v
     if (diagnostic) diagnostic(stage, name, code);
 }
 
+DWORD last_error(const char *origin) {
+    const DWORD error = GetLastError();
+    hostdrv_diag_hint(origin, error);
+    return error;
+}
+
+DWORD nt_dos_error(NTSTATUS status) {
+    using Convert = ULONG (NTAPI *)(NTSTATUS);
+    static const auto convert = reinterpret_cast<Convert>(reinterpret_cast<void (*)()>(
+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlNtStatusToDosError")));
+    return convert ? convert(status) : ERROR_MR_MID_NOT_FOUND;
+}
+
 int identity_error(DWORD error) {
     switch (error) {
     case ERROR_TOO_MANY_OPEN_FILES: return EMFILE;
@@ -132,6 +146,7 @@ int name_error(HANDLE handle, std::wstring_view name, bool selecting, WindowsRoo
                                                   FILE_NAME_NORMALIZED | VOLUME_NAME_NONE);
     if (!length || length >= buffer.size()) {
         const DWORD error = length ? ERROR_INSUFFICIENT_BUFFER : GetLastError();
+        hostdrv_diag_hint("win32_normalized_name", error);
         trace(diagnostic, "GetFinalPathNameByHandleW(normalized) Win32", name, error);
         return identity_error(error);
     }
@@ -142,11 +157,12 @@ int name_error(HANDLE handle, std::wstring_view name, bool selecting, WindowsRoo
         const auto order = CompareStringOrdinal(name.data(), int(name.size()), actual.data(), int(actual.size()), TRUE);
         if (order == CSTR_EQUAL) return 0;
         if (!order) {
-            const auto error = GetLastError();
+            const auto error = last_error("win32_compare_name");
             trace(diagnostic, "CompareStringOrdinal Win32", name, error);
             return identity_error(error);
         }
     }
+    hostdrv_diag_hint("policy_name_mismatch", 0);
     trace(diagnostic, "Normalized requested spelling", name);
     trace(diagnostic, "Normalized actual spelling", actual);
     return EPERM;
@@ -159,6 +175,7 @@ unsigned query_error(int reason) {
 } // namespace
 
 unsigned WindowsRoot::dos_error(DWORD error) {
+    hostdrv_diag_hint("win32", error);
     switch (error) {
     case ERROR_FILE_NOT_FOUND: return 2;
     case ERROR_PATH_NOT_FOUND: return 3;
@@ -173,6 +190,8 @@ unsigned WindowsRoot::dos_error(DWORD error) {
 }
 
 unsigned WindowsRoot::nt_error(NTSTATUS status) {
+    const DWORD native = nt_dos_error(status);
+    hostdrv_diag_hint("win32_nt", native);
     if (ULONG(status) == 0xc0000056u || ULONG(status) == 0xc0000121u || // DELETE_PENDING / CANNOT_DELETE
         ULONG(status) == 0xc000050bu || ULONG(status) == 0xc0000103u || // REPARSE_POINT_ENCOUNTERED / NOT_A_DIRECTORY
         ULONG(status) == 0xc00000bau) { // STATUS_FILE_IS_A_DIRECTORY
@@ -180,10 +199,7 @@ unsigned WindowsRoot::nt_error(NTSTATUS status) {
     }
     if (ULONG(status) == 0xc0000044u) return 39; // STATUS_QUOTA_EXCEEDED
     if (ULONG(status) == 0xc000009au) return 4; // STATUS_INSUFFICIENT_RESOURCES
-    using Convert = ULONG (NTAPI *)(NTSTATUS);
-    static const auto convert = reinterpret_cast<Convert>(reinterpret_cast<void (*)()>(
-        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlNtStatusToDosError")));
-    return convert ? dos_error(convert(status)) : 31;
+    return dos_error(native);
 }
 
 namespace {
@@ -196,7 +212,8 @@ bool information(HANDLE handle, BY_HANDLE_FILE_INFORMATION &id, FILE_BASIC_INFO 
     };
     const DWORD type = GetFileType(handle);
     if (type != FILE_TYPE_DISK) {
-        const DWORD error = type == FILE_TYPE_UNKNOWN ? GetLastError() : 0;
+        const DWORD error = type == FILE_TYPE_UNKNOWN ? last_error("win32_file_type") : 0;
+        if (!error) hostdrv_diag_hint("policy_not_disk", type);
         if (error) record(error);
         else if (reason) *reason = EPERM;
         trace(diagnostic, "GetFileType type", name, type);
@@ -205,25 +222,27 @@ bool information(HANDLE handle, BY_HANDLE_FILE_INFORMATION &id, FILE_BASIC_INFO 
     }
     FILE_ATTRIBUTE_TAG_INFO tag{};
     if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag, sizeof(tag))) {
-        trace(diagnostic, "GetFileInformationByHandleEx(FileAttributeTagInfo) Win32", name, record(GetLastError()));
+        trace(diagnostic, "GetFileInformationByHandleEx(FileAttributeTagInfo) Win32", name, record(last_error("win32_attribute_tag")));
         return false;
     }
     trace(diagnostic, "FileAttributeTagInfo attributes", name, tag.FileAttributes);
     trace(diagnostic, "FileAttributeTagInfo reparse tag", name, tag.ReparseTag);
     constexpr DWORD denied = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE;
     if ((tag.FileAttributes & denied) || tag.ReparseTag) {
+        hostdrv_diag_hint("policy_reparse_or_device", tag.ReparseTag ? tag.ReparseTag : tag.FileAttributes);
         if (reason) *reason = EPERM;
         return false;
     }
     if (!GetFileInformationByHandle(handle, &id)) {
-        trace(diagnostic, "GetFileInformationByHandle Win32", name, record(GetLastError()));
+        trace(diagnostic, "GetFileInformationByHandle Win32", name, record(last_error("win32_file_identity")));
         return false;
     }
     if (!GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic))) {
-        trace(diagnostic, "GetFileInformationByHandleEx(FileBasicInfo) Win32", name, record(GetLastError()));
+        trace(diagnostic, "GetFileInformationByHandleEx(FileBasicInfo) Win32", name, record(last_error("win32_basic_info")));
         return false;
     }
     if (basic.FileAttributes & denied) {
+        hostdrv_diag_hint("policy_denied_attributes", basic.FileAttributes);
         if (reason) *reason = EPERM;
         trace(diagnostic, "FileBasicInfo denied attributes", name, basic.FileAttributes);
         return false;
@@ -241,10 +260,12 @@ bool eligible(HANDLE handle, std::uint64_t volume, bool require_directory,
     FILE_BASIC_INFO basic{};
     if (!information(handle, id, basic, diagnostic, name)) return false;
     if (id.dwVolumeSerialNumber != volume) {
+        hostdrv_diag_hint("policy_cross_volume", 0);
         trace(diagnostic, "unexpected volume serial", name, id.dwVolumeSerialNumber);
         return false;
     }
     if (basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) return true;
+    if (require_directory || !eligible_file(id)) hostdrv_diag_hint("policy_ineligible_object", id.nNumberOfLinks);
     if (require_directory) trace(diagnostic, "directory required", name, basic.FileAttributes);
     else if (id.nNumberOfLinks != 1) trace(diagnostic, "ineligible link count", name, id.nNumberOfLinks);
     else if (!eligible_file(id)) trace(diagnostic, "file exceeds DOS size limit", name);
@@ -322,55 +343,67 @@ std::optional<WindowsRoot> WindowsRoot::select(const std::string &path, Diagnost
 
 std::optional<WindowsRoot> WindowsRoot::select(const std::string &path, bool writable, Diagnostic diagnostic) {
     if (!native_open() || (writable && !native_set())) {
+        hostdrv_diag_hint("win32_native_api", ERROR_PROC_NOT_FOUND);
         trace(diagnostic, "Required native file API unavailable", {});
         return {};
     }
     auto text = wide(path);
     if (text.empty() && !path.empty()) {
+        hostdrv_diag_hint("policy_invalid_utf8", 0);
         trace(diagnostic, "invalid or oversized UTF-8 selection", {});
         return {};
     }
     std::replace(text.begin(), text.end(), L'\\', L'/');
     if (text.size() < 3 || text[1] != L':' || text[2] != L'/' ||
         !((text[0] >= L'A' && text[0] <= L'Z') || (text[0] >= L'a' && text[0] <= L'z'))) {
+        hostdrv_diag_hint("policy_fixed_drive_path", 0);
         trace(diagnostic, "absolute drive-letter path required", text);
         return {};
     }
     const std::wstring drive = text.substr(0, 2) + L"\\";
     const auto drive_type = GetDriveTypeW(drive.c_str());
     trace(diagnostic, "GetDriveTypeW type", drive, drive_type);
-    if (drive_type != DRIVE_FIXED) return {};
+    if (drive_type != DRIVE_FIXED) {
+        hostdrv_diag_hint("policy_drive_type", drive_type);
+        return {};
+    }
     Handle anchor(CreateFileW((L"\\\\?\\" + drive).c_str(), FILE_READ_ATTRIBUTES, share_all,
                              nullptr, OPEN_EXISTING, reopen_flags, nullptr));
     if (anchor.handle_ == invalid) {
-        trace(diagnostic, "CreateFileW(volume root) Win32", drive, GetLastError());
+        trace(diagnostic, "CreateFileW(volume root) Win32", drive, last_error("win32_volume_open"));
         return {};
     }
     wchar_t filesystem[16]{}, guid[64]{};
     DWORD serial = 0, flags = 0;
     if (!GetVolumeInformationByHandleW(anchor.handle_, nullptr, 0, &serial, nullptr, &flags,
                                        filesystem, DWORD(std::size(filesystem)))) {
-        trace(diagnostic, "GetVolumeInformationByHandleW Win32", drive, GetLastError());
+        trace(diagnostic, "GetVolumeInformationByHandleW Win32", drive, last_error("win32_volume_info"));
         return {};
     }
     trace(diagnostic, "GetVolumeInformationByHandleW filesystem and flags", filesystem, flags);
     trace(diagnostic, "GetVolumeInformationByHandleW serial", drive, serial);
-    if (std::wstring_view(filesystem) != L"NTFS" || !eligible(anchor.handle_, serial, true, diagnostic, drive)) {
+    if (std::wstring_view(filesystem) != L"NTFS") {
+        hostdrv_diag_hint("policy_ntfs_required", 0);
+        return {};
+    }
+    if (!eligible(anchor.handle_, serial, true, diagnostic, drive)) {
         return {};
     }
     // GUID volume naming is unavailable on remote providers. Require the
     // actual volume root, not SUBST or a redirected drive-letter subtree.
     const DWORD length = GetFinalPathNameByHandleW(anchor.handle_, guid, DWORD(std::size(guid)), VOLUME_NAME_GUID);
     if (!length) {
-        trace(diagnostic, "GetFinalPathNameByHandleW(VOLUME_NAME_GUID) Win32", drive, GetLastError());
+        trace(diagnostic, "GetFinalPathNameByHandleW(VOLUME_NAME_GUID) Win32", drive, last_error("win32_volume_guid"));
         return {};
     }
     if (length != 49 || std::wstring_view(guid, 11) != L"\\\\?\\Volume{" || guid[47] != L'}' || guid[48] != L'\\') {
+        hostdrv_diag_hint("policy_volume_guid", length);
         trace(diagnostic, "GetFinalPathNameByHandleW not a GUID volume root (length)",
               length < std::size(guid) ? std::wstring_view(guid, length) : std::wstring_view{}, length);
         return {};
     }
     if (writable && (flags & FILE_READ_ONLY_VOLUME)) {
+        hostdrv_diag_hint("policy_read_only_volume", 0);
         return {};
     }
     WindowsRoot result(std::move(anchor), std::wstring(guid, length), serial);
@@ -407,6 +440,7 @@ std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, co
         HANDLE copy = nullptr;
         if (parent || !DuplicateHandle(GetCurrentProcess(), root_.handle_, GetCurrentProcess(), &copy,
                                        0, FALSE, DUPLICATE_SAME_ACCESS)) {
+            if (!parent) last_error("win32_duplicate_root");
             return {};
         }
         result.leaf = Handle(copy);
@@ -415,6 +449,7 @@ std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, co
     const Handle *base = &root_;
     for (;;) {
         if (result.ancestors.size() >= 256) {
+            hostdrv_diag_hint("policy_path_depth", 0);
             trace(diagnostic, "too many path components", {});
             return {};
         }
@@ -422,6 +457,7 @@ std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, co
         const bool leaf = slash == raw.npos;
         const auto name = raw.substr(0, slash);
         if (!component(name)) {
+            hostdrv_diag_hint("policy_path_component", 0);
             trace(diagnostic, "invalid path component", name);
             *error = EPERM;
             return {};
@@ -429,6 +465,7 @@ std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, co
         if (leaf && parent) {
             const auto match = base->same_object(*parent, diagnostic);
             if (match.match != Identity::same) {
+                if (match.match != Identity::error) hostdrv_diag_hint("policy_parent_identity", 0);
                 *error = match.match == Identity::error ? match.reason : ENOENT;
                 return {};
             }
@@ -450,6 +487,8 @@ std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, co
             FILE_OPEN, FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT |
                 (leaf && !traverse_leaf ? 0 : FILE_DIRECTORY_FILE), nullptr, 0);
         if (status < 0) {
+            const auto dos = traverse_leaf ? nt_error(status) : 0;
+            hostdrv_diag_hint(leaf && !lock_leaf ? "win32_leaf_open" : "win32_no_delete_open", nt_dos_error(status));
             if (writable_ && ULONG(status) == 0xc0000056u) { // STATUS_DELETE_PENDING
                 *error = EBUSY;
             } else if (ULONG(status) == 0xc000050bu) { // STATUS_REPARSE_POINT_ENCOUNTERED
@@ -461,7 +500,7 @@ std::optional<WindowsRoot::Lookup> WindowsRoot::lookup(std::wstring_view raw, co
                         *error = ENOTDIR;
                         return {};
                     }
-                    switch (nt_error(status)) {
+                    switch (dos) {
                     case 2: case 3: *error = ENOENT; break;
                     case 4: *error = EMFILE; break;
                     case 5: *error = EACCES; break;
@@ -540,20 +579,21 @@ std::optional<WindowsRoot::Handle> WindowsRoot::upgrade(const Handle &metadata, 
                                  FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
                              share_all, nullptr, reopen_flags));
     if (data.handle_ == invalid) {
-        trace(diagnostic, "OpenFileById Win32", {}, GetLastError());
+        trace(diagnostic, "OpenFileById Win32", {}, last_error("win32_open_by_id"));
         return {};
     }
     if (!eligible(data.handle_, volume_, directory, diagnostic, L"after reopen")) return {};
     const auto match = metadata.same_object(data, diagnostic);
     if (match.match != Identity::same) {
         if (error) *error = match.reason;
+        if (match.match != Identity::error) hostdrv_diag_hint("policy_reopen_identity", 0);
         trace(diagnostic, "reopened object identity check failed", {});
         return {};
     }
     // -1 changes per-handle NTFS update behavior, not an on-disk timestamp.
     // Only the reopened handle can perform data operations; fail on refusal.
     if (!suppress_access_time(data.handle_)) {
-        trace(diagnostic, "SetFileTime(suppress last access) Win32", {}, GetLastError());
+        trace(diagnostic, "SetFileTime(suppress last access) Win32", {}, last_error("win32_no_atime"));
         return {};
     }
     return data;
@@ -587,6 +627,7 @@ bool WindowsRoot::read(const Handle &file, std::uint32_t offset, void *buffer,
     DWORD done = 0;
     if (!SetFilePointerEx(file.handle_, position, nullptr, FILE_BEGIN) ||
         !ReadFile(file.handle_, buffer, std::min<DWORD>(count, 0x7fffffffu - offset), &done, nullptr)) {
+        last_error("win32_read");
         return false;
     }
     actual = std::uint16_t(done);
@@ -596,6 +637,7 @@ bool WindowsRoot::read(const Handle &file, std::uint32_t offset, void *buffer,
 bool WindowsRoot::capacity(std::uint64_t &total) const {
     ULARGE_INTEGER bytes{};
     if (!GetDiskFreeSpaceExW(volume_path_.c_str(), nullptr, &bytes, nullptr)) {
+        last_error("win32_disk_space");
         return false;
     }
     total = bytes.QuadPart;
@@ -885,7 +927,9 @@ bool WindowsRoot::enumerate(std::string_view raw, const Handle &expected, std::v
             offset += next;
         }
     }
-    if (GetLastError() != ERROR_NO_MORE_FILES) {
+    const DWORD failure = GetLastError();
+    if (failure != ERROR_NO_MORE_FILES) {
+        hostdrv_diag_hint("win32_enumeration", failure);
         return false;
     }
     const auto current = resolve(raw);

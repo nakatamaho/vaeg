@@ -344,6 +344,10 @@ void initsetenabled(BOOL enabled) {
 	}
 }
 
+const char *initactivepath(void) {
+	return config_enabled && active_config_path[0] ? active_config_path : NULL;
+}
+
 static void select_config_path(char *path, int size) {
 	file_cpyname(path, (configured_config_path[0] != '\0') ? configured_config_path : config_file,
 	             size);

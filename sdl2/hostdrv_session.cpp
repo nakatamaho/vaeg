@@ -28,7 +28,16 @@
 #include "io/hostdrv_wire.h"
 
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <new>
+
+#ifdef __linux__
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #ifdef _WIN32
 #include <shellapi.h>
@@ -40,10 +49,81 @@ namespace {
 hostdrv::Service session;
 bool bound;
 bool interactive;
+std::filesystem::path diagnostic_path, diagnostic_config;
+char diagnostic_last[128];
+char diagnostic_log[4096];
+std::size_t diagnostic_size;
+
+void write_diagnostics() {
+    if (diagnostic_path.empty()) return;
+    // Also reject a settings file that resolves to the log (e.g. a config
+    // symlink or a Win32 spelling with trailing dots).
+    std::error_code ignored;
+    if (std::filesystem::equivalent(diagnostic_path, diagnostic_config, ignored)) return;
+    // Don't truncate a link, device or shared inode at the local log name.
+#ifdef _WIN32
+    HANDLE file = CreateFileW(diagnostic_path.c_str(), GENERIC_WRITE | FILE_READ_ATTRIBUTES,
+                              FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (GetFileType(file) == FILE_TYPE_DISK && GetFileInformationByHandle(file, &info) &&
+        !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+        info.nNumberOfLinks == 1 && SetEndOfFile(file)) {
+        std::size_t offset = 0;
+        while (offset < diagnostic_size) {
+            DWORD written = 0;
+            if (!WriteFile(file, diagnostic_log + offset, static_cast<DWORD>(diagnostic_size - offset),
+                           &written, nullptr) || !written) break;
+            offset += written;
+        }
+    }
+    CloseHandle(file);
+#elif defined(__linux__)
+    const int fd = open(diagnostic_path.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    struct stat info{};
+    if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_nlink == 1 && ftruncate(fd, 0) == 0) {
+        std::size_t offset = 0;
+        while (offset < diagnostic_size) {
+            const auto written = write(fd, diagnostic_log + offset, diagnostic_size - offset);
+            if (written < 0 && errno == EINTR) continue;
+            if (written <= 0) break;
+            offset += static_cast<std::size_t>(written);
+        }
+    }
+    close(fd);
+#endif
+}
+
+void record_diagnostic(const char *reason, unsigned status, const char *origin, uint32_t error) {
+    char line[sizeof(diagnostic_last)];
+    if (origin) {
+        std::snprintf(line, sizeof(line), "%s status=%u %s=%lu", reason, status, origin,
+                      static_cast<unsigned long>(error));
+    } else {
+        std::snprintf(line, sizeof(line), "%s status=%u", reason, status);
+    }
+    if (!std::strcmp(line, diagnostic_last)) return; // don't flood on repeated DOS retries
+    std::strcpy(diagnostic_last, line);
+    std::fprintf(stderr, "HOSTDRV: %s\n", line);
+    const std::size_t size = std::strlen(line);
+    while (diagnostic_size + size + 1 > sizeof(diagnostic_log)) {
+        const auto end = static_cast<const char *>(std::memchr(diagnostic_log, '\n', diagnostic_size));
+        const auto trim = static_cast<std::size_t>(end - diagnostic_log + 1);
+        diagnostic_size -= trim;
+        std::memmove(diagnostic_log, diagnostic_log + trim, diagnostic_size);
+    }
+    std::memcpy(diagnostic_log + diagnostic_size, line, size);
+    diagnostic_size += size;
+    diagnostic_log[diagnostic_size++] = '\n';
+    write_diagnostics();
+}
 
 bool start_authorized(const char *path, bool writable, bool report_path,
                       hostdrv::Service::OfferReset reset = hostdrv::Service::OfferReset::revoke) {
+    hostdrv_diag_clear();
     if (bound || !path || !*path || !session.bind_lifecycle()) {
+        hostdrv_diag_report("HD_START_BLOCKED", 0);
         return false;
     }
     bound = true;
@@ -61,14 +141,41 @@ bool start_authorized(const char *path, bool writable, bool report_path,
                 }
                 std::fputc('\n', stderr);
             }
+            hostdrv_diag_clear();
             return true;
         }
+        hostdrv_diag_report("HD_ROOT_REFUSED", 0);
     } catch (const std::bad_alloc &) {
-        // Fail without leaving authority or exceptions at the C boundary.
+        hostdrv_diag_report("HD_OUT_OF_MEMORY", 0);
     }
     vaeg_hostdrv_session_stop();
     return false;
 }
+}
+
+void vaeg_hostdrv_diag_init(const char *config_path) {
+    diagnostic_path.clear();
+    diagnostic_config.clear();
+    diagnostic_last[0] = '\0';
+    diagnostic_size = 0;
+    hostdrv_diag_bind(record_diagnostic);
+    if (!config_path || !*config_path) return;
+    try {
+        const auto cfg = std::filesystem::u8path(config_path);
+#ifdef _WIN32
+        if (CompareStringOrdinal(cfg.filename().c_str(), -1, L"hostdrv.log", -1, TRUE) == CSTR_EQUAL) return;
+#else
+        if (cfg.filename() == "hostdrv.log") return;
+#endif
+        diagnostic_config = std::filesystem::absolute(cfg);
+        diagnostic_path = diagnostic_config.parent_path() / "hostdrv.log";
+    } catch (const std::exception &) {
+        diagnostic_path.clear();
+    }
+}
+
+const char *vaeg_hostdrv_diag_last(void) {
+    return diagnostic_last;
 }
 
 int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv) {

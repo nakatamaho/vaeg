@@ -2556,6 +2556,10 @@ static void draw_hostdrv_config(void) {
 	if (g_gui.hostdrv_error) {
 		ImGui::TextWrapped("%s", g_gui.hostdrv_error);
 	}
+	const char *last_refusal = vaeg_hostdrv_diag_last();
+	if (*last_refusal) {
+		ImGui::TextWrapped("最後の拒否理由: %s", last_refusal);
+	}
 	ImGui::TextWrapped("接続後、ゲストで HOSTDRV /VAEG（オプションは大文字）を実行してください。"
 	                   "常駐中は HOSTDRV /VAEG /U またはマシンのリセットで切り離します。");
 }

@@ -26,6 +26,32 @@
 
 #include <string.h>
 
+static hostdrv_diag_sink diag_sink;
+static const char *diag_origin;
+static uint32_t diag_error;
+
+void hostdrv_diag_bind(hostdrv_diag_sink sink) {
+	diag_sink = sink;
+	hostdrv_diag_clear();
+}
+
+void hostdrv_diag_clear(void) {
+	diag_origin = NULL;
+	diag_error = 0;
+}
+
+void hostdrv_diag_hint(const char *origin, uint32_t error) {
+	diag_origin = origin;
+	diag_error = error;
+}
+
+void hostdrv_diag_report(const char *reason, unsigned status) {
+	if (diag_sink) {
+		diag_sink(reason, status, diag_origin, diag_error);
+	}
+	hostdrv_diag_clear();
+}
+
 uint16_t hostdrv_get16(const uint8_t *p) {
 	return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
 }
@@ -371,13 +397,17 @@ uint32_t hostdrv_exchange(int *busy, uint8_t *ram, hostdrv_dispatch dispatch, vo
 	uint8_t reply[HD_PACKET];
 	unsigned result;
 
+	hostdrv_diag_clear();
 	if (dispatch == NULL) {
+		hostdrv_diag_report("HD_CHANNEL_DISABLED", HD_DISABLED);
 		return HD_REPLY_BASE | HD_DISABLED;
 	}
 	if (*busy) {
+		hostdrv_diag_report("HD_CHANNEL_BUSY", HD_BUSY);
 		return HD_REPLY_BASE | HD_BUSY;
 	}
 	if (ram == NULL) {
+		hostdrv_diag_report("HD_BAD_BOUNCE_RANGE", HD_BAD_RANGE);
 		return HD_REPLY_BASE | HD_BAD_RANGE;
 	}
 	*busy = 1;
@@ -390,7 +420,9 @@ uint32_t hostdrv_exchange(int *busy, uint8_t *ram, hostdrv_dispatch dispatch, vo
 		}
 	} else {
 		result = HD_BAD_PACKET;
+		hostdrv_diag_report("HD_INVALID_PACKET", HD_BAD_PACKET);
 	}
+	hostdrv_diag_clear();
 	*busy = 0;
 	return HD_REPLY_BASE | result;
 }

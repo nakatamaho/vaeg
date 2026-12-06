@@ -89,6 +89,14 @@ uint32_t hostdrv_exchange(int *busy, uint8_t *ram, hostdrv_dispatch dispatch, vo
 void hostdrv_bind_exclusive_transport(hostdrv_dispatch dispatch, void *context);
 int hostdrv_native_mode(void);
 
+/* Emulator-thread diagnostics. Only fixed host/guest stage names and numeric
+ * codes travel through this sink; never paths or packet payloads. */
+typedef void (*hostdrv_diag_sink)(const char *reason, unsigned status, const char *origin, uint32_t error);
+void hostdrv_diag_bind(hostdrv_diag_sink sink);
+void hostdrv_diag_clear(void);
+void hostdrv_diag_hint(const char *origin, uint32_t error);
+void hostdrv_diag_report(const char *reason, unsigned status);
+
 #ifdef __cplusplus
 }
 #endif
