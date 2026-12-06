@@ -631,10 +631,8 @@ options_done:
     jne uninstall
     cmp ax, HD_MUX+1
     je refuse_near
-    mov ax, 1100h
-    int 2fh
-    test al, al
-    jnz refuse_near
+    call check_install_redirector
+    jc refuse_near
     call check_install_nls
     jc refuse_near
     mov al, [requested]
@@ -659,31 +657,55 @@ options_done:
 .environment_done:
     pushf
     cli
-    mov al, [hd_drive]
-    call pick_install_cds
+    call recheck_install_cds
     jc .drive_failed
-    cmp di, [hd_cds]
-    jne .failed
-    mov ax, es
-    cmp ax, [hd_cds+2]
-    jne .failed
     call hd_discover
     jc .failed
     xor ax, ax
-    xor cx, cx
-    xor dx, dx
-    call hd_prepare
-    call hd_submit
+    mov es, ax
+    mov ax, [es:HD_VECTOR]
+    mov [hd_previous], ax
+    mov ax, [es:HD_VECTOR+2]
+    mov [hd_previous+2], ax
+    popf
+
+    ; QUERY supplies both the generation and immutable access mode. The
+    ; DOS stdout call may abort via INT 23h/24h, so no ATTACH or guest
+    ; publication is allowed until it returns and we revalidate the slot.
+    call query_and_show_install_notice
+    jc refuse
+
+    pushf
+    cli
+    ; DOS/redirector probes can run code themselves. Refresh their results
+    ; first, then do the final CDS and vector checks without further DOS calls.
+    call hd_profile
     jc .failed
-    test ax, ax
-    jnz .failed
-    mov cx, [hd_packet+8]
-    mov dx, [hd_packet+10]
-    mov [hd_generation], cx
-    mov [hd_generation+2], dx
-    mov al, [hd_packet+38]
-    and al, 6
-    mov [hd_writable], al
+    call check_install_nls
+    jc .failed
+    mov ax, HD_MUX
+    mov bx, HD_TAG
+    int 2fh
+    cmp ax, HD_MUX+1
+    je .failed
+    call check_install_redirector
+    jc .failed
+    cli
+    cld
+    call recheck_install_cds
+    jc .drive_failed
+    xor ax, ax
+    mov es, ax
+    mov ax, [es:HD_VECTOR]
+    cmp ax, [hd_previous]
+    jne .failed
+    mov ax, [es:HD_VECTOR+2]
+    cmp ax, [hd_previous+2]
+    jne .failed
+    call hd_discover
+    jc .failed
+    mov cx, [hd_generation]
+    mov dx, [hd_generation+2]
     mov al, 0ah
     call hd_prepare
     call hd_submit
@@ -691,15 +713,7 @@ options_done:
     test ax, ax
     jnz .failed
 
-    ; DOS stdout may invoke INT 23h/24h. Print before publishing anything:
-    ; an abort can leave the confirmed host guard (full reset required),
-    ; but cannot leave a CDS or interrupt vector pointing into a freed PSP.
-    ; If DOS returns, publication below needs no further fallible operation.
-    popf                         ; call DOS with the original interrupt state
-    call show_install_notice
-    pushf
-    cli
-    cld
+    ; No DOS calls or other fallible operations between ATTACH and publication.
     push ds
     lds si, [hd_cds]
     push cs
@@ -714,10 +728,6 @@ options_done:
     rep movsb
     xor ax, ax
     mov es, ax
-    mov ax, [es:HD_VECTOR]
-    mov [hd_previous], ax
-    mov ax, [es:HD_VECTOR+2]
-    mov [hd_previous+2], ax
     mov word [es:HD_VECTOR], hd_interrupt
     mov [es:HD_VECTOR+2], cs
     popf
@@ -759,6 +769,62 @@ pick_install_cds:
     mov dx, drive_in_use
     ret
 .out_of_range:
+    stc
+    ret
+
+check_install_redirector:
+    mov ax, 1100h
+    int 2fh
+    test al, al
+    jnz .bad
+    clc
+    ret
+.bad:
+    stc
+    ret
+
+; The original letter must still be available at the original address.
+; CF=1 and DX=refusal notice on failure.
+recheck_install_cds:
+    mov al, [hd_drive]
+    call pick_install_cds
+    jc .done
+    mov dx, refused
+    cmp di, [hd_cds]
+    jne .bad
+    mov ax, es
+    cmp ax, [hd_cds+2]
+    jne .bad
+.done:
+    ret
+.bad:
+    stc
+    ret
+
+query_and_show_install_notice:
+    pushf
+    cli
+    xor ax, ax
+    xor cx, cx
+    xor dx, dx
+    call hd_prepare
+    call hd_submit_once           ; QUERY only, no attachment or rollback
+    jc .failed
+    test ax, ax
+    jnz .failed
+    mov ax, [hd_packet+8]
+    mov [hd_generation], ax
+    mov ax, [hd_packet+10]
+    mov [hd_generation+2], ax
+    mov al, [hd_packet+38]
+    and al, 6
+    mov [hd_writable], al
+    popf
+    call show_install_notice
+    clc
+    ret
+.failed:
+    popf
     stc
     ret
 

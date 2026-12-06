@@ -220,14 +220,26 @@ fixture_exit:
     int 21h
 
 fixture_check_install_notice:
-    ; Exercise the actual DOS output call. The runner checks both lines
-    ; in redirected stdout, so a formatter alone cannot pass.
+    ; Drive the same QUERY-to-stdout path as the installer. The peer
+    ; accepts only QUERY in these cases, even when DOS output returns.
+    mov byte [fixture_case], 50
     mov byte [hd_drive], 4
-    mov byte [hd_writable], 0
-    call show_install_notice
+    call query_and_show_install_notice
+    jc fixture_fail
+    cmp byte [fixture_install_queries], 1
+    jne fixture_fail
+    cmp byte [hd_writable], 0
+    jne fixture_fail
+    mov byte [fixture_case], 51
     mov byte [hd_drive], 6
-    mov byte [hd_writable], 6
-    call show_install_notice
+    call query_and_show_install_notice
+    jc fixture_fail
+    cmp byte [fixture_install_queries], 2
+    jne fixture_fail
+    cmp byte [hd_writable], 6
+    jne fixture_fail
+    cmp word [hd_generation], 42
+    jne fixture_fail
 
     ; A: is physical/default; D: is a free slot in the synthetic table.
     mov byte [fixture_case], 52
@@ -241,6 +253,16 @@ fixture_check_install_notice:
     jc fixture_fail
     cmp al, 3
     jne fixture_fail
+    mov byte [hd_drive], 3
+    mov [hd_cds], di
+    mov [hd_cds+2], es
+    call recheck_install_cds
+    jc fixture_fail
+    mov byte [fixture_case], 55  ; same free slot, but the DOS table moved
+    inc word [hd_cds_base]
+    call recheck_install_cds
+    jnc fixture_fail
+    dec word [hd_cds_base]
     mov byte [fixture_case], 53
     mov al, 4
     call pick_install_cds
@@ -254,8 +276,13 @@ fixture_check_install_notice:
     jnc fixture_fail
     cmp dx, drive_in_use
     jne fixture_fail
+    call recheck_install_cds
+    jnc fixture_fail
+    cmp dx, drive_in_use
+    jne fixture_fail
     ret
 
+fixture_install_queries db 0
 fixture_install_cds times 4*HD_CDS_SIZE db 0
 
 fixture_check_time:
@@ -579,6 +606,10 @@ fixture_dos_scan:
 ; state bits: live, dirty, lock. A completed close flushes before release.
 hd_fixture_exchange:
     mov al, [hd_packet+5]
+    cmp byte [fixture_case], 50
+    je .install_query
+    cmp byte [fixture_case], 51
+    je .install_query
     cmp al, 1bh
     je .reap
     cmp al, 9
@@ -607,6 +638,16 @@ hd_fixture_exchange:
     call .time_before_sync
     call .sync
     mov byte [fixture_tokens], 0
+    jmp .reply
+.install_query:
+    test al, al                   ; ATTACH or any other verb fails the fixture
+    jnz .unexpected
+    inc byte [fixture_install_queries]
+    mov word [hd_packet+8], 42
+    mov word [hd_packet+38], 1
+    cmp byte [fixture_case], 50
+    je .reply
+    mov word [hd_packet+38], 6
     jmp .reply
 .flush:
     call .time_before_sync

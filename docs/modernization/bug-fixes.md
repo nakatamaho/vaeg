@@ -41,15 +41,19 @@ land.
   its assigned letter and access mode.
 - **Demonstrated cause:** The success path sent its notice through `INT 29h`,
   unlike the DOS stdout service used by the other HOSTDRV messages.
-- **Correction:** Use DOS `INT 21h/AH=09h` after confirmed ATTACH but before
-  publishing the CDS or resident vector, so a DOS output abort cannot leave
-  a guest pointer into a freed process.
+- **Correction:** Use DOS `INT 21h/AH=09h` after QUERY but before ATTACH.
+  A DOS output abort therefore leaves neither a host attachment nor a CDS
+  or vector pointing into a freed process. Refresh the DOS profile and
+  recheck the slot and hook before ATTACH; publish without further DOS
+  calls once ATTACH is confirmed.
 - **Verification:** The [synthetic DOS fixture](../../tests/pc88va/run_hdteardown.py)
-  executes the same output routine and checks both complete lines in stdout.
+  checks both complete stdout lines, requires QUERY only through the return
+  from the notice, and rejects occupied or relocated slots on recheck.
 - **Milestone/commits:** [M193](../agents/tasks/M193_release_20261206.md);
   notice introduced in [d1bb3698](https://github.com/nakatamaho/vaeg/commit/d1bb369853e2c3e192f28c7d31bf1f2731e55645),
-  corrected by the [implementation](../../tools/pc88va/hostdrv/hostdrv.asm) in
-  the commit adding this entry.
+  switched to DOS output in [ff79d5d6](https://github.com/nakatamaho/vaeg/commit/ff79d5d6a3c4d3b6f1cac678a6ab3c7546b3120f),
+  with the final [installation ordering](../../tools/pc88va/hostdrv/hostdrv.asm)
+  in the commit updating this entry.
 
 ### M193 — HOSTDRV paths could appear in scheduled screenshots
 
