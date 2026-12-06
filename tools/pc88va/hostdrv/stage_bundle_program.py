@@ -25,7 +25,7 @@ import hashlib
 from pathlib import Path
 
 # NASM 2.16.01; byte-identical with Ubuntu 24.04 and 26.04 NASM packages.
-HOSTDRV_SHA256 = "7f3d843c80819b555b33cb5a6ce31e3ddf874bf467e4d673a476365fc0ff32ee"
+HOSTDRV_SHA256 = "b0db68658a2dbe3475916d835efc6aee5972080847dc5399a535c0e33264d2ad"
 
 
 def main():

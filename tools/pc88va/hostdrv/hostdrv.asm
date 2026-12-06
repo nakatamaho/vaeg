@@ -691,7 +691,15 @@ options_done:
     test ax, ax
     jnz .failed
 
-    ; Nothing fallible between confirmed ATTACH and publication.
+    ; DOS stdout may invoke INT 23h/24h. Print before publishing anything:
+    ; an abort can leave the confirmed host guard (full reset required),
+    ; but cannot leave a CDS or interrupt vector pointing into a freed PSP.
+    ; If DOS returns, publication below needs no further fallible operation.
+    popf                         ; call DOS with the original interrupt state
+    call show_install_notice
+    pushf
+    cli
+    cld
     push ds
     lds si, [hd_cds]
     push cs
@@ -713,7 +721,6 @@ options_done:
     mov word [es:HD_VECTOR], hd_interrupt
     mov [es:HD_VECTOR+2], cs
     popf
-    call show_install_notice
     mov ax, 3100h
     mov dx, HD_RESIDENT_PARAGRAPHS
     int 21h                       ; this DOS profile does not return
@@ -755,33 +762,20 @@ pick_install_cds:
     stc
     ret
 
-prepare_install_notice:
+show_install_notice:
     mov al, [hd_drive]
     add al, 'A'
-    mov si, installed_ro
+    mov dx, installed_ro
     mov [installed_ro_letter], al
     cmp byte [hd_writable], 0
-    je .done
-    mov si, installed_rw
+    je .print
+    mov dx, installed_rw
     mov [installed_rw_letter], al
-.done:
-    ret
-
-show_install_notice:
-    ; Fast console output, not a DOS stdout write: no Ctrl-C polling or
-    ; redirected disk I/O after publication and before the TSR call.
-    call prepare_install_notice
-.next:
-    lodsb
-    test al, al
-    jz .done
+.print:
     push ds
-    push si
-    int 29h
-    pop si
+    mov ah, 09h
+    int 21h
     pop ds
-    jmp .next
-.done:
     ret
 
 uninstall:
@@ -991,9 +985,9 @@ remove db 0
 tsr_segment dw 0
 nls_reply times 5 db 0
 installed_ro db 'HOSTDRV: '
-installed_ro_letter db '?: is the host folder (read-only)',13,10,0
+installed_ro_letter db '?: is the host folder (read-only)',13,10,'$'
 installed_rw db 'HOSTDRV: '
-installed_rw_letter db '?: is the host folder (writable)',13,10,0
+installed_rw_letter db '?: is the host folder (writable)',13,10,'$'
 removed db 'HOSTDRV removed',13,10,'$'
 refused db 'HOSTDRV refused; use /VAEG [X:] or /VAEG /U',13,10,'$'
 beyond_lastdrive db 'HOSTDRV: requested letter is beyond LASTDRIVE',13,10,'$'

@@ -35,6 +35,22 @@ land.
 
 ## Maintenance Rules
 
+### M193 — HOSTDRV installation could omit the drive-letter notice
+
+- **Symptom/scope:** HOSTDRV could install a working drive without printing
+  its assigned letter and access mode.
+- **Demonstrated cause:** The success path sent its notice through `INT 29h`,
+  unlike the DOS stdout service used by the other HOSTDRV messages.
+- **Correction:** Use DOS `INT 21h/AH=09h` after confirmed ATTACH but before
+  publishing the CDS or resident vector, so a DOS output abort cannot leave
+  a guest pointer into a freed process.
+- **Verification:** The [synthetic DOS fixture](../../tests/pc88va/run_hdteardown.py)
+  executes the same output routine and checks both complete lines in stdout.
+- **Milestone/commits:** [M193](../agents/tasks/M193_release_20261206.md);
+  notice introduced in [d1bb3698](https://github.com/nakatamaho/vaeg/commit/d1bb369853e2c3e192f28c7d31bf1f2731e55645),
+  corrected by the [implementation](../../tools/pc88va/hostdrv/hostdrv.asm) in
+  the commit adding this entry.
+
 ### M193 — HOSTDRV paths could appear in scheduled screenshots
 
 - **Symptom/scope:** `--screenshot` could capture the HOSTDRV folder shown

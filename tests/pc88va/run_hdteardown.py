@@ -52,9 +52,13 @@ def main(fixture):
                    SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
         proc = subprocess.run([dosbox, "-conf", "dosbox.conf"], cwd=work, env=env, timeout=20)
         result, status = work / "RESULT.TXT", work / "STATUS.TXT"
-        text = result.read_text(encoding="ascii", errors="replace").strip() if result.is_file() else ""
-        print(text or "HDTEARDOWN_NO_RESULT")
-        if proc.returncode or not status.is_file() or status.read_bytes().strip() != b"PASS" or text != "HDTEARDOWN PASS":
+        text = result.read_bytes() if result.is_file() else b""
+        expected = (b"HOSTDRV: E: is the host folder (read-only)\r\n"
+                    b"HOSTDRV: G: is the host folder (writable)\r\n"
+                    b"HDTEARDOWN PASS\r\n")
+        print(text.decode("ascii", errors="replace").strip() or "HDTEARDOWN_NO_RESULT")
+        if (proc.returncode or not status.is_file() or status.read_bytes().strip() != b"PASS"
+                or text != expected):
             return 1
     return 0
 

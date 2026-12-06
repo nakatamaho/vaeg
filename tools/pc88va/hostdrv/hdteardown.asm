@@ -220,24 +220,14 @@ fixture_exit:
     int 21h
 
 fixture_check_install_notice:
-    push cs
-    pop es
-    mov byte [fixture_case], 50
+    ; Exercise the actual DOS output call. The runner checks both lines
+    ; in redirected stdout, so a formatter alone cannot pass.
     mov byte [hd_drive], 4
     mov byte [hd_writable], 0
-    call prepare_install_notice
-    mov di, expected_read_only
-    mov cx, expected_writable-expected_read_only
-    repe cmpsb
-    jne fixture_fail
-    mov byte [fixture_case], 51
+    call show_install_notice
     mov byte [hd_drive], 6
     mov byte [hd_writable], 6
-    call prepare_install_notice
-    mov di, expected_writable
-    mov cx, expected_notice_end-expected_writable
-    repe cmpsb
-    jne fixture_fail
+    call show_install_notice
 
     ; A: is physical/default; D: is a free slot in the synthetic table.
     mov byte [fixture_case], 52
@@ -266,9 +256,6 @@ fixture_check_install_notice:
     jne fixture_fail
     ret
 
-expected_read_only db 'HOSTDRV: E: is the host folder (read-only)',13,10,0
-expected_writable db 'HOSTDRV: G: is the host folder (writable)',13,10,0
-expected_notice_end:
 fixture_install_cds times 4*HD_CDS_SIZE db 0
 
 fixture_check_time:
