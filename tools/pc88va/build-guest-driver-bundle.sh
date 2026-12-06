@@ -88,7 +88,8 @@ while (($#)); do
 		shift 2
 		;;
 	--hostdrv)
-		(($# >= 2)) || die '--hostdrv requires a path'
+		(($# >= 2)) && [[ -n $2 && $2 != --* ]] ||
+			die 'HOSTDRV_INPUT_MISSING: --hostdrv requires a path'
 		hostdrv_program=$2
 		shift 2
 		;;
@@ -157,7 +158,7 @@ actual_hostdrv=${actual_hostdrv%% *}
 	die "HOSTDRV_SHA256_MISMATCH: HOSTDRV.COM SHA-256 changed: $actual_hostdrv"
 
 if [[ -n ${sqemm_driver} ]]; then
-	[[ -f ${sqemm_driver} ]] || die 'SQEMM98 input does not exist'
+	[[ -f ${sqemm_driver} ]] || die 'SQEMM98_INPUT_MISSING: SQEMM98 input does not exist'
 	[[ -f ${sqemm_license} ]] || die 'SQEMM98 license input does not exist'
 	cp -- "$sqemm_driver" "$stage_dir/SQEMM98.SYS"
 	cp -- "$sqemm_license" "$stage_dir/licenses/SQEMM98.txt"

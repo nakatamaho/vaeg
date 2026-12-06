@@ -1248,10 +1248,21 @@ if(VAEG_ENABLE_TESTS)
                 -o "${CMAKE_CURRENT_BINARY_DIR}/hdbms.com"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/pc88va/hostdrv/hdbms.asm")
         set_tests_properties(vaeg_hostdrv_bms_fixture_build PROPERTIES LABELS "romless;hostdrv")
+        set(VAEG_HOSTDRV_RELEASE_TEST "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_hostdrv_release.py")
         add_test(NAME vaeg_hostdrv_com_build
-            COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_CURRENT_BINARY_DIR}"
-                --target hostdrv_com --config "$<CONFIG>")
+            COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" assembly
+                "${VAEG_NASM_EXECUTABLE}" "${VAEG_HOSTDRV_SOURCE_DIR}" "${VAEG_HOSTDRV_COM}")
         set_tests_properties(vaeg_hostdrv_com_build PROPERTIES LABELS "romless;hostdrv")
+        if(UNIX)
+            find_program(VAEG_BASH_EXECUTABLE NAMES bash)
+            find_program(VAEG_SHA256SUM_EXECUTABLE NAMES sha256sum)
+            if(VAEG_BASH_EXECUTABLE AND VAEG_SHA256SUM_EXECUTABLE)
+                add_test(NAME vaeg_hostdrv_bundle_inputs
+                    COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" bundle
+                        "${VAEG_BASH_EXECUTABLE}" "${VAEG_HOSTFAT_SYS}" "${VAEG_HOSTDRV_COM}")
+                set_tests_properties(vaeg_hostdrv_bundle_inputs PROPERTIES LABELS "romless;hostdrv;hostfat")
+            endif()
+        endif()
     endif()
     # M144a: independently test the N80 bank/pixel rules before machine wiring.
     # Independent LSI command core; not wired into the VA/TSP device path.
