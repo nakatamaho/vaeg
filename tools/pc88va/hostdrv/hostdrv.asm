@@ -1168,7 +1168,7 @@ no_free_drive db 'HOSTDRV: no free drive letter; raise LASTDRIVE in CONFIG.SYS',
 beyond_lastdrive db 'HOSTDRV: '
 beyond_lastdrive_letter db '?: is beyond LASTDRIVE; raise LASTDRIVE in CONFIG.SYS',13,10,'$'
 drive_in_use db 'HOSTDRV: '
-drive_in_use_letter db '?: is already in use',13,10,'$'
+drive_in_use_letter db '?: is in use or reserved',13,10,'$'
 already_installed db 'HOSTDRV: already installed',13,10,'$'
 not_installed db 'HOSTDRV: not installed',13,10,'$'
 refused_profile db 'HOSTDRV: unsupported DOS profile; MS-DOS 4.0 VA is required',13,10,'$'

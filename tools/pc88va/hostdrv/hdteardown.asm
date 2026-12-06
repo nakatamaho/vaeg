@@ -264,6 +264,15 @@ fixture_check_install_notice:
     mov [hd_cds+2], es
     call recheck_install_cds
     jc fixture_fail
+    mov byte [fixture_case], 59  ; unused D: is reserved once it is the default
+    mov byte [hd_default], 3
+    mov al, 3
+    call pick_install_cds
+    jnc fixture_fail
+    cmp dx, drive_in_use
+    jne fixture_fail
+    call print_message
+    mov byte [hd_default], 0
     mov byte [fixture_case], 55  ; same free slot, but the DOS table moved
     inc word [hd_cds_base]
     call recheck_install_cds
