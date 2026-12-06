@@ -813,7 +813,7 @@ Use `--bkupmem path` to override either model default, or `--no-bkupmem` to
 disable both backup-memory reads and writes. These two options are mutually
 exclusive. No implicit migration or fallback reads old user-state copies.
 
-`Boot_FixedDisk=true` (the default; 模擬 -> 機種の構成 -> HDD から起動)
+`Boot_FixedDisk=true` (the default; 模擬 -> 詳細設定… -> HDD から起動)
 makes the BIOS setup's 起動ディスク follow the attached media, so a SASI or SCSI
 hard disk boots without opening the setup menu with the PC key. At
 startup/reset vaeg sets bit 7 of B1FC4h (固定ディスク) when a hard disk is
@@ -827,7 +827,7 @@ the BIOS setup's choice while a hard disk is attached; without one the bit
 is cleared in either case.
 
 For VA/VA2 models, `Main_RAM` is the installed conventional-RAM capacity.
-模擬 -> 機種の構成 -> メインメモリ容量 selects 256, 384, 512, or 640 KB and
+模擬 -> 詳細設定… -> メインメモリ容量 selects 256, 384, 512, or 640 KB and
 whether to synchronize the BIOS backup-memory capacity at startup/reset:
 
 ```ini

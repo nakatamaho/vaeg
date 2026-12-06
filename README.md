@@ -110,7 +110,7 @@ covers the commits since Rel.20261122 through M193. The main topics:
   uploaded. It is the same vaeg, built for WebAssembly from this tree, and
   it is updated automatically from `main`.
 - **PC-88VA3 2TD drives (9.3 MB).** Up to two 2TD drives (internal and
-  external) for the VA2 model, set in 模擬 > 機種の構成 > 2TD ドライブ数.
+  external) for the VA2 model, set in 模擬 > 詳細設定… > 2TD ドライブ数.
   The ROM setup, PC-Engine and MS-DOS see them; `FORMAT C: /S` under
   PC-Engine 1.1 formats a new 2TD image as a bootable disk with
   9,297,920 bytes of disk space.

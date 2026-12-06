@@ -27,7 +27,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 (PC-8001) or PCG-8800 (PC-8801), shows them, and plays a scale on 8253
 counter 0 while a two-character figure walks across the screen. It runs in
 N-BASIC and in N88-BASIC (V1/V2), in vaeg (V1/V2 or N mode, or a PC-8801 /
-PC-8001 machine, with 模擬 -> 機種の構成 -> PCG-8100/8800 (V1/V2) turned
+PC-8001 machine, with 模擬 -> 詳細設定… -> PCG-8100/8800 (V1/V2) turned
 on; see [PCG](../../docs/modernization/pcg.md)) and on hardware with a
 PCG board.
 
