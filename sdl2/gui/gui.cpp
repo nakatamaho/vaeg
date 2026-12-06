@@ -1456,6 +1456,10 @@ static void apply_configure_dialog(void) {
 	ImGui::CloseCurrentPopup();
 }
 
+static void draw_machine_config_sections(ImGuiChildFlags section);
+static void draw_bms_config_dialog(void);
+static void draw_ems_config_dialog(void);
+
 static void draw_configure_dialog(void) {
 	if (g_gui.configure_request) {
 		ImGui::OpenPopup("Configure##clock-config");
@@ -1464,21 +1468,11 @@ static void draw_configure_dialog(void) {
 	if (!g_gui.configure_open) {
 		return;
 	}
-	/*
-	 * The dialog takes the height of its sections (font units, no fixed
-	 * pixel sizes), up to 95 % of the window; beyond that the sections
-	 * scroll and the message line and the buttons stay visible.
-	 */
-	const ImGuiViewport *viewport = ImGui::GetMainViewport();
+	// Size against the viewport each frame; only the body scrolls.
+	prepare_dialog(36.0f, 34.0f, ImGuiCond_Always);
 	const float unit = ImGui::GetFontSize();
-	const ImVec2 limit(viewport->WorkSize.x * 0.95f, viewport->WorkSize.y * 0.95f);
-	const float width = (std::min)(unit * 36.0f, limit.x);
-	ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
-	                               viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
-	                        ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, limit.y));
 	if (ImGui::BeginPopupModal("Configure##clock-config", &g_gui.configure_open,
-	                           ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
+	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		const bool cpu_valid =
 		    pccore_cpu_multiple_valid(static_cast<UINT>(g_gui.pending_cpu_multiplier));
 		const bool sgp_mode_valid = sgp_speed_mode_valid(static_cast<UINT>(g_gui.pending_sgp_mode));
@@ -1504,13 +1498,10 @@ static void draw_configure_dialog(void) {
 		// The sections scroll when the window is too low; the message line
 		// and the buttons stay below.
 		const ImGuiStyle &style = ImGui::GetStyle();
-		const float footer = 2.0f * ImGui::GetFrameHeightWithSpacing() + ImGui::GetFrameHeight() +
-		                     2.0f * style.WindowPadding.y;
+		const float footer = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing();
 		const ImGuiChildFlags section = ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY;
-		ImGui::SetNextWindowSizeConstraints(
-		    ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, (std::max)(limit.y - footer, unit * 6.0f)));
-		ImGui::BeginChild("configure-body", ImVec2(width - 2.0f * style.WindowPadding.x, 0.0f),
-		                  ImGuiChildFlags_AutoResizeY);
+		ImGui::BeginChild("configure-body", ImVec2(0.0f, -footer));
+		draw_machine_config_sections(section);
 		if (ImGui::BeginChild("ndp8087-config", ImVec2(0.0f, 0.0f), section,
 		                      ImGuiWindowFlags_NoScrollbar)) {
 			const bool requested_changed =
@@ -1678,12 +1669,15 @@ static void draw_configure_dialog(void) {
 		}
 		ImGui::EndDisabled();
 		ImGui::SameLine();
+		bool child_open = g_gui.bms_config_open || g_gui.ems_config_open || g_gui.hostfat_browser_open;
 		if (ImGui::Button("Cancel", ImVec2(button_width, 0.0f)) ||
-		    ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+		    (!child_open && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
 			g_gui.configure_open = false;
 			ImGui::CloseCurrentPopup();
 		}
 		draw_hostfat_browser_popup();
+		draw_bms_config_dialog();
+		draw_ems_config_dialog();
 		ImGui::EndPopup();
 	}
 }
@@ -4098,8 +4092,6 @@ static void draw_cpu_clock_menu(void) {
 		ImGui::TextDisabled("3.9936 MHz × 倍率 × 速度");
 		ImGui::EndMenu();
 	}
-	ImGui::Separator();
-	ImGui::TextDisabled("MHz は公称値です。88 モードの H/S 切替で基準も変わります。");
 	ImGui::EndMenu();
 }
 
@@ -4498,76 +4490,74 @@ static void draw_recent_boots_menu(void) {
 	ImGui::EndMenu();
 }
 
-static void draw_td2_drive_count_menu(void);
+static void draw_td2_drive_config(void);
 
-static void draw_machine_config_menu(void) {
-	if (!ImGui::BeginMenu("機種の構成")) {
-		return;
-	}
-	if (ImGui::BeginMenu("メインメモリ容量")) {
-		const UINT16 capacities[] = {256, 384, 512, 640};
-		for (UINT16 capacity : capacities) {
-			char label[16];
-			std::snprintf(label, sizeof(label), "%u KB", capacity);
-			if (ImGui::MenuItem(label, nullptr, np2cfg.main_ram == capacity)) {
-				save_main_ram_settings(capacity, np2cfg.main_ram_auto != 0);
-			}
+static void draw_machine_config_sections(ImGuiChildFlags section) {
+	ImGui::TextWrapped("以下の本体・拡張ボード設定は OK を待たずに変更されます。");
+	if (ImGui::BeginChild("machine-memory", ImVec2(0, 0), section, ImGuiWindowFlags_NoScrollbar)) {
+		ImGui::TextUnformatted("メインメモリ容量");
+		static const char *const labels[] = {"256 KB", "384 KB", "512 KB", "640 KB"};
+		int index = (np2cfg.main_ram >= 256 && np2cfg.main_ram <= 640) ? (np2cfg.main_ram - 256) / 128 : -1;
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::Combo("##main-ram", &index, labels, static_cast<int>(std::size(labels)))) {
+			save_main_ram_settings(static_cast<UINT16>(256 + 128 * index), np2cfg.main_ram_auto != 0);
+		}
+		bool automatic = np2cfg.main_ram_auto != 0;
+		if (ImGui::Checkbox("バックアップメモリへ自動反映", &automatic)) {
+			save_main_ram_settings(np2cfg.main_ram, automatic);
 		}
 		ImGui::TextDisabled("変更は次のリセットで反映");
 		ImGui::TextDisabled("現在の実装容量: %u KB", pccore_mainram_limit() / 1024);
-		ImGui::EndMenu();
 	}
-	if (ImGui::MenuItem("バックアップメモリへ自動反映", nullptr, np2cfg.main_ram_auto != 0)) {
-		save_main_ram_settings(np2cfg.main_ram, np2cfg.main_ram_auto == 0);
+	ImGui::EndChild();
+	if (ImGui::BeginChild("machine-drives", ImVec2(0, 0), section, ImGuiWindowFlags_NoScrollbar)) {
+		bool boot_hdd = np2cfg.boot_fixed_disk != 0;
+		if (ImGui::Checkbox("HDD から起動", &boot_hdd)) {
+			save_boot_fixed_disk(boot_hdd);
+		}
+		ImGui::Separator();
+		draw_td2_drive_config();
 	}
-	if (ImGui::MenuItem("HDD から起動", nullptr, np2cfg.boot_fixed_disk != 0)) {
-		save_boot_fixed_disk(np2cfg.boot_fixed_disk == 0);
-	}
-	draw_td2_drive_count_menu();
-	// M115: PCG-8100/8800 (character generator and three tones) in V1/V2
-	// mode; ports 00h-03h and 0Ch-0Fh, no reset needed.
-	if (ImGui::MenuItem("PCG-8100/8800 (V1/V2)", nullptr, np2cfg.pcg_enable != 0)) {
-		pcg88_set_enabled(np2cfg.pcg_enable == 0);
-		sysmng_update(SYS_UPDATECFG);
-		pccore_redraw();
-	}
-	if (ImGui::MenuItem("I/O バンクメモリ…", nullptr, bmsiocfg.enabled != FALSE)) {
-		open_bms_config_dialog();
-	}
-	if (ImGui::MenuItem("EMS ボード…", nullptr, np2cfg.EXTMEM != 0)) {
-		open_ems_config_dialog();
-	}
-	// M149: Digital Arts HyPER-FRAME+ (C bus, 640x400 24-bit frame
-	// buffer). The ports stay attached; with the board off they answer
-	// like an empty slot, so the toggle takes effect immediately.
-	// M150: PC-8801-17 Video Art Board (88-compatible sessions). The ports
-	// stay attached; off behaves as an empty slot, so no reset is needed.
-	if (ImGui::MenuItem("PC-8801-17 ビデオアートボード", nullptr, np2cfg.vab_enable != 0)) {
-		np2cfg.vab_enable = (np2cfg.vab_enable != 0) ? 0 : 1;
-		sysmng_update(SYS_UPDATECFG);
-	}
-	if (ImGui::BeginMenu("HyPER-FRAME+...")) {
-		BOOL enabled = (np2cfg.hfplus_enable != 0);
-		// Tentative display view: PiP keeps the VA text screen (the
-		// probes' CSV log) visible while the board is driven.
-		static const char *const hfview[HFPLUS_VIEW_COUNT] = {
-		    "右上に出力",
-		    "HyperFrame+ ON",
-		    "HyperFrame+ OFF"};
-		if (ImGui::MenuItem("有効", nullptr, enabled)) {
-			np2cfg.hfplus_enable = enabled ? 0 : 1;
+	ImGui::EndChild();
+	if (ImGui::BeginChild("machine-boards", ImVec2(0, 0), section, ImGuiWindowFlags_NoScrollbar)) {
+		ImGui::TextUnformatted("拡張ボード");
+		// M115: PCG changes at once; no reset needed.
+		bool pcg = np2cfg.pcg_enable != 0;
+		if (ImGui::Checkbox("PCG-8100/8800 (V1/V2)", &pcg)) {
+			pcg88_set_enabled(pcg);
+			sysmng_update(SYS_UPDATECFG);
+			pccore_redraw();
+		}
+		if (ImGui::Button("I/O バンクメモリ…")) {
+			open_bms_config_dialog();
+		}
+		ImGui::TextDisabled("%s", bmsiocfg.enabled ? "有効" : "無効");
+		if (ImGui::Button("EMS ボード…")) {
+			open_ems_config_dialog();
+		}
+		ImGui::TextDisabled("%s", np2cfg.EXTMEM ? "有効" : "無効");
+		// M149/M150: the ports stay attached; a disabled board acts like an empty slot.
+		bool vab = np2cfg.vab_enable != 0;
+		if (ImGui::Checkbox("PC-8801-17 ビデオアートボード", &vab)) {
+			np2cfg.vab_enable = vab;
 			sysmng_update(SYS_UPDATECFG);
 		}
 		ImGui::Separator();
-		for (UINT view = 0; view < HFPLUS_VIEW_COUNT; view++) {
-			if (ImGui::MenuItem(hfview[view], nullptr,
-			                hfplus_view == view, enabled)) {
-				hfplus_view = (UINT8)view;
-			}
+		bool enabled = np2cfg.hfplus_enable != 0;
+		if (ImGui::Checkbox("HyPER-FRAME+ 有効", &enabled)) {
+			np2cfg.hfplus_enable = enabled;
+			sysmng_update(SYS_UPDATECFG);
 		}
-		ImGui::EndMenu();
+		static const char *const hfview[HFPLUS_VIEW_COUNT] = {"右上に出力", "HyperFrame+ ON", "HyperFrame+ OFF"};
+		int view = hfplus_view;
+		ImGui::BeginDisabled(!enabled);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::Combo("##hfplus-view", &view, hfview, HFPLUS_VIEW_COUNT)) {
+			hfplus_view = static_cast<UINT8>(view);
+		}
+		ImGui::EndDisabled();
 	}
-	ImGui::EndMenu();
+	ImGui::EndChild();
 }
 
 static void draw_emulate_menu(void) {
@@ -4584,7 +4574,6 @@ static void draw_emulate_menu(void) {
 	draw_speed_control();
 	draw_cpu_clock_menu();
 	ImGui::Separator();
-	draw_machine_config_menu();
 	if (ImGui::MenuItem("詳細設定…")) {
 		open_configure_dialog();
 	}
@@ -5221,7 +5210,7 @@ static void draw_td2_mount_state(int slot) {
 }
 
 /* 2TD1/2TD2 in the FDD menu, with FDD1/FDD2's items; the drive count is
- * under 模擬 > 機種の構成. */
+ * under 模擬 > 詳細設定…. */
 static void draw_td2_drive_items(void) {
 	for (int slot = 0; slot < TD2VA_SLOTS; slot++) {
 		char item[32];
@@ -5247,17 +5236,15 @@ static void draw_td2_drive_items(void) {
 	}
 }
 
-/* 模擬 > 機種の構成 > 2TD ドライブ数 (M174). */
-static void draw_td2_drive_count_menu(void) {
-	if (!ImGui::BeginMenu("2TD ドライブ数")) {
-		return;
-	}
+/* 模擬 > 詳細設定… > 2TD ドライブ数 (M174). */
+static void draw_td2_drive_config(void) {
+	ImGui::TextUnformatted("2TD ドライブ数");
 	static const char *const kCounts[] = {"なし", "1 台（内蔵）", "2 台（内蔵＋外付け）"};
-	for (int n = 0; n < 3; n++) {
-		if (ImGui::MenuItem(kCounts[n], nullptr, np2cfg.td2_drives == n)) {
-			np2cfg.td2_drives = static_cast<UINT8>(n);
-			sysmng_update(SYS_UPDATECFG);
-		}
+	int count = np2cfg.td2_drives;
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	if (ImGui::Combo("##td2-drives", &count, kCounts, static_cast<int>(std::size(kCounts)))) {
+		np2cfg.td2_drives = static_cast<UINT8>(count);
+		sysmng_update(SYS_UPDATECFG);
 	}
 	ImGui::TextDisabled("変更は次のリセットで反映");
 	ImGui::TextDisabled("現在の実装台数: %u", td2va_drives());
@@ -5265,8 +5252,9 @@ static void draw_td2_drive_count_menu(void) {
 	// Like the RAM size: on, the BIOS setup's 大容量FDのドライブ数 is set to
 	// the drive count at every reset; off, it keeps what the PC-key setup
 	// menu stored.
-	if (ImGui::MenuItem("BIOS 設定へ強制反映", nullptr, np2cfg.td2_auto != 0)) {
-		np2cfg.td2_auto = (np2cfg.td2_auto != 0) ? 0 : 1;
+	bool automatic = np2cfg.td2_auto != 0;
+	if (ImGui::Checkbox("BIOS 設定へ強制反映", &automatic)) {
+		np2cfg.td2_auto = automatic;
 		sysmng_update(SYS_UPDATECFG);
 	}
 	static const char *const kBios[] = {"なし", "1 台", "2 台", "なし (3)"};
@@ -5277,7 +5265,6 @@ static void draw_td2_drive_count_menu(void) {
 		ImGui::TextDisabled("BIOS 設定: %s", kBios[bios]);
 	}
 	ImGui::TextDisabled("VA2/VA3 のみ (ROM の INT B9h)");
-	ImGui::EndMenu();
 }
 
 static void draw_tape_menu(void) {
@@ -8022,8 +8009,6 @@ void gui_draw(void) {
 	draw_keyboard_config();
 	draw_configure_dialog();
 	draw_hostfat_error_dialog();
-	draw_bms_config_dialog();
-	draw_ems_config_dialog();
 	draw_custom_size_dialog();
 	draw_native_crt_settings();
 	draw_sound_buffer_dialog();
@@ -8702,7 +8687,66 @@ static BOOL runtime_speed_layout_selftest(void) {
 	return result;
 }
 
+static BOOL configure_dialog_layout_selftest(void) {
+	const GuiState saved_gui = g_gui;
+	ImGuiContext *saved_context = ImGui::GetCurrentContext();
+	BOOL result = SUCCESS;
+	for (const float font_size : {13.0f, 26.0f}) {
+		g_gui = {};
+		ImGuiContext *context = ImGui::CreateContext();
+		ImGui::SetCurrentContext(context);
+		ImGuiIO &io = ImGui::GetIO();
+		io.IniFilename = nullptr;
+		io.DisplaySize = ImVec2(320, 240);
+		ImFontConfig font;
+		font.SizePixels = font_size;
+		io.Fonts->AddFontDefault(&font);
+		io.Fonts->Build();
+		open_configure_dialog();
+		bool memory = false, drives = false, boards = false;
+		for (int frame = 0; frame < 5; frame++) {
+			ImGui::NewFrame();
+			draw_configure_dialog();
+			ImGuiWindow *dialog = ImGui::FindWindowByName("Configure##clock-config");
+			ImGuiWindow *body = nullptr;
+			for (auto *window : context->Windows) {
+				if (!window->Active) {
+					continue;
+				}
+				if (window->ParentWindow == dialog && std::strstr(window->Name, "/configure-body_")) {
+					body = window;
+				}
+				memory = memory || std::strstr(window->Name, "/machine-memory_");
+				drives = drives || std::strstr(window->Name, "/machine-drives_");
+				boards = boards || std::strstr(window->Name, "/machine-boards_");
+			}
+			if (frame == 3 && body) {
+				ImGui::SetScrollY(body, body->ScrollMax.y);
+			}
+			if (frame == 4 && (!dialog || !body || !memory || !drives || !boards ||
+			                   body->ScrollMax.y <= 0.0f ||
+			                   std::abs(body->Scroll.y - body->ScrollMax.y) > 1.0f ||
+			                   dialog->ScrollMax.y > 1.0f || dialog->Pos.y < 0.0f ||
+			                   dialog->Pos.y + dialog->Size.y > io.DisplaySize.y + 1.0f)) {
+				std::fprintf(stderr, "selftest: CONFIGURE_DIALOG_SCROLL (font %.0f, sections %d%d%d, "
+				                     "popup y=%g height=%g scroll max=%g, body scroll=%g/%g)\n",
+				             font_size, memory, drives, boards, dialog ? dialog->Pos.y : -1.0f,
+				             dialog ? dialog->Size.y : -1.0f, dialog ? dialog->ScrollMax.y : -1.0f,
+				             body ? body->Scroll.y : -1.0f, body ? body->ScrollMax.y : -1.0f);
+				result = FAILURE;
+			}
+			ImGui::EndFrame();
+		}
+		ImGui::DestroyContext(context);
+	}
+	g_gui = saved_gui;
+	ImGui::SetCurrentContext(saved_context);
+	return result;
+}
+
 BOOL gui_overlay_selftest(void) {
+	if (configure_dialog_layout_selftest() != SUCCESS)
+		return FAILURE;
 	if (runtime_speed_layout_selftest() != SUCCESS)
 		return FAILURE;
 	if (compression_notification_selftest() != SUCCESS)
