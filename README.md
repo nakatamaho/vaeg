@@ -110,7 +110,7 @@ covers the commits since Rel.20261122 through M193. The main topics:
   uploaded. It is the same vaeg, built for WebAssembly from this tree, and
   it is updated automatically from `main`.
 - **PC-88VA3 2TD drives (9.3 MB).** Up to two 2TD drives (internal and
-  external) for the VA2 model, set in 模擬 > 詳細設定… > 2TD ドライブ数.
+  external) for the VA2 model, set in 模擬 > 詳細設定 > 2TD ドライブ数.
   The ROM setup, PC-Engine and MS-DOS see them; `FORMAT C: /S` under
   PC-Engine 1.1 formats a new 2TD image as a bootable disk with
   9,297,920 bytes of disk space.
@@ -634,7 +634,7 @@ The portable frontend keeps its writable files in three places.
 
 The ROMs are read from the executable's directory (or `--roms`): the VA ROM
 set, `extra/<model>/<role>.rom` for the PC-8801 and PC-8001 machines, and
-the N-BASIC ROMs for N mode (enabled in 詳細設定). For a portable setup, place `vaeg.cfg` and the
+the N-BASIC ROMs for N mode (enabled in 模擬 > 詳細設定). For a portable setup, place `vaeg.cfg` and the
 backup-memory file beside the executable and start vaeg from that
 directory.
 
@@ -664,14 +664,14 @@ BootMode=0
   x `clk_mult` x `CPU_Speed`; x2 at 100 % is the standard. Machine time,
   sound, display, FDD and RTC timing stay at standard speed.
 - `sgp_mode`: Model default (0), Follow CPU (1), or Custom (2) with
-  `sgp_mult=1..16`, set in 模擬 -> 詳細設定….
+  `sgp_mult=1..16`, set in 模擬 -> 詳細設定 -> SGP 速度….
 - `BootMode`: 自動 (0), V1/V2 (1), or N (2). `NDP8087=1` enables the 8087
   (the default), `PCG=1` the PCG-8100/8800 (also the default), and `ExtraMachine` names a
   PC-8801 or PC-8001 model under `extra/`.
 
 In the GUI, `模擬 -> 起動 -> PC-88VA2/VA3 / PC-88VA` selects the machine and
 its mode (自動, V2 H/S, V1 H/S, or N with a found N-BASIC ROM; N needs
-`模擬 -> 詳細設定…` > N モード, enabled by default with
+`模擬 -> 詳細設定 -> N モード（N-BASIC）を使う`, enabled by default with
 `V1V2_NModeEnable=true`; a user-supplied N-BASIC ROM is still required), and the
 PC-8801 and PC-8001 models found under `extra/` follow below. Changing the
 model selects its default sound hardware and ROM set and resets the guest

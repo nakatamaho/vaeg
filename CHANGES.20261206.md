@@ -69,7 +69,7 @@ version.
   the VA2/VA3 ROM drives, so the ROM setup, PC-Engine and MS-DOS can use
   2TD disks. The VA2 model with 2TD drives is the PC-88VA3 (shown as
   "PC-88VA2/3").
-  - 模擬 > 詳細設定… > 2TD ドライブ数: なし / 1 台（内蔵）/
+  - 模擬 > 詳細設定 > 2TD ドライブ数: なし / 1 台（内蔵）/
     2 台（内蔵＋外付け）. The default is two drives; a change takes effect
     at the next reset. With "BIOS 設定へ強制反映" (on by default) the count
     is written into the ROM setup's 大容量FDのドライブ数 at each reset.
@@ -97,7 +97,7 @@ version.
 </div>
 
 - **HOSTDRV: a host folder as an MS-DOS drive (Windows and Linux).**
-  In 模擬 > 詳細設定… > HOSTDRV, choose a folder with フォルダーを選択… and
+  In 模擬 > 詳細設定 > HOSTDRV…, choose a folder with フォルダーを選択… and
   press 接続, then run `HOSTDRV /VAEG [X:]` under MS-DOS 4.0 VA;
   `HOSTDRV /VAEG /U` removes it. The folder is read-only unless
   書き込みを許可 is ticked and confirmed for that connection. vaeg remembers
@@ -119,7 +119,7 @@ version.
 <em>HOSTDRV under MS-DOS 4.0 VA: the host folder becomes drive E:</em>
 </div>
 
-- **One EMS board, NEC- or EMJ-compatible.** 模擬 > 詳細設定… >
+- **One EMS board, NEC- or EMJ-compatible.** 模擬 > 詳細設定 >
   EMS ボード... selects the capacity and either the NEC-compatible
   (08E1H–08E9H) or the EMJ-compatible (6nEEH–7nEFH, such as the Melco
   EMJ-4000) I/O ports with the board number. The guest needs the matching
@@ -148,9 +148,10 @@ version.
 
 ## Other changes
 
-- The 模擬 > 機種の構成 submenu is gone: its settings (main memory, boot
-  from HDD, 2TD drives, PCG, I/O bank memory, EMS board, Video Art Board,
-  HyPER-FRAME+) are now in 模擬 > 詳細設定…, together with HOSTDRV.
+- 模擬 > 機種の構成 is renamed 模擬 > 詳細設定. The settings of the former
+  詳細設定… dialog moved into it (8087…, N モード（N-BASIC）を使う,
+  SGP 速度…, ホストの待ち時間…, HOSTFAT…), together with the new HOSTDRV…,
+  and the separate dialog is gone.
 - Keyboard: on a JIS keyboard, 無変換 is 決定, 変換 is 変換 and Right Alt is
   全角; on a US keyboard, Right Ctrl is 全角.
 - VA CPU (uPD9002): block instructions in the compatible mode set the
