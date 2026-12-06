@@ -1253,16 +1253,9 @@ if(VAEG_ENABLE_TESTS)
             COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" assembly
                 "${VAEG_NASM_EXECUTABLE}" "${VAEG_HOSTDRV_SOURCE_DIR}" "${VAEG_HOSTDRV_COM}")
         set_tests_properties(vaeg_hostdrv_com_build PROPERTIES LABELS "romless;hostdrv")
-        if(UNIX)
-            find_program(VAEG_BASH_EXECUTABLE NAMES bash)
-            find_program(VAEG_SHA256SUM_EXECUTABLE NAMES sha256sum)
-            if(VAEG_BASH_EXECUTABLE AND VAEG_SHA256SUM_EXECUTABLE)
-                add_test(NAME vaeg_hostdrv_bundle_inputs
-                    COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" bundle
-                        "${VAEG_BASH_EXECUTABLE}" "${VAEG_HOSTFAT_SYS}" "${VAEG_HOSTDRV_COM}")
-                set_tests_properties(vaeg_hostdrv_bundle_inputs PROPERTIES LABELS "romless;hostdrv;hostfat")
-            endif()
-        endif()
+        add_test(NAME vaeg_hostdrv_bundle_inputs
+            COMMAND "${Python3_EXECUTABLE}" "${VAEG_HOSTDRV_RELEASE_TEST}" bundle "${VAEG_HOSTDRV_COM}")
+        set_tests_properties(vaeg_hostdrv_bundle_inputs PROPERTIES LABELS "romless;hostdrv")
     endif()
     # M144a: independently test the N80 bank/pixel rules before machine wiring.
     # Independent LSI command core; not wired into the VA/TSP device path.

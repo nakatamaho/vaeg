@@ -37,8 +37,6 @@ sqemm_license=
 work_dir=
 
 hostfat_sha256=393226edcde6b0cc8648ce9f8b380804c44e2bec7c3d762cb60f0bc211b1767e
-# NASM 2.16.01; byte-identical with Ubuntu 24.04 and 26.04 NASM packages.
-hostdrv_sha256=43de17e00d3264447b455552d6febdf7b74f39ba539fb144e91cdf1119a8f557
 sqemm_sha256=a8ef06d29d4558292ae89b7a5c5f9394abfd6cf1260c1d3871d63e116972fc08
 
 usage() {
@@ -144,21 +142,17 @@ fi
 python3 "$script_dir/hostfat/check_driver.py" \
 	--input "$stage_dir/HOSTFAT.SYS"
 
-if [[ -n ${hostdrv_program} ]]; then
-	[[ -f ${hostdrv_program} ]] || die 'HOSTDRV_INPUT_MISSING: HOSTDRV input does not exist'
-	cp -- "$hostdrv_program" "$stage_dir/HOSTDRV.COM"
-else
+if [[ -z ${hostdrv_program} ]]; then
 	command -v nasm >/dev/null 2>&1 || die 'nasm is required to build HOSTDRV.COM'
-	nasm -w+error -f bin -I "$script_dir/hostdrv/" -o "$stage_dir/HOSTDRV.COM" \
+	hostdrv_program=$work_dir/hostdrv.com
+	nasm -w+error -f bin -I "$script_dir/hostdrv/" -o "$hostdrv_program" \
 		"$script_dir/hostdrv/hostdrv.asm"
 fi
-actual_hostdrv=$(sha256sum -- "$stage_dir/HOSTDRV.COM")
-actual_hostdrv=${actual_hostdrv%% *}
-[[ ${actual_hostdrv} == "${hostdrv_sha256}" ]] ||
-	die "HOSTDRV_SHA256_MISMATCH: HOSTDRV.COM SHA-256 changed: $actual_hostdrv"
+python3 "$script_dir/hostdrv/stage_bundle_program.py" \
+	--input "$hostdrv_program" --output "$stage_dir/HOSTDRV.COM"
 
 if [[ -n ${sqemm_driver} ]]; then
-	[[ -f ${sqemm_driver} ]] || die 'SQEMM98_INPUT_MISSING: SQEMM98 input does not exist'
+	[[ -f ${sqemm_driver} ]] || die 'SQEMM98 input does not exist'
 	[[ -f ${sqemm_license} ]] || die 'SQEMM98 license input does not exist'
 	cp -- "$sqemm_driver" "$stage_dir/SQEMM98.SYS"
 	cp -- "$sqemm_license" "$stage_dir/licenses/SQEMM98.txt"

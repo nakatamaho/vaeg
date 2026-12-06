@@ -23,6 +23,7 @@
 import argparse
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -43,31 +44,36 @@ def check_assembly(args):
 def check_bundle(args):
     with tempfile.TemporaryDirectory(prefix="hostdrv-bundle-", dir=Path.cwd()) as tmp:
         root = Path(tmp)
-        output = root / "bundle"
-        # Stop at the next driver, after the real HOSTDRV staging/hash check.
-        # This isolates HOSTDRV validation without requiring an SQEMM build.
-        command = [args.bash, str(ROOT / "tools/pc88va/build-guest-driver-bundle.sh"),
-                   "--output", str(output), "--hostfat", str(args.hostfat),
-                   "--sqemm-driver", str(root / "absent-sqemm.sys"),
-                   "--sqemm-license", str(root / "absent-sqemm.txt")]
+        command = [sys.executable, str(ROOT / "tools/pc88va/hostdrv/stage_bundle_program.py")]
 
-        def expect(code, *hostdrv_args):
-            result = subprocess.run([*command, *hostdrv_args], capture_output=True, text=True)
-            errors = [line.split(": ", 2)[1] for line in result.stderr.splitlines()
-                      if line.startswith("error: ")]
-            if (result.returncode, errors, output.exists()) != (1, [code], False):
-                raise SystemExit(f"Expected {code} and no bundle, got exit {result.returncode}:\n"
+        def stage(source, output):
+            return subprocess.run([*command, "--input", str(source), "--output", str(output)],
+                                  capture_output=True, text=True)
+
+        good = args.hostdrv.read_bytes()
+        output = root / "HOSTDRV.COM"
+        result = stage(args.hostdrv, output)
+        if result.returncode != 0:
+            raise SystemExit(f"Valid HOSTDRV input rejected: {result.stderr}")
+        if output.read_bytes() != good:
+            raise SystemExit("Staged HOSTDRV.COM differs from the validated input")
+        print("Valid HOSTDRV.COM staged successfully")
+
+        def expect_rejected(source, code):
+            rejected = root / "rejected.com"
+            result = stage(source, rejected)
+            error_code, _, _ = result.stderr.strip().partition(": ")
+            if (result.returncode, error_code, rejected.exists()) != (1, code, False):
+                raise SystemExit(f"Expected {code} and no staged file, got exit {result.returncode}:\n"
                                  f"{result.stdout}{result.stderr}")
             print(f"Observed {code} as expected")
 
-        expect("SQEMM98_INPUT_MISSING", "--hostdrv", str(args.hostdrv))
-        data = bytearray(args.hostdrv.read_bytes())
+        data = bytearray(good)
         data[-1] ^= 1
         mutant = root / "mutant.com"
         mutant.write_bytes(data)
-        expect("HOSTDRV_SHA256_MISMATCH", "--hostdrv", str(mutant))
-        expect("HOSTDRV_INPUT_MISSING", "--hostdrv", str(root / "absent.com"))
-        expect("HOSTDRV_INPUT_MISSING", "--hostdrv")
+        expect_rejected(mutant, "HOSTDRV_SHA256_MISMATCH")
+        expect_rejected(root / "absent.com", "HOSTDRV_INPUT_MISSING")
 
 
 def main():
@@ -79,8 +85,6 @@ def main():
     assembly.add_argument("hostdrv", type=Path)
     assembly.set_defaults(check=check_assembly)
     bundle = subparsers.add_parser("bundle")
-    bundle.add_argument("bash")
-    bundle.add_argument("hostfat", type=Path)
     bundle.add_argument("hostdrv", type=Path)
     bundle.set_defaults(check=check_bundle)
     args = parser.parse_args()
