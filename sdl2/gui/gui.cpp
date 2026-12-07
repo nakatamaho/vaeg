@@ -61,6 +61,8 @@
 #include "pcg88.h"
 #include "n80rom.h"
 #include "cmt.h"
+#include "commng.h"
+#include "printer_pdf.h"
 #include "diskdrv.h"
 #include "dosio.h"
 #include "dropmedia.h"
@@ -280,6 +282,16 @@ struct GuiState {
 	char tape_path[MAX_PATH] = {};
 	std::string tape_loaded;
 	std::string tape_recording;
+	// M164: PC-PR201 printer PDF.
+	bool printer_browser_open = false;
+	bool printer_browser_refresh = false;
+	std::string printer_browser_dir;
+	std::vector<BrowserEntry> printer_entries;
+	bool printer_all_files = false;
+	char printer_path[MAX_PATH] = {};
+	std::string printer_overwrite; /* path confirmed once for replacement */
+	std::string printer_last;      /* last PDF path, for the start folder */
+	std::string printer_status;
 	// M174: 2TD drives.
 	bool td2_browser_open = false;
 	bool td2_browser_refresh = false;
@@ -965,7 +977,7 @@ static float recording_controls_width(void) {
 
 static bool recording_controls_leading(void) {
 	float preceding = ImGui::GetStyle().WindowPadding.x * 2.0f;
-	for (const char *label : {"模擬", "FDD", "HDD", "Tape", "編集", "画面"}) {
+	for (const char *label : {"模擬", "FDD", "HDD", "Tape", "Printer", "編集", "画面"}) {
 		preceding += ImGui::CalcTextSize(label).x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
 	}
 	return preceding + recording_controls_width() > ImGui::GetWindowWidth();
@@ -2305,6 +2317,9 @@ static const char *const kTapeFileTypes[] = {".cmt", ".t88", ".zip", ".7z", ".lz
 static const char kFddFileTypeLabel[] =
     "Disk images (*.d88;*.88d;*.d88.xz;*.88d.xz;*.zip;*.7z;*.lzh)";
 static const char kTapeFileTypeLabel[] = "Tape images (*.cmt;*.t88;*.zip;*.7z;*.lzh)";
+/* M164: printer PDF output. */
+static const char *const kPrinterFileTypes[] = {".pdf"};
+static const char kPrinterFileTypeLabel[] = "PDF documents (*.pdf)";
 /* M174: 2TD images (extended D88). */
 static const char *const kTd2FileTypes[] = {".2td", ".d88"};
 static const char kTd2FileTypeLabel[] = "2TD images (*.2td;*.d88)";
@@ -5632,6 +5647,211 @@ static void draw_tape_menu(void) {
 	}
 }
 
+// ---- PC-PR201 printer PDF (M164)
+
+static void refresh_printer_browser(void) {
+	std::error_code ec;
+
+	g_gui.printer_entries.clear();
+	if (!is_directory(g_gui.printer_browser_dir)) {
+		g_gui.printer_browser_dir = home_dir();
+	}
+	for (const auto &entry : fs::directory_iterator(fs::u8path(g_gui.printer_browser_dir), ec)) {
+		BrowserEntry item;
+		std::error_code st_ec;
+
+		if (ec) {
+			break;
+		}
+		item.is_dir = entry.is_directory(st_ec);
+		if ((!item.is_dir) && (!entry.is_regular_file(st_ec))) {
+			continue;
+		}
+		item.name = entry.path().filename().u8string();
+		item.path = entry.path().u8string();
+		if (item.name.empty() || (item.name[0] == '.')) {
+			continue;
+		}
+		if (!item.is_dir && !g_gui.printer_all_files &&
+		    !file_type_listed(item.name, kPrinterFileTypes, std::size(kPrinterFileTypes))) {
+			continue;
+		}
+		g_gui.printer_entries.push_back(item);
+	}
+	std::sort(g_gui.printer_entries.begin(), g_gui.printer_entries.end(), browser_entry_less);
+	g_gui.printer_browser_refresh = false;
+}
+
+static void open_printer_dialog(void) {
+	const std::string start_dir =
+	    g_gui.printer_last.empty() ? home_dir() : parent_dir(g_gui.printer_last);
+
+	g_gui.printer_browser_dir = absolute_path(start_dir);
+	g_gui.printer_overwrite.clear();
+	g_gui.printer_status.clear();
+	g_gui.printer_browser_open = true;
+	g_gui.printer_browser_refresh = true;
+}
+
+/* Starts a job on the configured paper; true when the PDF is open. */
+static bool start_printer_pdf(const std::string &path) {
+	std::error_code ec;
+
+	if (path.empty()) {
+		g_gui.printer_status = "Enter a file name to print to.";
+		return false;
+	}
+	if (printer_pdf_attached()) {
+		g_gui.printer_status = "A printer PDF is already open; close it first.";
+		return false;
+	}
+	if (commng_file_path_in_use(path.c_str())) {
+		g_gui.printer_status = "This file is a printer or serial device file of this session.";
+		return false;
+	}
+	if (is_directory(path)) {
+		g_gui.printer_status = "This is a folder.";
+		return false;
+	}
+	if (fs::exists(fs::u8path(path), ec) && (g_gui.printer_overwrite != path)) {
+		g_gui.printer_overwrite = path;
+		g_gui.printer_status = "The file exists. Press again to replace it.";
+		return false;
+	}
+	g_gui.printer_overwrite.clear();
+	if (printer_pdf_open(path.c_str(), np2oscfg.printer_paper) != SUCCESS) {
+		g_gui.printer_status = "The PDF could not be created: " + path;
+		return false;
+	}
+	g_gui.printer_last = path;
+	g_gui.printer_status = "Printing; the PDF is complete when closed.";
+	return true;
+}
+
+static void stop_printer_pdf(void) {
+	if (!printer_pdf_attached()) {
+		return;
+	}
+	const std::string path = printer_pdf_path();
+	const bool ok = printer_pdf_close() == SUCCESS;
+	g_gui.printer_status = ok ? "PDF saved: " : "The PDF could not be written completely: ";
+	g_gui.printer_status += path;
+}
+
+static void draw_printer_browser(void) {
+	if (!g_gui.printer_browser_open) {
+		return;
+	}
+	if (g_gui.printer_browser_refresh) {
+		refresh_printer_browser();
+	}
+	prepare_dialog(38.75f, 26.25f, ImGuiCond_FirstUseEver);
+	if (ImGui::Begin("Printer PDF", &g_gui.printer_browser_open)) {
+		draw_host_drive_selector(g_gui.printer_browser_dir, g_gui.printer_browser_refresh,
+		                         "printer-save");
+		ImGui::TextWrapped("%s", g_gui.printer_browser_dir.c_str());
+		if (ImGui::Button("Home")) {
+			g_gui.printer_browser_dir = home_dir();
+			g_gui.printer_browser_refresh = true;
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Up")) {
+			g_gui.printer_browser_dir = parent_dir(g_gui.printer_browser_dir);
+			g_gui.printer_browser_refresh = true;
+		}
+		ImGui::Separator();
+		const float list_height = (std::max)(ImGui::GetFrameHeight() * 3.0f,
+		                                     ImGui::GetContentRegionAvail().y -
+		                                         4.0f * ImGui::GetFrameHeightWithSpacing());
+		if (ImGui::BeginChild("printer-browser-list", ImVec2(0, list_height),
+		                      ImGuiChildFlags_Borders)) {
+			for (const auto &entry : g_gui.printer_entries) {
+				std::string label = entry.is_dir ? "[D] " : "    ";
+				label += entry.name;
+				if (ImGui::Selectable(label.c_str())) {
+					if (entry.is_dir) {
+						g_gui.printer_browser_dir = entry.path;
+						g_gui.printer_browser_refresh = true;
+					} else {
+						copy_path(g_gui.printer_path, sizeof(g_gui.printer_path), entry.path);
+					}
+				}
+			}
+		}
+		ImGui::EndChild();
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputTextWithHint("##printer-path", "print.pdf", g_gui.printer_path,
+		                         sizeof(g_gui.printer_path));
+		if (draw_file_type_combo("##printer-file-type", kPrinterFileTypeLabel,
+		                         &g_gui.printer_all_files)) {
+			g_gui.printer_browser_refresh = true;
+		}
+		if (ImGui::Button("Print to this file")) {
+			std::string path = g_gui.printer_path;
+			/* A bare name is created in the folder shown above. */
+			if (!path.empty() && !fs::u8path(path).has_parent_path()) {
+				path = (fs::u8path(g_gui.printer_browser_dir) / fs::u8path(path)).u8string();
+			}
+			if (start_printer_pdf(path)) {
+				g_gui.printer_browser_open = false;
+			}
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel")) {
+			g_gui.printer_browser_open = false;
+		}
+		if (!g_gui.printer_status.empty()) {
+			ImGui::TextWrapped("%s", g_gui.printer_status.c_str());
+		}
+	}
+	ImGui::End();
+}
+
+static const char *printer_paper_label(UINT paper) {
+	return (paper == PRINTER_PDF_PAPER_C15) ? "15×11 インチ連続用紙" : "A4 縦";
+}
+
+static void draw_printer_menu(void) {
+	if (!ImGui::BeginMenu("Printer")) {
+		return;
+	}
+	const bool attached = printer_pdf_attached() != FALSE;
+	if (ImGui::MenuItem("PDF に印刷…", nullptr, false, !attached)) {
+		open_printer_dialog();
+	}
+	if (ImGui::MenuItem("PDF を閉じる", nullptr, false, attached)) {
+		stop_printer_pdf();
+	}
+	if (ImGui::BeginMenu("用紙")) {
+		for (UINT paper = PRINTER_PDF_PAPER_A4; paper < PRINTER_PDF_PAPER_COUNT; paper++) {
+			if (ImGui::MenuItem(printer_paper_label(paper), nullptr,
+			                    np2oscfg.printer_paper == paper)) {
+				if (np2oscfg.printer_paper != paper) {
+					np2oscfg.printer_paper = static_cast<BYTE>(paper);
+					sysmng_update(SYS_UPDATEOSCFG);
+				}
+			}
+		}
+		ImGui::EndMenu();
+	}
+	ImGui::Separator();
+	if (attached) {
+		const std::string name = display_file_name(printer_pdf_path());
+		ImGui::Text("印刷中: %s (%u ページ)", name.c_str(), printer_pdf_page_count());
+		ImGui::Text("用紙: %s", printer_paper_label(printer_pdf_paper()));
+		if (printer_pdf_paper() != np2oscfg.printer_paper) {
+			ImGui::TextDisabled("用紙の変更は次の印刷から使います");
+		}
+	} else {
+		ImGui::TextDisabled("PDF 出力なし");
+	}
+	if (!g_gui.printer_status.empty()) {
+		ImGui::TextWrapped("%s", g_gui.printer_status.c_str());
+	}
+	ImGui::TextDisabled("PC-PR201、160 dpi。終了時にも PDF を閉じます");
+	ImGui::EndMenu();
+}
+
 static void draw_harddisk_menu(void) {
 	if (!ImGui::BeginMenu("HDD")) {
 		return;
@@ -8148,7 +8368,8 @@ BOOL gui_guest_keyboard_blocked(void) {
 		return TRUE;
 	}
 	return (g_gui.fdd_browser_open || g_gui.hdd_browser_open || g_gui.hostfat_browser_open ||
-	        g_gui.tape_browser_open || g_gui.td2_browser_open || g_gui.new_fdd_open || g_gui.new_sasi_open ||
+	        g_gui.tape_browser_open || g_gui.printer_browser_open || g_gui.td2_browser_open ||
+	        g_gui.new_fdd_open || g_gui.new_sasi_open ||
 	        g_gui.new_scsi_open || g_gui.keyboard_config_open || g_gui.settings_panel != SettingsPanel::none ||
 	        g_gui.bms_config_open || g_gui.ems_config_open || g_gui.custom_size_open || g_gui.recording_open || g_gui.state_error_open ||
 	        g_gui.hostfat_error_open || g_gui.about_open)
@@ -8165,7 +8386,8 @@ BOOL gui_guest_mouse_blocked(void) {
 		return TRUE;
 	}
 	return (g_gui.fdd_browser_open || g_gui.hdd_browser_open || g_gui.hostfat_browser_open ||
-	        g_gui.tape_browser_open || g_gui.td2_browser_open || g_gui.new_fdd_open || g_gui.new_sasi_open ||
+	        g_gui.tape_browser_open || g_gui.printer_browser_open || g_gui.td2_browser_open ||
+	        g_gui.new_fdd_open || g_gui.new_sasi_open ||
 	        g_gui.new_scsi_open || g_gui.keyboard_config_open || g_gui.settings_panel != SettingsPanel::none ||
 	        g_gui.bms_config_open || g_gui.ems_config_open || g_gui.custom_size_open || g_gui.recording_open || g_gui.state_error_open ||
 	        g_gui.hostfat_error_open || g_gui.about_open)
@@ -8289,6 +8511,7 @@ void gui_draw(void) {
 		draw_fdd_menu();
 		draw_harddisk_menu();
 		draw_tape_menu();
+		draw_printer_menu();
 		draw_edit_menu();
 		draw_screen_menu();
 		if (!recording_first)
@@ -8323,6 +8546,7 @@ void gui_draw(void) {
 	draw_fdd_browser();
 	draw_hdd_browser();
 	draw_tape_browser();
+	draw_printer_browser();
 	draw_td2_browser();
 	draw_new_fdd_dialog();
 	draw_new_sasi_dialog();
@@ -8598,7 +8822,8 @@ static BOOL recording_controls_selftest(void) {
 				if (ImGui::BeginMainMenuBar()) {
 					const bool leading = recording_controls_leading();
 					if (!leading) {
-						for (const char *label : {"模擬", "FDD", "HDD", "Tape", "編集", "画面"}) {
+						for (const char *label :
+						     {"模擬", "FDD", "HDD", "Tape", "Printer", "編集", "画面"}) {
 							if (ImGui::BeginMenu(label))
 								ImGui::EndMenu();
 						}
@@ -8846,6 +9071,66 @@ BOOL gui_recent_boot_media_selftest(const char *root, char *problem, size_t size
 	fs::remove(second, ec);
 	if (failed) {
 		std::snprintf(problem, size, "%s", failed);
+		return FAILURE;
+	}
+	return SUCCESS;
+}
+
+/* M164: the printer PDF window's start/close path, on a real file. */
+BOOL gui_printer_pdf_selftest(const char *name) {
+	const BYTE saved_paper = np2oscfg.printer_paper;
+	const char *detail = nullptr;
+	std::error_code ec;
+
+	const std::string path = name;
+	fs::remove(fs::u8path(path), ec);
+	np2oscfg.printer_paper = PRINTER_PDF_PAPER_A4;
+	if (start_printer_pdf(std::string()) || printer_pdf_attached()) {
+		detail = "M164_GUI_PRINTER_EMPTY_PATH";
+	} else if (!start_printer_pdf(path) || !printer_pdf_attached() ||
+	           (printer_pdf_paper() != PRINTER_PDF_PAPER_A4)) {
+		detail = "M164_GUI_PRINTER_START";
+	} else if (start_printer_pdf(path + ".2")) {
+		detail = "M164_GUI_PRINTER_SECOND_JOB";
+	} else {
+		for (const char *byte = "A\f"; *byte != '\0'; byte++) {
+			printer_pdf_byte(static_cast<BYTE>(*byte));
+		}
+		np2oscfg.printer_paper = PRINTER_PDF_PAPER_C15;
+		if ((printer_pdf_page_count() != 1) || (printer_pdf_paper() != PRINTER_PDF_PAPER_A4)) {
+			detail = "M164_GUI_PRINTER_PAGES_OR_PAPER";
+		}
+		stop_printer_pdf();
+		if (printer_pdf_attached() || (g_gui.printer_status.rfind("PDF saved: ", 0) != 0)) {
+			detail = "M164_GUI_PRINTER_CLOSE";
+		}
+	}
+	if (detail == nullptr) {
+		std::ifstream file(fs::u8path(path), std::ios::binary);
+		const std::string data((std::istreambuf_iterator<char>(file)),
+		                       std::istreambuf_iterator<char>());
+		if ((data.rfind("%PDF-1.4\n", 0) != 0) || (data.size() < 6) ||
+		    (data.compare(data.size() - 6, 6, "%%EOF\n") != 0) ||
+		    (data.find("/Count 1 ") == std::string::npos)) {
+			detail = "M164_GUI_PRINTER_PDF_FILE";
+		}
+	}
+	/* An existing file is replaced only after a second press. */
+	if ((detail == nullptr) && (start_printer_pdf(path) || printer_pdf_attached())) {
+		detail = "M164_GUI_PRINTER_OVERWRITE_UNCONFIRMED";
+	}
+	if ((detail == nullptr) &&
+	    (!start_printer_pdf(path) || (printer_pdf_paper() != PRINTER_PDF_PAPER_C15))) {
+		detail = "M164_GUI_PRINTER_OVERWRITE_CONFIRMED";
+	}
+	stop_printer_pdf();
+	fs::remove(fs::u8path(path), ec);
+	np2oscfg.printer_paper = saved_paper;
+	g_gui.printer_status.clear();
+	g_gui.printer_overwrite.clear();
+	g_gui.printer_last.clear();
+	if (detail != nullptr) {
+		fprintf(stderr, "selftest: printer PDF window failed: %s\n", detail);
 		return FAILURE;
 	}
 	return SUCCESS;

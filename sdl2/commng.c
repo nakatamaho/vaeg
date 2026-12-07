@@ -25,6 +25,7 @@
 #include "compiler.h"
 #include "np2.h"
 #include "commng.h"
+#include "printer_pdf.h"
 #include "cmver.h"
 #include "cmjasts.h"
 
@@ -64,6 +65,7 @@ static FILE *serial_out;
 static long serial_remaining;
 static UINT printer_busy_frames;
 static BOOL files_failed;
+static const char *file_paths[3]; /* printer capture, serial in, serial out */
 
 static BOOL close_file(FILE **file) {
 	BOOL ok = (*file == NULL || fclose(*file) == 0);
@@ -83,6 +85,7 @@ BOOL commng_files_close(void) {
 	}
 	printer_busy_frames = 0;
 	serial_remaining = 0;
+	file_paths[0] = file_paths[1] = file_paths[2] = NULL;
 	return files_failed ? FAILURE : SUCCESS;
 }
 
@@ -118,7 +121,22 @@ BOOL commng_files_open(const char *printer, UINT busy_frames, const char *input,
 		return FAILURE;
 	}
 	printer_busy_frames = busy_frames;
+	/* The command-line strings live for the whole session. */
+	file_paths[0] = printer;
+	file_paths[1] = input;
+	file_paths[2] = output;
 	return SUCCESS;
+}
+
+BOOL commng_file_path_in_use(const char *path) {
+	int i;
+
+	for (i = 0; i < 3; i++) {
+		if ((path != NULL) && (file_paths[i] != NULL) && !strcmp(path, file_paths[i])) {
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 void commng_files_frame(void) {
@@ -148,6 +166,7 @@ static UINT capture_byte(FILE *file, BYTE data) {
 
 void commng_printer_strobe(BYTE data) {
 	capture_byte(printer_out, data);
+	printer_pdf_byte(data);
 }
 
 BOOL commng_serial_attached(void) {

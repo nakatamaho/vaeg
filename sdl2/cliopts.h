@@ -41,6 +41,13 @@ enum {
 	VAEG_CLI_FM_BACKEND_YMFM
 };
 
+/* M164: --printer-paper; 0 = unset (use the PrinterPaper configuration). */
+enum {
+	VAEG_CLI_PRINTER_PAPER_UNSET = 0,
+	VAEG_CLI_PRINTER_PAPER_A4,
+	VAEG_CLI_PRINTER_PAPER_C15
+};
+
 enum {
 	VAEG_CLI_FM_SOUND_UNSET = 0,
 	VAEG_CLI_FM_SOUND_OPN,
@@ -182,6 +189,8 @@ typedef struct {
 	const char *bkupmem_path;
 	const char *headless_input_script;
 	const char *printer_out;
+	const char *printer_pdf; /* M164: PC-PR201 pages as PDF */
+	UINT printer_paper;      /* M164: VAEG_CLI_PRINTER_PAPER_* */
 	UINT printer_busy_frames;
 	const char *serial_in;
 	const char *serial_out;

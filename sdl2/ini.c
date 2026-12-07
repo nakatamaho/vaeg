@@ -45,6 +45,7 @@
 #include "hfplus.h"
 #include "kbdmap.h"
 #include "recording/recording.h"
+#include "printer_pdf.h"
 
 typedef struct {
 	const char *title;
@@ -472,6 +473,7 @@ static const INITBL iniitem[] = {
     {"GUI_aspect", INITYPE_BOOL, &np2oscfg.gui_aspect, 0},
     {"RecordingSource", INITYPE_UINT8, &np2oscfg.recording_source, 0},
     {"RecordingCreateMp4", INITYPE_BOOL, &np2oscfg.recording_create_mp4, 0},
+    {"PrinterPaper", INITYPE_UINT8, &np2oscfg.printer_paper, 0},
     {"keyboard_host_layout", INITYPE_STR, np2oscfg.keyboard_host_layout,
      sizeof(np2oscfg.keyboard_host_layout)},
     {"keyboard_kana_input", INITYPE_STR, np2oscfg.keyboard_kana_input,
@@ -598,6 +600,9 @@ void initload(void) {
 	}
 	if (np2oscfg.recording_source >= VAEG_RECORDING_SOURCE_COUNT) {
 		np2oscfg.recording_source = VAEG_RECORDING_SOURCE_NATIVE;
+	}
+	if (np2oscfg.printer_paper >= PRINTER_PDF_PAPER_COUNT) {
+		np2oscfg.printer_paper = PRINTER_PDF_PAPER_A4;
 	}
 	np2oscfg.gui_aspect = np2oscfg.gui_aspect ? 1 : 0;
 	np2oscfg.gui_native_crt = np2oscfg.gui_native_crt ? 1 : 0;

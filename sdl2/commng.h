@@ -78,6 +78,8 @@ void commng_initialize(void);
 BOOL commng_files_open(const char *printer, UINT busy_frames, const char *serial_in,
                        const char *serial_out);
 BOOL commng_files_close(void);
+/* M164: TRUE when path is the name of an open device file. */
+BOOL commng_file_path_in_use(const char *path);
 void commng_files_frame(void);
 BOOL commng_serial_attached(void);
 BOOL commng_printer_attached(void);

@@ -352,6 +352,7 @@ set(VAEG_CORE_SOURCES
     io/pit.c
     io/cmt.c
     io/pcg88.c
+    io/pr201.c
     io/n80_crtc.c
     io/upd3301.c
     io/pc88_text_dma.c
@@ -517,6 +518,9 @@ set(VAEG_SDL2_SOURCES
     sdl2/mousestate.c
     sdl2/joymng.c
     sdl2/commng.c
+    sdl2/printer_pdf.c
+    sdl2/pr201_pdf.c
+    sdl2/pr201_raster.cpp
     sdl2/fontmng.c
     sdl2/gui/gui.cpp)
 if(VAEG_ENABLE_RECORDING)
@@ -1293,6 +1297,31 @@ if(VAEG_ENABLE_TESTS)
     target_compile_features(vaeg_td2_test PRIVATE c_std_99)
     add_test(NAME vaeg_td2 COMMAND vaeg_td2_test)
     set_tests_properties(vaeg_td2 PROPERTIES LABELS "romless;td2;disk")
+
+    # M164: the PC-PR201 printer, its page rasterizer and the PDF writer.
+    add_executable(vaeg_pr201_test tests/pr201/model.c io/pr201.c)
+    target_include_directories(vaeg_pr201_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/io")
+    target_compile_features(vaeg_pr201_test PRIVATE c_std_99)
+    add_test(NAME vaeg_pr201 COMMAND vaeg_pr201_test)
+    set_tests_properties(vaeg_pr201 PROPERTIES LABELS "romless;printer")
+    add_executable(vaeg_pr201_pdf_test tests/pr201/pdf.c sdl2/pr201_pdf.c)
+    target_include_directories(vaeg_pr201_pdf_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdl2")
+    target_compile_features(vaeg_pr201_pdf_test PRIVATE c_std_99)
+    add_test(NAME vaeg_pr201_pdf COMMAND vaeg_pr201_pdf_test
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(vaeg_pr201_pdf PROPERTIES LABELS "romless;printer")
+    add_executable(vaeg_pr201_raster_test tests/pr201/raster.cpp sdl2/pr201_raster.cpp
+        io/pr201.c common/codecnv.c)
+    target_include_directories(vaeg_pr201_raster_test PRIVATE
+        ${VAEG_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}/external/imgui")
+    target_compile_features(vaeg_pr201_raster_test PRIVATE cxx_std_17)
+    add_test(NAME vaeg_pr201_raster COMMAND vaeg_pr201_raster_test
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/NotoSansJP-Regular.ttf")
+    set_tests_properties(vaeg_pr201_raster PROPERTIES LABELS "romless;printer")
+    add_executable(vaeg_pr201_cli_test tests/pr201/cli.c sdl2/cliopts.c)
+    target_include_directories(vaeg_pr201_cli_test PRIVATE ${VAEG_INCLUDE_DIRS})
+    add_test(NAME vaeg_pr201_cli COMMAND vaeg_pr201_cli_test)
+    set_tests_properties(vaeg_pr201_cli PROPERTIES LABELS "romless;printer;cli")
 
     # M176: the EMJ-4000 EMS board model.
     add_executable(vaeg_emj_test tests/emj/model.c io/emj.c)

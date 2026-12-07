@@ -281,18 +281,29 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 				    set_error(error, error_size, "--headless-input-script requires a path", value));
 			}
 			options->headless_input_script = value;
-		} else if (!strcmp(argument, "--printer-out") || !strcmp(argument, "--serial-in") ||
-		           !strcmp(argument, "--serial-out")) {
+		} else if (!strcmp(argument, "--printer-out") || !strcmp(argument, "--printer-pdf") ||
+		           !strcmp(argument, "--serial-in") || !strcmp(argument, "--serial-out")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
 			if (value == NULL || value[0] == '\0') {
 				return set_error(error, error_size, "device file option requires a path", argument);
 			}
 			if (!strcmp(argument, "--printer-out")) {
 				options->printer_out = value;
+			} else if (!strcmp(argument, "--printer-pdf")) {
+				options->printer_pdf = value;
 			} else if (!strcmp(argument, "--serial-in")) {
 				options->serial_in = value;
 			} else {
 				options->serial_out = value;
+			}
+		} else if (!strcmp(argument, "--printer-paper")) {
+			value = option_value(argc, argv, &position, argument, error, error_size);
+			if (value != NULL && !strcmp(value, "a4")) {
+				options->printer_paper = VAEG_CLI_PRINTER_PAPER_A4;
+			} else if (value != NULL && !strcmp(value, "c15")) {
+				options->printer_paper = VAEG_CLI_PRINTER_PAPER_C15;
+			} else {
+				return set_error(error, error_size, "--printer-paper accepts a4 or c15", value);
 			}
 		} else if (!strcmp(argument, "--printer-busy-frames")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
@@ -720,8 +731,15 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 	}
 	if (options->serial_in != NULL &&
 	    ((options->serial_out != NULL && !strcmp(options->serial_in, options->serial_out)) ||
-	     (options->printer_out != NULL && !strcmp(options->serial_in, options->printer_out)))) {
+	     (options->printer_out != NULL && !strcmp(options->serial_in, options->printer_out)) ||
+	     (options->printer_pdf != NULL && !strcmp(options->serial_in, options->printer_pdf)))) {
 		return set_error(error, error_size, "--serial-in must be distinct from capture paths",
+		                 NULL);
+	}
+	if (options->printer_pdf != NULL &&
+	    ((options->printer_out != NULL && !strcmp(options->printer_pdf, options->printer_out)) ||
+	     (options->serial_out != NULL && !strcmp(options->printer_pdf, options->serial_out)))) {
+		return set_error(error, error_size, "--printer-pdf must be distinct from capture paths",
 		                 NULL);
 	}
 	if ((options->record_frame_limit != 0u) && !options->record) {

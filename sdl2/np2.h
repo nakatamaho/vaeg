@@ -111,6 +111,8 @@ typedef struct {
 	BYTE machine_status;
 	/* Local picker preference only; never an active HOSTDRV grant. */
 	char hostdrv_dir[MAX_PATH];
+	/* M164: paper of the next printer PDF job, PRINTER_PDF_PAPER_*. */
+	BYTE printer_paper;
 } NP2OSCFG;
 
 #if defined(SIZE_QVGA)
