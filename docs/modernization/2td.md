@@ -76,6 +76,9 @@ the guessed parts below).
   2TD1 and 2TD2 follow FDD1 and FDD2 in the FDD menu with the same items
   (open, history, eject, the inserted image), its 新しい FDD/2TD イメージ
   submenu has 2TD…, and the front panel's second row has 2TD1/2TD2 lamps before SASI1/SASI2.
+  2TD1/2TD2 開く also takes a ZIP, 7z or LZH archive or a `.2td.xz`/`.d88.xz`
+  (M196): its `.2td`/`.d88` images are extracted, the first by name goes in,
+  and 2TD1/2TD2 ディスク choose among the others.
 - The VA (VA1) ROM has no INT B9H, so VA sessions attach nothing. The
   PC-88VA-22 path for VA/VA2 (two drives on one controller) is not modelled.
 - 3.5" 2DD/2HD media: the 2TD drive reads them and cannot write them.

@@ -89,16 +89,28 @@ the media inserted through the menus or by drag and drop (M110).
 
 FDD1/FDD2 Open accepts ZIP, 7z, and LZH in LibArchive-enabled builds. FDD1
 Open assigns the first two basename-sorted archive images to FDD1/FDD2. FDD2
-Open assigns only the first image to FDD2 without replacing FDD1 and reports
-additional images as ignored. Archive selection reuses the same bounded,
+Open assigns the second image (the first of a single-image archive) to FDD2
+without replacing FDD1. Archive selection reuses the same bounded,
 traversal-safe extraction and persistent managed storage as SDL drop events.
+
+M196: an archive's images that went into no drive stay extracted while the
+archive is in a drive. FDD1 ディスク / FDD2 ディスク list every image of the
+archive in that drive (and of the archive in the other drive) by number and
+file name, a multi-image D88 among them once per disk as `[2/3 NAME]`, and
+put the chosen one into the drive. The mounted line shows `[アーカイブ 2/3]`.
+The status after opening says how many more images can be chosen there.
+2TD1/2TD2 開く lists `.2td`, `.d88`, `.2td.xz`, `.d88.xz`, `.zip`, `.7z` and
+`.lzh` by default; an archive puts its first `.2td`/`.d88` image (by name)
+into the drive, and 2TD1/2TD2 ディスク choose among the others.
 
 SDL disk-image drops bypass ImGui capture and use the same FDD insertion path.
 Direct images persist like manual mounts. ZIP, 7z, and LZH contents are
 extracted under managed user-state storage and their mounted paths persist
 through reset and application restart. Eject and replacement prune only
-managed images that are no longer referenced by FDD1 or FDD2. Drop errors and
-ignored-image counts are shown at the bottom of the FDD menu; successful mount
+managed archives none of whose images is referenced by FDD1, FDD2, 2TD1 or
+2TD2 (M196: the whole archive is kept or removed). Drop errors, ignored-image
+counts and the number of other archive disks are shown at the bottom of the
+FDD menu; successful mount
 names are not duplicated there. The menu reads the live FDD state on every
 frame and shows each mounted basename in normal text, including mounts
 restored after application restart; hovering the name shows its full path.

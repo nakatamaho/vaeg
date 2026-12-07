@@ -451,7 +451,10 @@ active.
 
 Disk images may also be dragged onto the SDL window. One drop operation is
 sorted by case-insensitive basename: the first image mounts as FDD1, the
-second as FDD2, and later images are reported as ignored. Supported direct
+second as FDD2, and later images are reported as ignored, except the other
+disks of a mounted archive, which stay available (M196, below). A dropped
+`.2td` or `.2td.xz` is reported, not mounted: 2TD images are opened from the
+2TD1/2TD2 items of the FDD menu. Supported direct
 extensions are `.d88`, `.88d`, `.d98`, `.98d`, `.fdi`, `.xdf`, `.hdm`,
 `.dup`, `.2hd`, `.tfd`, and `.img`.
 FDD > 開く lists `.d88.xz` and `.88d.xz` alongside D88/88D and ZIP/7z/LZH
@@ -464,8 +467,20 @@ managed storage. ZIP, 7z, and LZH drops
 extract only supported images to bounded managed storage under the platform
 user-state directory when LibArchive support is built. Archive mounts are saved in `FDD1FILE` and
 `FDD2FILE`, so they remain valid through reset and application restart.
-Unreferenced managed images are removed after eject or replacement; an image
-still mounted in either drive is retained.
+Unreferenced managed images are removed after eject or replacement; an
+archive with an image still mounted in either FDD or 2TD drive is retained
+with all its extracted images.
+
+Archives of several disks (M196): when an archive holds more disk images
+than go into the drives (for example `DISKA.d88`, `DISKB.d88` and
+`DISKC.d88`), FDD1 ディスク and FDD2 ディスク list every image of the archive in
+that drive (and of the archive in the other drive), in the same
+basename order, and put the chosen one into the drive; a multi-image D88
+in the archive is listed once per disk. The FDD menu shows the position
+as `[アーカイブ 3/3]`. The chosen image is kept over a reset and an
+application restart (`FDD1FILE`/`FDD2FILE` name the extracted image), and
+最近の起動 records its file name with the archive, so a recent boot extracts
+the archive again and puts that image back.
 
 When a mounted image came from a ZIP, 7z, LZH, or single-image XZ stream, FDD1/FDD2 Open
 starts in the directory that contained the source archive instead of exposing
@@ -491,10 +506,18 @@ The FDD and tape file lists show the usual types by default (FDD: `.d88`,
 The SASI-1/SASI-2 Open list likewise shows `.hdi` images by default, with
 the same All files choice; SCSI Open lists every file.
 Opening an archive from FDD1 mounts the first two basename-sorted images as
-FDD1/FDD2. Opening from FDD2 mounts only the first image as FDD2 and leaves
-FDD1 unchanged. The same extraction limits, traversal/link rejection,
-persistent managed storage, and ignored-image reporting used by drag and drop
-apply to menu-selected archives.
+FDD1/FDD2. Opening from FDD2 mounts the second image (the first of a
+single-image archive) as FDD2 and leaves FDD1 unchanged. The same extraction
+limits, traversal/link rejection, persistent managed storage and reporting
+used by drag and drop apply to menu-selected archives; the archive's other
+images are offered in FDD1/FDD2 ディスク (M196).
+
+2TD1/2TD2 開く (M196) also opens ZIP, 7z and LZH archives and an
+xz-compressed `.2td.xz` or `.d88.xz`, in LibArchive-enabled builds: the
+archive's `.2td` and `.d88` images are extracted to the same managed
+storage, the first by basename goes into the drive, and 2TD1/2TD2 ディスク
+lists all of them. `TD2FILE0`/`TD2FILE1` keep the extracted image, and
+2TD1/2TD2 履歴 records the archive.
 
 The `linux-release`, MinGW, and macOS release presets link the pinned archive
 stack statically. Linux development builds use a system LibArchive when one is
