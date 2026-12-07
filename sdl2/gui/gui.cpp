@@ -2321,8 +2321,10 @@ static const char kTapeFileTypeLabel[] = "Tape images (*.cmt;*.t88;*.zip;*.7z;*.
 static const char *const kPrinterFileTypes[] = {".pdf"};
 static const char kPrinterFileTypeLabel[] = "PDF documents (*.pdf)";
 /* M174: 2TD images (extended D88). */
-static const char *const kTd2FileTypes[] = {".2td", ".d88"};
-static const char kTd2FileTypeLabel[] = "2TD images (*.2td;*.d88)";
+static const char *const kTd2FileTypes[] = {".2td", ".d88", ".2td.xz", ".d88.xz",
+                                            ".zip", ".7z",  ".lzh"};
+static const char kTd2FileTypeLabel[] =
+    "2TD images (*.2td;*.d88;*.2td.xz;*.d88.xz;*.zip;*.7z;*.lzh)";
 /* The SASI browser lists .hdi images by default (maintainer request); the
  * SCSI browser keeps listing every file. */
 static const char *const kSasiFileTypes[] = {".hdi"};
@@ -2847,6 +2849,9 @@ struct BootRecord {
 	std::string tape;
 	std::string extra; /* M113: PC-8801 model directory, empty for the VA */
 	UINT fdd_image[2] = {0, 0}; /* M120: disk of a multi-image D88 */
+	/* M196: the image of a several-disk archive in the drive (its file
+	 * name); empty for the archive's default disk or another file */
+	std::string fdd_member[2];
 	/* M124: the monitor (1 = 15 kHz) and screen rotation in use; -1 for a
 	 * record written before M124, which leaves them as they are */
 	int monitor_15khz = -1;
@@ -2866,6 +2871,7 @@ struct BootRecord {
 		       (fdd[0] == other.fdd[0]) && (fdd[1] == other.fdd[1]) && (sasi[0] == other.sasi[0]) &&
 		       (sasi[1] == other.sasi[1]) && (tape == other.tape) && (extra == other.extra) &&
 		       (fdd_image[0] == other.fdd_image[0]) && (fdd_image[1] == other.fdd_image[1]) &&
+		       (fdd_member[0] == other.fdd_member[0]) && (fdd_member[1] == other.fdd_member[1]) &&
 		       (monitor_15khz == other.monitor_15khz);
 	}
 };
@@ -2878,6 +2884,7 @@ static bool g_history_loaded = false;
 /* The path the user chose for each FDD (an archive, not its extracted
  * image), for recent boots. */
 static std::string g_fdd_origin[2];
+static const std::vector<std::string> &archive_member_paths(const std::string &path);
 
 static std::size_t history_limit(int kind) {
 	if ((kind == HIST_FDD1) || (kind == HIST_FDD2) || (kind == HIST_TAPE) ||
@@ -2937,7 +2944,7 @@ static std::vector<std::string> history_split(const std::string &line) {
 }
 
 static UINT8 history_n80_basic(const std::vector<std::string> &fields) {
-	if (fields.size() == 15 && fields[14].size() == 1 && fields[14][0] >= '0' &&
+	if (fields.size() >= 15 && fields[14].size() == 1 && fields[14][0] >= '0' &&
 	    fields[14][0] <= '3')
 		return static_cast<UINT8>(fields[14][0] - '0');
 	return N80_BOOT_AUTO;
@@ -2950,7 +2957,13 @@ static void history_write_boot(std::ostream &output, const BootRecord &boot) {
 	       << boot.extra << '\t' << boot.fdd_image[0] << ',' << boot.fdd_image[1] << '\t'
 	       << boot.monitor_15khz << ',' << boot.rotate << ',' << boot.renderer << ','
 	       << boot.scaling << ',' << boot.scale << ',' << boot.window_width << ','
-	       << boot.window_height << '\t' << static_cast<unsigned>(boot.n80_basic) << '\n';
+	       << boot.window_height << '\t' << static_cast<unsigned>(boot.n80_basic);
+	// M196: written only when needed, so records without one stay readable
+	// by builds before M196
+	if (!boot.fdd_member[0].empty() || !boot.fdd_member[1].empty()) {
+		output << '\t' << boot.fdd_member[0] << '\t' << boot.fdd_member[1];
+	}
+	output << '\n';
 }
 
 static void history_save(void) {
@@ -3005,6 +3018,68 @@ static void history_split_legacy_dirs(const std::vector<std::string> &dirs) {
 	}
 }
 
+/* A "boot" line of the history file; false when it is not one (M196: the
+ * two disk-of-archive fields come together, after the M144A field). */
+static bool history_parse_boot(const std::vector<std::string> &fields, BootRecord *out) {
+	if ((fields.size() < 11) || (fields.size() > 17) || (fields.size() == 16) ||
+	    (fields[0] != "boot")) {
+		return false;
+	}
+	BootRecord parsed;
+	BootRecord *boot = &parsed;
+	boot->model = fields[1];
+	boot->v1 = fields[2] == "1";
+	boot->standard = fields[3] == "1";
+	boot->mode = std::atoi(fields[4].c_str());
+	if ((boot->mode < BOOTMODE_AUTO) || (boot->mode > BOOTMODE_N)) {
+		boot->mode = BOOTMODE_AUTO;
+	}
+	boot->n80_basic = history_n80_basic(fields);
+	boot->n80rom = fields[5];
+	boot->fdd[0] = fields[6];
+	boot->fdd[1] = fields[7];
+	boot->sasi[0] = fields[8];
+	boot->sasi[1] = fields[9];
+	boot->tape = fields[10];
+	if (fields.size() >= 12) {
+		boot->extra = fields[11];
+	}
+	if (fields.size() >= 13) {
+		// M120: "first,second" disks of multi-image D88 files
+		unsigned first = 0;
+		unsigned second = 0;
+		if (std::sscanf(fields[12].c_str(), "%u,%u", &first, &second) == 2) {
+			boot->fdd_image[0] = (first < 255u) ? first : 0u;
+			boot->fdd_image[1] = (second < 255u) ? second : 0u;
+		}
+	}
+	if (fields.size() >= 14) {
+		// M124: "monitor,rotation[,renderer,scaling,scale,width,height]"
+		int v[7] = {-1, -1, -1, -1, -1, -1, -1};
+		const int n = std::sscanf(fields[13].c_str(), "%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2],
+		                          &v[3], &v[4], &v[5], &v[6]);
+		if ((n >= 2) && (v[0] >= 0) && (v[0] <= 1) && (v[1] >= 0) && (v[1] < VAEG_ROTATE_COUNT)) {
+			boot->monitor_15khz = v[0];
+			boot->rotate = v[1];
+		}
+		if ((n == 7) && (v[2] >= 0) && (v[2] <= 2) && (v[3] >= 0) && (v[3] < VAEG_SCALING_COUNT) &&
+		    (v[4] >= 0) && (v[4] <= 16) && (v[5] >= 320) && (v[5] <= 7680) && (v[6] >= 240) &&
+		    (v[6] <= 4320)) {
+			boot->renderer = v[2];
+			boot->scaling = v[3];
+			boot->scale = v[4];
+			boot->window_width = v[5];
+			boot->window_height = v[6];
+		}
+	}
+	if (fields.size() == 17) {
+		boot->fdd_member[0] = fields[15];
+		boot->fdd_member[1] = fields[16];
+	}
+	*out = parsed;
+	return true;
+}
+
 static void history_load(void) {
 	if (g_history_loaded) {
 		return;
@@ -3018,54 +3093,8 @@ static void history_load(void) {
 			line.pop_back();
 		}
 		const std::vector<std::string> fields = history_split(line);
-		if ((fields.size() >= 11) && (fields.size() <= 15) && (fields[0] == "boot")) {
-			BootRecord boot;
-			boot.model = fields[1];
-			boot.v1 = fields[2] == "1";
-			boot.standard = fields[3] == "1";
-			boot.mode = std::atoi(fields[4].c_str());
-			if ((boot.mode < BOOTMODE_AUTO) || (boot.mode > BOOTMODE_N)) {
-				boot.mode = BOOTMODE_AUTO;
-			}
-			boot.n80_basic = history_n80_basic(fields);
-			boot.n80rom = fields[5];
-			boot.fdd[0] = fields[6];
-			boot.fdd[1] = fields[7];
-			boot.sasi[0] = fields[8];
-			boot.sasi[1] = fields[9];
-			boot.tape = fields[10];
-			if (fields.size() >= 12) {
-				boot.extra = fields[11];
-			}
-			if (fields.size() >= 13) {
-				// M120: "first,second" disks of multi-image D88 files
-				unsigned first = 0;
-				unsigned second = 0;
-				if (std::sscanf(fields[12].c_str(), "%u,%u", &first, &second) == 2) {
-					boot.fdd_image[0] = (first < 255u) ? first : 0u;
-					boot.fdd_image[1] = (second < 255u) ? second : 0u;
-				}
-			}
-			if (fields.size() >= 14) {
-				// M124: "monitor,rotation[,renderer,scaling,scale,width,height]"
-				int v[7] = {-1, -1, -1, -1, -1, -1, -1};
-				const int n = std::sscanf(fields[13].c_str(), "%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1],
-				                          &v[2], &v[3], &v[4], &v[5], &v[6]);
-				if ((n >= 2) && (v[0] >= 0) && (v[0] <= 1) && (v[1] >= 0) &&
-				    (v[1] < VAEG_ROTATE_COUNT)) {
-					boot.monitor_15khz = v[0];
-					boot.rotate = v[1];
-				}
-				if ((n == 7) && (v[2] >= 0) && (v[2] <= 2) && (v[3] >= 0) &&
-				    (v[3] < VAEG_SCALING_COUNT) && (v[4] >= 0) && (v[4] <= 16) && (v[5] >= 320) &&
-				    (v[5] <= 7680) && (v[6] >= 240) && (v[6] <= 4320)) {
-					boot.renderer = v[2];
-					boot.scaling = v[3];
-					boot.scale = v[4];
-					boot.window_width = v[5];
-					boot.window_height = v[6];
-				}
-			}
+		BootRecord boot;
+		if (history_parse_boot(fields, &boot)) {
 			if (g_recent_boots.size() < kRecentBoots) {
 				g_recent_boots.push_back(boot);
 			}
@@ -3183,6 +3212,7 @@ static HistoryBootPlan history_boot_plan(const BootRecord &boot) {
 	for (int drive = 0; drive < 2; drive++) {
 		if (plan.boot.fdd[drive].empty()) {
 			plan.boot.fdd_image[drive] = 0;
+			plan.boot.fdd_member[drive].clear();
 		}
 	}
 	// No recorded media is a valid ROM boot; all recorded media gone is not.
@@ -3253,6 +3283,10 @@ static void history_record_boot(void) {
 			boot.fdd_image[drive] = (fdd_diskname(static_cast<REG8>(drive))[0] != '\0')
 			                            ? fdd_diskimage(static_cast<REG8>(drive))
 			                            : diskdrv_pendingimage(static_cast<REG8>(drive));
+			// M196: which disk of a several-disk archive
+			if ((boot.fdd[drive] != mounted) && (archive_member_paths(mounted).size() >= 2)) {
+				boot.fdd_member[drive] = fs::u8path(mounted).filename().u8string();
+			}
 		}
 		boot.sasi[drive] = np2cfg.sasihdd[drive];
 	}
@@ -3281,10 +3315,17 @@ static std::string history_boot_label(const BootRecord &boot) {
 		if (!path->empty()) {
 			name = display_file_name(path->c_str());
 			// M120: the disk of a multi-image D88 file in a drive
-			if ((path == &boot.fdd[0]) && (boot.fdd_image[0] != 0)) {
-				name += " #" + std::to_string(boot.fdd_image[0] + 1);
-			} else if ((path == &boot.fdd[1]) && (boot.fdd_image[1] != 0)) {
-				name += " #" + std::to_string(boot.fdd_image[1] + 1);
+			for (int drive = 0; drive < 2; drive++) {
+				if (path != &boot.fdd[drive]) {
+					continue;
+				}
+				// M196: the disk of a several-disk archive
+				if (!boot.fdd_member[drive].empty()) {
+					name += " (" + boot.fdd_member[drive] + ")";
+				}
+				if (boot.fdd_image[drive] != 0) {
+					name += " #" + std::to_string(boot.fdd_image[drive] + 1);
+				}
 			}
 			break;
 		}
@@ -3578,7 +3619,8 @@ static void open_new_fdd_dialog(int format) {
 /* Mount an image or an archive (its images from `drive` on) chosen by the
  * user, and record it in the drive's history; `image` picks a disk of a
  * multi-image D88 (M120). */
-static bool mount_fdd_path(int drive, const std::string &path_string, UINT image = 0) {
+static bool mount_fdd_path(int drive, const std::string &path_string, UINT image = 0,
+                           const std::string &member = std::string()) {
 	const char *path = path_string.c_str();
 	std::string error;
 
@@ -3592,7 +3634,15 @@ static bool mount_fdd_path(int drive, const std::string &path_string, UINT image
 		g_gui.fdd_status += error;
 		return false;
 	}
-	if (dropmedia_path_is_archive(path)) {
+	if (dropmedia_path_is_archive(path) && !member.empty()) {
+		// M196: the disk of the archive a recent boot recorded
+		if (!dropmedia_mount_archive_member(path, static_cast<UINT>(drive), member.c_str(),
+		                                    image)) {
+			g_gui.fdd_status = dropmedia_status();
+			return false;
+		}
+		g_gui.fdd_status.clear();
+	} else if (dropmedia_path_is_archive(path)) {
 		if (!dropmedia_mount_archive(path, static_cast<UINT>(drive))) {
 			g_gui.fdd_status = dropmedia_status();
 			return false;
@@ -4722,7 +4772,8 @@ static void boot_from_history(const BootRecord &chosen) {
 	for (int drive = 0; drive < 2; drive++) {
 		if (boot.fdd[drive].empty()) {
 			eject_fdd(drive);
-		} else if (!mount_fdd_path(drive, boot.fdd[drive], boot.fdd_image[drive])) {
+		} else if (!mount_fdd_path(drive, boot.fdd[drive], boot.fdd_image[drive],
+		                           boot.fdd_member[drive])) {
 			// M116: do not reset into the previous disk; say why instead.
 			g_gui.boot_status = "起動できませんでした: " + g_gui.fdd_status;
 			fprintf(stderr, "最近の起動: %s\n", g_gui.fdd_status.c_str());
@@ -5007,17 +5058,54 @@ static void switch_fdd_disk(int drive, const std::string &path, UINT image,
 	diskdrv_setfddex(static_cast<REG8>(drive), path.c_str(), 0, image);
 	remember_fdd_mount(drive, path.c_str(), image);
 	g_fdd_origin[drive] = origin;
+	dropmedia_prune_storage();
 	set_fdd_status(drive, "mounted", path.c_str());
 	g_gui.fdd_status += " #" + std::to_string(image + 1);
 }
 
+/* M196: the images extracted from the same archive as path (drive order),
+ * empty when path is not an extracted image; kept while the file exists,
+ * since the storage of an archive in a drive is not pruned. */
+static const std::vector<std::string> &archive_member_paths(const std::string &path) {
+	static std::map<std::string, std::vector<std::string>> cache;
+	static const std::vector<std::string> none;
+	if (path.empty()) {
+		return none;
+	}
+	std::error_code error;
+	auto found = cache.find(path);
+	if ((found != cache.end()) && fs::is_regular_file(fs::u8path(path), error)) {
+		return found->second;
+	}
+	std::vector<char> buffer(static_cast<std::size_t>(256) * MAX_PATH);
+	char (*paths)[MAX_PATH] = reinterpret_cast<char (*)[MAX_PATH]>(buffer.data());
+	const UINT count = dropmedia_archive_members(path.c_str(), paths, 256);
+	std::vector<std::string> members;
+	for (UINT i = 0; i < count; i++) {
+		members.emplace_back(paths[i]);
+	}
+	return cache[path] = members;
+}
+
+/* The archive an extracted image came from (M116), for a recent boot. */
+static std::string fdd_archive_origin(int drive, const std::string &path) {
+	char archive[MAX_PATH];
+	if (!g_fdd_origin[drive].empty()) {
+		return g_fdd_origin[drive];
+	}
+	return dropmedia_source_archive(path.c_str(), archive, sizeof(archive)) ? archive
+	                                                                        : std::string();
+}
+
 /* FDDn ディスク: the disks of the file in this drive and, when it holds
- * several, of the file in the other drive (M120). */
+ * several, of the file in the other drive (M120); for an image extracted
+ * from an archive, every disk of that archive (M196). */
 static void draw_fdd_disk_menu(int drive) {
 	struct Source {
 		int drive;
 		std::string path;
 		UINT image;
+		std::vector<std::string> files; /* the archive's images, or the file */
 	};
 	std::vector<Source> sources;
 	for (int i = 0; i < 2; i++) {
@@ -5025,11 +5113,18 @@ static void draw_fdd_disk_menu(int drive) {
 		bool inserting;
 		UINT image;
 		const std::string path = fdd_current_file(source_drive, &image, &inserting);
-		if (path.empty() || (d88_disk_names(path).size() < 2) ||
-		    ((i == 1) && !sources.empty() && (sources[0].path == path))) {
+		if (path.empty()) {
 			continue;
 		}
-		sources.push_back({source_drive, path, image});
+		std::vector<std::string> files = archive_member_paths(path);
+		if (files.size() < 2) {
+			files.assign(1, path);
+		}
+		if (((files.size() < 2) && (d88_disk_names(path).size() < 2)) ||
+		    ((i == 1) && !sources.empty() && (sources[0].files == files))) {
+			continue;
+		}
+		sources.push_back({source_drive, path, image, files});
 	}
 	char label[32];
 	std::snprintf(label, sizeof(label), "FDD%d ディスク", drive + 1);
@@ -5042,20 +5137,39 @@ static void draw_fdd_disk_menu(int drive) {
 	const std::string current = fdd_current_file(drive, &current_image, &inserting);
 	current_image_set = !current.empty();
 	for (const Source &source : sources) {
-		const std::vector<std::string> names = d88_disk_names(source.path);
+		const bool archive = source.files.size() >= 2;
 		if (source.drive != drive) {
 			ImGui::Separator();
-			ImGui::TextDisabled("FDD%d のファイル: %s", source.drive + 1,
-			                    display_file_name(source.path.c_str()).c_str());
+			const std::string origin = fdd_archive_origin(source.drive, source.path);
+			ImGui::TextDisabled(
+			    archive ? "FDD%d のアーカイブ: %s" : "FDD%d のファイル: %s", source.drive + 1,
+			    display_file_name(archive && !origin.empty() ? origin.c_str() : source.path.c_str())
+			        .c_str());
 		}
-		for (UINT k = 0; k < names.size(); k++) {
-			std::string item = std::to_string(k + 1) + ": ";
-			item += names[k].empty() ? "(名前なし)" : names[k];
-			item += "##" + std::to_string(source.drive) + "-" + std::to_string(k);
-			const bool selected =
-			    current_image_set && (current == source.path) && (current_image == k);
-			if (ImGui::MenuItem(item.c_str(), nullptr, selected)) {
-				switch_fdd_disk(drive, source.path, k, g_fdd_origin[source.drive]);
+		for (std::size_t f = 0; f < source.files.size(); f++) {
+			const std::string &file = source.files[f];
+			const std::vector<std::string> names = d88_disk_names(file);
+			const UINT disks = (names.size() >= 2) ? static_cast<UINT>(names.size()) : 1u;
+			for (UINT k = 0; k < disks; k++) {
+				std::string item;
+				if (archive) {
+					item = std::to_string(f + 1) + ": " + display_file_name(file.c_str());
+					if (disks >= 2) {
+						item += " [" + d88_disk_label(k, names) + "]";
+					}
+				} else {
+					item = std::to_string(k + 1) + ": ";
+					item += names[k].empty() ? "(名前なし)" : names[k];
+				}
+				item += "##" + std::to_string(source.drive) + "-" + std::to_string(f) + "-" +
+				        std::to_string(k);
+				const bool selected =
+				    current_image_set && (current == file) && (current_image == k);
+				if (ImGui::MenuItem(item.c_str(), nullptr, selected)) {
+					switch_fdd_disk(drive, file, k,
+					                archive ? fdd_archive_origin(source.drive, source.path)
+					                        : g_fdd_origin[source.drive]);
+				}
 			}
 		}
 	}
@@ -5077,6 +5191,14 @@ static void draw_fdd_mount_state(int drive) {
 		return;
 	}
 	std::string name = display_file_name(path);
+	// M196: which disk of an archive
+	const std::vector<std::string> &members = archive_member_paths(path);
+	for (std::size_t i = 0; (members.size() > 1) && (i < members.size()); i++) {
+		if (members[i] == path) {
+			name += " [アーカイブ " + std::to_string(i + 1) + "/" + std::to_string(members.size()) +
+			        "]";
+		}
+	}
 	// M120: which disk of a multi-image D88 file
 	const std::vector<std::string> &names = d88_disk_names(path);
 	if (names.size() > 1) {
@@ -5389,15 +5511,12 @@ static void open_td2_dialog(int slot) {
 	g_gui.td2_browser_refresh = true;
 }
 
-/* The path is kept in the configuration; the drive takes it at once when
- * attached in this session, otherwise at the next reset. */
-static bool insert_td2_path(int slot, const std::string &path) {
-	if (path.empty()) {
-		g_gui.td2_status = "Enter an image path.";
-		return false;
-	}
+/* Put an image file into a 2TD drive: kept in the configuration; the drive
+ * takes it at once when attached in this session, otherwise at the next
+ * reset. */
+static bool set_td2_image(int slot, const std::string &image) {
 	if ((UINT)slot < td2va_drives()) {
-		if (!td2va_insert(static_cast<UINT>(slot), path.c_str())) {
+		if (!td2va_insert(static_cast<UINT>(slot), image.c_str())) {
 			g_gui.td2_status = "Not a usable 2TD image.";
 			return false;
 		}
@@ -5405,8 +5524,38 @@ static bool insert_td2_path(int slot, const std::string &path) {
 	} else {
 		g_gui.td2_status = "Configured; attach the drive and reset to use it.";
 	}
-	milstr_ncpy(np2cfg.td2img[slot], path.c_str(), sizeof(np2cfg.td2img[slot]));
+	milstr_ncpy(np2cfg.td2img[slot], image.c_str(), sizeof(np2cfg.td2img[slot]));
 	sysmng_update(SYS_UPDATECFG);
+	dropmedia_prune_storage();
+	return true;
+}
+
+/* A 2TD image, or an archive of them (M196: its first image by name; the
+ * others are offered in 2TD1/2TD2 ディスク). */
+static bool insert_td2_path(int slot, const std::string &path) {
+	if (path.empty()) {
+		g_gui.td2_status = "Enter an image path.";
+		return false;
+	}
+	std::string image = path;
+	std::string archive_status;
+	if (dropmedia_path_is_td2_archive(path.c_str())) {
+		char extracted[MAX_PATH];
+		if (!dropmedia_extract_td2(path.c_str(), nullptr, extracted, sizeof(extracted))) {
+			g_gui.td2_status = dropmedia_status();
+			dropmedia_prune_storage();
+			return false;
+		}
+		image = extracted;
+		archive_status = dropmedia_status();
+	}
+	if (!set_td2_image(slot, image)) {
+		dropmedia_prune_storage();
+		return false;
+	}
+	if (!archive_status.empty()) {
+		g_gui.td2_status = archive_status + "\n" + g_gui.td2_status;
+	}
 	history_add(HIST_TD2_1 + slot, path);
 	history_add_dir(HIST_DIR_TD2, path);
 	return true;
@@ -5416,6 +5565,34 @@ static void eject_td2(int slot) {
 	td2va_eject(static_cast<UINT>(slot));
 	np2cfg.td2img[slot][0] = '\0';
 	sysmng_update(SYS_UPDATECFG);
+	dropmedia_prune_storage();
+}
+
+/* M196: 2TDn ディスク, every image of the archive the drive's image came
+ * from (also one in the other 2TD drive). */
+static void draw_td2_disk_menu(int slot) {
+	std::vector<std::string> files;
+	const char *own = np2cfg.td2img[slot];
+	for (int i = 0; (i < TD2VA_SLOTS) && files.empty(); i++) {
+		const int source = (i == 0) ? slot : (TD2VA_SLOTS - 1 - slot);
+		const std::vector<std::string> &members = archive_member_paths(np2cfg.td2img[source]);
+		if (members.size() >= 2) {
+			files = members;
+		}
+	}
+	char label[32];
+	std::snprintf(label, sizeof(label), "2TD%d ディスク", slot + 1);
+	if (files.empty() || !ImGui::BeginMenu(label)) {
+		return;
+	}
+	for (std::size_t f = 0; f < files.size(); f++) {
+		std::string item = std::to_string(f + 1) + ": " + display_file_name(files[f].c_str()) +
+		                   "##td2-" + std::to_string(slot) + "-" + std::to_string(f);
+		if (ImGui::MenuItem(item.c_str(), nullptr, files[f] == own)) {
+			(void)set_td2_image(slot, files[f]);
+		}
+	}
+	ImGui::EndMenu();
 }
 
 static void create_td2_image(int slot, const std::string &path_in) {
@@ -5556,6 +5733,7 @@ static void draw_td2_drive_items(void) {
 		draw_history_menu(item, HIST_TD2_1 + slot, [slot](const std::string &path) {
 			(void)insert_td2_path(slot, path);
 		});
+		draw_td2_disk_menu(slot);
 		std::snprintf(item, sizeof(item), "2TD%d 取り出し", slot + 1);
 		if (ImGui::MenuItem(item, nullptr, false,
 		                    (td2va_path(static_cast<UINT>(slot)) != nullptr) ||
@@ -9020,6 +9198,41 @@ BOOL gui_recent_boot_media_selftest(const char *root, char *problem, size_t size
 			legacy.resize(n);
 			if (history_n80_basic(legacy) != N80_BOOT_AUTO)
 				failed = "M144A_N80_BOOT_HISTORY_LEGACY";
+		}
+	}
+	// M196: the disk of a several-disk archive survives the history file;
+	// a record without one keeps the earlier form.
+	if (!failed) {
+		BootRecord member = full;
+		member.fdd_member[0] = "DISKC.d88";
+		std::ostringstream encoded;
+		history_write_boot(encoded, member);
+		std::string line = encoded.str();
+		line.pop_back();
+		auto fields = history_split(line);
+		BootRecord parsed;
+		if ((fields.size() != 17) || !history_parse_boot(fields, &parsed) || !(parsed == member) ||
+		    (parsed.fdd_member[0] != "DISKC.d88") || !parsed.fdd_member[1].empty() ||
+		    (history_n80_basic(fields) != member.n80_basic)) {
+			failed = "M196_ARCHIVE_MEMBER_HISTORY";
+		}
+		std::ostringstream plain;
+		history_write_boot(plain, full);
+		std::string plain_line = plain.str();
+		plain_line.pop_back();
+		const auto plain_fields = history_split(plain_line);
+		if (!failed && ((plain_fields.size() != 15) || !history_parse_boot(plain_fields, &parsed) ||
+		                !(parsed == full) || !parsed.fdd_member[0].empty())) {
+			failed = "M196_ARCHIVE_MEMBER_LEGACY";
+		}
+		fields.resize(16);
+		if (!failed && history_parse_boot(fields, &parsed)) {
+			failed = "M196_ARCHIVE_MEMBER_TRUNCATED";
+		}
+		BootRecord gone_archive = member;
+		gone_archive.fdd[0] = (dir / "missing.zip").u8string();
+		if (!failed && !history_boot_plan(gone_archive).boot.fdd_member[0].empty()) {
+			failed = "M196_ARCHIVE_MEMBER_MISSING";
 		}
 	}
 	const HistoryBootPlan complete = history_boot_plan(full);
