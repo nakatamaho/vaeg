@@ -111,7 +111,7 @@ the sheet, with the cut-sheet top and bottom margins) or 15 x 11 inch
 continuous paper (15 x 11 inch pages). It is the `PrinterPaper` setting of
 `vaeg.cfg` (0 = A4, 1 = continuous), set from the GUI's Printer -> 用紙, and
 `--printer-paper` overrides it for a session. The GUI's Printer menu can also
-start a job (PDF に印刷…) and close it (PDF を閉じる); one job is open at a
+start a job (PDF に印刷… (PC-PR201:160dpi)) and close it (PDF を閉じる); one job is open at a
 time, and a paper change during a job applies to the next one. Characters are drawn with the bundled Noto Sans JP font
 (OFL), stretched to the PR201's character cells: there are no Mincho,
 Gothic or Courier faces, and no printer ROM fonts are used. Semigraphic
