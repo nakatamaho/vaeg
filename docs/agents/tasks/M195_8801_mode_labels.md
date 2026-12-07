@@ -178,6 +178,17 @@ VRAM の選択やハイスピードの待ちがどう違うかは、
   V1S〜V2H）。キーは `%EMULATE%`（np2info のキーは 7 文字まで）。
 - 変えていないもの: 動作、クロック、設定値（`v1v2_standard` など）、
   設定ファイルのキー、ステートファイル。
+- FH 以降の表記（保守者の決定、2026-12-07、G195 の前）: 実機の FH/MH
+  以降のモードは V1S、V1H、V2 で、V2 に S/H はない。クロック（4MHz／
+  8MHzS、FE2／MC は 8MHzH も）は別のスイッチで、メモリーウエイト
+  （M198）は初期設定の別の項目。vaeg は一つの H/S でモードとクロックを
+  一緒に動かすので、FH 以降は表記にクロックを書き添える: `V2 (8MHz)`、
+  `V2 (4MHz)`、`V1H (8MHz)`、`V1S (4MHz)`（どれも実機にある組み合わせ）。
+  About はクロックをモードの後に回す（「emulating PC-8801MA V2 mode
+  (8MHz)」）。新しい種類 `VAEG_MODE_LABEL_CLOCK` を加え、VA は
+  `V1S`〜`V2H` のまま。実機にある V1S 8MHz、V1H 4MHz はまだ選べない。
+  モードとクロックを分けること、ポート 31H／6EH の値の確認、8MHzH は
+  後のマイルストーンに回す。
 
 ## 確認
 
@@ -194,6 +205,11 @@ VRAM の選択やハイスピードの待ちがどう違うかは、
   mkIISR（V2／V1S）、PC-8801（V1）、MA（V1S）、VA2（V2S）について
   `machine_status_publish_info()` から About の文字列までを確かめる。
   VA の保存されたモードは「V1S」「V2H」（空白なし）。
+- FH 以降の表記（2026-12-07）: `vaeg_mode_label` に `M195_CLOCK_*` の 4 つと
+  `M195_MUT_CLOCK_FAMILY` を加えた。`--selftest` のステータスの表は MH／MA
+  の V2 が `V2 (8MHz)`、FH の V1 が `V1S (4MHz)`、About は MA が
+  「emulating PC-8801MA V1S mode (4MHz)/V1S (4MHz)」と、渡したラベル
+  「V2 (8MHz)」から「V2 mode (8MHz)」を作ること。
 - Linux（`linux-ci-gcc`）のビルド、`ctest -L romless`、`tools/repo/*.py`、
   `tools/qa/milestone_ids.py --audit`。
 
