@@ -73,8 +73,8 @@ int main(void) {
 	                         (options.n88_memory_wait == VAEG_CLI_MEMORY_WAIT_ON));
 	CHECK("M198_CLI_OFF", (PARSE(off, &options, error) == SUCCESS) &&
 	                          (options.n88_memory_wait == VAEG_CLI_MEMORY_WAIT_OFF));
-	CHECK("M198_CLI_UPPER", (PARSE(upper, &options, error) != SUCCESS) &&
-	                            (strstr(error, "--n88-memory-wait accepts on or off") != NULL));
+	CHECK("M198_CLI_UPPER", (PARSE(upper, &options, error) == SUCCESS) &&
+	                            (options.n88_memory_wait == VAEG_CLI_MEMORY_WAIT_ON));
 	CHECK("M198_CLI_OTHER", (PARSE(other, &options, error) != SUCCESS) &&
 	                            (strstr(error, "--n88-memory-wait accepts on or off") != NULL));
 	CHECK("M198_CLI_MISSING", PARSE(missing, &options, error) != SUCCESS);

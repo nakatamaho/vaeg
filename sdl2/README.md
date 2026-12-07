@@ -65,7 +65,7 @@ the pinned SDL2 release recorded in ADR-0006.
 
 | Area | Options |
 |------|---------|
-| Machine | `--model va|va2` |
+| Machine | `--model va|va2`, `--n88-memory-wait on|off` (PC-8801 FH and later: the setup item メモリーウエイト, read at reset, no timing effect yet) |
 | Sound | `--fmbackend np2|ymfm`, `--fmsound opn|opna`, `--ymfm-fidelity minimum|medium|maximum`, `--samplerate 11025|22050|44100`, `--soundbuffer 40..1000`, `--mute` |
 | Media | `--fdd1 path|none`, `--fdd2 path|none`, `--fdd1-image N`, `--fdd2-image N` (disk N, from 1, of a D88 file holding several disks), `--sasi1 path|none`, `--sasi2 path|none`, `--scsi0 path|none` through `--scsi6 path|none`, `--hostfat-dir path`, `--roms path` |
 | Persistence | `--cfg path`, `--no-cfg`, `--bkupmem path`, `--no-bkupmem` |

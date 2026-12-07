@@ -685,9 +685,9 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 			options->extra_machine = value;
 		} else if (!strcmp(argument, "--n88-memory-wait")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
-			if ((value != NULL) && !strcmp(value, "on")) {
+			if ((value != NULL) && name_equal(value, "on")) {
 				options->n88_memory_wait = VAEG_CLI_MEMORY_WAIT_ON;
-			} else if ((value != NULL) && !strcmp(value, "off")) {
+			} else if ((value != NULL) && name_equal(value, "off")) {
 				options->n88_memory_wait = VAEG_CLI_MEMORY_WAIT_OFF;
 			} else {
 				return set_error(error, error_size, "--n88-memory-wait accepts on or off", value);
