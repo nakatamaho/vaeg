@@ -69,6 +69,9 @@ int main(void) {
 	char *paper_a4[] = {"vaeg", "--printer-paper", "a4"};
 	char *paper_c15[] = {"vaeg", "--printer-paper", "c15"};
 	char *paper_a3[] = {"vaeg", "--printer-paper", "a3"};
+	char *paper_upper_a4[] = {"vaeg", "--printer-paper", "A4"};
+	char *paper_upper_c15[] = {"vaeg", "--printer-paper", "C15"};
+	char *paper_a4x[] = {"vaeg", "--printer-paper", "A4X"};
 	char *paper_missing[] = {"vaeg", "--printer-paper"};
 
 	CHECK("M164_CLI_VALID", PARSE(valid, &options, error) == SUCCESS);
@@ -87,6 +90,12 @@ int main(void) {
 	                                  (options.printer_paper == VAEG_CLI_PRINTER_PAPER_UNSET));
 	CHECK("M164_CLI_PAPER_A4", (PARSE(paper_a4, &options, error) == SUCCESS) &&
 	                               (options.printer_paper == VAEG_CLI_PRINTER_PAPER_A4));
+	CHECK("M164_CLI_PAPER_UPPER_A4", (PARSE(paper_upper_a4, &options, error) == SUCCESS) &&
+	                                     (options.printer_paper == VAEG_CLI_PRINTER_PAPER_A4));
+	CHECK("M164_CLI_PAPER_UPPER_C15",
+	      (PARSE(paper_upper_c15, &options, error) == SUCCESS) &&
+	          (options.printer_paper == VAEG_CLI_PRINTER_PAPER_C15));
+	CHECK("M164_CLI_PAPER_PREFIX", PARSE(paper_a4x, &options, error) != SUCCESS);
 	CHECK("M164_CLI_PAPER_C15", (PARSE(paper_c15, &options, error) == SUCCESS) &&
 	                                (options.printer_paper == VAEG_CLI_PRINTER_PAPER_C15));
 	CHECK("M164_CLI_PAPER_A3", (PARSE(paper_a3, &options, error) != SUCCESS) &&

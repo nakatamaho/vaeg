@@ -190,6 +190,20 @@ void vaeg_cli_options_init(VAEG_CLI_OPTIONS *options) {
 	}
 }
 
+/* M164: paper names are accepted in any case (A4, a4, C15, c15). */
+static int printer_paper_is(const char *value, const char *name) {
+	while ((*value != '\0') && (*name != '\0')) {
+		char c = *value++;
+		if ((c >= 'A') && (c <= 'Z')) {
+			c = (char)(c - 'A' + 'a');
+		}
+		if (c != *name++) {
+			return 0;
+		}
+	}
+	return (*value == '\0') && (*name == '\0');
+}
+
 BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *error,
                     UINT error_size) {
 	int position;
@@ -298,9 +312,9 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 			}
 		} else if (!strcmp(argument, "--printer-paper")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
-			if (value != NULL && !strcmp(value, "a4")) {
+			if (value != NULL && printer_paper_is(value, "a4")) {
 				options->printer_paper = VAEG_CLI_PRINTER_PAPER_A4;
-			} else if (value != NULL && !strcmp(value, "c15")) {
+			} else if (value != NULL && printer_paper_is(value, "c15")) {
 				options->printer_paper = VAEG_CLI_PRINTER_PAPER_C15;
 			} else {
 				return set_error(error, error_size, "--printer-paper accepts a4 or c15", value);
