@@ -53,6 +53,7 @@
 #include "dropmedia.h"
 #include "gui/gui.h"
 #include "np2.h"
+#include "pccore.h"
 #include "sysmng.h"
 
 namespace {
@@ -77,6 +78,7 @@ struct DiskCandidate {
 std::vector<std::string> g_dropped_paths;
 std::string g_status;
 std::string g_session_references[2];
+std::string g_session_td2_references[2]; /* M196: 2TD paths a --2td option replaced */
 std::string g_mounted_archive_paths[2];
 std::string g_archive_source_directories[2];
 
@@ -149,6 +151,35 @@ static bool archive_extension_supported(const std::string &path) {
 
 	return (extension == ".zip") || (extension == ".7z") || (extension == ".lzh") ||
 	       compressed_image_extension_supported(path);
+}
+
+/* M196: 2TD drive images (.2td, and .d88 used as 2TD media), and their
+ * archives: zip, 7z, lzh and an xz-compressed single .2td or .d88. */
+static bool td2_image_extension_supported(const std::string &path) {
+	const std::string extension = path_extension(path);
+
+	return (extension == ".2td") || (extension == ".d88");
+}
+
+static std::string td2_compressed_image_basename(const std::string &path) {
+	const std::string name = fs::u8path(path).filename().u8string();
+	const std::string lower_name = ascii_lower(name);
+
+	for (const char *suffix : {".2td.xz", ".d88.xz"}) {
+		const std::size_t length = std::strlen(suffix);
+		if ((lower_name.size() > length) &&
+		    (lower_name.compare(lower_name.size() - length, length, suffix) == 0)) {
+			return name.substr(0, name.size() - 3);
+		}
+	}
+	return std::string();
+}
+
+static bool td2_archive_extension_supported(const std::string &path) {
+	const std::string extension = path_extension(path);
+
+	return (extension == ".zip") || (extension == ".7z") || (extension == ".lzh") ||
+	       !td2_compressed_image_basename(path).empty();
 }
 
 static bool candidate_less(const DiskCandidate &left, const DiskCandidate &right) {
@@ -406,12 +437,12 @@ static fs::path create_archive_directory(const fs::path &root, std::string *erro
 	return fs::path();
 }
 
-static bool write_test_archive(const fs::path &path, bool seven_zip, const char *entry_path) {
+static bool write_test_archive_entries(const fs::path &path, bool seven_zip,
+                                       const std::vector<const char *> &entry_paths) {
 #if !defined(_WIN32)
 	ScopedArchiveLocale archive_locale;
 #endif
 	struct archive *writer = archive_write_new();
-	struct archive_entry *entry;
 	static const char payload[] = "D88";
 	int result;
 
@@ -426,31 +457,37 @@ static bool write_test_archive(const fs::path &path, bool seven_zip, const char 
 	if (result == ARCHIVE_OK) {
 		result = archive_write_open_filename(writer, path.u8string().c_str());
 	}
-	entry = archive_entry_new();
-	if ((result != ARCHIVE_OK) || (entry == nullptr)) {
-		if (entry != nullptr) {
-			archive_entry_free(entry);
+	for (const char *entry_path : entry_paths) {
+		struct archive_entry *entry = archive_entry_new();
+		if ((result != ARCHIVE_OK) || (entry == nullptr)) {
+			if (entry != nullptr) {
+				archive_entry_free(entry);
+			}
+			result = ARCHIVE_FATAL;
+			break;
 		}
-		archive_write_free(writer);
-		return false;
+		archive_entry_set_pathname_utf8(entry, entry_path);
+		archive_entry_set_filetype(entry, AE_IFREG);
+		archive_entry_set_perm(entry, 0600);
+		archive_entry_set_size(entry, sizeof(payload) - 1);
+		result = archive_write_header(writer, entry);
+		if (result == ARCHIVE_OK) {
+			result = (archive_write_data(writer, payload, sizeof(payload) - 1) ==
+			          static_cast<la_ssize_t>(sizeof(payload) - 1))
+			             ? ARCHIVE_OK
+			             : ARCHIVE_FATAL;
+		}
+		archive_entry_free(entry);
 	}
-	archive_entry_set_pathname_utf8(entry, entry_path);
-	archive_entry_set_filetype(entry, AE_IFREG);
-	archive_entry_set_perm(entry, 0600);
-	archive_entry_set_size(entry, sizeof(payload) - 1);
-	result = archive_write_header(writer, entry);
-	if (result == ARCHIVE_OK) {
-		result = (archive_write_data(writer, payload, sizeof(payload) - 1) ==
-		          static_cast<la_ssize_t>(sizeof(payload) - 1))
-		             ? ARCHIVE_OK
-		             : ARCHIVE_FATAL;
-	}
-	archive_entry_free(entry);
 	if (archive_write_close(writer) != ARCHIVE_OK) {
 		result = ARCHIVE_FATAL;
 	}
 	archive_write_free(writer);
 	return result == ARCHIVE_OK;
+}
+
+static bool write_test_archive(const fs::path &path, bool seven_zip, const char *entry_path) {
+	return write_test_archive_entries(path, seven_zip, {entry_path});
 }
 
 static bool write_test_xz_image(const fs::path &path) {
@@ -499,10 +536,10 @@ static bool write_test_xz_image(const fs::path &path) {
 	return result == ARCHIVE_OK;
 }
 
-static bool extract_xz_image(const std::string &image_path, std::vector<DiskCandidate> *images,
-                             std::string *error, const fs::path &storage_root) {
+static bool extract_xz_image(const std::string &image_path, const std::string &basename,
+                             std::vector<DiskCandidate> *images, std::string *error,
+                             const fs::path &storage_root) {
 	const std::string source_directory = archive_source_directory(image_path);
-	const std::string basename = compressed_image_basename(image_path);
 	struct archive *reader;
 	struct archive_entry *entry;
 	fs::path temp_dir;
@@ -644,7 +681,13 @@ static bool extract_archive_images(const std::string &archive_path,
 
 	if ((accept == image_extension_supported) &&
 	    compressed_image_extension_supported(archive_path)) {
-		return extract_xz_image(archive_path, images, error, storage_root);
+		return extract_xz_image(archive_path, compressed_image_basename(archive_path), images,
+		                        error, storage_root);
+	}
+	if ((accept == td2_image_extension_supported) &&
+	    !td2_compressed_image_basename(archive_path).empty()) {
+		return extract_xz_image(archive_path, td2_compressed_image_basename(archive_path), images,
+		                        error, storage_root);
 	}
 
 	temp_dir = create_archive_directory(storage_root, error);
@@ -803,32 +846,115 @@ static void append_status_line(const std::string &line) {
 	g_status += line;
 }
 
+#if defined(VAEG_HAVE_LIBARCHIVE)
+/* M196: every image extracted from the same archive as mounted_path, in
+ * the order the archive's disks go into the drives; empty when the path
+ * is not an extracted image. */
+static std::vector<DiskCandidate> archive_members(const std::string &mounted_path,
+                                                  const fs::path &storage_root) {
+	std::vector<DiskCandidate> members;
+	const fs::path directory = managed_archive_directory(mounted_path, storage_root);
+	std::error_code ec;
+
+	if (directory.empty()) {
+		return members;
+	}
+	for (const fs::directory_entry &image_directory :
+	     fs::directory_iterator(directory.parent_path(), ec)) {
+		const std::string image_name = image_directory.path().filename().u8string();
+		if ((image_name.size() != 4) ||
+		    (!std::all_of(image_name.begin(), image_name.end(), [](unsigned char ch) {
+			    return std::isdigit(ch) != 0;
+		    }))) {
+			continue;
+		}
+		std::error_code inner;
+		for (const fs::directory_entry &entry :
+		     fs::directory_iterator(image_directory.path(), inner)) {
+			const std::string name = entry.path().filename().u8string();
+			std::error_code file_error;
+			if (name.empty() || (name[0] == '.') || !entry.is_regular_file(file_error) ||
+			    file_error) {
+				continue;
+			}
+			const std::string path = entry.path().u8string();
+			members.push_back(
+			    {path, name, read_archive_source_directory(path, storage_root), std::string()});
+		}
+	}
+	std::sort(members.begin(), members.end(), candidate_less);
+	return members;
+}
+#endif
+
+/* M196: whether two paths are images extracted from the same archive. */
+static bool same_archive(const std::string &first, const std::string &second) {
+#if defined(VAEG_HAVE_LIBARCHIVE)
+	const fs::path root = archive_storage_root();
+	const fs::path first_directory = managed_archive_directory(first, root);
+	const fs::path second_directory = managed_archive_directory(second, root);
+	return !first_directory.empty() && !second_directory.empty() &&
+	       (first_directory.parent_path() == second_directory.parent_path());
+#else
+	(void)first;
+	(void)second;
+	return false;
+#endif
+}
+
+/* Put one extracted or dropped image into drive (its first disk). */
+static void mount_candidate(const DiskCandidate &image, std::size_t drive) {
+	diskdrv_setfdd(static_cast<REG8>(drive), image.path.c_str(), 0);
+	file_cpyname(np2oscfg.fdd_image[drive], image.path.c_str(), sizeof(np2oscfg.fdd_image[drive]));
+	np2oscfg.fdd_image_index[drive] = 0; /* M120: the first disk */
+	remember_archive_source(drive, image.path, image.source_directory);
+	sysmng_update(SYS_UPDATEOSCFG);
+}
+
+/* M196: the status line for the disks of an archive that went into no
+ * drive; they stay extracted and are offered in the FDD ディスク menus. */
+static std::string other_disks_status(std::size_t count) {
+	return std::to_string(count) +
+	       " more disk image(s) in the archive: choose them from FDD1/FDD2 ディスク.";
+}
+
 static void mount_candidates(std::vector<DiskCandidate> *images, std::size_t first_drive) {
 	if ((images == nullptr) || (first_drive >= 2)) {
 		return;
 	}
 	const std::size_t capacity = 2 - first_drive;
 	std::sort(images->begin(), images->end(), candidate_less);
+	const std::vector<DiskCandidate> all = *images;
 	// M124: an archive of several disks opened for FDD2 (from its history or
 	// a recent boot that recorded the archive for both drives) puts its
 	// second disk there, as when it is opened for FDD1, not its first.
 	if ((first_drive == 1) && (images->size() >= 2)) {
 		images->erase(images->begin());
 	}
-	for (std::size_t index = 0; (index < images->size()) && (index < capacity); index++) {
-		const DiskCandidate &image = (*images)[index];
-		const std::size_t drive = first_drive + index;
-
-		diskdrv_setfdd(static_cast<REG8>(drive), image.path.c_str(), 0);
-		file_cpyname(np2oscfg.fdd_image[drive], image.path.c_str(),
-		             sizeof(np2oscfg.fdd_image[drive]));
-		np2oscfg.fdd_image_index[drive] = 0; /* M120: the first disk */
-		remember_archive_source(drive, image.path, image.source_directory);
-		sysmng_update(SYS_UPDATEOSCFG);
+	const std::size_t mounted = std::min(images->size(), capacity);
+	for (std::size_t index = 0; index < mounted; index++) {
+		mount_candidate((*images)[index], first_drive + index);
 	}
-	if (images->size() > capacity) {
-		append_status_line("Ignored " + std::to_string(images->size() - capacity) +
-		                   " additional disk image(s).");
+	// M196: the other disks of a mounted archive stay extracted and can be
+	// chosen later; other dropped files are not kept.
+	std::size_t kept = 0;
+	std::size_t ignored = 0;
+	for (const DiskCandidate &image : all) {
+		bool in_drive = false;
+		bool sibling = false;
+		for (std::size_t index = 0; index < mounted; index++) {
+			in_drive = in_drive || ((*images)[index].path == image.path);
+			sibling = sibling || same_archive(image.path, (*images)[index].path);
+		}
+		if (!in_drive) {
+			(sibling ? kept : ignored)++;
+		}
+	}
+	if (kept != 0) {
+		append_status_line(other_disks_status(kept));
+	}
+	if (ignored != 0) {
+		append_status_line("Ignored " + std::to_string(ignored) + " additional disk image(s).");
 	}
 	// M120: one multi-image D88 for FDD1 also puts its second disk in FDD2.
 	if ((first_drive == 0) && (images->size() == 1) &&
@@ -877,6 +1003,15 @@ static void process_drop_batch(void) {
 #else
 			append_status_line("Archive drop unavailable: this build has no LibArchive support.");
 #endif
+			continue;
+		}
+		// M196: a drop never changes the 2TD drives; say where they are opened.
+		if ((path_extension(path) == ".2td") ||
+		    (ascii_lower(td2_compressed_image_basename(path)).size() > 4 &&
+		     path_extension(td2_compressed_image_basename(path)) == ".2td")) {
+			append_status_line("2TD image not mounted by drop; open it from FDD > 2TD1/2TD2 "
+			                   "開く…: " +
+			                   fs_path.filename().u8string());
 			continue;
 		}
 		append_status_line("Unsupported dropped file: " + fs_path.filename().u8string());
@@ -1004,6 +1139,138 @@ extern "C" BOOL dropmedia_mount_archive(const char *path, UINT first_drive) {
 #endif
 }
 
+/* M196: the images extracted from the same archive as mounted_path, in
+ * drive order; 0 when mounted_path is not an extracted image. */
+extern "C" UINT dropmedia_archive_members(const char *mounted_path, char (*paths)[MAX_PATH],
+                                          UINT max_paths) {
+#if defined(VAEG_HAVE_LIBARCHIVE)
+	if ((mounted_path == nullptr) || (mounted_path[0] == '\0')) {
+		return 0;
+	}
+	const std::vector<DiskCandidate> members =
+	    archive_members(mounted_path, archive_storage_root());
+	UINT count = 0;
+	for (const DiskCandidate &member : members) {
+		if ((paths == nullptr) || (count >= max_paths) || (member.path.size() >= MAX_PATH)) {
+			break;
+		}
+		file_cpyname(paths[count], member.path.c_str(), MAX_PATH);
+		count++;
+	}
+	return count;
+#else
+	(void)mounted_path;
+	(void)paths;
+	(void)max_paths;
+	return 0;
+#endif
+}
+
+/* M196: extract the archive again and put its image named member (disk
+ * image of a multi-image D88) into drive alone, as a recent boot recorded. */
+extern "C" BOOL dropmedia_mount_archive_member(const char *path, UINT drive, const char *member,
+                                               UINT image) {
+	g_status.clear();
+	if ((path == nullptr) || (path[0] == '\0') || (member == nullptr) || (member[0] == '\0') ||
+	    (drive >= 2) || !archive_extension_supported(path)) {
+		g_status = "Archive open failed: invalid archive disk.";
+		return FALSE;
+	}
+	std::error_code ec;
+	if ((!fs::is_regular_file(fs::u8path(path), ec)) || ec) {
+		g_status = "Archive open failed: file not found.";
+		return FALSE;
+	}
+#if defined(VAEG_HAVE_LIBARCHIVE)
+	std::vector<DiskCandidate> images;
+	std::string error;
+
+	if (!extract_archive_images(path, &images, &error, archive_storage_root())) {
+		g_status = "Archive open failed: " + error + ": " + fs::u8path(path).filename().u8string();
+		return FALSE;
+	}
+	std::sort(images.begin(), images.end(), candidate_less);
+	const auto found =
+	    std::find_if(images.begin(), images.end(), [member](const DiskCandidate &candidate) {
+		    return candidate.basename == member;
+	    });
+	if (found == images.end()) {
+		g_status = std::string("Archive open failed: no disk image ") + member + " in " +
+		           fs::u8path(path).filename().u8string();
+		dropmedia_prune_storage();
+		return FALSE;
+	}
+	diskdrv_setfddex(static_cast<REG8>(drive), found->path.c_str(), 0, image);
+	file_cpyname(np2oscfg.fdd_image[drive], found->path.c_str(), sizeof(np2oscfg.fdd_image[drive]));
+	np2oscfg.fdd_image_index[drive] = static_cast<BYTE>(image);
+	remember_archive_source(drive, found->path, found->source_directory);
+	sysmng_update(SYS_UPDATEOSCFG);
+	dropmedia_prune_storage();
+	return TRUE;
+#else
+	(void)image;
+	g_status = "Archive open unavailable: this build has no LibArchive support.";
+	return FALSE;
+#endif
+}
+
+extern "C" BOOL dropmedia_path_is_td2_archive(const char *path) {
+	return ((path != nullptr) && td2_archive_extension_supported(path)) ? TRUE : FALSE;
+}
+
+/* M196: extract the .2td/.d88 images of an archive for a 2TD drive and
+ * return the one named member, or the first by name when member is empty.
+ * The caller records the path in the 2TD configuration, which keeps the
+ * extracted images from being pruned. */
+extern "C" BOOL dropmedia_extract_td2(const char *path, const char *member, char *extracted,
+                                      UINT size) {
+	g_status.clear();
+	if ((path == nullptr) || (extracted == nullptr) || (size == 0) ||
+	    !td2_archive_extension_supported(path)) {
+		g_status = "Archive open failed: not a 2TD archive (zip, 7z, lzh, .2td.xz, .d88.xz).";
+		return FALSE;
+	}
+	extracted[0] = '\0';
+#if defined(VAEG_HAVE_LIBARCHIVE)
+	std::vector<DiskCandidate> images;
+	std::string error;
+
+	if (!extract_archive_images(path, &images, &error, archive_storage_root(),
+	                            td2_image_extension_supported, "2TD image")) {
+		g_status = "Archive open failed: " + error + ": " + fs::u8path(path).filename().u8string();
+		return FALSE;
+	}
+	std::sort(images.begin(), images.end(), candidate_less);
+	auto chosen = images.begin();
+	if ((member != nullptr) && (member[0] != '\0')) {
+		chosen =
+		    std::find_if(images.begin(), images.end(), [member](const DiskCandidate &candidate) {
+			    return candidate.basename == member;
+		    });
+		if (chosen == images.end()) {
+			g_status = std::string("Archive open failed: no 2TD image ") + member + " in " +
+			           fs::u8path(path).filename().u8string();
+			return FALSE;
+		}
+	}
+	if (chosen->path.size() >= size) {
+		g_status = "Archive open failed: extracted 2TD image path is too long.";
+		return FALSE;
+	}
+	file_cpyname(extracted, chosen->path.c_str(), static_cast<int>(size));
+	g_status = "2TD image " + chosen->basename + " from " + fs::u8path(path).filename().u8string();
+	if (images.size() > 1) {
+		g_status += " (" + std::to_string(images.size() - 1) +
+		            " more: choose them from 2TD1/2TD2 ディスク)";
+	}
+	return TRUE;
+#else
+	(void)member;
+	g_status = "Archive open unavailable: this build has no LibArchive support.";
+	return FALSE;
+#endif
+}
+
 /* M116: the archive a managed (extracted) image came from; FALSE when the
  * image is not one or the archive no longer exists. */
 extern "C" BOOL dropmedia_source_archive(const char *mounted_path, char *archive, UINT size) {
@@ -1033,8 +1300,19 @@ extern "C" BOOL dropmedia_fdd_source_directory(UINT drive, const char *mounted_p
 		directory[0] = '\0';
 	}
 	if ((drive >= 2) || (mounted_path == nullptr) || (mounted_path[0] == '\0') ||
-	    (directory == nullptr) || (directory_size == 0) ||
-	    (g_mounted_archive_paths[drive] != mounted_path) ||
+	    (directory == nullptr) || (directory_size == 0)) {
+		return FALSE;
+	}
+#if defined(VAEG_HAVE_LIBARCHIVE)
+	// M196: another disk of the same archive chosen from the FDD menu
+	if (g_mounted_archive_paths[drive] != mounted_path) {
+		const std::string source_directory = read_archive_source_directory(mounted_path);
+		if (!source_directory.empty()) {
+			remember_archive_source(drive, mounted_path, source_directory);
+		}
+	}
+#endif
+	if ((g_mounted_archive_paths[drive] != mounted_path) ||
 	    g_archive_source_directories[drive].empty() ||
 	    (g_archive_source_directories[drive].size() >= directory_size)) {
 		return FALSE;
@@ -1080,6 +1358,11 @@ static void prune_storage_root(const fs::path &root, const char *const *referenc
 			ec.clear();
 			continue;
 		}
+		// M196: an archive in a drive keeps all its extracted disks, so that
+		// any of them can be chosen; an archive in no drive goes as a whole.
+		if (storage_directory_referenced(batch.path(), references, reference_count)) {
+			continue;
+		}
 		for (const fs::directory_entry &image : fs::directory_iterator(batch.path(), ec)) {
 			if (ec) {
 				return;
@@ -1106,8 +1389,14 @@ static void prune_storage_root(const fs::path &root, const char *const *referenc
 
 extern "C" void dropmedia_prune_storage(void) {
 #if defined(VAEG_HAVE_LIBARCHIVE)
-	const char *references[4] = {np2oscfg.fdd_image[0], np2oscfg.fdd_image[1],
-	                             g_session_references[0].c_str(), g_session_references[1].c_str()};
+	const char *references[8] = {np2oscfg.fdd_image[0],
+	                             np2oscfg.fdd_image[1],
+	                             g_session_references[0].c_str(),
+	                             g_session_references[1].c_str(),
+	                             np2cfg.td2img[0],
+	                             np2cfg.td2img[1],
+	                             g_session_td2_references[0].c_str(),
+	                             g_session_td2_references[1].c_str()};
 
 	prune_storage_root(archive_storage_root(), references, std::size(references));
 #endif
@@ -1116,6 +1405,8 @@ extern "C" void dropmedia_prune_storage(void) {
 extern "C" void dropmedia_initialize(void) {
 	g_session_references[0].clear();
 	g_session_references[1].clear();
+	g_session_td2_references[0].clear();
+	g_session_td2_references[1].clear();
 	for (std::size_t drive = 0; drive < 2; drive++) {
 		g_mounted_archive_paths[drive].clear();
 		g_archive_source_directories[drive].clear();
@@ -1133,11 +1424,18 @@ extern "C" void dropmedia_set_session_fdd_references(const char *first, const ch
 	g_session_references[1] = (second != nullptr) ? second : "";
 }
 
+extern "C" void dropmedia_set_session_td2_references(const char *first, const char *second) {
+	g_session_td2_references[0] = (first != nullptr) ? first : "";
+	g_session_td2_references[1] = (second != nullptr) ? second : "";
+}
+
 extern "C" void dropmedia_shutdown(void) {
 	g_dropped_paths.clear();
 	g_status.clear();
 	g_session_references[0].clear();
 	g_session_references[1].clear();
+	g_session_td2_references[0].clear();
+	g_session_td2_references[1].clear();
 	g_mounted_archive_paths[0].clear();
 	g_mounted_archive_paths[1].clear();
 	g_archive_source_directories[0].clear();
@@ -1274,28 +1572,88 @@ extern "C" BOOL dropmedia_selftest(void) {
 		dropmedia_shutdown();
 		return FAILURE;
 	}
+	/* M196: every disk of an archive is listed from any of them, in drive
+	 * order; 2TD extraction takes .2td and .d88 and FDD extraction no .2td. */
+	{
+		const fs::path set_zip = test_dir / "set.zip";
+		const fs::path storage_root = test_dir / "storage-set";
+		std::vector<DiskCandidate> extracted;
+		std::vector<DiskCandidate> td2;
+		if ((!write_test_archive_entries(
+		        set_zip, false, {"b.d88", "A.d88", "disk/C.d88", "extra.2td", "readme.txt"})) ||
+		    (!extract_archive_images(set_zip.u8string(), &extracted, &error, storage_root)) ||
+		    (extracted.size() != 3)) {
+			fs::remove_all(test_dir);
+			dropmedia_shutdown();
+			return FAILURE;
+		}
+		for (const DiskCandidate &member : extracted) {
+			const std::vector<DiskCandidate> members = archive_members(member.path, storage_root);
+			if ((members.size() != 3) || (members[0].basename != "A.d88") ||
+			    (members[1].basename != "b.d88") || (members[2].basename != "C.d88") ||
+			    (members[0].source_directory != test_dir.u8string())) {
+				fs::remove_all(test_dir);
+				dropmedia_shutdown();
+				return FAILURE;
+			}
+		}
+		if ((!archive_members((test_dir / "set.zip").u8string(), storage_root).empty()) ||
+		    (!extract_archive_images(set_zip.u8string(), &td2, &error, test_dir / "storage-td2",
+		                             td2_image_extension_supported, "2TD image")) ||
+		    (td2.size() != 4) ||
+		    (std::count_if(td2.begin(), td2.end(), [](const DiskCandidate &candidate) {
+			     return candidate.basename == "extra.2td";
+		     }) != 1)) {
+			fs::remove_all(test_dir);
+			dropmedia_shutdown();
+			return FAILURE;
+		}
+		const fs::path td2_xz = test_dir / "single.2td.xz";
+		std::vector<DiskCandidate> td2_single;
+		if ((!td2_archive_extension_supported("x.2TD.XZ")) ||
+		    (!td2_archive_extension_supported("x.d88.xz")) ||
+		    (!td2_archive_extension_supported("x.lzh")) ||
+		    td2_archive_extension_supported("x.2td") ||
+		    td2_archive_extension_supported("x.xdf.xz") || dropmedia_path_is_archive("x.2td.xz") ||
+		    (!write_test_xz_image(td2_xz)) ||
+		    (!extract_archive_images(td2_xz.u8string(), &td2_single, &error,
+		                             test_dir / "storage-td2-xz", td2_image_extension_supported,
+		                             "2TD image")) ||
+		    (td2_single.size() != 1) || (td2_single[0].basename != "single.2td")) {
+			fs::remove_all(test_dir);
+			dropmedia_shutdown();
+			return FAILURE;
+		}
+	}
 	fs::path prune_root = test_dir / "prune";
 	fs::path keep_first = prune_root / "drop-one" / "0000" / "first.d88";
-	fs::path remove_image = prune_root / "drop-one" / "0001" / "unused.d88";
+	fs::path sibling_image = prune_root / "drop-one" / "0001" / "unused.d88";
 	fs::path keep_second = prune_root / "drop-two" / "0000" / "second.d88";
 	fs::create_directories(keep_first.parent_path(), ec);
-	fs::create_directories(remove_image.parent_path(), ec);
+	fs::create_directories(sibling_image.parent_path(), ec);
 	fs::create_directories(keep_second.parent_path(), ec);
 	std::ofstream(keep_first).put('\0');
-	std::ofstream(remove_image).put('\0');
+	std::ofstream(sibling_image).put('\0');
 	std::ofstream(keep_second).put('\0');
 	const std::string first_reference = keep_first.u8string();
 	const std::string second_reference = keep_second.u8string();
 	const char *references[2] = {first_reference.c_str(), second_reference.c_str()};
+	const fs::path unreferenced = prune_root / "drop-three" / "0000" / "gone.d88";
+	fs::create_directories(unreferenced.parent_path(), ec);
+	std::ofstream(unreferenced).put('\0');
 	prune_storage_root(prune_root, references, std::size(references));
-	if ((!fs::exists(keep_first)) || fs::exists(remove_image) || (!fs::exists(keep_second))) {
+	// M196: a disk of an archive in a drive keeps its sibling; an archive
+	// in no drive is removed as a whole.
+	if ((!fs::exists(keep_first)) || (!fs::exists(sibling_image)) || (!fs::exists(keep_second)) ||
+	    fs::exists(unreferenced.parent_path().parent_path())) {
 		fs::remove_all(test_dir);
 		dropmedia_shutdown();
 		return FAILURE;
 	}
 	references[0] = "";
 	prune_storage_root(prune_root, references, std::size(references));
-	if (fs::exists(keep_first) || (!fs::exists(keep_second))) {
+	if (fs::exists(keep_first) || fs::exists(sibling_image) ||
+	    fs::exists(keep_first.parent_path().parent_path()) || (!fs::exists(keep_second))) {
 		fs::remove_all(test_dir);
 		dropmedia_shutdown();
 		return FAILURE;
