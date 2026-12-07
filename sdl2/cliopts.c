@@ -683,6 +683,15 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 				    set_error(error, error_size, "--extra-machine requires a model name", value));
 			}
 			options->extra_machine = value;
+		} else if (!strcmp(argument, "--n88-memory-wait")) {
+			value = option_value(argc, argv, &position, argument, error, error_size);
+			if ((value != NULL) && !strcmp(value, "on")) {
+				options->n88_memory_wait = VAEG_CLI_MEMORY_WAIT_ON;
+			} else if ((value != NULL) && !strcmp(value, "off")) {
+				options->n88_memory_wait = VAEG_CLI_MEMORY_WAIT_OFF;
+			} else {
+				return set_error(error, error_size, "--n88-memory-wait accepts on or off", value);
+			}
 		} else if (!strcmp(argument, "--roms")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
 			if ((value == NULL) || (value[0] == '\0')) {
