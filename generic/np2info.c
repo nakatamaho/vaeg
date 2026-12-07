@@ -63,7 +63,7 @@ static void info_commit(char *str, int maxlen, NP2INFOEX *ex) {
 
 /* M195: set by the frontend; empty means the core's own VA labels. */
 static char info_label_model[64];
-static char info_label_running[16];
+static char info_label_running[48];
 static char info_label_next[16];
 
 static void info_copy_label(char *dst, size_t size, const char *src) {
@@ -311,7 +311,7 @@ static void info_z80mode(char *str, int maxlen, NP2INFOEX *ex) {
 /* M195: "emulating <model> <mode> mode"; without frontend labels, the VA
  * model and V3, or the stored V1/V2 mode while in compatible mode. */
 static void info_emulating(char *str, int maxlen, NP2INFOEX *ex) {
-	char mode[32];
+	char mode[48];
 	char *note;
 
 	milstr_ncpy(str, "emulating ", maxlen);

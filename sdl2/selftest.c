@@ -7825,7 +7825,7 @@ static int test_machine_status(void) {
 		    {"", FALSE, "emulating PC-88VA2/3 V2S mode/V2S"},
 		};
 		const BOOL saved_v1 = bkupmemva_get_88v1();
-		char about[96];
+		char about[128];
 		np2cfg.boot_mode = BOOTMODE_V1V2;
 		np2cfg.v1v2_standard = 1;
 		sysportva.a &= ~0x20;
@@ -7840,6 +7840,33 @@ static int test_machine_status(void) {
 			if (strcmp(about, abouts[i].about)) {
 				problem = "About model and mode labels";
 			}
+		}
+		/* M198: the FH and later add their memory-wait setting after the
+		 * clock; machines without the item add nothing (the cases above). */
+		if (problem == NULL) {
+			static const struct {
+				UINT8 wait;
+				const char *about;
+			} waits[] = {
+			    {1, "emulating PC-8801MA V1S mode (4MHz, memory wait on)/V1S (4MHz)"},
+			    {0, "emulating PC-8801MA V1S mode (4MHz, memory wait off)/V1S (4MHz)"},
+			};
+			const UINT8 saved_wait = np2cfg.n88_memory_wait;
+			milstr_ncpy(np2cfg.extra_machine, "PC-8801MA", sizeof(np2cfg.extra_machine));
+			bkupmemva_set_88v1(TRUE);
+			frontpanel_set_modeled(0, TRUE);
+			frontpanel_set_modeled(1, FALSE);
+			for (i = 0; (problem == NULL) && (i < NELEMENTS(waits)); i++) {
+				np2cfg.n88_memory_wait = waits[i].wait;
+				pccore_set_88_memory_wait(TRUE);
+				machine_status_publish_info();
+				np2info(about, "%EMULATE%/%Z80MODE%", sizeof(about), NULL);
+				if (strcmp(about, waits[i].about)) {
+					problem = "About memory-wait note";
+				}
+			}
+			np2cfg.n88_memory_wait = saved_wait;
+			pccore_set_88_memory_wait(FALSE);
 		}
 		bkupmemva_set_88v1(saved_v1);
 		np2info_set_mode_labels(NULL, NULL, NULL);
