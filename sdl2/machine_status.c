@@ -24,6 +24,7 @@
  */
 #include "compiler.h"
 #include "machine_status.h"
+#include "mode_label.h"
 #include "np2.h"
 #include "extrarom.h"
 #include "frontpanel.h"
@@ -75,7 +76,8 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	EXTRAROM_PROFILE profile;
 	const char *name;
 	const char *mode = "V3";
-	BOOL high = TRUE;
+	char label[8];
+	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
 
 	if (status == NULL)
 		return;
@@ -87,8 +89,9 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 		name = extrarom_machine_name(np2cfg.extra_machine);
 		if (name == NULL)
 			name = "Unknown";
+		/* M195: the labels this model has (V1; V1S/V1H and V2; or all four). */
 		if (extrarom_profile(np2cfg.extra_machine, &profile))
-			high = profile.high;
+			family = mode_label_family(profile.v2, profile.high);
 	}
 	snprintf(status->machine, sizeof(status->machine), "%s", name);
 	status->has_sgp = strcmp(name, "PC-88VA") == 0 || strcmp(name, "PC-88VA2/3") == 0;
@@ -96,10 +99,9 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	status->mode_id = machine_status_mode();
 	switch (status->mode_id) {
 	case VAEG_MODE_V1:
-		mode = "V1";
-		break;
 	case VAEG_MODE_V2:
-		mode = "V2";
+		mode = mode_label_format(label, sizeof(label), family, status->mode_id == VAEG_MODE_V1,
+		                         pccore_88_standard(), 0);
 		break;
 	case VAEG_MODE_N:
 		mode = "N";
@@ -119,10 +121,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	default:
 		break;
 	}
-	snprintf(status->mode, sizeof(status->mode), "%s%s", mode,
-	         high && (status->mode_id == VAEG_MODE_V1 || status->mode_id == VAEG_MODE_V2)
-	             ? (pccore_88_standard() ? "S" : "H")
-	             : "");
+	snprintf(status->mode, sizeof(status->mode), "%s", mode);
 	status->cpu_multiple = pccore_cpu_multiple();
 	status->cpu_speed = pccore_cpu_speed();
 	status->base_hz = pccore.baseclock * PCCORE_STANDARD_MULTIPLE;

@@ -7731,15 +7731,23 @@ static int test_machine_status(void) {
 		BOOL n;
 		BOOL high;
 		BOOL sgp;
+		BOOL v1;
 	} cases[] = {
-	    {"", "PC-88VA2/3", "V2S", FALSE, FALSE, TRUE},
-	    {"pc-8801mh", "PC-8801MH", "V2H", FALSE, TRUE, FALSE},
-	    {"PC-8801MA", "PC-8801MA", "V2H", FALSE, TRUE, FALSE},
-	    {"PC-8801mkIISR", "PC-8801mkIISR", "V2", FALSE, FALSE, FALSE},
-	    {"PC-8001", "PC-8001", "N", TRUE, FALSE, FALSE},
-	    {"PC-8001mkII", "PC-8001mkII", "N/N80", TRUE, FALSE, FALSE},
-	    {"PC-8001mkIISR", "PC-8001mkIISR", "N/N80/N80SR", TRUE, FALSE, FALSE},
-	    {"PC-8801MH", "PC-8801MH", "N", TRUE, TRUE, FALSE},
+	    {"", "PC-88VA2/3", "V2S", FALSE, FALSE, TRUE, FALSE},
+	    {"pc-8801mh", "PC-8801MH", "V2H", FALSE, TRUE, FALSE, FALSE},
+	    {"PC-8801MA", "PC-8801MA", "V2H", FALSE, TRUE, FALSE, FALSE},
+	    {"PC-8801mkIISR", "PC-8801mkIISR", "V2", FALSE, FALSE, FALSE, FALSE},
+	    {"PC-8001", "PC-8001", "N", TRUE, FALSE, FALSE, FALSE},
+	    {"PC-8001mkII", "PC-8001mkII", "N/N80", TRUE, FALSE, FALSE, FALSE},
+	    {"PC-8001mkIISR", "PC-8001mkIISR", "N/N80/N80SR", TRUE, FALSE, FALSE, FALSE},
+	    {"PC-8801MH", "PC-8801MH", "N", TRUE, TRUE, FALSE, FALSE},
+	    /* M195: V1 carries S/H from the mkIISR on, not on the PC-8801/mkII. */
+	    {"PC-8801", "PC-8801", "V1", FALSE, FALSE, FALSE, TRUE},
+	    {"PC-8801mkII", "PC-8801mkII", "V1", FALSE, TRUE, FALSE, TRUE},
+	    {"PC-8801mkIISR", "PC-8801mkIISR", "V1S", FALSE, FALSE, FALSE, TRUE},
+	    {"PC-8801mkIIMR", "PC-8801mkIIMR", "V1H", FALSE, TRUE, FALSE, TRUE},
+	    {"PC-8801FH", "PC-8801FH", "V1S", FALSE, FALSE, FALSE, TRUE},
+	    {"", "PC-88VA2/3", "V1H", FALSE, TRUE, TRUE, TRUE},
 	};
 	static const struct {
 		UINT32 hz;
@@ -7765,6 +7773,8 @@ static int test_machine_status(void) {
 	for (i = 0; i < NELEMENTS(cases); i++) {
 		milstr_ncpy(np2cfg.extra_machine, cases[i].machine, sizeof(np2cfg.extra_machine));
 		memoryva_88_port31 = cases[i].n ? 4 : 0;
+		frontpanel_set_modeled(0, cases[i].v1);
+		frontpanel_set_modeled(1, !cases[i].v1);
 		sysportva.a = (sysportva.a & ~0x20) | (cases[i].high ? 0x20 : 0);
 		pccore_clockrestore();
 		machine_status_get(&status);
@@ -7789,6 +7799,9 @@ static int test_machine_status(void) {
 			goto done;
 		}
 	}
+	/* M195: the V1 cases above left V1 lit; the checks below expect V2. */
+	frontpanel_set_modeled(0, FALSE);
+	frontpanel_set_modeled(1, TRUE);
 	{
 		static const struct {
 			int window, drawable, status, lamps, top, inset;
