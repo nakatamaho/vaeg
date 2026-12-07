@@ -35,6 +35,32 @@ land.
 
 ## Maintenance Rules
 
+### M192 — Standalone Z80DIAG text-display setup
+
+- **Symptom/scope:** The standalone monitor can fail to display its menu;
+  its initial text attributes also request effects instead of plain text.
+  The DOS carrier does not program these controllers or attributes.
+- **Established specification differences:** In transparent monochrome
+  (`13h`), `E8h` requests semigraphics and underline, not plain text.
+  Repeating column zero also violates the attribute column ordering rule.
+  Separately, the former setup omitted documented uPD3301/8257 restart
+  steps: CRT sync gating, vertical-retrace synchronization, interrupt
+  masking for autoload, and the `A0h` / `E4h` DMA mode sequence. Which, if
+  any, of these differences causes a blank screen on hardware has not
+  been established.
+- **Correction:** Follow the documented restart order with bounded polls
+  and channel 2 programming only. Initialize every row's 20 attribute
+  pairs to `80h,00h`; text writes preserve them and scrolling copies them.
+- **Verification:** [`vaeg_z80diag_guest`](../../z80-measurement/tests/test_guest.py)
+  checks the IPL settings, restart writes and sampled retrace edges with a
+  synthetic 15/24 kHz signal, menu entry on stuck-high/low timeouts, and text
+  memory at START DISPLAY and afterwards. Single-byte mutations of the
+  restart sequence, wait, IPL settings and shim display write fail with
+  `Z80DIAG_DISPLAY_RESTART`; an invalid attribute byte fails with
+  `Z80DIAG_TEXT_ATTRIBUTES`. Physical restart is `[TO VERIFY]`.
+- **Milestone/task:** [M192 S5/S6](../agents/tasks/M192_z80diag.md#record);
+  fixing commit [`bfb5034b`](https://github.com/nakatamaho/vaeg/commit/bfb5034b012c78705fd4d4e9778e0568f393ebce).
+
 ### M185 — BEEP dropped and out of pitch after loading a state
 
 - **Symptom/scope:** After loading a state (reported at the 24 kHz PC-8801
