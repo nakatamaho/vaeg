@@ -4826,6 +4826,20 @@ static void draw_advanced_settings_menu(void) {
 		save_boot_fixed_disk(np2cfg.boot_fixed_disk == 0);
 	}
 	draw_td2_drive_count_menu();
+	// M198: the setup item メモリーウエイト of the PC-8801 FH and later
+	// models, read at the next reset; it has no timing effect yet.
+	{
+		const bool applicable = extrarom_memory_wait_item(np2cfg.extra_machine) != FALSE;
+		if (ImGui::MenuItem("メモリーウエイト (PC-8801 FH 以降)", nullptr,
+		                    np2cfg.n88_memory_wait != 0, applicable)) {
+			np2cfg.n88_memory_wait = (np2cfg.n88_memory_wait != 0) ? 0 : 1;
+			sysmng_update(SYS_UPDATECFG);
+		}
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			ImGui::SetTooltip(applicable ? "次のリセットで反映 (速さはまだ変わりません)"
+			                             : "この機種の初期設定にはありません");
+		}
+	}
 	// M115: PCG-8100/8800 (character generator and three tones) in V1/V2
 	// mode; ports 00h-03h and 0Ch-0Fh, no reset needed.
 	if (ImGui::MenuItem("PCG-8100/8800 (V1/V2)", nullptr, np2cfg.pcg_enable != 0)) {
