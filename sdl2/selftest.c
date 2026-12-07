@@ -7731,15 +7731,23 @@ static int test_machine_status(void) {
 		BOOL n;
 		BOOL high;
 		BOOL sgp;
+		BOOL v1;
 	} cases[] = {
-	    {"", "PC-88VA2/3", "V2S", FALSE, FALSE, TRUE},
-	    {"pc-8801mh", "PC-8801MH", "V2H", FALSE, TRUE, FALSE},
-	    {"PC-8801MA", "PC-8801MA", "V2H", FALSE, TRUE, FALSE},
-	    {"PC-8801mkIISR", "PC-8801mkIISR", "V2", FALSE, FALSE, FALSE},
-	    {"PC-8001", "PC-8001", "N", TRUE, FALSE, FALSE},
-	    {"PC-8001mkII", "PC-8001mkII", "N/N80", TRUE, FALSE, FALSE},
-	    {"PC-8001mkIISR", "PC-8001mkIISR", "N/N80/N80SR", TRUE, FALSE, FALSE},
-	    {"PC-8801MH", "PC-8801MH", "N", TRUE, TRUE, FALSE},
+	    {"", "PC-88VA2/3", "V2S", FALSE, FALSE, TRUE, FALSE},
+	    {"pc-8801mh", "PC-8801MH", "V2H", FALSE, TRUE, FALSE, FALSE},
+	    {"PC-8801MA", "PC-8801MA", "V2H", FALSE, TRUE, FALSE, FALSE},
+	    {"PC-8801mkIISR", "PC-8801mkIISR", "V2", FALSE, FALSE, FALSE, FALSE},
+	    {"PC-8001", "PC-8001", "N", TRUE, FALSE, FALSE, FALSE},
+	    {"PC-8001mkII", "PC-8001mkII", "N/N80", TRUE, FALSE, FALSE, FALSE},
+	    {"PC-8001mkIISR", "PC-8001mkIISR", "N/N80/N80SR", TRUE, FALSE, FALSE, FALSE},
+	    {"PC-8801MH", "PC-8801MH", "N", TRUE, TRUE, FALSE, FALSE},
+	    /* M195: V1 carries S/H from the mkIISR on, not on the PC-8801/mkII. */
+	    {"PC-8801", "PC-8801", "V1", FALSE, FALSE, FALSE, TRUE},
+	    {"PC-8801mkII", "PC-8801mkII", "V1", FALSE, TRUE, FALSE, TRUE},
+	    {"PC-8801mkIISR", "PC-8801mkIISR", "V1S", FALSE, FALSE, FALSE, TRUE},
+	    {"PC-8801mkIIMR", "PC-8801mkIIMR", "V1H", FALSE, TRUE, FALSE, TRUE},
+	    {"PC-8801FH", "PC-8801FH", "V1S", FALSE, FALSE, FALSE, TRUE},
+	    {"", "PC-88VA2/3", "V1H", FALSE, TRUE, TRUE, TRUE},
 	};
 	static const struct {
 		UINT32 hz;
@@ -7765,6 +7773,8 @@ static int test_machine_status(void) {
 	for (i = 0; i < NELEMENTS(cases); i++) {
 		milstr_ncpy(np2cfg.extra_machine, cases[i].machine, sizeof(np2cfg.extra_machine));
 		memoryva_88_port31 = cases[i].n ? 4 : 0;
+		frontpanel_set_modeled(0, cases[i].v1);
+		frontpanel_set_modeled(1, !cases[i].v1);
 		sysportva.a = (sysportva.a & ~0x20) | (cases[i].high ? 0x20 : 0);
 		pccore_clockrestore();
 		machine_status_get(&status);
@@ -7789,6 +7799,45 @@ static int test_machine_status(void) {
 			goto done;
 		}
 	}
+	/* M195: About gets the model, its running mode and the stored mode in the
+	 * model's labels. */
+	{
+		static const struct {
+			const char *machine;
+			BOOL v1;
+			const char *about;
+		} abouts[] = {
+		    {"PC-8801mkIISR", FALSE, "emulating PC-8801mkIISR V2 mode/V2"},
+		    {"PC-8801mkIISR", TRUE, "emulating PC-8801mkIISR V1S mode/V1S"},
+		    {"PC-8801", TRUE, "emulating PC-8801 V1 mode/V1"},
+		    {"PC-8801MA", TRUE, "emulating PC-8801MA V1S mode/V1S"},
+		    {"", FALSE, "emulating PC-88VA2/3 V2S mode/V2S"},
+		};
+		const BOOL saved_v1 = bkupmemva_get_88v1();
+		char about[96];
+		np2cfg.boot_mode = BOOTMODE_V1V2;
+		np2cfg.v1v2_standard = 1;
+		sysportva.a &= ~0x20;
+		for (i = 0; (problem == NULL) && (i < NELEMENTS(abouts)); i++) {
+			milstr_ncpy(np2cfg.extra_machine, abouts[i].machine, sizeof(np2cfg.extra_machine));
+			memoryva_88_port31 = 0;
+			frontpanel_set_modeled(0, abouts[i].v1);
+			frontpanel_set_modeled(1, !abouts[i].v1);
+			bkupmemva_set_88v1(abouts[i].v1);
+			machine_status_publish_info();
+			np2info(about, "%EMULATE%/%Z80MODE%", sizeof(about), NULL);
+			if (strcmp(about, abouts[i].about)) {
+				problem = "About model and mode labels";
+			}
+		}
+		bkupmemva_set_88v1(saved_v1);
+		np2info_set_mode_labels(NULL, NULL, NULL);
+		if (problem != NULL)
+			goto done;
+	}
+	/* M195: the V1 cases above left V1 lit; the checks below expect V2. */
+	frontpanel_set_modeled(0, FALSE);
+	frontpanel_set_modeled(1, TRUE);
 	{
 		static const struct {
 			int window, drawable, status, lamps, top, inset;
@@ -11699,19 +11748,31 @@ static int test_v1v2_memory_switch(void) {
 		{
 			char info[64];
 
+			np2info_set_mode_labels(NULL, NULL, NULL);
 			bkupmemva_set_88v1(TRUE);
 			np2cfg.v1v2_standard = 1;
 			milstr_ncpy(memoryva_n80_file, "n80.1.8.rom", sizeof(memoryva_n80_file));
 			np2info(info, "%BIOSN80%/%Z80MODE%", sizeof(info), NULL);
-			if ((problem == NULL) && strcmp(info, "n80.1.8.rom/V1 S")) {
-				problem = "About did not report the N-BASIC ROM and V1 S";
+			if ((problem == NULL) && strcmp(info, "n80.1.8.rom/V1S")) {
+				problem = "About did not report the N-BASIC ROM and V1S";
 			}
 			memoryva_n80_exist = FALSE;
 			bkupmemva_set_88v1(FALSE);
 			np2cfg.v1v2_standard = 0;
 			np2info(info, "%BIOSN80%/%Z80MODE%", sizeof(info), NULL);
-			if ((problem == NULL) && strcmp(info, "not exist/V2 H")) {
-				problem = "About did not report a missing N-BASIC ROM and V2 H";
+			if ((problem == NULL) && strcmp(info, "not exist/V2H")) {
+				problem = "About did not report a missing N-BASIC ROM and V2H";
+			}
+			/* M195: frontend labels replace the VA's, and clear back. */
+			np2info_set_mode_labels("PC-8801mkIISR", "V2", "V1S");
+			np2info(info, "%EMULATE%/%Z80MODE%", sizeof(info), NULL);
+			if ((problem == NULL) && strcmp(info, "emulating PC-8801mkIISR V2 mode/V1S")) {
+				problem = "About did not use the frontend model and mode labels";
+			}
+			np2info_set_mode_labels(NULL, "", NULL);
+			np2info(info, "%Z80MODE%", sizeof(info), NULL);
+			if ((problem == NULL) && strcmp(info, "V2H")) {
+				problem = "About kept a cleared frontend mode label";
 			}
 		}
 		/* N mode: RMODE at reset, port 40h bit 3, and the 8801 reset state of

@@ -60,6 +60,7 @@ extern "C" {
 VAEG_MACHINE_MODE machine_status_mode(void);
 BOOL machine_status_n_selected(void);
 void machine_status_get(VAEG_MACHINE_STATUS *status);
+void machine_status_publish_info(void);
 /* Pure footer geometry: heights/top in window units, lamp/inset in pixels. */
 BOOL machine_status_layout(int window_height, int drawable_height, int status_height,
                            int lamp_height, int *top, int *inset);

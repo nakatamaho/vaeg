@@ -210,6 +210,13 @@ its file, size, SHA-1, banner and MAME name. A file changed after the scan
 is not read until the menu is opened again.
 
 The start entries of a model (M113) are in the same model submenu.
+Since M195 they use the model's own labels, written without a space
+everywhere: `V1` on the PC-8801 and mkII; `V2`, `V1H` and `V1S` from the
+mkIISR to the MR (vaeg runs these models without an H/S setting at S, so
+`V1H` is shown greyed); and `V2H`, `V2S`, `V1H`, `V1S` from the FH on, as on
+the VA. The status bar, the recent-boot list and the VA's own 起動 entries
+use the same labels. Only the labels changed; how a model runs is
+unchanged.
 
 ## Command line
 

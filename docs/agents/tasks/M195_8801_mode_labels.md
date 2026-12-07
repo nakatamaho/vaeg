@@ -23,8 +23,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M195 — PC-8801 系のモード表記を機種に合わせて正規化する
 
-Status: **PLANNED; implementation NOT_STARTED; G195 human gate PENDING.**
-Branch: `milestone/m195-8801-modes`（未作成）; commit prefix `M195:`.
+Status: **implementation done; G195 human gate PENDING.**
+Branch: `milestone/m195-8801-modes`（main `a6495ca9` から）; commit prefix `M195:`.
 
 ## 依頼（保守者、2026-12-06）
 
@@ -125,6 +125,18 @@ PC-8001 系: 30h ビット 0 が起動時の BASIC（0 で N、1 で N80）、33
 - M195 は表示だけの範囲（保守者、2026-12-06）。モードとクロックを分ける
   動作の変更は、M195 に入れない。
 
+### FH 以降の初期設定とメモリーウエイト（2026-12-07、保守者の情報）
+
+- PC-8801MA の初期設定（セットアップ）には、立ち上げモード（ターミナル／
+  BASIC）、1 行の文字数（80／40）、1 画面の行数（25／20）、システムの
+  立ち上げ（ディスク／ROM）、内蔵 FDD のインターフェース（禁止／使用）と
+  並んで、**メモリーウエイト（ON／OFF）** の項目がある。OFF にすると
+  メモリのウエイトを入れない（いわゆるノーウエイト）。
+- メモリーウエイトは、BASIC モードの S/H ともクロックとも別の設定。
+  vaeg はこれも区別していない。
+- M195 は表示だけの範囲なので、メモリーウエイトは扱わない。FH 以降で
+  モード、クロック、メモリーウエイトを分ける後の作業の資料とする。
+
 ### テキスト・グラフィック VRAM の資料
 
 V1S と V1H／V2 で、テキスト VRAM の置き場所、DMA の待ち、グラフィック
@@ -133,15 +145,61 @@ VRAM の選択やハイスピードの待ちがどう違うかは、
 にまとめた。M195 の範囲外だが、モードとクロックを分ける後の作業の資料に
 なる。
 
+## 実装（2026-12-07）
+
+- `sdl2/mode_label.c/.h`: 機種の表の列（`v2`、`high`）から表記の種類を
+  決め（V1 だけ／V1 に S/H と V2／全部に S/H）、`V1`、`V1S`、`V2 H` などを
+  作る小さな関数。外部に依存しない C。
+- ステータス表示（`sdl2/machine_status.c`）: この関数で表記を作る。
+  PC-8801／mkII は `V1`、mkIISR〜MR は `V1S`／`V1H`／`V2`、FH 以降と VA は
+  今までどおり `V1S`〜`V2H`。
+- 拡張 ROM の機種メニューの起動の項目と、最近の起動の一覧
+  （`sdl2/gui/gui.cpp`）: 同じ関数で出す。PC-8801／mkII は「V1」と「N」、
+  mkIISR〜MR は「V2」「V1H」「V1S」と「N」、FH 以降は「V2H」「V2S」
+  「V1H」「V1S」と「N」。
+- mkIISR〜MR の「V1H」は、灰色で選べない項目として出し、ヒントを付けた。
+  vaeg は H/S のない機種を S で動かしていて（M180）、今の作りで H を
+  選ぶと S/H と一緒にクロックも変わる。これらの機種の V1H を実際に選べる
+  ようにするのは、モードとクロックを分ける後の作業。
+- 綴り（保守者の決定、2026-12-07）: どこでも空白を入れず「V1S」「V1H」
+  「V2S」「V2H」と書く。VA の起動メニュー（今までの「V2 H」など）、
+  About、文書（`sdl2/README.md`、`sdl2/gui/README.md`、
+  `docs/modernization/pc8801-machines.md`、`extra-roms.md`）もそろえた。
+  過去の記録（`bug-fixes.md` など）はそのまま。
+- About（保守者の決定、2026-12-07）: 「MODE: emulating PC-8801mkIISR V2
+  mode」のように、機種名と、その機種の表記での今のモードを出す
+  （PC-8801 なら「emulating PC-8801 V1 mode」、VA の V3 なら
+  「emulating PC-88VA2/3 V3 mode」）。「Z80 MODE」（次のリセットの
+  モード）も機種の表記にした。コアの `generic/np2info.c` は機種の表を
+  知らないので、フロントエンドが C の文字列を渡す
+  `np2info_set_mode_labels()` を加え、About を開くときに
+  `machine_status_publish_info()`（`sdl2/machine_status.c`）がステータスと
+  同じ表記を渡す。渡されていないときは VA の表記（V3、または保存された
+  V1S〜V2H）。キーは `%EMULATE%`（np2info のキーは 7 文字まで）。
+- 変えていないもの: 動作、クロック、設定値（`v1v2_standard` など）、
+  設定ファイルのキー、ステートファイル。
+
 ## 確認
 
-- selftest に、機種ごとのメニュー項目とステータスの表記の表を加える
-  （PC-8801、mkII、mkIISR、FH、VA など）。一か所ずつ壊した版で安定した
-  失敗コードが出ること。
-- Linux のビルド、`--selftest` 全件、CTest、`tools/repo/*.py`。
+- CTest `vaeg_mode_label`（ラベル `romless;frontend`）: 3 つの種類の全部の
+  表記、メニューの綴り、短すぎるバッファ。`V1S` の合格例から入力を
+  一つずつ変えた版（種類、モード、S/H、空白）で、別の表記になることを
+  安定したコード（`M195_*`）で確かめる。
+- `--selftest` のステータスの表に、V1 の行を加えた: PC-8801（`V1`）、
+  mkII（H でも `V1`）、mkIISR（`V1S`）、mkIIMR（H なら `V1H`）、FH
+  （`V1S`）、VA2（`V1H`）。V2 の行（mkIISR は `V2`、MH／MA は `V2H`、
+  VA2 は `V2S`）は今までどおり。`--selftest` 全件が通る。
+- `--selftest` の About: 渡したラベルで「emulating PC-8801mkIISR V2
+  mode/V1S」、消すと VA の「V2H」に戻ること。ステータスの表の後で、
+  mkIISR（V2／V1S）、PC-8801（V1）、MA（V1S）、VA2（V2S）について
+  `machine_status_publish_info()` から About の文字列までを確かめる。
+  VA の保存されたモードは「V1S」「V2H」（空白なし）。
+- Linux（`linux-ci-gcc`）のビルド、`ctest -L romless`、`tools/repo/*.py`、
+  `tools/qa/milestone_ids.py --audit`。
 
 ## Gate
 
 G195: 保守者が MinGW ビルドで、PC-8801／mkII のメニューとステータスが
-V1・N、mkIISR／FR／MR が V1・V2・N、FH 以降と VA が今までどおりの表記で
-あることを確かめる。起動したモードが前と変わらないこと、標準の確認。
+V1・N、mkIISR／FR／MR が V1S・V1H（灰色）・V2・N、FH 以降と VA が
+V2H・V2S・V1H・V1S であること（空白なし）、About の MODE が機種と
+モードを出すことを確かめる。起動したモードが前と変わらないこと、標準の確認。

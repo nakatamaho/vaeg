@@ -55,11 +55,11 @@ PC-8801mkIISR reverses as the VA does.)
 
 | Model directory | Base | Modes offered |
 |---|---|---|
-| PC-8801, PC-8801mkII | VA2 | V1 S, N |
-| PC-8801mkIISR, mkIITR, mkIIFR, mkIIMR | VA2 | V2 S, V1 S, N |
-| PC-8801FH, MH, FA, MA, FE, MA2, FE2, MC, PC-98DO | VA2 | V2 H/S, V1 H/S, N |
-| PC-88VA | VA | V2 H/S, V1 H/S |
-| PC-88VA2 | VA2 | V2 H/S, V1 H/S |
+| PC-8801, PC-8801mkII | VA2 | V1, N |
+| PC-8801mkIISR, mkIITR, mkIIFR, mkIIMR | VA2 | V2, V1H (greyed), V1S, N |
+| PC-8801FH, MH, FA, MA, FE, MA2, FE2, MC, PC-98DO | VA2 | V2H, V2S, V1H, V1S, N |
+| PC-88VA | VA | V2H, V2S, V1H, V1S |
+| PC-88VA2 | VA2 | V2H, V2S, V1H, V1S |
 
 H and S are mode selections; entries before FH/MH offer S only. M132 imports
 PR #55's source/history, then corrects reset/first-boot identification, V3
@@ -105,8 +105,8 @@ work is tracked in the [design backlog](v1v2-hs-clock-status-plan.md#pc-8001系�
 
 ## Starting a model
 
-- `模擬 -> 起動 -> PC-8801/8001 -> <model>`: the entries `V2 H` ... `V1 S`
-  and `N`, as for the VA, reset into that model; `ROM` lists its files and
+- `模擬 -> 起動 -> PC-8801/8001 -> <model>`: the entries `V2H` ... `V1S`
+  and `N` (per model since M195), reset into that model; `ROM` lists its files and
   revisions. A model with missing roles (不足あり) still starts; only a
   model without `n88.rom` cannot. Choosing a PC-88VA/VA2 entry under `起動`
   goes back to the VA.

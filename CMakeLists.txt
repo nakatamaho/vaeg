@@ -473,6 +473,7 @@ set(VAEG_SDL2_SOURCES
     sdl2/viewport.c
     sdl2/frontpanel.c
     sdl2/machine_status.c
+    sdl2/mode_label.c
     sdl2/appicon.c
     sdl2/splash.c
     sdl2/sysmng.c
@@ -1318,6 +1319,11 @@ if(VAEG_ENABLE_TESTS)
     add_test(NAME vaeg_pr201_raster COMMAND vaeg_pr201_raster_test
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/NotoSansJP-Regular.ttf")
     set_tests_properties(vaeg_pr201_raster PROPERTIES LABELS "romless;printer")
+    add_executable(vaeg_mode_label_test tests/frontend/test_mode_label.c sdl2/mode_label.c)
+    target_include_directories(vaeg_mode_label_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdl2")
+    add_test(NAME vaeg_mode_label COMMAND vaeg_mode_label_test)
+    set_tests_properties(vaeg_mode_label PROPERTIES LABELS "romless;frontend")
+
     add_executable(vaeg_pr201_cli_test tests/pr201/cli.c sdl2/cliopts.c)
     target_include_directories(vaeg_pr201_cli_test PRIVATE ${VAEG_INCLUDE_DIRS})
     add_test(NAME vaeg_pr201_cli COMMAND vaeg_pr201_cli_test)
