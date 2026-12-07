@@ -82,6 +82,7 @@ NP2CFG np2cfg = {.KEY_MODE = 0,
                  .v1v2_standard = 0,
                  .boot_mode = BOOTMODE_AUTO,
                  .v1v2_nmode_enable = 1,
+                 .n88_memory_wait = 0,
                  .ITF_WORK = 1,
                  .EXTMEM = EMSIO_DEFAULT_MEGABYTES,
                  .BG_COLOR = 0x000000,
@@ -237,6 +238,20 @@ UINT32 pccore_cpu_clock(void) {
 /* Use the restored/live input, rather than a pending reset preference. */
 BOOL pccore_88_standard(void) {
 	return (sysportva.a & 0x20) ? FALSE : TRUE;
+}
+
+static UINT8 pccore_88_memwait = PCCORE_88_MEMWAIT_NONE;
+
+/* M198: called at reset, after the machine's ROMs are applied; the setting
+ * is read then, as the setup item is on the machines that have it. */
+void pccore_set_88_memory_wait(BOOL applicable) {
+	pccore_88_memwait = (UINT8)(!applicable              ? PCCORE_88_MEMWAIT_NONE
+	                            : np2cfg.n88_memory_wait ? PCCORE_88_MEMWAIT_ON
+	                                                     : PCCORE_88_MEMWAIT_OFF);
+}
+
+UINT pccore_88_memory_wait(void) {
+	return pccore_88_memwait;
 }
 
 /* Use the machine whose ROMs were actually applied, not a pending menu name

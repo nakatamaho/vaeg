@@ -2874,6 +2874,7 @@ static int test_persistence_controls(void) {
 	const UINT8 saved_pcg = np2cfg.pcg_enable;
 	const UINT8 saved_nmode = np2cfg.v1v2_nmode_enable;
 	const UINT8 saved_n80_basic = np2cfg.n80_basic_mode;
+	const UINT8 saved_memory_wait = np2cfg.n88_memory_wait;
 	char read_crt[sizeof(np2oscfg.gui_shader_parameters)] = {0};
 	INITBL crt_table[] = {{"NativeCRTParameters", INITYPE_STR, read_crt, sizeof(read_crt)}};
 	char config_path[MAX_PATH];
@@ -2965,6 +2966,16 @@ static int test_persistence_controls(void) {
 			detail = "M144A_N80_BOOT_CONFIG";
 	}
 	np2cfg.n80_basic_mode = saved_n80_basic;
+	/* M198: the FH-and-later setup item メモリーウエイト. */
+	for (UINT8 wait = 0; wait < 2; wait++) {
+		np2cfg.n88_memory_wait = wait;
+		initsave();
+		np2cfg.n88_memory_wait = (UINT8)!wait;
+		initload();
+		if (np2cfg.n88_memory_wait != wait)
+			detail = "M198_MEMWAIT_CONFIG";
+	}
+	np2cfg.n88_memory_wait = saved_memory_wait;
 	/* Requested defaults must not replace explicit ON/OFF selections. */
 	for (UINT8 pcg = 0; pcg < 2; pcg++) {
 		for (UINT8 nmode = 0; nmode < 2; nmode++) {
@@ -13567,6 +13578,104 @@ static int test_88_bus_share(void) {
 }
 
 /*
+ * M198: the FH-and-later setup item メモリーウエイト. The models that have it,
+ * the state latched at reset from the setting (NONE on the others), and no
+ * timing effect yet: the M180 bus and GVRAM waits are the same with it ON
+ * and OFF.
+ */
+static UINT64 memory_wait_bus_frame(UINT64 frame) {
+	UINT64 total = 0;
+	int i;
+
+	n80_crtc_reset();
+	n80_crtc.dma_started = 1;
+	n80_crtc.display_started = 1;
+	(void)n80_crtc_bus_stall(0);
+	for (i = 1; i <= 100; i++) {
+		total += n80_crtc_bus_stall((SINT32)(frame * i / 100));
+	}
+	return total;
+}
+
+static int test_88_memory_wait(void) {
+	static const char *const with_item[] = {"PC-8801FH",  "PC-8801MH", "PC-8801FA",
+	                                        "PC-8801MA",  "PC-8801FE", "PC-8801MA2",
+	                                        "PC-8801FE2", "PC-8801MC", "pc-8801ma"};
+	static const char *const without_item[] = {"PC-8801",       "PC-8801mkII", "PC-8801mkIISR",
+	                                           "PC-8801mkIIMR", "PC-98DO",     "PC-88VA",
+	                                           "PC-88VA2",      "PC-8001mkII", "",
+	                                           "PC-8801M"};
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_setting = np2cfg.n88_memory_wait;
+	const UINT saved_state = pccore_88_memory_wait();
+	const UPD3301 saved_crtc = n80_crtc;
+	const char *problem = NULL;
+	UINT64 frame;
+	UINT64 off_total;
+	UINT64 on_total;
+	UINT32 off_gvram;
+	UINT32 on_gvram;
+	UINT i;
+
+	for (i = 0; i < NELEMENTS(with_item); i++) {
+		if (!extrarom_memory_wait_item(with_item[i]))
+			problem = "M198_MEMWAIT_ITEM_MISSING";
+	}
+	for (i = 0; i < NELEMENTS(without_item); i++) {
+		if (!problem && extrarom_memory_wait_item(without_item[i]))
+			problem = "M198_MEMWAIT_ITEM_UNEXPECTED";
+	}
+	if (!problem && extrarom_memory_wait_item(NULL))
+		problem = "M198_MEMWAIT_ITEM_NULL";
+	np2cfg.n88_memory_wait = 1;
+	pccore_set_88_memory_wait(TRUE);
+	if (!problem && pccore_88_memory_wait() != PCCORE_88_MEMWAIT_ON)
+		problem = "M198_MEMWAIT_LATCH_ON";
+	/* The setting is read at reset only. */
+	np2cfg.n88_memory_wait = 0;
+	if (!problem && pccore_88_memory_wait() != PCCORE_88_MEMWAIT_ON)
+		problem = "M198_MEMWAIT_NOT_LATCHED";
+	pccore_set_88_memory_wait(TRUE);
+	if (!problem && pccore_88_memory_wait() != PCCORE_88_MEMWAIT_OFF)
+		problem = "M198_MEMWAIT_LATCH_OFF";
+	np2cfg.n88_memory_wait = 1;
+	pccore_set_88_memory_wait(FALSE);
+	if (!problem && pccore_88_memory_wait() != PCCORE_88_MEMWAIT_NONE)
+		problem = "M198_MEMWAIT_NOT_APPLICABLE";
+	/* No timing effect yet (phase B supplies the wait). */
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	n80_crtc_reset();
+	frame = (UINT64)pccore.realclock * upd3301_cycle_us(&n80_crtc) / 1000000u;
+	np2cfg.n88_memory_wait = 0;
+	pccore_set_88_memory_wait(TRUE);
+	off_total = memory_wait_bus_frame(frame);
+	n80_crtc_reset();
+	off_gvram = n80_crtc_gvram_wait((SINT32)(frame / 4));
+	np2cfg.n88_memory_wait = 1;
+	pccore_set_88_memory_wait(TRUE);
+	on_total = memory_wait_bus_frame(frame);
+	n80_crtc_reset();
+	on_gvram = n80_crtc_gvram_wait((SINT32)(frame / 4));
+	if (!problem && ((off_total == 0) || (off_total != on_total)))
+		problem = "M198_MEMWAIT_BUS_TIMING_CHANGED";
+	if (!problem && (off_gvram != on_gvram))
+		problem = "M198_MEMWAIT_GVRAM_TIMING_CHANGED";
+	n80_crtc_reset();
+	n80_crtc = saved_crtc;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	np2cfg.n88_memory_wait = (UINT8)(saved_state == PCCORE_88_MEMWAIT_ON);
+	pccore_set_88_memory_wait(saved_state != PCCORE_88_MEMWAIT_NONE);
+	np2cfg.n88_memory_wait = saved_setting;
+	return problem ? fail("88-memory-wait", problem) : SUCCESS;
+}
+
+/*
  * M180: the clocks a slice has run are the guest clocks, not the drop of
  * CPU_REMCLOCK: an event that ends the slice early (nevent_forceexit, as an
  * 8214 E4h write does) must not count the clocks left unrun.
@@ -14023,6 +14132,9 @@ int vaeg_selftest_run(void) {
 			return FAILURE;
 		}
 		if (test_88_bus_share() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_88_memory_wait() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_88_portsound_bandlimit() != SUCCESS) {
