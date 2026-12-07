@@ -830,13 +830,13 @@ const char *extrarom_machine_name(const char *name) {
 
 /*
  * M198: the models whose setup screen (初期設定) has the item メモリーウエイト
- * (ON/OFF): from the FH/MH on, the PC-98DO and the VA excluded. The FH's
- * and the MA's setup screens show it; the later models are taken to keep
- * it (docs/agents/tasks/M198_n88_memory_wait.md).
+ * (ON/OFF): every model from the FH/MH on, the PC-98DO included
+ * (maintainer, 2026-12-07); not the VA. The FH's and the MA's setup screens
+ * show it (docs/agents/tasks/M198_n88_memory_wait.md).
  */
 static const char *const memory_wait_machines[] = {
-    "PC-8801FH", "PC-8801MH",  "PC-8801FA",  "PC-8801MA",
-    "PC-8801FE", "PC-8801MA2", "PC-8801FE2", "PC-8801MC",
+    "PC-8801FH",  "PC-8801MH",  "PC-8801FA", "PC-8801MA", "PC-8801FE",
+    "PC-8801MA2", "PC-8801FE2", "PC-8801MC", "PC-98DO",
 };
 
 BOOL extrarom_memory_wait_item(const char *name) {

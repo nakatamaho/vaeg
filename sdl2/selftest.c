@@ -13598,11 +13598,11 @@ static UINT64 memory_wait_bus_frame(UINT64 frame) {
 }
 
 static int test_88_memory_wait(void) {
-	static const char *const with_item[] = {"PC-8801FH",  "PC-8801MH", "PC-8801FA",
-	                                        "PC-8801MA",  "PC-8801FE", "PC-8801MA2",
-	                                        "PC-8801FE2", "PC-8801MC", "pc-8801ma"};
+	static const char *const with_item[] = {"PC-8801FH", "PC-8801MH",  "PC-8801FA",  "PC-8801MA",
+	                                        "PC-8801FE", "PC-8801MA2", "PC-8801FE2", "PC-8801MC",
+	                                        "PC-98DO",   "pc-8801ma"};
 	static const char *const without_item[] = {"PC-8801",       "PC-8801mkII", "PC-8801mkIISR",
-	                                           "PC-8801mkIIMR", "PC-98DO",     "PC-88VA",
+	                                           "PC-8801mkIIMR", "PC-98DO+",    "PC-88VA",
 	                                           "PC-88VA2",      "PC-8001mkII", "",
 	                                           "PC-8801M"};
 	const BOOL saved_mode = memoryva_88_mode;

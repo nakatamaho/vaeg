@@ -367,7 +367,7 @@ static void usage(const char *progname) {
 	printf("\t--roms path         ROM directory override\n");
 	printf("\t--list-extra-roms   list the ROMs under extra/ in the ROM directory\n");
 	printf("\t--extra-machine NAME  start the PC-8801 model in extra/NAME (session only)\n");
-	printf("\t--n88-memory-wait on|off  PC-8801 FH and later: setup memory wait (session only)\n");
+	printf("\t--n88-memory-wait on|off  FH/MH and later, PC-98DO: setup memory wait (session)\n");
 	printf("Persistence (paths are relative to the current directory):\n");
 	printf("\t--cfg path | --no-cfg\n");
 	printf("\t--bkupmem path | --no-bkupmem\n");

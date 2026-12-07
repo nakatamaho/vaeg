@@ -4830,7 +4830,7 @@ static void draw_advanced_settings_menu(void) {
 	// models, read at the next reset; it has no timing effect yet.
 	{
 		const bool applicable = extrarom_memory_wait_item(np2cfg.extra_machine) != FALSE;
-		if (ImGui::MenuItem("メモリーウエイト (PC-8801 FH 以降)", nullptr,
+		if (ImGui::MenuItem("メモリーウエイト (FH 以降・PC-98DO)", nullptr,
 		                    np2cfg.n88_memory_wait != 0, applicable)) {
 			np2cfg.n88_memory_wait = (np2cfg.n88_memory_wait != 0) ? 0 : 1;
 			sysmng_update(SYS_UPDATECFG);
