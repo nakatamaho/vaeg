@@ -6112,7 +6112,7 @@ static void draw_printer_menu(void) {
 		return;
 	}
 	const bool attached = printer_pdf_attached() != FALSE;
-	if (ImGui::MenuItem("PDF に印刷…", nullptr, false, !attached)) {
+	if (ImGui::MenuItem("PDF に印刷… (PC-PR201:160dpi)", nullptr, false, !attached)) {
 		open_printer_dialog();
 	}
 	if (ImGui::MenuItem("PDF を閉じる", nullptr, false, attached)) {
@@ -6144,7 +6144,7 @@ static void draw_printer_menu(void) {
 	if (!g_gui.printer_status.empty()) {
 		ImGui::TextWrapped("%s", g_gui.printer_status.c_str());
 	}
-	ImGui::TextDisabled("PC-PR201、160 dpi。終了時にも PDF を閉じます");
+	ImGui::TextDisabled("終了時 PDF を閉じます");
 	ImGui::EndMenu();
 }
 

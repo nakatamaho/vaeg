@@ -159,7 +159,7 @@ such as `pcengine110-scsi-support.d88`.
 
 ## Printer Menu
 
-Printer -> PDF に印刷… opens a save window like the tape window: choose a
+Printer -> PDF に印刷… (PC-PR201:160dpi) opens a save window like the tape window: choose a
 folder and type or pick a file name (a bare name goes in the folder shown),
 then Print to this file. An existing file is replaced only after a second
 press, and a printer or serial device file of the session is refused. The
