@@ -78,7 +78,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	EXTRAROM_PROFILE profile;
 	const char *name;
 	const char *mode = "V3";
-	char label[8];
+	char label[16];
 	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
 
 	if (status == NULL)
@@ -142,7 +142,7 @@ void machine_status_publish_info(void) {
 	EXTRAROM_PROFILE profile;
 	VAEG_MACHINE_STATUS status;
 	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
-	char next[8];
+	char next[16];
 
 	machine_status_get(&status);
 	if (np2cfg.extra_machine[0] && extrarom_profile(np2cfg.extra_machine, &profile))

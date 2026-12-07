@@ -57,11 +57,15 @@ PC-8801mkIISR reverses as the VA does.)
 |---|---|---|
 | PC-8801, PC-8801mkII | VA2 | V1, N |
 | PC-8801mkIISR, mkIITR, mkIIFR, mkIIMR | VA2 | V2, V1H (greyed), V1S, N |
-| PC-8801FH, MH, FA, MA, FE, MA2, FE2, MC, PC-98DO | VA2 | V2H, V2S, V1H, V1S, N |
+| PC-8801FH, MH, FA, MA, FE, MA2, FE2, MC, PC-98DO | VA2 | V2 (8MHz), V2 (4MHz), V1H (8MHz), V1S (4MHz), N |
 | PC-88VA | VA | V2H, V2S, V1H, V1S |
 | PC-88VA2 | VA2 | V2H, V2S, V1H, V1S |
 
-H and S are mode selections; entries before FH/MH offer S only. M132 imports
+H and S are mode selections; entries before FH/MH offer S only. On these
+machines V2 has no S/H (it always runs as H) and the clock is a separate
+switch, so from the FH on the labels name the mode and the clock that vaeg's
+one H/S setting gives with it (M195, maintainer 2026-12-07). The other
+combinations (V1S at 8 MHz, V1H at 4 MHz) are not selectable yet. M132 imports
 PR #55's source/history, then corrects reset/first-boot identification, V3
 isolation and native-wait accounting. In 88 mode the nominal base is 7.9872 MHz
 in H, 3.9936 MHz in S, before optional multiplier/speed adjustments. This is
@@ -105,7 +109,8 @@ work is tracked in the [design backlog](v1v2-hs-clock-status-plan.md#pc-8001系�
 
 ## Starting a model
 
-- `模擬 -> 起動 -> PC-8801/8001 -> <model>`: the entries `V2H` ... `V1S`
+- `模擬 -> 起動 -> PC-8801/8001 -> <model>`: the entries `V2H` ... `V1S` (from the FH on
+  `V2 (8MHz)` ... `V1S (4MHz)`)
   and `N` (per model since M195), reset into that model; `ROM` lists its files and
   revisions. A model with missing roles (不足あり) still starts; only a
   model without `n88.rom` cannot. Choosing a PC-88VA/VA2 entry under `起動`

@@ -312,6 +312,7 @@ static void info_z80mode(char *str, int maxlen, NP2INFOEX *ex) {
  * model and V3, or the stored V1/V2 mode while in compatible mode. */
 static void info_emulating(char *str, int maxlen, NP2INFOEX *ex) {
 	char mode[32];
+	char *note;
 
 	milstr_ncpy(str, "emulating ", maxlen);
 	if (info_label_model[0] != '\0') {
@@ -320,8 +321,15 @@ static void info_emulating(char *str, int maxlen, NP2INFOEX *ex) {
 		milstr_ncat(str, (pccore.model_va == PCMODEL_VA2) ? str_model_va2 : str_model_va1, maxlen);
 	}
 	milstr_ncat(str, " ", maxlen);
+	note = NULL;
 	if (info_label_running[0] != '\0') {
-		milstr_ncat(str, info_label_running, maxlen);
+		/* "V2 (8MHz)" reads "V2 mode (8MHz)". */
+		milstr_ncpy(mode, info_label_running, sizeof(mode));
+		note = strstr(mode, " (");
+		if (note != NULL) {
+			*note++ = '\0'; /* note is "(8MHz)" */
+		}
+		milstr_ncat(str, mode, maxlen);
 	} else if (memoryva_88_mode) {
 		info_z80mode(mode, sizeof(mode), ex);
 		milstr_ncat(str, mode, maxlen);
@@ -329,6 +337,10 @@ static void info_emulating(char *str, int maxlen, NP2INFOEX *ex) {
 		milstr_ncat(str, "V3", maxlen);
 	}
 	milstr_ncat(str, " mode", maxlen);
+	if (note != NULL) {
+		milstr_ncat(str, " ", maxlen);
+		milstr_ncat(str, note, maxlen);
+	}
 }
 
 static void info_rhythm(char *str, int maxlen, NP2INFOEX *ex) {
