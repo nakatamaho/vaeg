@@ -25,6 +25,8 @@
 #include "compiler.h"
 #include "machine_status.h"
 #include "mode_label.h"
+#include "np2info.h"
+#include "bkupmemva.h"
 #include "np2.h"
 #include "extrarom.h"
 #include "frontpanel.h"
@@ -132,6 +134,25 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	    (UINT32)((UINT64)(status->compatible ? pccore_compat_cpu_clock() : pccore_cpu_clock()) *
 	             status->cpu_speed / 100);
 	status->sgp_hz = status->has_sgp ? sgp_effective_clock() : 0;
+}
+
+/* M195: hands the About text the model's name, its running mode and the
+ * mode stored for the next reset, in that model's labels. */
+void machine_status_publish_info(void) {
+	EXTRAROM_PROFILE profile;
+	VAEG_MACHINE_STATUS status;
+	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
+	char next[8];
+
+	machine_status_get(&status);
+	if (np2cfg.extra_machine[0] && extrarom_profile(np2cfg.extra_machine, &profile))
+		family = mode_label_family(profile.v2, profile.high);
+	if (np2cfg.boot_mode == BOOTMODE_N)
+		next[0] = '\0'; /* the core writes N and whether the ROM exists */
+	else
+		mode_label_format(next, sizeof(next), family, bkupmemva_get_88v1() != FALSE,
+		                  np2cfg.v1v2_standard != 0);
+	np2info_set_mode_labels(status.machine, status.mode, next);
 }
 
 BOOL machine_status_layout(int window_height, int drawable_height, int status_height,

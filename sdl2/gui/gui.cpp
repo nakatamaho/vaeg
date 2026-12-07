@@ -146,6 +146,7 @@ constexpr const char kAboutInfoTemplate[] = "CPU: %CPU% %CPUCLK%\n"
                                             "FRAME: %FRAME%\n"
                                             "BUILD COMMIT: %COMMIT%\n"
                                             "MODEL: %MODEL%\n"
+                                            "MODE: %EMULATE%\n"
                                             "SOUND: %SND%\n"
                                             "RHYTHM: %RHYTHM%\n"
                                             "\n"
@@ -7239,6 +7240,7 @@ static void draw_about_dialog(void) {
 			ImGui::TableNextColumn();
 			ImGui::BeginDisabled(g_gui.about_more);
 			if (ImGui::Button("More >>", ImVec2(-1.0f, 0.0f))) {
+				machine_status_publish_info(); // M195: model and mode labels
 				np2info(g_gui.about_info, kAboutInfoTemplate, sizeof(g_gui.about_info), nullptr);
 				if (memoryva_n80_exist) {
 					const char *id = n80rom_label(memoryva_n80_file);
