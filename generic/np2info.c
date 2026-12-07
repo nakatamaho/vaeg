@@ -61,6 +61,24 @@ static void info_commit(char *str, int maxlen, NP2INFOEX *ex) {
 	(void)ex;
 }
 
+/* M195: set by the frontend; empty means the core's own VA labels. */
+static char info_label_model[64];
+static char info_label_running[16];
+static char info_label_next[16];
+
+static void info_copy_label(char *dst, size_t size, const char *src) {
+	dst[0] = '\0';
+	if (src != NULL) {
+		milstr_ncpy(dst, src, (int)size);
+	}
+}
+
+void np2info_set_mode_labels(const char *model, const char *running_mode, const char *next_mode) {
+	info_copy_label(info_label_model, sizeof(info_label_model), model);
+	info_copy_label(info_label_running, sizeof(info_label_running), running_mode);
+	info_copy_label(info_label_next, sizeof(info_label_next), next_mode);
+}
+
 static void info_model(char *str, int maxlen, NP2INFOEX *ex) {
 	milstr_ncpy(str, (pccore.model_va == PCMODEL_VA2) ? str_model_va2 : str_model_va1, maxlen);
 	(void)ex;
@@ -282,8 +300,47 @@ static void info_z80mode(char *str, int maxlen, NP2INFOEX *ex) {
 		milstr_ncpy(str, memoryva_n80_exist ? "N" : "N (no N80 ROM)", maxlen);
 		return;
 	}
+	if (info_label_next[0] != '\0') {
+		milstr_ncpy(str, info_label_next, maxlen);
+		return;
+	}
 	milstr_ncpy(str, bkupmemva_get_88v1() ? "V1" : "V2", maxlen);
-	milstr_ncat(str, np2cfg.v1v2_standard ? " S" : " H", maxlen);
+	milstr_ncat(str, np2cfg.v1v2_standard ? "S" : "H", maxlen);
+}
+
+/* M195: "emulating <model> <mode> mode"; without frontend labels, the VA
+ * model and V3, or the stored V1/V2 mode while in compatible mode. */
+static void info_emulating(char *str, int maxlen, NP2INFOEX *ex) {
+	char mode[32];
+	char *note;
+
+	milstr_ncpy(str, "emulating ", maxlen);
+	if (info_label_model[0] != '\0') {
+		milstr_ncat(str, info_label_model, maxlen);
+	} else {
+		milstr_ncat(str, (pccore.model_va == PCMODEL_VA2) ? str_model_va2 : str_model_va1, maxlen);
+	}
+	milstr_ncat(str, " ", maxlen);
+	note = NULL;
+	if (info_label_running[0] != '\0') {
+		/* "V2 (8MHz)" reads "V2 mode (8MHz)". */
+		milstr_ncpy(mode, info_label_running, sizeof(mode));
+		note = strstr(mode, " (");
+		if (note != NULL) {
+			*note++ = '\0'; /* note is "(8MHz)" */
+		}
+		milstr_ncat(str, mode, maxlen);
+	} else if (memoryva_88_mode) {
+		info_z80mode(mode, sizeof(mode), ex);
+		milstr_ncat(str, mode, maxlen);
+	} else {
+		milstr_ncat(str, "V3", maxlen);
+	}
+	milstr_ncat(str, " mode", maxlen);
+	if (note != NULL) {
+		milstr_ncat(str, " ", maxlen);
+		milstr_ncat(str, note, maxlen);
+	}
 }
 
 static void info_rhythm(char *str, int maxlen, NP2INFOEX *ex) {
@@ -316,6 +373,7 @@ static const INFOPROC infoproc[] = {{"MODEL", info_model},
                                     {"BIOSSUB", info_bios_88vasubsys},
                                     {"BIOSN80", info_bios_n80},
                                     {"Z80MODE", info_z80mode},
+                                    {"EMULATE", info_emulating},
                                     {"VER", info_ver},
                                     {"COMMIT", info_commit},
                                     {"CPUCLK", info_cpuclock},

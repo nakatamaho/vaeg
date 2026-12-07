@@ -257,6 +257,8 @@ sdl2/kbdmap.h
 sdl2/kbdpaste.c
 sdl2/kbdpaste.h
 sdl2/machine_status.c
+sdl2/mode_label.c
+sdl2/mode_label.h
 sdl2/machine_status.h
 sdl2/mousemng.c
 sdl2/mousemng.h
@@ -442,3 +444,4 @@ vram/scrndrawva.c
 vram/scrndrawva.h
 vram/sdrawva.c
 vram/sdrawva.h
+tests/frontend/test_mode_label.c

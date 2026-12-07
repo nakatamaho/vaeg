@@ -93,6 +93,7 @@
 #include "machine/timing.h"
 #include "frontpanel.h"
 #include "machine_status.h"
+#include "mode_label.h"
 #include "sxsi.h"
 #include "fdd_mtr.h"
 #include "kbdmap.h"
@@ -145,6 +146,7 @@ constexpr const char kAboutInfoTemplate[] = "CPU: %CPU% %CPUCLK%\n"
                                             "FRAME: %FRAME%\n"
                                             "BUILD COMMIT: %COMMIT%\n"
                                             "MODEL: %MODEL%\n"
+                                            "MODE: %EMULATE%\n"
                                             "SOUND: %SND%\n"
                                             "RHYTHM: %RHYTHM%\n"
                                             "\n"
@@ -3295,7 +3297,14 @@ static std::string history_boot_label(const BootRecord &boot) {
 	else if (boot.mode == BOOTMODE_N && boot.n80_basic == N80_BOOT_SR)
 		mode = "N80SR";
 	if (boot.mode != BOOTMODE_N) {
-		mode += boot.standard ? " S" : " H";
+		// M195: the model's own labels (V1; V1S/V1H and V2; or all four).
+		EXTRAROM_PROFILE profile;
+		VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
+		char label[16];
+		if (!boot.extra.empty() && extrarom_profile(boot.extra.c_str(), &profile)) {
+			family = mode_label_family(profile.v2, profile.high);
+		}
+		mode = mode_label_format(label, sizeof(label), family, boot.v1, boot.standard);
 	}
 	if (boot.mode == BOOTMODE_AUTO) {
 		mode = "自動";
@@ -4443,8 +4452,11 @@ static void extra_rom_tooltip(const EXTRAROM_FILE &file) {
 	ImGui::EndTooltip();
 }
 
-/* M113: the start entries of a model, labelled as for the VA: V2/V1 (H
- * where the model runs at 8 MHz, S) and N when it has N-BASIC. */
+/* M113: the start entries of a model: V2/V1 and N when it has N-BASIC.
+ * M195: labelled as the model writes them: V1 alone on the PC-8801/mkII,
+ * V2, V1H and V1S from the mkIISR to the MR, and V2H/V2S/V1H/V1S from the
+ * FH on. vaeg runs those models without H/S at S, so their V1H is shown
+ * but cannot be chosen yet. */
 static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	EXTRAROM_PROFILE profile;
 
@@ -4460,19 +4472,29 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	const UINT n_role = profile.n_role ? profile.n_role : static_cast<UINT>(EXTRAROM_ROLE_N80);
 	const bool has_n80 = extrarom_choice(&machine, n_role) != nullptr;
 	static const struct {
-		const char *label;
 		bool v1;
 		bool standard;
-	} modes[] = {
-	    {"V2 H", false, false}, {"V2 S", false, true}, {"V1 H", true, false}, {"V1 S", true, true}};
+	} modes[] = {{false, false}, {false, true}, {true, false}, {true, true}};
+	const VAEG_MODE_LABEL_FAMILY family = mode_label_family(profile.v2, profile.high);
 	for (const auto &mode : modes) {
-		if ((!mode.v1 && !profile.v2) || (!mode.standard && !profile.high) || profile.n_role) {
+		if ((!mode.v1 && !profile.v2) || profile.n_role) {
 			continue;
 		}
+		const bool shown_hs = mode_label_has_hs(family, mode.v1) != 0;
+		if (!mode.standard && !shown_hs) {
+			continue; // V1 on the PC-8801/mkII and V2 up to the MR: one entry
+		}
+		char label[16];
+		mode_label_format(label, sizeof(label), family, mode.v1, mode.standard);
+		const bool runnable = mode.standard || profile.high;
 		const bool selected = current && (np2cfg.boot_mode == BOOTMODE_V1V2) && (v1 == mode.v1) &&
 		                      (standard == mode.standard);
-		if (ImGui::MenuItem(mode.label, nullptr, selected, ready)) {
+		if (ImGui::MenuItem(label, nullptr, selected, ready && runnable)) {
 			select_extra_machine(machine.name, BOOTMODE_V1V2, mode.v1, mode.standard);
+		}
+		if (!runnable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			ImGui::SetTooltip("V1H: feature not available\n"
+			                  "この機種の V1H は、モードとクロックを分ける後の作業で扱います。");
 		}
 	}
 	if (profile.n_role == EXTRAROM_ROLE_N80_2 || profile.n_role == EXTRAROM_ROLE_N80_2SR) {
@@ -4597,7 +4619,7 @@ static void draw_boot_menu(void) {
 		bool v1;
 		bool standard;
 	} modes[] = {
-	    {"V2 H", false, false}, {"V2 S", false, true}, {"V1 H", true, false}, {"V1 S", true, true}};
+	    {"V2H", false, false}, {"V2S", false, true}, {"V1H", true, false}, {"V1S", true, true}};
 	static const struct {
 		const char *label;
 		const char *model;
@@ -7232,6 +7254,7 @@ static void draw_about_dialog(void) {
 			ImGui::TableNextColumn();
 			ImGui::BeginDisabled(g_gui.about_more);
 			if (ImGui::Button("More >>", ImVec2(-1.0f, 0.0f))) {
+				machine_status_publish_info(); // M195: model and mode labels
 				np2info(g_gui.about_info, kAboutInfoTemplate, sizeof(g_gui.about_info), nullptr);
 				if (memoryva_n80_exist) {
 					const char *id = n80rom_label(memoryva_n80_file);
