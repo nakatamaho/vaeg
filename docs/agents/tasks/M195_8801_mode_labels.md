@@ -154,19 +154,30 @@ VRAM の選択やハイスピードの待ちがどう違うかは、
   PC-8801／mkII は `V1`、mkIISR〜MR は `V1S`／`V1H`／`V2`、FH 以降と VA は
   今までどおり `V1S`〜`V2H`。
 - 拡張 ROM の機種メニューの起動の項目と、最近の起動の一覧
-  （`sdl2/gui/gui.cpp`）: 同じ関数で、メニューの綴り（「V1 S」のように
-  空白を入れる）で出す。PC-8801／mkII は「V1」と「N」、mkIISR〜MR は
-  「V2」「V1 H」「V1 S」と「N」、FH 以降は今までどおり。
-- mkIISR〜MR の「V1 H」は、灰色で選べない項目として出し、ヒントを付けた。
+  （`sdl2/gui/gui.cpp`）: 同じ関数で出す。PC-8801／mkII は「V1」と「N」、
+  mkIISR〜MR は「V2」「V1H」「V1S」と「N」、FH 以降は「V2H」「V2S」
+  「V1H」「V1S」と「N」。
+- mkIISR〜MR の「V1H」は、灰色で選べない項目として出し、ヒントを付けた。
   vaeg は H/S のない機種を S で動かしていて（M180）、今の作りで H を
   選ぶと S/H と一緒にクロックも変わる。これらの機種の V1H を実際に選べる
   ようにするのは、モードとクロックを分ける後の作業。
-- 綴りは、メニューが今までどおり空白入り（「V1 S」）、ステータス表示が
-  空白なし（「V1S」）。どちらかにそろえるかは保守者の判断を待つ。
+- 綴り（保守者の決定、2026-12-07）: どこでも空白を入れず「V1S」「V1H」
+  「V2S」「V2H」と書く。VA の起動メニュー（今までの「V2 H」など）、
+  About、文書（`sdl2/README.md`、`sdl2/gui/README.md`、
+  `docs/modernization/pc8801-machines.md`、`extra-roms.md`）もそろえた。
+  過去の記録（`bug-fixes.md` など）はそのまま。
+- About（保守者の決定、2026-12-07）: 「MODE: emulating PC-8801mkIISR V2
+  mode」のように、機種名と、その機種の表記での今のモードを出す
+  （PC-8801 なら「emulating PC-8801 V1 mode」、VA の V3 なら
+  「emulating PC-88VA2/3 V3 mode」）。「Z80 MODE」（次のリセットの
+  モード）も機種の表記にした。コアの `generic/np2info.c` は機種の表を
+  知らないので、フロントエンドが C の文字列を渡す
+  `np2info_set_mode_labels()` を加え、About を開くときに
+  `machine_status_publish_info()`（`sdl2/machine_status.c`）がステータスと
+  同じ表記を渡す。渡されていないときは VA の表記（V3、または保存された
+  V1S〜V2H）。キーは `%EMULATE%`（np2info のキーは 7 文字まで）。
 - 変えていないもの: 動作、クロック、設定値（`v1v2_standard` など）、
-  設定ファイルのキー、ステートファイル。VA の「V1 S」〜「V2 H」と、
-  About（`generic/np2info.c`）の次のリセットのモードの表示（VA の表記の
-  まま）。
+  設定ファイルのキー、ステートファイル。
 
 ## 確認
 
@@ -178,11 +189,17 @@ VRAM の選択やハイスピードの待ちがどう違うかは、
   mkII（H でも `V1`）、mkIISR（`V1S`）、mkIIMR（H なら `V1H`）、FH
   （`V1S`）、VA2（`V1H`）。V2 の行（mkIISR は `V2`、MH／MA は `V2H`、
   VA2 は `V2S`）は今までどおり。`--selftest` 全件が通る。
+- `--selftest` の About: 渡したラベルで「emulating PC-8801mkIISR V2
+  mode/V1S」、消すと VA の「V2H」に戻ること。ステータスの表の後で、
+  mkIISR（V2／V1S）、PC-8801（V1）、MA（V1S）、VA2（V2S）について
+  `machine_status_publish_info()` から About の文字列までを確かめる。
+  VA の保存されたモードは「V1S」「V2H」（空白なし）。
 - Linux（`linux-ci-gcc`）のビルド、`ctest -L romless`、`tools/repo/*.py`、
   `tools/qa/milestone_ids.py --audit`。
 
 ## Gate
 
 G195: 保守者が MinGW ビルドで、PC-8801／mkII のメニューとステータスが
-V1・N、mkIISR／FR／MR が V1 S・V1 H（灰色）・V2・N（ステータスは
-V1S・V2）、FH 以降と VA が今までどおりの表記であることを確かめる。起動したモードが前と変わらないこと、標準の確認。
+V1・N、mkIISR／FR／MR が V1S・V1H（灰色）・V2・N、FH 以降と VA が
+V2H・V2S・V1H・V1S であること（空白なし）、About の MODE が機種と
+モードを出すことを確かめる。起動したモードが前と変わらないこと、標準の確認。
