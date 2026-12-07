@@ -100,8 +100,11 @@ file name, a multi-image D88 among them once per disk as `[2/3 NAME]`, and
 put the chosen one into the drive. The mounted line shows `[アーカイブ 2/3]`.
 The status after opening says how many more images can be chosen there.
 2TD1/2TD2 開く lists `.2td`, `.d88`, `.2td.xz`, `.d88.xz`, `.zip`, `.7z` and
-`.lzh` by default; an archive puts its first `.2td`/`.d88` image (by name)
-into the drive, and 2TD1/2TD2 ディスク choose among the others.
+`.lzh` by default; an archive puts its first 2TD-format image by name (else
+its first `.2td`/`.d88` image) into the drive, and 2TD1/2TD2 ディスク choose
+among the others. Drops put 2TD-format images into 2TD1/2TD2 (see
+`sdl2/README.md`). In an archive with both kinds, FDD1/FDD2 ディスク list the
+FDD images and 2TD1/2TD2 ディスク the images the 2TD drive can use.
 
 SDL disk-image drops bypass ImGui capture and use the same FDD insertion path.
 Direct images persist like manual mounts. ZIP, 7z, and LZH contents are

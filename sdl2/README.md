@@ -452,9 +452,14 @@ active.
 Disk images may also be dragged onto the SDL window. One drop operation is
 sorted by case-insensitive basename: the first image mounts as FDD1, the
 second as FDD2, and later images are reported as ignored, except the other
-disks of a mounted archive, which stay available (M196, below). A dropped
-`.2td` or `.2td.xz` is reported, not mounted: 2TD images are opened from the
-2TD1/2TD2 items of the FDD menu. Supported direct
+disks of a mounted archive, which stay available (M196, below). Dropped
+images go by content (M196): a 2TD-format image (media type 50h, also one
+named `.d88`), and a `.2td` that no FDD takes, go to 2TD1 and 2TD2 in name
+order, in the same drop as FDD images go to FDD1/FDD2. A 2TD image is
+inserted only into a drive that 模擬 > 詳細設定 > 2TD ドライブ数 configures (a
+configured drive not yet attached takes it at the next reset); otherwise the
+status says to set the drive count. `.2td`, `.2td.xz` and archives holding
+them are accepted. Supported direct
 extensions are `.d88`, `.88d`, `.d98`, `.98d`, `.fdi`, `.xdf`, `.hdm`,
 `.dup`, `.2hd`, `.tfd`, and `.img`.
 FDD > 開く lists `.d88.xz` and `.88d.xz` alongside D88/88D and ZIP/7z/LZH
@@ -480,7 +485,10 @@ in the archive is listed once per disk. The FDD menu shows the position
 as `[アーカイブ 3/3]`. The chosen image is kept over a reset and an
 application restart (`FDD1FILE`/`FDD2FILE` name the extracted image), and
 最近の起動 records its file name with the archive, so a recent boot extracts
-the archive again and puts that image back.
+the archive again and puts that image back. When 2TD drives are configured,
+最近の起動 also records 2TD1/2TD2 (the archive and its chosen image, or the
+image) and puts them back; a record from before M196 leaves the 2TD drives
+as they are.
 
 When a mounted image came from a ZIP, 7z, LZH, or single-image XZ stream, FDD1/FDD2 Open
 starts in the directory that contained the source archive instead of exposing
