@@ -189,11 +189,6 @@ VRAM の選択やハイスピードの待ちがどう違うかは、
   `V1S`〜`V2H` のまま。実機にある V1S 8MHz、V1H 4MHz はまだ選べない。
   モードとクロックを分けること、ポート 31H／6EH の値の確認、8MHzH は
   後のマイルストーンに回す。
-- VA の表記（保守者の決定、2026-12-08）: 8801 モードの PC-88VA／VA2 も
-  FH/MH と同じ扱いにする。VA の起動の項目（`V2 (8MHz)` など）、
-  ステータス表示、最近の起動、About（コアの `%Z80MODE%` の既定も）から
-  V2H／V2S をなくし、`VAEG_MODE_LABEL_FULL_HS` を消した。VA／VA2 の
-  項目そのものは残す。
 
 ## 確認
 
@@ -215,9 +210,6 @@ VRAM の選択やハイスピードの待ちがどう違うかは、
   の V2 が `V2 (8MHz)`、FH の V1 が `V1S (4MHz)`、About は MA が
   「emulating PC-8801MA V1S mode (4MHz)/V1S (4MHz)」と、渡したラベル
   「V2 (8MHz)」から「V2 mode (8MHz)」を作ること。
-- VA の表記（2026-12-08）: ステータスの表の VA2 が `V2 (4MHz)`、
-  `V1H (8MHz)`、About の VA2 が「emulating PC-88VA2/3 V2 mode (4MHz)」、
-  コアの既定の `%Z80MODE%` が `V1S (4MHz)`／`V2 (8MHz)`。
 - Linux（`linux-ci-gcc`）のビルド、`ctest -L romless`、`tools/repo/*.py`、
   `tools/qa/milestone_ids.py --audit`。
 

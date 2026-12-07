@@ -304,9 +304,8 @@ static void info_z80mode(char *str, int maxlen, NP2INFOEX *ex) {
 		milstr_ncpy(str, info_label_next, maxlen);
 		return;
 	}
-	/* M195: the VA's mode and the clock its H/S setting gives. */
-	milstr_ncpy(str, bkupmemva_get_88v1() ? (np2cfg.v1v2_standard ? "V1S" : "V1H") : "V2", maxlen);
-	milstr_ncat(str, np2cfg.v1v2_standard ? " (4MHz)" : " (8MHz)", maxlen);
+	milstr_ncpy(str, bkupmemva_get_88v1() ? "V1" : "V2", maxlen);
+	milstr_ncat(str, np2cfg.v1v2_standard ? "S" : "H", maxlen);
 }
 
 /* M195: "emulating <model> <mode> mode"; without frontend labels, the VA

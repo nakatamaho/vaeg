@@ -79,7 +79,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	const char *name;
 	const char *mode = "V3";
 	char label[16];
-	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_CLOCK;
+	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
 
 	if (status == NULL)
 		return;
@@ -141,7 +141,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 void machine_status_publish_info(void) {
 	EXTRAROM_PROFILE profile;
 	VAEG_MACHINE_STATUS status;
-	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_CLOCK;
+	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
 	char next[16];
 
 	machine_status_get(&status);

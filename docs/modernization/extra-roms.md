@@ -217,8 +217,8 @@ mkIISR to the MR (vaeg runs these models without an H/S setting at S, so
 `V1S (4MHz)` from the FH on. These machines have no V2S/V2H: V2 always runs
 fast and the 4/8 MHz clock is its own switch, which vaeg's one H/S setting
 moves with the mode, so the label names both. About writes the clock after
-the mode ("emulating PC-8801MA V2 mode (8MHz)"). The PC-88VA/VA2 in 8801 mode is
-labelled the same way (maintainer, 2026-12-08). The status bar, the recent-boot list and the VA's own 起動 entries
+the mode ("emulating PC-8801MA V2 mode (8MHz)"). The VA keeps `V2H`, `V2S`,
+`V1H`, `V1S`. The status bar, the recent-boot list and the VA's own 起動 entries
 use the same labels. Only the labels changed; how a model runs is
 unchanged.
 
