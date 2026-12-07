@@ -2852,6 +2852,12 @@ struct BootRecord {
 	/* M196: the image of a several-disk archive in the drive (its file
 	 * name); empty for the archive's default disk or another file */
 	std::string fdd_member[2];
+	/* M196: 2TD1/2TD2 (an archive or an image, and the archive's image),
+	 * recorded when 2TD drives are configured; false for a record without
+	 * them, which leaves the 2TD drives as they are */
+	bool td2_recorded = false;
+	std::string td2[2];
+	std::string td2_member[2];
 	/* M124: the monitor (1 = 15 kHz) and screen rotation in use; -1 for a
 	 * record written before M124, which leaves them as they are */
 	int monitor_15khz = -1;
@@ -2872,7 +2878,9 @@ struct BootRecord {
 		       (sasi[1] == other.sasi[1]) && (tape == other.tape) && (extra == other.extra) &&
 		       (fdd_image[0] == other.fdd_image[0]) && (fdd_image[1] == other.fdd_image[1]) &&
 		       (fdd_member[0] == other.fdd_member[0]) && (fdd_member[1] == other.fdd_member[1]) &&
-		       (monitor_15khz == other.monitor_15khz);
+		       (td2_recorded == other.td2_recorded) && (td2[0] == other.td2[0]) &&
+		       (td2[1] == other.td2[1]) && (td2_member[0] == other.td2_member[0]) &&
+		       (td2_member[1] == other.td2_member[1]) && (monitor_15khz == other.monitor_15khz);
 	}
 };
 
@@ -2885,6 +2893,7 @@ static bool g_history_loaded = false;
  * image), for recent boots. */
 static std::string g_fdd_origin[2];
 static const std::vector<std::string> &archive_member_paths(const std::string &path, UINT kind);
+static bool restore_td2_from_history(int slot, const std::string &path, const std::string &member);
 
 static std::size_t history_limit(int kind) {
 	if ((kind == HIST_FDD1) || (kind == HIST_FDD2) || (kind == HIST_TAPE) ||
@@ -2958,10 +2967,15 @@ static void history_write_boot(std::ostream &output, const BootRecord &boot) {
 	       << boot.monitor_15khz << ',' << boot.rotate << ',' << boot.renderer << ','
 	       << boot.scaling << ',' << boot.scale << ',' << boot.window_width << ','
 	       << boot.window_height << '\t' << static_cast<unsigned>(boot.n80_basic);
-	// M196: written only when needed, so records without one stay readable
-	// by builds before M196
-	if (!boot.fdd_member[0].empty() || !boot.fdd_member[1].empty()) {
+	// M196: written only when needed, so records without them stay readable
+	// by builds before M196: the FDD archive images (fields 15-16), then
+	// 2TD1, 2TD2 and their archive images (17-20)
+	if (!boot.fdd_member[0].empty() || !boot.fdd_member[1].empty() || boot.td2_recorded) {
 		output << '\t' << boot.fdd_member[0] << '\t' << boot.fdd_member[1];
+	}
+	if (boot.td2_recorded) {
+		output << '\t' << boot.td2[0] << '\t' << boot.td2[1] << '\t' << boot.td2_member[0] << '\t'
+		       << boot.td2_member[1];
 	}
 	output << '\n';
 }
@@ -3021,7 +3035,8 @@ static void history_split_legacy_dirs(const std::vector<std::string> &dirs) {
 /* A "boot" line of the history file; false when it is not one (M196: the
  * two disk-of-archive fields come together, after the M144A field). */
 static bool history_parse_boot(const std::vector<std::string> &fields, BootRecord *out) {
-	if ((fields.size() < 11) || (fields.size() > 17) || (fields.size() == 16) ||
+	if ((fields.size() < 11) ||
+	    ((fields.size() > 15) && (fields.size() != 17) && (fields.size() != 21)) ||
 	    (fields[0] != "boot")) {
 		return false;
 	}
@@ -3072,9 +3087,16 @@ static bool history_parse_boot(const std::vector<std::string> &fields, BootRecor
 			boot->window_height = v[6];
 		}
 	}
-	if (fields.size() == 17) {
+	if (fields.size() >= 17) {
 		boot->fdd_member[0] = fields[15];
 		boot->fdd_member[1] = fields[16];
+	}
+	if (fields.size() == 21) {
+		boot->td2_recorded = true;
+		boot->td2[0] = fields[17];
+		boot->td2[1] = fields[18];
+		boot->td2_member[0] = fields[19];
+		boot->td2_member[1] = fields[20];
 	}
 	*out = parsed;
 	return true;
@@ -3194,8 +3216,9 @@ struct HistoryBootPlan {
 
 static HistoryBootPlan history_boot_plan(const BootRecord &boot) {
 	HistoryBootPlan plan{boot, std::string(), false};
-	std::string *paths[] = {&plan.boot.fdd[0], &plan.boot.fdd[1], &plan.boot.sasi[0],
-	                        &plan.boot.sasi[1], &plan.boot.tape};
+	std::string *paths[] = {&plan.boot.fdd[0],  &plan.boot.fdd[1], &plan.boot.sasi[0],
+	                        &plan.boot.sasi[1], &plan.boot.tape,   &plan.boot.td2[0],
+	                        &plan.boot.td2[1]};
 	bool present = false;
 	for (std::string *path : paths) {
 		std::error_code ec;
@@ -3213,6 +3236,9 @@ static HistoryBootPlan history_boot_plan(const BootRecord &boot) {
 		if (plan.boot.fdd[drive].empty()) {
 			plan.boot.fdd_image[drive] = 0;
 			plan.boot.fdd_member[drive].clear();
+		}
+		if (plan.boot.td2[drive].empty()) {
+			plan.boot.td2_member[drive].clear();
 		}
 	}
 	// No recorded media is a valid ROM boot; all recorded media gone is not.
@@ -3292,10 +3318,27 @@ static void history_record_boot(void) {
 		boot.sasi[drive] = np2cfg.sasihdd[drive];
 	}
 	boot.tape = cmt_inserted() ? g_gui.tape_loaded : "";
+	// M196: 2TD1/2TD2, an extracted image as its archive and file name
+	boot.td2_recorded = np2cfg.td2_drives != 0;
+	for (int slot = 0; boot.td2_recorded && (slot < TD2VA_SLOTS); slot++) {
+		const std::string image = np2cfg.td2img[slot];
+		char archive[MAX_PATH];
+		if (image.empty()) {
+			continue;
+		}
+		if (dropmedia_source_archive(image.c_str(), archive, sizeof(archive))) {
+			boot.td2[slot] = archive;
+			if (archive_member_paths(image, DROPMEDIA_IMAGE_TD2).size() >= 2) {
+				boot.td2_member[slot] = fs::u8path(image).filename().u8string();
+			}
+		} else {
+			boot.td2[slot] = image;
+		}
+	}
 	boot.monitor_15khz = (np2cfg.monitor_15khz != 0) ? 1 : 0;
 	history_capture_display(&boot);
 	if (boot.fdd[0].empty() && boot.fdd[1].empty() && boot.sasi[0].empty() &&
-	    boot.sasi[1].empty() && boot.tape.empty()) {
+	    boot.sasi[1].empty() && boot.tape.empty() && boot.td2[0].empty() && boot.td2[1].empty()) {
 		return;
 	}
 	g_recent_boots.erase(std::remove(g_recent_boots.begin(), g_recent_boots.end(), boot),
@@ -3310,8 +3353,8 @@ static void history_record_boot(void) {
 
 static std::string history_boot_label(const BootRecord &boot) {
 	std::string name;
-	const std::string *media[] = {&boot.fdd[0], &boot.sasi[0], &boot.tape, &boot.fdd[1],
-	                              &boot.sasi[1]};
+	const std::string *media[] = {&boot.fdd[0],  &boot.sasi[0], &boot.tape,  &boot.fdd[1],
+	                              &boot.sasi[1], &boot.td2[0],  &boot.td2[1]};
 	for (const std::string *path : media) {
 		if (!path->empty()) {
 			name = display_file_name(path->c_str());
@@ -4786,6 +4829,14 @@ static void boot_from_history(const BootRecord &chosen) {
 			diskdrv_sethdd(static_cast<REG8>(drive), boot.sasi[drive].c_str());
 		}
 	}
+	// M196: 2TD1/2TD2 as recorded; a record without them leaves them
+	for (int slot = 0; boot.td2_recorded && (slot < TD2VA_SLOTS); slot++) {
+		if (!restore_td2_from_history(slot, boot.td2[slot], boot.td2_member[slot])) {
+			g_gui.boot_status = "起動できませんでした: " + g_gui.td2_status;
+			fprintf(stderr, "最近の起動: %s\n", g_gui.td2_status.c_str());
+			return;
+		}
+	}
 	if (boot.tape.empty()) {
 		if (cmt_inserted()) {
 			cmt_eject();
@@ -5572,6 +5623,30 @@ static void eject_td2(int slot) {
 	np2cfg.td2img[slot][0] = '\0';
 	sysmng_update(SYS_UPDATECFG);
 	dropmedia_prune_storage();
+}
+
+/* M196: 最近の起動 puts back a 2TD drive's image, extracting the recorded
+ * image of an archive again; an empty path ejects the drive. */
+static bool restore_td2_from_history(int slot, const std::string &path, const std::string &member) {
+	if (path.empty()) {
+		eject_td2(slot);
+		return true;
+	}
+	std::string image = path;
+	if (dropmedia_path_is_td2_archive(path.c_str())) {
+		char extracted[MAX_PATH];
+		if (!dropmedia_extract_td2(path.c_str(), member.c_str(), extracted, sizeof(extracted))) {
+			g_gui.td2_status = dropmedia_status();
+			dropmedia_prune_storage();
+			return false;
+		}
+		image = extracted;
+	}
+	if (!set_td2_image(slot, image)) {
+		dropmedia_prune_storage();
+		return false;
+	}
+	return true;
 }
 
 /* M196: 2TDn ディスク, every image of the archive the drive's image came
@@ -9248,6 +9323,62 @@ BOOL gui_recent_boot_media_selftest(const char *root, char *problem, size_t size
 		gone_archive.fdd[0] = (dir / "missing.zip").u8string();
 		if (!failed && !history_boot_plan(gone_archive).boot.fdd_member[0].empty()) {
 			failed = "M196_ARCHIVE_MEMBER_MISSING";
+		}
+	}
+	// M196: 2TD1/2TD2 with an archive image survive the history file, a
+	// record without them leaves the 2TD drives, and a missing 2TD medium is
+	// dropped with its image name.
+	if (!failed) {
+		const fs::path td2_archive = dir / "td2-set.zip";
+		std::ofstream(td2_archive, std::ios::binary) << "archive fixture";
+		BootRecord td2 = full;
+		td2.td2_recorded = true;
+		td2.td2[0] = td2_archive.u8string();
+		td2.td2_member[0] = "WORK.2td";
+		td2.td2[1] = present.u8string();
+		std::ostringstream encoded;
+		history_write_boot(encoded, td2);
+		std::string line = encoded.str();
+		line.pop_back();
+		auto fields = history_split(line);
+		BootRecord parsed;
+		if ((fields.size() != 21) || !history_parse_boot(fields, &parsed) || !(parsed == td2) ||
+		    !parsed.td2_recorded || (parsed.td2_member[0] != "WORK.2td") ||
+		    !parsed.fdd_member[0].empty()) {
+			failed = "M196_TD2_HISTORY";
+		}
+		BootRecord empty_td2 = full;
+		empty_td2.td2_recorded = true;
+		std::ostringstream empty_encoded;
+		history_write_boot(empty_encoded, empty_td2);
+		std::string empty_line = empty_encoded.str();
+		empty_line.pop_back();
+		const auto empty_fields = history_split(empty_line);
+		if (!failed && ((empty_fields.size() != 21) || !history_parse_boot(empty_fields, &parsed) ||
+		                !(parsed == empty_td2) || (parsed == full))) {
+			failed = "M196_TD2_HISTORY_EMPTY";
+		}
+		for (std::size_t n = 18; !failed && (n <= 20); n++) {
+			auto truncated = fields;
+			truncated.resize(n);
+			if (history_parse_boot(truncated, &parsed)) {
+				failed = "M196_TD2_HISTORY_TRUNCATED";
+			}
+		}
+		auto legacy = fields;
+		legacy.resize(15);
+		if (!failed && (!history_parse_boot(legacy, &parsed) || parsed.td2_recorded ||
+		                !parsed.td2[0].empty())) {
+			failed = "M196_TD2_HISTORY_LEGACY";
+		}
+		BootRecord gone_td2 = td2;
+		gone_td2.td2[0] = (dir / "missing-td2.zip").u8string();
+		const HistoryBootPlan td2_plan = history_boot_plan(gone_td2);
+		if (!failed &&
+		    (!td2_plan.startable || !td2_plan.boot.td2[0].empty() ||
+		     !td2_plan.boot.td2_member[0].empty() || (td2_plan.boot.td2[1] != present.u8string()) ||
+		     (td2_plan.missing.find(gone_td2.td2[0]) == std::string::npos))) {
+			failed = "M196_TD2_HISTORY_MISSING";
 		}
 	}
 	const HistoryBootPlan complete = history_boot_plan(full);
