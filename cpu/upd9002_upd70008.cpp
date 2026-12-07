@@ -798,6 +798,11 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	// family machine at S (not the VA), and the PC-8001mkII/SR, which run the
 	// same CRTC at 4 MHz with no H/S input (the plain PC-8001 has no
 	// independent CRTC route yet).
+	// M198: the FH-and-later setup item メモリーウエイト is available here as
+	// pccore_88_memory_wait() (NONE/OFF/ON, latched at reset). TODO(phase B
+	// of the Z80 accuracy and wait plan, B2): charge the wait it stands for
+	// once measured. Until then it changes neither which machines wait nor
+	// by how much.
 	bool BusWaitsApply() const {
 		if (!main_upd780_active_) {
 			return false;

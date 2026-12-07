@@ -249,6 +249,7 @@ void romva_initialize(void) {
 	FillMemory(memoryn80_srrom, sizeof(memoryn80_srrom), 0xff);
 	FillMemory(memoryn80_fourth, sizeof(memoryn80_fourth), 0xff);
 	memoryva_pc8801 = FALSE;
+	pccore_set_88_memory_wait(FALSE); /* M198: set again by the machine hook */
 	cgrom88_kanji[0] = NULL;
 	cgrom88_kanji[1] = NULL;
 	subsystemmx_set_absent(FALSE);

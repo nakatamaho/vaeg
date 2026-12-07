@@ -82,6 +82,9 @@ typedef struct {
 	OEMCHAR extra_rom_select[512];
 	/* M113: PC-8801 machine started from extra/<name>/; empty for the VA. */
 	OEMCHAR extra_machine[64];
+	/* M198: the setup item メモリーウエイト of the PC-8801 FH and later
+	 * models (0 = OFF, 1 = ON), read at reset by a machine that has it. */
+	UINT8 n88_memory_wait;
 	/* DIP switch SW1, monitor type, read at reset: 0 = 24.8 kHz, 1 = 15 kHz. */
 	UINT8 monitor_15khz;
 	/* Display on the digital RGB output (8 colours); a display-side policy. */
@@ -216,6 +219,17 @@ UINT32 pccore_compat_cpu_clock(void);
 /* Applied PC-8801/8001 machine: independent main uPD780, not VA emulation. */
 BOOL pccore_main_cpu_is_upd780(void);
 BOOL pccore_88_standard(void);
+/* M198: the memory-wait setting of the running PC-8801 machine, latched at
+ * reset: NONE when the machine has no such setup item (the VA, the PC-8001
+ * family and the PC-8801 models before the FH). It has no timing effect
+ * yet: the wait it stands for comes with the measured wait model. */
+enum {
+	PCCORE_88_MEMWAIT_NONE = 0,
+	PCCORE_88_MEMWAIT_OFF = 1,
+	PCCORE_88_MEMWAIT_ON = 2
+};
+void pccore_set_88_memory_wait(BOOL applicable);
+UINT pccore_88_memory_wait(void);
 void pccore_slice_begin(void);
 SINT32 pccore_slice_elapsed(SINT32 remclock);
 UINT64 pccore_compat_clocks(UINT32 clocks, BOOL native_wait);
