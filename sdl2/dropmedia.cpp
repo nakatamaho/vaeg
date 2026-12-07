@@ -34,6 +34,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <locale.h>
 #include <random>
 #include <string>
@@ -52,6 +53,8 @@
 #include "dosio.h"
 #include "dropmedia.h"
 #include "gui/gui.h"
+#include "io/td2img.h"
+#include "io/td2va.h"
 #include "np2.h"
 #include "pccore.h"
 #include "sysmng.h"
@@ -180,6 +183,50 @@ static bool td2_archive_extension_supported(const std::string &path) {
 
 	return (extension == ".zip") || (extension == ".7z") || (extension == ".lzh") ||
 	       !td2_compressed_image_basename(path).empty();
+}
+
+/* M196: what an image is, by its content.  A .2td or .d88 file that the 2TD
+ * image reader (io/td2img.c, M174) opens is usable in a 2TD drive; with the
+ * 2TD media type (50h) it is a 2TD-format image, which an FDD cannot use.
+ * Any other image with an FDD extension is an FDD image. */
+static unsigned image_kind(const std::string &path) {
+	unsigned kind = 0;
+	bool td2_format = false;
+
+	if (td2_image_extension_supported(path)) {
+		std::error_code ec;
+		const std::uintmax_t size = fs::file_size(fs::u8path(path), ec);
+		if (!ec && (size >= 0x20) && (size <= kMaxImageBytes)) {
+			std::vector<uint8_t> buffer(static_cast<std::size_t>(size));
+			std::ifstream input(fs::u8path(path), std::ios::binary);
+			input.read(reinterpret_cast<char *>(buffer.data()),
+			           static_cast<std::streamsize>(buffer.size()));
+			std::unique_ptr<TD2IMG> image(new (std::nothrow) TD2IMG);
+			if (input && (image != nullptr) &&
+			    (td2img_open(image.get(), buffer.data(), buffer.size()) == TD2IMG_OK)) {
+				kind |= DROPMEDIA_IMAGE_TD2;
+				td2_format = td2img_is_2td(image.get()) != 0;
+			}
+		}
+	}
+	if (td2_format) {
+		kind |= DROPMEDIA_IMAGE_TD2_FORMAT;
+	} else if (image_extension_supported(path)) {
+		kind |= DROPMEDIA_IMAGE_FDD;
+	}
+	return kind;
+}
+
+/* M196: a dropped image goes to a 2TD drive when it is a 2TD-format image,
+ * or a 2TD-usable image (a .2td file) that no FDD can take. */
+static bool drop_to_td2(unsigned kind) {
+	return ((kind & DROPMEDIA_IMAGE_TD2_FORMAT) != 0) ||
+	       (((kind & DROPMEDIA_IMAGE_FDD) == 0) && ((kind & DROPMEDIA_IMAGE_TD2) != 0));
+}
+
+/* M196: what a drop extracts from an archive: FDD and 2TD images. */
+static bool drop_extension_supported(const std::string &path) {
+	return image_extension_supported(path) || td2_image_extension_supported(path);
 }
 
 static bool candidate_less(const DiskCandidate &left, const DiskCandidate &right) {
@@ -437,13 +484,13 @@ static fs::path create_archive_directory(const fs::path &root, std::string *erro
 	return fs::path();
 }
 
-static bool write_test_archive_entries(const fs::path &path, bool seven_zip,
-                                       const std::vector<const char *> &entry_paths) {
+static bool write_test_archive_payloads(
+    const fs::path &path, bool seven_zip,
+    const std::vector<std::pair<const char *, const std::string *>> &entries) {
 #if !defined(_WIN32)
 	ScopedArchiveLocale archive_locale;
 #endif
 	struct archive *writer = archive_write_new();
-	static const char payload[] = "D88";
 	int result;
 
 	if (writer == nullptr) {
@@ -457,7 +504,7 @@ static bool write_test_archive_entries(const fs::path &path, bool seven_zip,
 	if (result == ARCHIVE_OK) {
 		result = archive_write_open_filename(writer, path.u8string().c_str());
 	}
-	for (const char *entry_path : entry_paths) {
+	for (const auto &[entry_path, payload] : entries) {
 		struct archive_entry *entry = archive_entry_new();
 		if ((result != ARCHIVE_OK) || (entry == nullptr)) {
 			if (entry != nullptr) {
@@ -469,11 +516,11 @@ static bool write_test_archive_entries(const fs::path &path, bool seven_zip,
 		archive_entry_set_pathname_utf8(entry, entry_path);
 		archive_entry_set_filetype(entry, AE_IFREG);
 		archive_entry_set_perm(entry, 0600);
-		archive_entry_set_size(entry, sizeof(payload) - 1);
+		archive_entry_set_size(entry, static_cast<la_int64_t>(payload->size()));
 		result = archive_write_header(writer, entry);
 		if (result == ARCHIVE_OK) {
-			result = (archive_write_data(writer, payload, sizeof(payload) - 1) ==
-			          static_cast<la_ssize_t>(sizeof(payload) - 1))
+			result = (archive_write_data(writer, payload->data(), payload->size()) ==
+			          static_cast<la_ssize_t>(payload->size()))
 			             ? ARCHIVE_OK
 			             : ARCHIVE_FATAL;
 		}
@@ -484,6 +531,16 @@ static bool write_test_archive_entries(const fs::path &path, bool seven_zip,
 	}
 	archive_write_free(writer);
 	return result == ARCHIVE_OK;
+}
+
+static bool write_test_archive_entries(const fs::path &path, bool seven_zip,
+                                       const std::vector<const char *> &entry_paths) {
+	static const std::string payload = "D88";
+	std::vector<std::pair<const char *, const std::string *>> entries;
+	for (const char *entry_path : entry_paths) {
+		entries.emplace_back(entry_path, &payload);
+	}
+	return write_test_archive_payloads(path, seven_zip, entries);
 }
 
 static bool write_test_archive(const fs::path &path, bool seven_zip, const char *entry_path) {
@@ -970,8 +1027,82 @@ static void mount_candidates(std::vector<DiskCandidate> *images, std::size_t fir
 	dropmedia_prune_storage();
 }
 
+/* M196: put dropped 2TD images into 2TD1/2TD2 in name order, only into
+ * drives the 2TD drive count configures; a drive configured but not yet
+ * attached takes its image at the next reset.  Not pruned here. */
+static void mount_td2_candidates(std::vector<DiskCandidate> *images) {
+	const UINT configured = std::min<UINT>(np2cfg.td2_drives, 2);
+	std::vector<std::string> inserted;
+
+	std::sort(images->begin(), images->end(), candidate_less);
+	for (std::size_t index = 0; index < images->size(); index++) {
+		const DiskCandidate &image = (*images)[index];
+		const UINT slot = static_cast<UINT>(index);
+		if (slot >= 2) {
+			break;
+		}
+		if (slot >= configured) {
+			append_status_line("2TD image " + image.basename + " not inserted: no 2TD" +
+			                   std::to_string(slot + 1) +
+			                   " drive; set 模擬 > 詳細設定 > 2TD ドライブ数 and reset.");
+			continue;
+		}
+		if (slot < td2va_drives()) {
+			if (!td2va_insert(slot, image.path.c_str())) {
+				append_status_line("2TD" + std::to_string(slot + 1) +
+				                   ": not a usable 2TD image: " + image.basename);
+				continue;
+			}
+			append_status_line("2TD" + std::to_string(slot + 1) + ": " + image.basename);
+		} else {
+			append_status_line("2TD" + std::to_string(slot + 1) + ": " + image.basename +
+			                   " (configured; reset to attach the drive)");
+		}
+		file_cpyname(np2cfg.td2img[slot], image.path.c_str(), sizeof(np2cfg.td2img[slot]));
+		sysmng_update(SYS_UPDATECFG);
+		gui_history_add(GUI_HISTORY_TD2_1 + static_cast<int>(slot),
+		                image.origin.empty() ? image.path.c_str() : image.origin.c_str());
+		inserted.push_back(image.path);
+	}
+	std::size_t kept = 0;
+	for (const DiskCandidate &image : *images) {
+		const bool in_drive =
+		    std::find(inserted.begin(), inserted.end(), image.path) != inserted.end();
+		const bool sibling =
+		    std::any_of(inserted.begin(), inserted.end(), [&image](const std::string &path) {
+			    return same_archive(image.path, path);
+		    });
+		if (!in_drive && sibling) {
+			kept++;
+		}
+	}
+	if (kept != 0) {
+		append_status_line(
+		    std::to_string(kept) +
+		    " more 2TD image(s) in the archive: choose them from 2TD1/2TD2 ディスク.");
+	}
+}
+
+#if defined(VAEG_HAVE_LIBARCHIVE)
+/* M196: the FDD and 2TD images of a dropped archive or compressed image. */
+static bool extract_drop_archive(const std::string &path, std::vector<DiskCandidate> *images,
+                                 std::string *error) {
+	if (compressed_image_extension_supported(path)) {
+		return extract_archive_images(path, images, error, archive_storage_root());
+	}
+	if (!td2_compressed_image_basename(path).empty()) {
+		return extract_archive_images(path, images, error, archive_storage_root(),
+		                              td2_image_extension_supported, "2TD image");
+	}
+	return extract_archive_images(path, images, error, archive_storage_root(),
+	                              drop_extension_supported, "disk image");
+}
+#endif
+
 static void process_drop_batch(void) {
+	std::vector<DiskCandidate> found;
 	std::vector<DiskCandidate> images;
+	std::vector<DiskCandidate> td2_images;
 
 	g_status.clear();
 	for (const std::string &path : g_dropped_paths) {
@@ -981,40 +1112,47 @@ static void process_drop_batch(void) {
 			append_status_line("Drop ignored: file not found: " + display_file_name(path));
 			continue;
 		}
-		if (image_extension_supported(path)) {
+		if (drop_extension_supported(path)) {
 			if (path.size() >= MAX_PATH) {
 				append_status_line("Drop ignored: path is too long: " + display_file_name(path));
 				continue;
 			}
-			images.push_back({path, fs_path.filename().u8string(), std::string()});
+			found.push_back({path, fs_path.filename().u8string(), std::string()});
 			continue;
 		}
-		if (archive_extension_supported(path)) {
+		if (archive_extension_supported(path) || td2_archive_extension_supported(path)) {
 #if defined(VAEG_HAVE_LIBARCHIVE)
 			std::string error;
-			const std::size_t first = images.size();
-			if (!extract_archive_images(path, &images, &error, archive_storage_root())) {
+			const std::size_t first = found.size();
+			if (!extract_drop_archive(path, &found, &error)) {
 				append_status_line("Archive drop failed: " + error + ": " +
 				                   fs_path.filename().u8string());
 			}
-			for (std::size_t index = first; index < images.size(); index++) {
-				images[index].origin = path;
+			for (std::size_t index = first; index < found.size(); index++) {
+				found[index].origin = path;
 			}
 #else
 			append_status_line("Archive drop unavailable: this build has no LibArchive support.");
 #endif
 			continue;
 		}
-		// M196: a drop never changes the 2TD drives; say where they are opened.
-		if ((path_extension(path) == ".2td") ||
-		    (ascii_lower(td2_compressed_image_basename(path)).size() > 4 &&
-		     path_extension(td2_compressed_image_basename(path)) == ".2td")) {
-			append_status_line("2TD image not mounted by drop; open it from FDD > 2TD1/2TD2 "
-			                   "開く…: " +
-			                   fs_path.filename().u8string());
-			continue;
-		}
 		append_status_line("Unsupported dropped file: " + fs_path.filename().u8string());
+	}
+	// M196: each image goes to the FDD or 2TD drives by its content.
+	for (const DiskCandidate &image : found) {
+		const unsigned kind = image_kind(image.path);
+		if (drop_to_td2(kind)) {
+			td2_images.push_back(image);
+		} else if ((kind & DROPMEDIA_IMAGE_FDD) != 0) {
+			images.push_back(image);
+		} else {
+			append_status_line("Drop ignored: not a usable disk image: " + image.basename);
+		}
+	}
+	// 2TD first: mount_candidates prunes the storage, which must already see
+	// the 2TD drives' new images.
+	if (!td2_images.empty()) {
+		mount_td2_candidates(&td2_images);
 	}
 	if (!images.empty()) {
 		mount_candidates(&images, 0);
@@ -1024,8 +1162,11 @@ static void process_drop_batch(void) {
 			gui_history_add(static_cast<int>(drive),
 			                image.origin.empty() ? image.path.c_str() : image.origin.c_str());
 		}
-	} else if (g_status.empty()) {
-		g_status = "Drop contained no supported disk image.";
+	} else {
+		dropmedia_prune_storage();
+		if (td2_images.empty() && g_status.empty()) {
+			g_status = "Drop contained no supported disk image.";
+		}
 	}
 	g_dropped_paths.clear();
 }
@@ -1214,6 +1355,10 @@ extern "C" BOOL dropmedia_mount_archive_member(const char *path, UINT drive, con
 #endif
 }
 
+extern "C" UINT dropmedia_image_kind(const char *path) {
+	return ((path != nullptr) && (path[0] != '\0')) ? image_kind(path) : 0;
+}
+
 extern "C" BOOL dropmedia_path_is_td2_archive(const char *path) {
 	return ((path != nullptr) && td2_archive_extension_supported(path)) ? TRUE : FALSE;
 }
@@ -1241,7 +1386,13 @@ extern "C" BOOL dropmedia_extract_td2(const char *path, const char *member, char
 		return FALSE;
 	}
 	std::sort(images.begin(), images.end(), candidate_less);
-	auto chosen = images.begin();
+	// the first 2TD-format image by name, else the first image
+	auto chosen = std::find_if(images.begin(), images.end(), [](const DiskCandidate &candidate) {
+		return (image_kind(candidate.path) & DROPMEDIA_IMAGE_TD2_FORMAT) != 0;
+	});
+	if (chosen == images.end()) {
+		chosen = images.begin();
+	}
 	if ((member != nullptr) && (member[0] != '\0')) {
 		chosen =
 		    std::find_if(images.begin(), images.end(), [member](const DiskCandidate &candidate) {
@@ -1620,6 +1771,75 @@ extern "C" BOOL dropmedia_selftest(void) {
 		                             test_dir / "storage-td2-xz", td2_image_extension_supported,
 		                             "2TD image")) ||
 		    (td2_single.size() != 1) || (td2_single[0].basename != "single.2td")) {
+			fs::remove_all(test_dir);
+			dropmedia_shutdown();
+			return FAILURE;
+		}
+	}
+	/* M196: drops go by content: a 2TD-format image (also named .d88) to the
+	 * 2TD drives, an ordinary D88 to the FDDs, a .2td that no FDD takes to
+	 * the 2TD drives; without a configured 2TD drive nothing is inserted. */
+	{
+		std::string td2_blank(td2img_blank_size(), '\0');
+		td2img_make_blank(reinterpret_cast<uint8_t *>(&td2_blank[0]), "2TD");
+		std::string d88_2dd(TD2IMG_D88_HEADER_BYTES, '\0');
+		d88_2dd[0x1b] = static_cast<char>(TD2IMG_MEDIA_2DD);
+		d88_2dd[0x1c] = static_cast<char>(TD2IMG_D88_HEADER_BYTES & 0xff);
+		d88_2dd[0x1d] = static_cast<char>((TD2IMG_D88_HEADER_BYTES >> 8) & 0xff);
+		const std::string plain = "D88";
+		const fs::path mixed_zip = test_dir / "mixed.zip";
+		const fs::path storage_root = test_dir / "storage-mixed";
+		std::vector<DiskCandidate> mixed;
+		if ((!write_test_archive_payloads(mixed_zip, false,
+		                                  {{"big.d88", &td2_blank},
+		                                   {"work.2td", &d88_2dd},
+		                                   {"boot.d88", &d88_2dd},
+		                                   {"data.xdf", &plain},
+		                                   {"note.txt", &plain}})) ||
+		    (!extract_archive_images(mixed_zip.u8string(), &mixed, &error, storage_root,
+		                             drop_extension_supported, "disk image")) ||
+		    (mixed.size() != 4)) {
+			fs::remove_all(test_dir);
+			dropmedia_shutdown();
+			return FAILURE;
+		}
+		std::sort(mixed.begin(), mixed.end(), candidate_less);
+		// big.d88, boot.d88, data.xdf, work.2td
+		const unsigned kinds[4] = {image_kind(mixed[0].path), image_kind(mixed[1].path),
+		                           image_kind(mixed[2].path), image_kind(mixed[3].path)};
+		if ((kinds[0] != (DROPMEDIA_IMAGE_TD2 | DROPMEDIA_IMAGE_TD2_FORMAT)) ||
+		    (kinds[1] != (DROPMEDIA_IMAGE_FDD | DROPMEDIA_IMAGE_TD2)) ||
+		    (kinds[2] != DROPMEDIA_IMAGE_FDD) || (kinds[3] != DROPMEDIA_IMAGE_TD2) ||
+		    (!drop_to_td2(kinds[0])) || drop_to_td2(kinds[1]) || drop_to_td2(kinds[2]) ||
+		    (!drop_to_td2(kinds[3])) || (dropmedia_image_kind(mixed[0].path.c_str()) != kinds[0]) ||
+		    (image_kind((test_dir / "missing.d88").u8string()) != DROPMEDIA_IMAGE_FDD)) {
+			fs::remove_all(test_dir);
+			dropmedia_shutdown();
+			return FAILURE;
+		}
+		// The 2TD menus list the 2TD-usable images, the FDD menus the others.
+		const std::vector<DiskCandidate> members = archive_members(mixed[0].path, storage_root);
+		if (members.size() != 4) {
+			fs::remove_all(test_dir);
+			dropmedia_shutdown();
+			return FAILURE;
+		}
+		const UINT saved_drives = np2cfg.td2_drives;
+		char saved_images[2][MAX_PATH];
+		file_cpyname(saved_images[0], np2cfg.td2img[0], MAX_PATH);
+		file_cpyname(saved_images[1], np2cfg.td2img[1], MAX_PATH);
+		np2cfg.td2_drives = 0;
+		std::vector<DiskCandidate> td2_drop = {mixed[0], mixed[3]};
+		g_status.clear();
+		mount_td2_candidates(&td2_drop);
+		const bool refused = (g_status.find("not inserted: no 2TD1 drive") != std::string::npos) &&
+		                     (g_status.find("not inserted: no 2TD2 drive") != std::string::npos) &&
+		                     (g_status.find("2TD ドライブ数") != std::string::npos) &&
+		                     (std::strcmp(np2cfg.td2img[0], saved_images[0]) == 0) &&
+		                     (std::strcmp(np2cfg.td2img[1], saved_images[1]) == 0);
+		np2cfg.td2_drives = static_cast<UINT8>(saved_drives);
+		g_status.clear();
+		if (!refused) {
 			fs::remove_all(test_dir);
 			dropmedia_shutdown();
 			return FAILURE;

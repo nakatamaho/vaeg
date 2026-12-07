@@ -64,7 +64,10 @@ void gui_overlay_rect(int x, int y, int width, int height, unsigned char r, unsi
  * (drag and drop) in the drive's history. */
 enum {
 	GUI_HISTORY_FDD1 = 0,
-	GUI_HISTORY_FDD2 = 1
+	GUI_HISTORY_FDD2 = 1,
+	/* M196: 2TD1/2TD2 history for dropped 2TD images */
+	GUI_HISTORY_TD2_1 = 2,
+	GUI_HISTORY_TD2_2 = 3
 };
 void gui_history_add(int kind, const char *path);
 /* M124: at exit, the display goes into the running session's recent boot */

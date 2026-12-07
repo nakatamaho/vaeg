@@ -2884,7 +2884,7 @@ static bool g_history_loaded = false;
 /* The path the user chose for each FDD (an archive, not its extracted
  * image), for recent boots. */
 static std::string g_fdd_origin[2];
-static const std::vector<std::string> &archive_member_paths(const std::string &path);
+static const std::vector<std::string> &archive_member_paths(const std::string &path, UINT kind);
 
 static std::size_t history_limit(int kind) {
 	if ((kind == HIST_FDD1) || (kind == HIST_FDD2) || (kind == HIST_TAPE) ||
@@ -3284,7 +3284,8 @@ static void history_record_boot(void) {
 			                            ? fdd_diskimage(static_cast<REG8>(drive))
 			                            : diskdrv_pendingimage(static_cast<REG8>(drive));
 			// M196: which disk of a several-disk archive
-			if ((boot.fdd[drive] != mounted) && (archive_member_paths(mounted).size() >= 2)) {
+			if ((boot.fdd[drive] != mounted) &&
+			    (archive_member_paths(mounted, DROPMEDIA_IMAGE_FDD).size() >= 2)) {
 				boot.fdd_member[drive] = fs::u8path(mounted).filename().u8string();
 			}
 		}
@@ -5066,14 +5067,15 @@ static void switch_fdd_disk(int drive, const std::string &path, UINT image,
 /* M196: the images extracted from the same archive as path (drive order),
  * empty when path is not an extracted image; kept while the file exists,
  * since the storage of an archive in a drive is not pruned. */
-static const std::vector<std::string> &archive_member_paths(const std::string &path) {
-	static std::map<std::string, std::vector<std::string>> cache;
+static const std::vector<std::string> &archive_member_paths(const std::string &path, UINT kind) {
+	static std::map<std::pair<std::string, UINT>, std::vector<std::string>> cache;
 	static const std::vector<std::string> none;
 	if (path.empty()) {
 		return none;
 	}
 	std::error_code error;
-	auto found = cache.find(path);
+	const auto key = std::make_pair(path, kind);
+	auto found = cache.find(key);
 	if ((found != cache.end()) && fs::is_regular_file(fs::u8path(path), error)) {
 		return found->second;
 	}
@@ -5082,9 +5084,13 @@ static const std::vector<std::string> &archive_member_paths(const std::string &p
 	const UINT count = dropmedia_archive_members(path.c_str(), paths, 256);
 	std::vector<std::string> members;
 	for (UINT i = 0; i < count; i++) {
-		members.emplace_back(paths[i]);
+		// M196: an archive dropped with FDD and 2TD images lists each kind
+		// in its own drives' menus
+		if ((dropmedia_image_kind(paths[i]) & kind) != 0) {
+			members.emplace_back(paths[i]);
+		}
 	}
-	return cache[path] = members;
+	return cache[key] = members;
 }
 
 /* The archive an extracted image came from (M116), for a recent boot. */
@@ -5116,7 +5122,7 @@ static void draw_fdd_disk_menu(int drive) {
 		if (path.empty()) {
 			continue;
 		}
-		std::vector<std::string> files = archive_member_paths(path);
+		std::vector<std::string> files = archive_member_paths(path, DROPMEDIA_IMAGE_FDD);
 		if (files.size() < 2) {
 			files.assign(1, path);
 		}
@@ -5192,7 +5198,7 @@ static void draw_fdd_mount_state(int drive) {
 	}
 	std::string name = display_file_name(path);
 	// M196: which disk of an archive
-	const std::vector<std::string> &members = archive_member_paths(path);
+	const std::vector<std::string> &members = archive_member_paths(path, DROPMEDIA_IMAGE_FDD);
 	for (std::size_t i = 0; (members.size() > 1) && (i < members.size()); i++) {
 		if (members[i] == path) {
 			name += " [アーカイブ " + std::to_string(i + 1) + "/" + std::to_string(members.size()) +
@@ -5575,7 +5581,8 @@ static void draw_td2_disk_menu(int slot) {
 	const char *own = np2cfg.td2img[slot];
 	for (int i = 0; (i < TD2VA_SLOTS) && files.empty(); i++) {
 		const int source = (i == 0) ? slot : (TD2VA_SLOTS - 1 - slot);
-		const std::vector<std::string> &members = archive_member_paths(np2cfg.td2img[source]);
+		const std::vector<std::string> &members =
+		    archive_member_paths(np2cfg.td2img[source], DROPMEDIA_IMAGE_TD2);
 		if (members.size() >= 2) {
 			files = members;
 		}
@@ -8339,6 +8346,14 @@ extern "C" void gui_session_end(void) {
 }
 
 extern "C" void gui_history_add(int kind, const char *path) {
+	if ((kind == GUI_HISTORY_TD2_1) || (kind == GUI_HISTORY_TD2_2)) {
+		// M196: a dropped 2TD image
+		if ((path != nullptr) && (path[0] != '\0')) {
+			history_add(HIST_TD2_1 + (kind - GUI_HISTORY_TD2_1), path);
+			history_add_dir(HIST_DIR_TD2, path);
+		}
+		return;
+	}
 	history_add_dropped(kind, path);
 }
 extern "C" BOOL gui_copy_screen_text(void) {
