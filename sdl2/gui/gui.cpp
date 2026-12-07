@@ -3300,7 +3300,7 @@ static std::string history_boot_label(const BootRecord &boot) {
 		// M195: the model's own labels (V1; V1S/V1H and V2; or all four).
 		EXTRAROM_PROFILE profile;
 		VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
-		char label[8];
+		char label[16];
 		if (!boot.extra.empty() && extrarom_profile(boot.extra.c_str(), &profile)) {
 			family = mode_label_family(profile.v2, profile.high);
 		}
@@ -4484,7 +4484,7 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 		if (!mode.standard && !shown_hs) {
 			continue; // V1 on the PC-8801/mkII and V2 up to the MR: one entry
 		}
-		char label[8];
+		char label[16];
 		mode_label_format(label, sizeof(label), family, mode.v1, mode.standard);
 		const bool runnable = mode.standard || profile.high;
 		const bool selected = current && (np2cfg.boot_mode == BOOTMODE_V1V2) && (v1 == mode.v1) &&

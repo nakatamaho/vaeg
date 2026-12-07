@@ -7734,8 +7734,8 @@ static int test_machine_status(void) {
 		BOOL v1;
 	} cases[] = {
 	    {"", "PC-88VA2/3", "V2S", FALSE, FALSE, TRUE, FALSE},
-	    {"pc-8801mh", "PC-8801MH", "V2H", FALSE, TRUE, FALSE, FALSE},
-	    {"PC-8801MA", "PC-8801MA", "V2H", FALSE, TRUE, FALSE, FALSE},
+	    {"pc-8801mh", "PC-8801MH", "V2 (8MHz)", FALSE, TRUE, FALSE, FALSE},
+	    {"PC-8801MA", "PC-8801MA", "V2 (8MHz)", FALSE, TRUE, FALSE, FALSE},
 	    {"PC-8801mkIISR", "PC-8801mkIISR", "V2", FALSE, FALSE, FALSE, FALSE},
 	    {"PC-8001", "PC-8001", "N", TRUE, FALSE, FALSE, FALSE},
 	    {"PC-8001mkII", "PC-8001mkII", "N/N80", TRUE, FALSE, FALSE, FALSE},
@@ -7746,7 +7746,7 @@ static int test_machine_status(void) {
 	    {"PC-8801mkII", "PC-8801mkII", "V1", FALSE, TRUE, FALSE, TRUE},
 	    {"PC-8801mkIISR", "PC-8801mkIISR", "V1S", FALSE, FALSE, FALSE, TRUE},
 	    {"PC-8801mkIIMR", "PC-8801mkIIMR", "V1H", FALSE, TRUE, FALSE, TRUE},
-	    {"PC-8801FH", "PC-8801FH", "V1S", FALSE, FALSE, FALSE, TRUE},
+	    {"PC-8801FH", "PC-8801FH", "V1S (4MHz)", FALSE, FALSE, FALSE, TRUE},
 	    {"", "PC-88VA2/3", "V1H", FALSE, TRUE, TRUE, TRUE},
 	};
 	static const struct {
@@ -7810,7 +7810,7 @@ static int test_machine_status(void) {
 		    {"PC-8801mkIISR", FALSE, "emulating PC-8801mkIISR V2 mode/V2"},
 		    {"PC-8801mkIISR", TRUE, "emulating PC-8801mkIISR V1S mode/V1S"},
 		    {"PC-8801", TRUE, "emulating PC-8801 V1 mode/V1"},
-		    {"PC-8801MA", TRUE, "emulating PC-8801MA V1S mode/V1S"},
+		    {"PC-8801MA", TRUE, "emulating PC-8801MA V1S mode (4MHz)/V1S (4MHz)"},
 		    {"", FALSE, "emulating PC-88VA2/3 V2S mode/V2S"},
 		};
 		const BOOL saved_v1 = bkupmemva_get_88v1();
@@ -11768,6 +11768,12 @@ static int test_v1v2_memory_switch(void) {
 			np2info(info, "%EMULATE%/%Z80MODE%", sizeof(info), NULL);
 			if ((problem == NULL) && strcmp(info, "emulating PC-8801mkIISR V2 mode/V1S")) {
 				problem = "About did not use the frontend model and mode labels";
+			}
+			np2info_set_mode_labels("PC-8801MA", "V2 (8MHz)", "V1S (4MHz)");
+			np2info(info, "%EMULATE%/%Z80MODE%", sizeof(info), NULL);
+			if ((problem == NULL) &&
+			    strcmp(info, "emulating PC-8801MA V2 mode (8MHz)/V1S (4MHz)")) {
+				problem = "About did not move the clock after the mode";
 			}
 			np2info_set_mode_labels(NULL, "", NULL);
 			np2info(info, "%Z80MODE%", sizeof(info), NULL);

@@ -58,7 +58,7 @@ int main(void) {
 	/* Families from the machine-table columns (v2, high). */
 	if (mode_label_family(0, 0) != VAEG_MODE_LABEL_V1_ONLY ||
 	    mode_label_family(1, 0) != VAEG_MODE_LABEL_V1_HS ||
-	    mode_label_family(1, 1) != VAEG_MODE_LABEL_FULL_HS) {
+	    mode_label_family(1, 1) != VAEG_MODE_LABEL_CLOCK) {
 		printf("M195_MODE_FAMILY: wrong family for a (v2, high) pair\n");
 		failures++;
 	}
@@ -71,7 +71,16 @@ int main(void) {
 	expect("M195_SR_V1H", VAEG_MODE_LABEL_V1_HS, 1, 0, "V1H");
 	expect("M195_SR_V2", VAEG_MODE_LABEL_V1_HS, 0, 1, "V2");
 	expect("M195_SR_V2_H", VAEG_MODE_LABEL_V1_HS, 0, 0, "V2");
-	/* FH and later, PC-98DO, VA: unchanged. */
+	/* FH and later, PC-98DO: V1S/V1H/V2 with the clock vaeg runs. */
+	expect("M195_CLOCK_V1S", VAEG_MODE_LABEL_CLOCK, 1, 1, "V1S (4MHz)");
+	expect("M195_CLOCK_V1H", VAEG_MODE_LABEL_CLOCK, 1, 0, "V1H (8MHz)");
+	expect("M195_CLOCK_V2_4", VAEG_MODE_LABEL_CLOCK, 0, 1, "V2 (4MHz)");
+	expect("M195_CLOCK_V2_8", VAEG_MODE_LABEL_CLOCK, 0, 0, "V2 (8MHz)");
+	if (!mode_label_has_hs(VAEG_MODE_LABEL_CLOCK, 0)) {
+		printf("M195_CLOCK_V2_ENTRIES: V2 lost its 4MHz/8MHz entries\n");
+		failures++;
+	}
+	/* PC-88VA/VA2: unchanged. */
 	expect("M195_FULL_V1S", VAEG_MODE_LABEL_FULL_HS, 1, 1, "V1S");
 	expect("M195_FULL_V1H", VAEG_MODE_LABEL_FULL_HS, 1, 0, "V1H");
 	expect("M195_FULL_V2S", VAEG_MODE_LABEL_FULL_HS, 0, 1, "V2S");
@@ -81,6 +90,8 @@ int main(void) {
 	expect_differs("M195_MUT_FAMILY", VAEG_MODE_LABEL_V1_ONLY, 1, 1, "V1S");
 	expect_differs("M195_MUT_MODE", VAEG_MODE_LABEL_V1_HS, 0, 1, "V1S");
 	expect_differs("M195_MUT_SPEED", VAEG_MODE_LABEL_V1_HS, 1, 0, "V1S");
+	/* Single mutation of the passing "V2 (8MHz)": the VA family. */
+	expect_differs("M195_MUT_CLOCK_FAMILY", VAEG_MODE_LABEL_FULL_HS, 0, 0, "V2 (8MHz)");
 
 	/* A buffer too small for the label gives an empty string. */
 	mode_label_format(small, sizeof(small), VAEG_MODE_LABEL_FULL_HS, 1, 1);

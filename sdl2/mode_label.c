@@ -29,7 +29,7 @@ VAEG_MODE_LABEL_FAMILY mode_label_family(int has_v2, int has_high) {
 	if (!has_v2) {
 		return VAEG_MODE_LABEL_V1_ONLY;
 	}
-	return has_high ? VAEG_MODE_LABEL_FULL_HS : VAEG_MODE_LABEL_V1_HS;
+	return has_high ? VAEG_MODE_LABEL_CLOCK : VAEG_MODE_LABEL_V1_HS;
 }
 
 int mode_label_has_hs(VAEG_MODE_LABEL_FAMILY family, int v1) {
@@ -37,6 +37,7 @@ int mode_label_has_hs(VAEG_MODE_LABEL_FAMILY family, int v1) {
 	case VAEG_MODE_LABEL_V1_HS:
 		return v1 != 0;
 	case VAEG_MODE_LABEL_FULL_HS:
+	case VAEG_MODE_LABEL_CLOCK:
 		return 1;
 	default:
 		return 0;
@@ -50,7 +51,10 @@ const char *mode_label_format(char *text, size_t size, VAEG_MODE_LABEL_FAMILY fa
 	if ((text == NULL) || (size == 0)) {
 		return text;
 	}
-	if (mode_label_has_hs(family, v1)) {
+	if (family == VAEG_MODE_LABEL_CLOCK) {
+		written = snprintf(text, size, "%s (%s)", v1 ? (standard ? "V1S" : "V1H") : "V2",
+		                   standard ? "4MHz" : "8MHz");
+	} else if (mode_label_has_hs(family, v1)) {
 		written = snprintf(text, size, "%s%s", v1 ? "V1" : "V2", standard ? "S" : "H");
 	} else {
 		written = snprintf(text, size, "%s", v1 ? "V1" : "V2");
