@@ -3527,7 +3527,7 @@ static int test_runtime_speed(void) {
 	UINT i;
 	ZeroMemory(&status, sizeof(status));
 	milstr_ncpy(status.machine, "PC-88VA2/3", sizeof(status.machine));
-	milstr_ncpy(status.mode, "V2H", sizeof(status.mode));
+	milstr_ncpy(status.mode, "V2 (8MHz)", sizeof(status.mode));
 	status.cpu_hz = 8000000;
 	status.sgp_hz = 8000000;
 	status.has_sgp = TRUE;
@@ -7733,7 +7733,7 @@ static int test_machine_status(void) {
 		BOOL sgp;
 		BOOL v1;
 	} cases[] = {
-	    {"", "PC-88VA2/3", "V2S", FALSE, FALSE, TRUE, FALSE},
+	    {"", "PC-88VA2/3", "V2 (4MHz)", FALSE, FALSE, TRUE, FALSE},
 	    {"pc-8801mh", "PC-8801MH", "V2 (8MHz)", FALSE, TRUE, FALSE, FALSE},
 	    {"PC-8801MA", "PC-8801MA", "V2 (8MHz)", FALSE, TRUE, FALSE, FALSE},
 	    {"PC-8801mkIISR", "PC-8801mkIISR", "V2", FALSE, FALSE, FALSE, FALSE},
@@ -7747,7 +7747,7 @@ static int test_machine_status(void) {
 	    {"PC-8801mkIISR", "PC-8801mkIISR", "V1S", FALSE, FALSE, FALSE, TRUE},
 	    {"PC-8801mkIIMR", "PC-8801mkIIMR", "V1H", FALSE, TRUE, FALSE, TRUE},
 	    {"PC-8801FH", "PC-8801FH", "V1S (4MHz)", FALSE, FALSE, FALSE, TRUE},
-	    {"", "PC-88VA2/3", "V1H", FALSE, TRUE, TRUE, TRUE},
+	    {"", "PC-88VA2/3", "V1H (8MHz)", FALSE, TRUE, TRUE, TRUE},
 	};
 	static const struct {
 		UINT32 hz;
@@ -7794,7 +7794,7 @@ static int test_machine_status(void) {
 			goto done;
 		}
 		if (i == 0 && (status.cpu_hz != 1996800 || status.base_hz != 3993600 ||
-		               strcmp(text, "PC-88VA2/3 | V2S | CPU 2MHz | SGP 8MHz | CRT 15kHz | 60.0FPS"))) {
+		               strcmp(text, "PC-88VA2/3 | V2 (4MHz) | CPU 2MHz | SGP 8MHz | CRT 15kHz | 60.0FPS"))) {
 			problem = "nominal clock or short English status";
 			goto done;
 		}
@@ -7811,7 +7811,7 @@ static int test_machine_status(void) {
 		    {"PC-8801mkIISR", TRUE, "emulating PC-8801mkIISR V1S mode/V1S"},
 		    {"PC-8801", TRUE, "emulating PC-8801 V1 mode/V1"},
 		    {"PC-8801MA", TRUE, "emulating PC-8801MA V1S mode (4MHz)/V1S (4MHz)"},
-		    {"", FALSE, "emulating PC-88VA2/3 V2S mode/V2S"},
+		    {"", FALSE, "emulating PC-88VA2/3 V2 mode (4MHz)/V2 (4MHz)"},
 		};
 		const BOOL saved_v1 = bkupmemva_get_88v1();
 		char about[96];
@@ -11753,15 +11753,15 @@ static int test_v1v2_memory_switch(void) {
 			np2cfg.v1v2_standard = 1;
 			milstr_ncpy(memoryva_n80_file, "n80.1.8.rom", sizeof(memoryva_n80_file));
 			np2info(info, "%BIOSN80%/%Z80MODE%", sizeof(info), NULL);
-			if ((problem == NULL) && strcmp(info, "n80.1.8.rom/V1S")) {
+			if ((problem == NULL) && strcmp(info, "n80.1.8.rom/V1S (4MHz)")) {
 				problem = "About did not report the N-BASIC ROM and V1S";
 			}
 			memoryva_n80_exist = FALSE;
 			bkupmemva_set_88v1(FALSE);
 			np2cfg.v1v2_standard = 0;
 			np2info(info, "%BIOSN80%/%Z80MODE%", sizeof(info), NULL);
-			if ((problem == NULL) && strcmp(info, "not exist/V2H")) {
-				problem = "About did not report a missing N-BASIC ROM and V2H";
+			if ((problem == NULL) && strcmp(info, "not exist/V2 (8MHz)")) {
+				problem = "About did not report a missing N-BASIC ROM and V2 (8MHz)";
 			}
 			/* M195: frontend labels replace the VA's, and clear back. */
 			np2info_set_mode_labels("PC-8801mkIISR", "V2", "V1S");
@@ -11777,7 +11777,7 @@ static int test_v1v2_memory_switch(void) {
 			}
 			np2info_set_mode_labels(NULL, "", NULL);
 			np2info(info, "%Z80MODE%", sizeof(info), NULL);
-			if ((problem == NULL) && strcmp(info, "V2H")) {
+			if ((problem == NULL) && strcmp(info, "V2 (8MHz)")) {
 				problem = "About kept a cleared frontend mode label";
 			}
 		}

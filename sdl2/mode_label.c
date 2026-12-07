@@ -36,7 +36,6 @@ int mode_label_has_hs(VAEG_MODE_LABEL_FAMILY family, int v1) {
 	switch (family) {
 	case VAEG_MODE_LABEL_V1_HS:
 		return v1 != 0;
-	case VAEG_MODE_LABEL_FULL_HS:
 	case VAEG_MODE_LABEL_CLOCK:
 		return 1;
 	default:

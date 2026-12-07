@@ -32,12 +32,11 @@
  * - no V2 (PC-8801, mkII): "V1" only, without S/H;
  * - V2 without the H/S setting (mkIISR, TR, FR, MR): V1 carries S/H
  *   ("V1S", "V1H") and V2 has none ("V2"), since V2 always runs fast;
- * - FH and later, PC-98DO: the modes are "V1S", "V1H" and "V2" (V2 has no
- *   S/H), and vaeg's one H/S setting also picks the clock, so each label
- *   names that clock: "V1S (4MHz)", "V1H (8MHz)", "V2 (4MHz)", "V2 (8MHz)"
- *   (maintainer, 2026-12-07);
- * - PC-88VA/VA2, whose own S/H switch covers V2 too: "V1S", "V1H", "V2S",
- *   "V2H".
+ * - FH and later, PC-98DO, and the PC-88VA/VA2 in 8801 mode: the modes are
+ *   "V1S", "V1H" and "V2" (V2 has no S/H), and vaeg's one H/S setting also
+ *   picks the clock, so each label names that clock: "V1S (4MHz)",
+ *   "V1H (8MHz)", "V2 (4MHz)", "V2 (8MHz)" (maintainer, 2026-12-07; the VA
+ *   like the FH/MH, 2026-12-08).
  * Every place writes the label without a space ("V1S"; maintainer,
  * 2026-12-07).
  * The label only describes the mode; it does not change how vaeg runs it. */
@@ -49,8 +48,7 @@ extern "C" {
 typedef enum {
 	VAEG_MODE_LABEL_V1_ONLY = 0, /* no V2, no S/H */
 	VAEG_MODE_LABEL_V1_HS = 1,   /* S/H on V1 only */
-	VAEG_MODE_LABEL_FULL_HS = 2, /* S/H on V1 and V2 (PC-88VA/VA2) */
-	VAEG_MODE_LABEL_CLOCK = 3    /* V1S/V1H/V2 with the clock (FH and later) */
+	VAEG_MODE_LABEL_CLOCK = 2    /* V1S/V1H/V2 with the clock (FH on, VA) */
 } VAEG_MODE_LABEL_FAMILY;
 
 /* The family of a model from its machine-table columns. */

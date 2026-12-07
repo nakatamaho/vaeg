@@ -80,21 +80,16 @@ int main(void) {
 		printf("M195_CLOCK_V2_ENTRIES: V2 lost its 4MHz/8MHz entries\n");
 		failures++;
 	}
-	/* PC-88VA/VA2: unchanged. */
-	expect("M195_FULL_V1S", VAEG_MODE_LABEL_FULL_HS, 1, 1, "V1S");
-	expect("M195_FULL_V1H", VAEG_MODE_LABEL_FULL_HS, 1, 0, "V1H");
-	expect("M195_FULL_V2S", VAEG_MODE_LABEL_FULL_HS, 0, 1, "V2S");
-	expect("M195_FULL_V2H", VAEG_MODE_LABEL_FULL_HS, 0, 0, "V2H");
 
 	/* Single mutations of the passing "V1S" (V1_HS, v1, S). */
 	expect_differs("M195_MUT_FAMILY", VAEG_MODE_LABEL_V1_ONLY, 1, 1, "V1S");
 	expect_differs("M195_MUT_MODE", VAEG_MODE_LABEL_V1_HS, 0, 1, "V1S");
 	expect_differs("M195_MUT_SPEED", VAEG_MODE_LABEL_V1_HS, 1, 0, "V1S");
 	/* Single mutation of the passing "V2 (8MHz)": the VA family. */
-	expect_differs("M195_MUT_CLOCK_FAMILY", VAEG_MODE_LABEL_FULL_HS, 0, 0, "V2 (8MHz)");
+	expect_differs("M195_MUT_CLOCK_FAMILY", VAEG_MODE_LABEL_V1_HS, 0, 0, "V2 (8MHz)");
 
 	/* A buffer too small for the label gives an empty string. */
-	mode_label_format(small, sizeof(small), VAEG_MODE_LABEL_FULL_HS, 1, 1);
+	mode_label_format(small, sizeof(small), VAEG_MODE_LABEL_CLOCK, 1, 1);
 	if (small[0] != '\0') {
 		printf("M195_TRUNCATED: a truncated label was returned\n");
 		failures++;

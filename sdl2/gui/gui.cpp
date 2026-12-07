@@ -3299,7 +3299,7 @@ static std::string history_boot_label(const BootRecord &boot) {
 	if (boot.mode != BOOTMODE_N) {
 		// M195: the model's own labels (V1; V1S/V1H and V2; or all four).
 		EXTRAROM_PROFILE profile;
-		VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
+		VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_CLOCK;
 		char label[16];
 		if (!boot.extra.empty() && extrarom_profile(boot.extra.c_str(), &profile)) {
 			family = mode_label_family(profile.v2, profile.high);
@@ -4454,8 +4454,8 @@ static void extra_rom_tooltip(const EXTRAROM_FILE &file) {
 
 /* M113: the start entries of a model: V2/V1 and N when it has N-BASIC.
  * M195: labelled as the model writes them: V1 alone on the PC-8801/mkII,
- * V2, V1H and V1S from the mkIISR to the MR, and V2H/V2S/V1H/V1S from the
- * FH on. vaeg runs those models without H/S at S, so their V1H is shown
+ * V2, V1H and V1S from the mkIISR to the MR, and V2 (8MHz), V2 (4MHz),
+ * V1H (8MHz), V1S (4MHz) from the FH on. vaeg runs those models without H/S at S, so their V1H is shown
  * but cannot be chosen yet. */
 static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	EXTRAROM_PROFILE profile;
@@ -4614,12 +4614,12 @@ static void nmode_unavailable_tooltip(void) {
 }
 
 static void draw_boot_menu(void) {
+	/* M195: the VA in 8801 mode is labelled like the FH/MH (maintainer,
+	 * 2026-12-08): the mode and the clock its H/S setting gives. */
 	static const struct {
-		const char *label;
 		bool v1;
 		bool standard;
-	} modes[] = {
-	    {"V2H", false, false}, {"V2S", false, true}, {"V1H", true, false}, {"V1S", true, true}};
+	} modes[] = {{false, false}, {false, true}, {true, false}, {true, true}};
 	static const struct {
 		const char *label;
 		const char *model;
@@ -4649,7 +4649,9 @@ static void draw_boot_menu(void) {
 			select_boot(machine.model, BOOTMODE_AUTO, v1, standard, nullptr);
 		}
 		for (const auto &mode : modes) {
-			if (ImGui::MenuItem(mode.label, nullptr,
+			char label[16];
+			mode_label_format(label, sizeof(label), VAEG_MODE_LABEL_CLOCK, mode.v1, mode.standard);
+			if (ImGui::MenuItem(label, nullptr,
 			                    current && (boot_mode == BOOTMODE_V1V2) && (v1 == mode.v1) &&
 			                        (standard == mode.standard))) {
 				select_boot(machine.model, BOOTMODE_V1V2, mode.v1, mode.standard, nullptr);
@@ -9323,7 +9325,7 @@ static BOOL runtime_speed_layout_selftest(void) {
 		ImGui::NewFrame();
 		VAEG_MACHINE_STATUS status = {};
 		std::strcpy(status.machine, "PC-88VA2/3");
-		std::strcpy(status.mode, "V2H");
+		std::strcpy(status.mode, "V2 (8MHz)");
 		status.cpu_hz = status.sgp_hz = 7987200;
 		status.has_sgp = TRUE;
 		VAEG_RUNTIME_SPEED speed = {};

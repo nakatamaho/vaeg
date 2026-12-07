@@ -178,7 +178,8 @@ Boot mode (M111): 模擬 > 起動 > PC-88VA2/VA3 or PC-88VA selects the machine
 and how it boots, and resets. 自動 lets the ROM decide from the boot disk, as
 the machine does: a disk with a V3 IPL boots V3, anything else V1/V2 in the
 mode last chosen (shown in the label; with no disk the VA2 asks for a disk).
-V2H, V2S, V1H and V1S start V1/V2 even with a V3 disk or no disk: port
+V2 (8MHz), V2 (4MHz), V1H (8MHz) and V1S (4MHz) (the mode and the clock
+its H/S setting gives, M195) start V1/V2 even with a V3 disk or no disk: port
 40h bit 3 (the original VA's SW7) reads OFF until compatible code runs, so
 the ROM skips its V3 boot search, and N-88 BASIC then boots a V1/V2 disk in
 drive 1 itself. V1/V2 is the VA's memory switch B1FC5h bit 0; standard speed
@@ -1018,7 +1019,7 @@ nominal CPU and draw FPS; hovering reveals the complete line and details.
 `情報 -> FPS を表示`, `CPU クロックを表示`, `SGP クロックを表示`, and `フレームを表示`
 independently control that bar's fields, not window-title suffixes. A new config
 shows CPU/SGP/FPS, not FRAME; existing `DspClock` choices are preserved. For
-example: `PC-88VA2 | V2S | CPU 4MHz | SGP 8MHz | 60.0FPS`. Formal extra-machine
+example: `PC-88VA2 | V2 (4MHz) | CPU 4MHz | SGP 8MHz | 60.0FPS`. Formal extra-machine
 names replace backend VA/VA2 names; SGP is shown only for the PC-88VA family.
 CPU/SGP MHz are configured nominal clocks, rounded for the short line and
 independent of host pacing/No Wait. The tooltip gives exact MHz, base,
