@@ -44,15 +44,14 @@ int mode_label_has_hs(VAEG_MODE_LABEL_FAMILY family, int v1) {
 }
 
 const char *mode_label_format(char *text, size_t size, VAEG_MODE_LABEL_FAMILY family, int v1,
-                              int standard, int spaced) {
+                              int standard) {
 	int written;
 
 	if ((text == NULL) || (size == 0)) {
 		return text;
 	}
 	if (mode_label_has_hs(family, v1)) {
-		written = snprintf(text, size, "%s%s%s", v1 ? "V1" : "V2", spaced ? " " : "",
-		                   standard ? "S" : "H");
+		written = snprintf(text, size, "%s%s", v1 ? "V1" : "V2", standard ? "S" : "H");
 	} else {
 		written = snprintf(text, size, "%s", v1 ? "V1" : "V2");
 	}

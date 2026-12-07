@@ -101,7 +101,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	case VAEG_MODE_V1:
 	case VAEG_MODE_V2:
 		mode = mode_label_format(label, sizeof(label), family, status->mode_id == VAEG_MODE_V1,
-		                         pccore_88_standard(), 0);
+		                         pccore_88_standard());
 		break;
 	case VAEG_MODE_N:
 		mode = "N";

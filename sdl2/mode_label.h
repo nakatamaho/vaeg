@@ -34,7 +34,8 @@
  *   ("V1S", "V1H") and V2 has none ("V2"), since V2 always runs fast;
  * - V2 with H/S (FH and later, PC-98DO, PC-88VA/VA2): "V1S", "V1H",
  *   "V2S", "V2H".
- * `spaced` puts a space before S/H ("V1 S"), as the start menus write it.
+ * Every place writes the label without a space ("V1S"; maintainer,
+ * 2026-12-07).
  * The label only describes the mode; it does not change how vaeg runs it. */
 
 #ifdef __cplusplus
@@ -56,7 +57,7 @@ int mode_label_has_hs(VAEG_MODE_LABEL_FAMILY family, int v1);
 /* Writes the label of V1 (v1 != 0) or V2 at `standard` (S) or H into
  * text and returns text; an empty string when size is too small. */
 const char *mode_label_format(char *text, size_t size, VAEG_MODE_LABEL_FAMILY family, int v1,
-                              int standard, int spaced);
+                              int standard);
 
 #ifdef __cplusplus
 }

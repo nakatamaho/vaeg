@@ -31,10 +31,10 @@
 static int failures;
 
 static void expect(const char *code, VAEG_MODE_LABEL_FAMILY family, int v1, int standard,
-                   int spaced, const char *expected) {
+                   const char *expected) {
 	char text[16];
 
-	mode_label_format(text, sizeof(text), family, v1, standard, spaced);
+	mode_label_format(text, sizeof(text), family, v1, standard);
 	if (strcmp(text, expected) != 0) {
 		printf("%s: got \"%s\", expected \"%s\"\n", code, text, expected);
 		failures++;
@@ -42,10 +42,10 @@ static void expect(const char *code, VAEG_MODE_LABEL_FAMILY family, int v1, int 
 }
 
 static void expect_differs(const char *code, VAEG_MODE_LABEL_FAMILY family, int v1, int standard,
-                           int spaced, const char *passing) {
+                           const char *passing) {
 	char text[16];
 
-	mode_label_format(text, sizeof(text), family, v1, standard, spaced);
+	mode_label_format(text, sizeof(text), family, v1, standard);
 	if (strcmp(text, passing) == 0) {
 		printf("%s: a mutated input still gave \"%s\"\n", code, text);
 		failures++;
@@ -64,28 +64,26 @@ int main(void) {
 	}
 
 	/* PC-8801, mkII: V1 only, no S/H whatever the input. */
-	expect("M195_V1_ONLY_S", VAEG_MODE_LABEL_V1_ONLY, 1, 1, 0, "V1");
-	expect("M195_V1_ONLY_H", VAEG_MODE_LABEL_V1_ONLY, 1, 0, 1, "V1");
+	expect("M195_V1_ONLY_S", VAEG_MODE_LABEL_V1_ONLY, 1, 1, "V1");
+	expect("M195_V1_ONLY_H", VAEG_MODE_LABEL_V1_ONLY, 1, 0, "V1");
 	/* mkIISR/TR/FR/MR: V1S, V1H and V2. */
-	expect("M195_SR_V1S", VAEG_MODE_LABEL_V1_HS, 1, 1, 0, "V1S");
-	expect("M195_SR_V1H", VAEG_MODE_LABEL_V1_HS, 1, 0, 0, "V1H");
-	expect("M195_SR_V2", VAEG_MODE_LABEL_V1_HS, 0, 1, 0, "V2");
-	expect("M195_SR_V2_H", VAEG_MODE_LABEL_V1_HS, 0, 0, 1, "V2");
-	expect("M195_SR_V1S_MENU", VAEG_MODE_LABEL_V1_HS, 1, 1, 1, "V1 S");
+	expect("M195_SR_V1S", VAEG_MODE_LABEL_V1_HS, 1, 1, "V1S");
+	expect("M195_SR_V1H", VAEG_MODE_LABEL_V1_HS, 1, 0, "V1H");
+	expect("M195_SR_V2", VAEG_MODE_LABEL_V1_HS, 0, 1, "V2");
+	expect("M195_SR_V2_H", VAEG_MODE_LABEL_V1_HS, 0, 0, "V2");
 	/* FH and later, PC-98DO, VA: unchanged. */
-	expect("M195_FULL_V1S", VAEG_MODE_LABEL_FULL_HS, 1, 1, 0, "V1S");
-	expect("M195_FULL_V1H", VAEG_MODE_LABEL_FULL_HS, 1, 0, 0, "V1H");
-	expect("M195_FULL_V2S", VAEG_MODE_LABEL_FULL_HS, 0, 1, 0, "V2S");
-	expect("M195_FULL_V2H_MENU", VAEG_MODE_LABEL_FULL_HS, 0, 0, 1, "V2 H");
+	expect("M195_FULL_V1S", VAEG_MODE_LABEL_FULL_HS, 1, 1, "V1S");
+	expect("M195_FULL_V1H", VAEG_MODE_LABEL_FULL_HS, 1, 0, "V1H");
+	expect("M195_FULL_V2S", VAEG_MODE_LABEL_FULL_HS, 0, 1, "V2S");
+	expect("M195_FULL_V2H", VAEG_MODE_LABEL_FULL_HS, 0, 0, "V2H");
 
-	/* Single mutations of the passing "V1S" (V1_HS, v1, S, unspaced). */
-	expect_differs("M195_MUT_FAMILY", VAEG_MODE_LABEL_V1_ONLY, 1, 1, 0, "V1S");
-	expect_differs("M195_MUT_MODE", VAEG_MODE_LABEL_V1_HS, 0, 1, 0, "V1S");
-	expect_differs("M195_MUT_SPEED", VAEG_MODE_LABEL_V1_HS, 1, 0, 0, "V1S");
-	expect_differs("M195_MUT_SPACED", VAEG_MODE_LABEL_V1_HS, 1, 1, 1, "V1S");
+	/* Single mutations of the passing "V1S" (V1_HS, v1, S). */
+	expect_differs("M195_MUT_FAMILY", VAEG_MODE_LABEL_V1_ONLY, 1, 1, "V1S");
+	expect_differs("M195_MUT_MODE", VAEG_MODE_LABEL_V1_HS, 0, 1, "V1S");
+	expect_differs("M195_MUT_SPEED", VAEG_MODE_LABEL_V1_HS, 1, 0, "V1S");
 
 	/* A buffer too small for the label gives an empty string. */
-	mode_label_format(small, sizeof(small), VAEG_MODE_LABEL_FULL_HS, 1, 1, 0);
+	mode_label_format(small, sizeof(small), VAEG_MODE_LABEL_FULL_HS, 1, 1);
 	if (small[0] != '\0') {
 		printf("M195_TRUNCATED: a truncated label was returned\n");
 		failures++;
