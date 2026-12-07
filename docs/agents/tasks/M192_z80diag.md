@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M192 — Z80DIAG: the free diagnostic disks and identification (A1)
 
-Status: **Candidate complete (S1-S4); G192 pending.** No gate decision yet.
+Status: **Candidate complete (S1–S6); G192 pending.** No gate decision yet.
 Branch: `milestone/m192-z80diag` (from origin/main `11028b7f`); commit prefix
 `M192:`.
 Plan: [`z80-accuracy-wait-plan.md`](../plans/z80-accuracy-wait-plan.md),
@@ -87,6 +87,8 @@ independent Opus run, in stages:
 | S2 | CP/M shim, ZEX programs, host-runner check |
 | S3 | MS-DOS 4.0 disk and `Z80DIAG.COM` |
 | S4 | images, allow-list, listing, archive check, CTest |
+| S5 | monochrome text attributes, guest regression, regenerated distribution |
+| S6 | documented uPD3301/8257 display restart, final attribute pairs, regenerated distribution |
 
 ## Labels
 
@@ -163,5 +165,18 @@ and matching manifest entries; release archives keep rejecting them. CTest
 covers the distribution comparison, listing generation and archive-policy
 negatives. The README documents disk writing, IDENT save/readback and the
 physical G192 checklist. No hardware acceptance is recorded.
+
+S5/S6 keep the uPD3301 parameter `13h` (transparent monochrome) and set
+all 20 attribute pairs per row to `80h,00h`. `E8h` is not white in this
+mode: it enables semigraphics and underline. The monitor follows the
+documented uPD3301/8257 restart procedure with bounded vertical-retrace
+polls, channel 2 only, interrupt mask `43h`, DMA mode `E4h`, and cursor
+hidden. The only port `40h` writes are `19h` and `11h`, toggling only CRT
+sync. The IPL preserves the inherited CRTC/DMA setup for its error path.
+The guest checks the restart writes and attribute bytes, including after
+scrolling. Restart timing and IPL error visibility are `[TO VERIFY]` on
+hardware. The standalone monitor title hash is `8F252AE9`; distribution
+hashes are in [`SHA256SUMS`](../../../z80-measurement/images/SHA256SUMS).
+The DOS image and title hash (`FCA3946D`) are unchanged.
 
 Residual risk: release archive auditing does not inspect nested archives or detect arbitrary D88 contents under other extensions; both checks are deferred.

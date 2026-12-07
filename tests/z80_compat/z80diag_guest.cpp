@@ -38,6 +38,7 @@ namespace {
 constexpr unsigned kTrack = 4096, kSector = 256, kPayload = 12 * kSector;
 constexpr unsigned kResult = 13 * kSector, kLog = 14 * kTrack;
 constexpr unsigned kTitle = 0xf3c8, kIdent = 0xf440, kStatus = 0xf788;
+constexpr unsigned kTextRows = 20, kTextColumns = 80, kTextPitch = 120;
 
 void require(bool condition, const char *message) {
     if (!condition) throw std::runtime_error(message);
@@ -55,6 +56,20 @@ void check(bool condition, const char *code, const char *detail) {
 void protocol(bool condition, const char *message) {
     check(condition, "Z80DIAG_PPI_PROTOCOL", message);
 }
+
+void display(bool condition, const char *message) {
+    check(condition, "Z80DIAG_DISPLAY_RESTART", message);
+}
+
+// Low eight bits of the port address, in the required order (15 kHz).
+constexpr std::array<unsigned, 2> kDisplayWrites[] = {
+    {0x53, 0x00}, {0x31, 0x03}, {0x30, 0x23}, {0x40, 0x19},
+    {0x51, 0x00}, {0x68, 0xa0}, {0x64, 0xc8}, {0x64, 0xf3},
+    {0x65, 0x5f}, {0x65, 0x89}, {0x50, 0xce}, {0x50, 0x93},
+    {0x50, 0x69}, {0x50, 0xbe}, {0x50, 0x13}, {0x51, 0x43},
+    {0x68, 0xe4}, {0x51, 0x20}, {0x40, 0x11}, {0x51, 0x80},
+    {0x50, 0x00}, {0x50, 0x00},
+};
 
 struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     std::array<uint8_t, 65536> ram{};
@@ -83,12 +98,19 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     FddPhase phase = FddPhase::Idle;
     unsigned rx = 0, write_pos = 0;
     std::vector<std::array<unsigned, 2>> write_history;
+    unsigned display_step = 0, sync_clock = 0, wait_clock = 0;
+    bool vrtc_started = false, sync = false;
+    bool low_seen = false, rise_seen = false, fall_seen = false;
+    bool crt24 = false, fast = false, initially_high = false;
+    enum class Vrtc { Periodic, StuckHigh, StuckLow };
+    Vrtc vrtc = Vrtc::Periodic;
 
     Guest(const char *file, bool native_, bool linear_) : native(native_), linear(linear_) {
         std::ifstream input(file, std::ios::binary);
         disk.assign(std::istreambuf_iterator<char>(input), {});
         require(disk.size() == 80 * kTrack, "flat disk size");
         std::copy_n(disk.begin(), kSector, ram.begin() + 0xc000);
+        std::fill_n(ram.begin() + kTitle, kTextRows * kTextPitch, 0xff);
         require(cpu.Init(this, this, this, this, 0xe8), "CPU init");
         for (unsigned addr = 0xf300; addr < 0xf310; addr += 2) {
             ram[addr] = 0;
@@ -112,11 +134,28 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     int32_t IFCALL GetRemainclock() override { return budget; }
     void IFCALL SetRemainclock(int32_t value) override { budget = value; }
 
+    bool retrace() const {
+        if (vrtc != Vrtc::Periodic) return vrtc == Vrtc::StuckHigh;
+        if (!vrtc_started) return false;
+        // Start each synthetic restart at a controlled phase. Advance the
+        // waveform by executed T-states, not by the number of INs.
+        const unsigned hz = crt24 ? 24000 : 15000;
+        const unsigned cpu_hz = fast ? 8000000 : 4000000;
+        const unsigned row_lines = crt24 ? 20 : 10;
+        const unsigned blank_rows = crt24 ? 2 : 6;
+        const unsigned visible = 20 * row_lines * cpu_hz / hz;
+        const unsigned frame = (20 + blank_rows) * row_lines * cpu_hz / hz;
+        const unsigned phase = initially_high ? (visible + frame) / 2 : 0;
+        return (clocks - sync_clock + phase) % frame >= visible;
+    }
+
     uint32_t IFCALL In(uint32_t port) override {
         switch (port & 255) {
         // Require page 00h rather than assuming a mirrored matrix.
         case 6:
             if (port != 6) return 0xff;
+            display(display_step == std::size(kDisplayWrites) && !overlay,
+                    "menu polled before display setup or RAM mapping was restored");
             if (native && !key_polls)
                 require(pic_status == 0 && pic_mask == 0, "native PIC mask before keyboard polling");
             ++key_polls;
@@ -125,7 +164,17 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         case 0x30: return 0x12;
         case 0x31: return 0x34;
         case 0x6e: return 0x56;
-        case 0x40: return 2;  // CRT selector, unrelated to the calendar
+        case 0x40: {
+            const bool high = retrace();
+            if (sync) {
+                if (high && low_seen) rise_seen = true;
+                if (!high) {
+                    low_seen = true;
+                    if (rise_seen) fall_seen = true;
+                }
+            }
+            return (crt24 ? 0 : 2) | (high ? 0x20 : 0);
+        }
         case 0xfc:
             protocol(peer_dav && !rfd && !dac && !data_sampled, "out-of-order receive data read");
             data_sampled = true;
@@ -215,10 +264,56 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         return drive_offset == (linear ? 2u : 4u) * kTrack + 14 * kSector && count == kSector;
     }
 
+    void check_display_write(unsigned port, unsigned data) {
+        if (display_step == std::size(kDisplayWrites)) {
+            // Z80 IDENT temporarily enables the ROM overlay, then restores
+            // all RAM. Both writes preserve the IPL's 20-row selection.
+            display(port == 0x31 && !native && data == (overlay ? 3u : 1u),
+                    "unexpected display port write after setup");
+            return;
+        }
+        auto expected = kDisplayWrites[display_step++];
+        if (crt24 && expected == std::array<unsigned, 2>{0x50, 0x69}) expected[1] = 0x73;
+        if (crt24 && expected == std::array<unsigned, 2>{0x50, 0xbe}) expected[1] = 0x38;
+        display(expected == std::array<unsigned, 2>{port, data},
+                "IPL or monitor diverged from the documented CRTC/DMA restart");
+        // One exhausted 8192-poll phase costs 401413 T-states, excluding CALL/setup.
+        constexpr unsigned kTimeout = 401413;
+        if (port == 0x40 && data == 0x19) {
+            vrtc_started = sync = true;
+            sync_clock = wait_clock = clocks;
+        } else if (port == 0x51 && data == 0) {
+            display(vrtc == Vrtc::Periodic ? rise_seen && retrace() : clocks - wait_clock >= kTimeout,
+                    "CRTC reset without a sampled rising edge or stuck-signal timeout");
+        } else if (port == 0x51 && data == 0x20) {
+            for (unsigned row = 0; row < kTextRows; ++row) {
+                const auto first = ram.begin() + kTitle + row * kTextPitch;
+                display(std::all_of(first, first + kTextColumns, [](uint8_t c) { return c == ' '; }),
+                        "text characters not initialized at START DISPLAY");
+            }
+            check_text_attributes("invalid monochrome attribute pair at START DISPLAY");
+            low_seen = rise_seen = fall_seen = false;
+            wait_clock = clocks;
+        } else if (port == 0x40 && data == 0x11) {
+            // Stuck high exhausts both low waits; stuck low only the high wait.
+            const unsigned bound = vrtc == Vrtc::StuckHigh ? 2 * kTimeout : kTimeout;
+            display(vrtc == Vrtc::Periodic ? fall_seen && !retrace() : clocks - wait_clock >= bound,
+                    "sync off without a sampled return to display period or stuck-signal timeout");
+            sync = false;
+        }
+    }
+
     void IFCALL Out(uint32_t port, uint32_t data) override {
-        switch (port & 255) {
-        case 0x10: case 0x40:
-            check(false, "Z80DIAG_SYSTEM_PORT_WRITE", "unexpected OUT to 10h or 40h");
+        port &= 255;
+        if (port == 0x40)
+            check(data == 0x11 || data == 0x19, "Z80DIAG_SYSTEM_PORT_WRITE",
+                  "OUT 40h must preserve inactive printer strobe and fixed system bits");
+        if (port == 0x30 || port == 0x31 || port == 0x40 || port == 0x50 ||
+            port == 0x51 || port == 0x53 || (port >= 0x60 && port <= 0x68))
+            check_display_write(port, data);
+        switch (port) {
+        case 0x10:
+            check(false, "Z80DIAG_SYSTEM_PORT_WRITE", "unexpected OUT to 10h");
             break;
         case 0x31: overlay = (data & 2) == 0; break;
         case 0xe4: pic_status = data & 15; inte = true; break;
@@ -351,12 +446,29 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         throw std::runtime_error("guest step budget exhausted at PC=" + std::to_string(cpu.GetReg()->pc));
     }
 
+    void check_text_attributes(const char *stage) const {
+        for (unsigned row = 0; row < kTextRows; ++row) {
+            const auto first = ram.begin() + kTitle + row * kTextPitch + kTextColumns;
+            for (unsigned i = 0; i < kTextPitch - kTextColumns; i += 2)
+                check(first[i] == 0x80 && first[i + 1] == 0,
+                      "Z80DIAG_TEXT_ATTRIBUTES", stage);
+        }
+    }
+
     void ready() {
         until([&] { return screen(0xf698, "IDENT [COMPLETE]"); });
-        require(reads == 1 && screen(kTitle, "Z80DIAG V1  MONITOR"), "IPL transfer/title");
+        require(reads == 1, "IPL transfer");
         require(native ? calln == 2 && screen(kIdent, "uPD9002 / PC-88VA2") :
                          calln == 0 && screen(kIdent, "Z80 FAMILY"), "IDENT branch");
         wait_for_idle_poll();
+        check_menu();
+    }
+
+    void check_menu() const {
+        require(screen(kTitle, "Z80DIAG V1  MONITOR") &&
+                screen(0xf5a8, "1 IDENT   2 WRITE RESULT   3 READ RESULT   4 ZEXALL   5 ZEXDOC"),
+                "monitor title/menu text");
+        check_text_attributes("menu has an invalid monochrome attribute pair");
     }
 
     void wait_for_idle_poll() {
@@ -374,6 +486,11 @@ int main(int argc, char **argv) try {
     require(role == "native" || role == "z80" || role == "linear", "unknown synthetic bus role");
     Guest guest(argv[1], role == "native", role != "z80");
     const std::string mode(argv[4]);
+    if (mode == "boot-stuck-high") guest.vrtc = Guest::Vrtc::StuckHigh;
+    if (mode == "boot-stuck-low") guest.vrtc = Guest::Vrtc::StuckLow;
+    guest.crt24 = mode == "boot-24-low" || mode == "boot-24-high" || mode == "boot-24-fast";
+    guest.initially_high = mode == "boot-15-high" || mode == "boot-24-high";
+    guest.fast = mode == "boot-15-fast" || mode == "boot-24-fast";
     if (mode == "ipl-status" || mode == "ipl-timeout") {
         guest.disk_error = mode == "ipl-status";
         guest.stalled = !guest.disk_error;
@@ -391,7 +508,8 @@ int main(int argc, char **argv) try {
     }
     if (mode == "held-doc") guest.press(5);
     if (mode != "held-doc") guest.ready();
-    if (mode == "boot") return 0;
+    if (mode == "boot" || guest.crt24 || guest.initially_high || guest.fast ||
+        guest.vrtc != Guest::Vrtc::Periodic) return 0;
     if (mode == "write" || mode == "write-unknown" || mode == "write-probe-status" ||
         mode == "write-probe-timeout") {
         std::fill_n(guest.ram.begin() + kIdent, 80, ' ');
@@ -424,8 +542,12 @@ int main(int argc, char **argv) try {
         std::cout << (guest.screen(kStatus, "READ [COMPLETE]") ? "READ [COMPLETE]" :
                       guest.screen(kStatus, "[ABORTED: 8255 TIMEOUT]") ? "[ABORTED: 8255 TIMEOUT]" :
                       "READ [ABORTED: INVALID RECORD]") << '\n';
-        if (guest.reads == 1 && guest.stalled_polls == (1u << 20))
+        if (guest.reads == 1 && guest.stalled_polls == (1u << 20)) {
+            guest.key = 0xff;
+            guest.wait_for_idle_poll();
+            guest.check_menu();
             throw TestFailure("Z80DIAG_READ_TIMEOUT", "READ exhausted its 8255 poll budget");
+        }
         require(guest.reads == 2, "READ transfer");
     } else if (mode == "bad-address" || mode == "bad-program" || mode == "bad-log") {
         guest.press(4);
@@ -473,10 +595,16 @@ int main(int argc, char **argv) try {
             auto digits = std::to_string(std::count(first, first + length, '\n'));
             require(guest.screen(0xf82a, "LINES " + std::string(5 - digits.size(), '0') + digits),
                     "LINES display differs from logged LF count");
-            if (!aborted) require(guest.screen(0xfc38, "END"), "scrolling console tail");
+            if (!aborted) {
+                require(guest.screen(0xfc38, "END"), "scrolling console tail");
+                guest.check_text_attributes("scrolled console has an invalid monochrome attribute pair");
+            }
         }
         require(guest.screen(kTitle, "Z80DIAG V1  MONITOR"), "console preserved title");
     }
+    guest.key = 0xff;
+    guest.wait_for_idle_poll();
+    guest.check_menu();
     std::ofstream output(argv[2], std::ios::binary);
     output.write(reinterpret_cast<const char *>(guest.disk.data()), guest.disk.size());
     require(static_cast<bool>(output), "write flat output");

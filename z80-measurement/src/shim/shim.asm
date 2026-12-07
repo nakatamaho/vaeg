@@ -122,6 +122,7 @@ load_program_byte:
     ldir
     ld hl,log_text
     ld (log_pointer),hl
+    ; Clear characters only; preserve the monitor's 80h,00h attribute pairs.
     ld de,console_first
 clear_console:
     push de
@@ -271,6 +272,7 @@ save_cursor:
     ret
 
 scroll_rows:
+    ; Move complete rows (including monochrome attribute pairs); line clears only characters.
     ld hl,console_first+120
     ld de,console_first
     ld bc,9*120

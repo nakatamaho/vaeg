@@ -94,17 +94,43 @@ returned results; this is a raw layout, not a filesystem.
 
 The firmware loads the IPL at C000h; the IPL runs there, disables maskable
 interrupts, selects all-RAM mode with the text aperture available, and
-loads the monitor at C100h. The IPL writes `00h` to port `53h` before any
-error display. The monitor programs 80 columns by 20 rows starting at
-F3C8h, with a 120-byte row pitch and a 2,400-byte DMA transfer. It scans
-the keyboard matrix directly. The boot and monitor code do not directly
+loads the monitor at C100h. The IPL unmasks text (`53h` ← `00h`) before any
+error display and selects 20 rows (`31h` ← `03h`). The monitor programs
+80 columns by 20 rows starting at
+F3C8h, with a 120-byte row pitch and a 2,400-byte DMA transfer. It follows
+the documented uPD3301/8257 restart procedure: assert CRT sync, wait for
+a fresh vertical retrace, reset the CRTC, and program DMA channel 2 with
+autoload selected and all channels disabled (`A0h`). Then send the five
+CRTC format parameters, mask both CRTC interrupts (`43h`), enable DMA
+with `E4h`, and start the display (`20h`). Wait for the next retrace to
+end, then release CRT sync and hide the cursor. If the expected level is
+not seen within 8,192 polls in any wait phase, the monitor proceeds anyway.
+Without the expected edges, the CRTC reset or sync release may occur outside
+the intended period; the monitor still initializes the menu and polls for
+keys. The only writes to port `40h` are `19h` and `11h`: only the
+CRT sync bit changes; printer strobe, calendar strobe/clock and beep stay
+inactive. There are no writes to port `10h`.
+
+The fifth uPD3301 parameter (`13h`) selects transparent monochrome with
+20 attribute pairs per row. Each pair is `80h,00h`: the first applies at
+column zero, and the rest are off-screen instead of duplicating column
+zero. `00h` has no display effects; `E8h` would enable semigraphics and
+underline. Text updates write only character cells; scrolling copies the
+complete rows, including their attribute pairs.
+The DOS carrier delegates display to DOS and the text BIOS without writing
+attribute pairs directly. The standalone monitor scans the keyboard matrix
+directly. The boot and monitor code do not directly
 `CALL` compatibility ROM routines; IDENT has the separate native service
 below. On VA/VA2 the display path depends on compatibility I/O translation
 installed by the firmware (`50h`, `51h`, `53h`, `60h`–`68h`).
 
 - **[TO VERIFY]** The IPL error messages (`IPL IO S` for disk status,
   `IPL IO T` for 8255 timeout) assume the firmware leaves text display
-  running at IPL entry (CRTC active, DMA starting at F3C8h).
+  running at IPL entry (CRTC active, DMA starting at F3C8h). The IPL does
+  not stop either controller. Confirm access to the inherited screen and
+  the monitor's retrace-synchronized restart at both monitor frequencies.
+  N mode may inherit a different DMA base from V1/V2, so the IPL error
+  may not be visible even when the inherited display is active.
 - **[TO VERIFY]** The boot entry inherits 256-byte sector mode.
 - **[TO VERIFY]** The main-side 8255 (`FCh`–`FFh`) resynchronizes with ATN,
   and the disk unit supports commands `01h` (write), `02h` (read), `03h`

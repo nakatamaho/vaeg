@@ -238,19 +238,68 @@ class GuestTest(unittest.TestCase):
         self.repair_track_crc(disk, offset)
         return disk
 
-    def patch_monitor(self, disk, signature, offset, new):
-        monitor = disk[256:13 * 256]
-        self.assertEqual(monitor.count(signature), 1)
-        target = 256 + monitor.index(signature) + offset
+    def patch_region(self, disk, start, end, signature, offset, new):
+        region = disk[start:end]
+        self.assertEqual(region.count(signature), 1, signature.hex(' '))
+        target = start + region.index(signature) + offset
+        self.assertNotEqual(disk[target:target + len(new)], new)
         mutated = bytearray(disk)
         mutated[target:target + len(new)] = new
         return mutated
+
+    def patch_monitor(self, disk, signature, offset, new):
+        return self.patch_region(disk, 256, 13 * 256, signature, offset, new)
+
+    def test_monochrome_attributes(self):
+        self.run_guest('boot')
+        # Change only the attribute value, not the column byte, in the pair loop.
+        mutated = self.patch_monitor(self.flat, bytes.fromhex('06 14 36 80 23 36 00 23 10 f8'), 6, b'\xe8')
+        self.run_guest('boot', mutated, failure='Z80DIAG_TEXT_ATTRIBUTES')
+
+    def test_display_restart(self):
+        self.run_guest('boot')
+        changed = self.patch_monitor(self.flat, bytes.fromhex('3e e4 d3 68 3e 20 d3 51'), 1, b'\x84')
+        self.run_guest('boot', changed, failure='Z80DIAG_DISPLAY_RESTART')
+
+    def test_display_vrtc(self):
+        for case in ('boot', 'boot-15-high', 'boot-15-fast', 'boot-24-low', 'boot-24-high',
+                     'boot-24-fast', 'boot-stuck-high', 'boot-stuck-low'):
+            with self.subTest(case=case):
+                self.run_guest(case)
+
+    def test_display_wait_mutations(self):
+        wait_high = bytes.fromhex('01 00 20 db 40 e6 20 c0')
+        for case in ('boot', 'boot-15-fast', 'boot-24-low', 'boot-24-fast'):
+            self.run_guest(case)
+            for offset, value in ((0, 0xc9), (7, 0xc8), (2, 0x01)):
+                with self.subTest(case=case, offset=offset, value=value):
+                    changed = self.patch_monitor(self.flat, wait_high, offset, bytes([value]))
+                    self.run_guest(case, changed, failure='Z80DIAG_DISPLAY_RESTART')
+
+    def test_ipl_display_ports(self):
+        self.run_guest('boot')
+        for signature, offset, value in (('3e 03 d3 31', 1, 0x23), ('f3 af d3 53', 3, 0x52)):
+            with self.subTest(signature=signature):
+                changed = self.patch_region(self.flat, 0, 256, bytes.fromhex(signature),
+                                            offset, bytes([value]))
+                self.run_guest('boot', changed, failure='Z80DIAG_DISPLAY_RESTART')
+
+    def test_display_characters_at_start(self):
+        self.run_guest('boot')
+        changed = self.patch_monitor(self.flat, bytes.fromhex('06 50 3e 20 77 23 10 fc'), 3, b'!')
+        self.run_guest('boot', changed, failure='Z80DIAG_DISPLAY_RESTART')
+
+    def test_shim_cannot_reset_display(self):
+        self.run_guest('load-all')
+        # The second shim PIC mask sequence runs after the menu, before 0100h.
+        changed = self.patch_monitor(self.flat, bytes.fromhex('af d3 e6 d3 e4 3a'), 2, b'\x51')
+        self.run_guest('load-all', changed, failure='Z80DIAG_DISPLAY_RESTART')
 
     def test_pic_and_interrupt_guard(self):
         program, _ = tiny_program(False)
         disk = self.program_disk('zexall', program)
         self.run_guest('jp0', disk, record='log')
-        masked = self.patch_monitor(disk, bytes.fromhex('af d3 e6 d3 e4 d3 68'), 3, b'\0\0')
+        masked = self.patch_monitor(disk, bytes.fromhex('af d3 e6 d3 e4 db 40 32 05 be'), 3, b'\0\0')
         self.run_guest('jp0', masked, failure='Z80DIAG_EXERCISER_INTERRUPT')
         result = self.run_guest('pending', disk, record='log')
         self.assertEqual(result['state'], 'aborted')
@@ -284,9 +333,10 @@ class GuestTest(unittest.TestCase):
 
     def test_system_port_write_forbidden(self):
         self.run_guest('load-all')
-        for port in (0x10, 0x40):
-            with self.subTest(port=port):
-                changed = self.patch_monitor(self.flat, bytes.fromhex('af d3 e6 d3 e4 d3 68'), 6, bytes([port]))
+        sync_off = bytes.fromhex('3e 11 d3 40')
+        for offset, value in ((3, 0x10), (1, 0x10), (1, 0x13), (1, 0x15), (1, 0x31), (1, 0x01)):
+            with self.subTest(offset=offset, value=value):
+                changed = self.patch_monitor(self.flat, sync_off, offset, bytes([value]))
                 self.run_guest('load-all', changed, failure='Z80DIAG_SYSTEM_PORT_WRITE')
 
     def test_shim(self):

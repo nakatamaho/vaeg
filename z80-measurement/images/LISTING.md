@@ -39,7 +39,7 @@ D88 image: 348,848 bytes.
 | Payload | Location | Bytes | Source | Licence |
 | --- | --- | ---: | --- | --- |
 | `ipl` | T0 S1 | 256 | `src/boot/ipl.asm` | BSD-2-Clause |
-| `monitor` | T0 S2–13 | 2,968 | `src/boot/monitor.asm`, `src/ident/`, `src/shim/` | BSD-2-Clause |
+| `monitor` | T0 S2–13 | 3,016 | `src/boot/monitor.asm`, `src/ident/`, `src/shim/` | BSD-2-Clause |
 | `zexall` | T2, 4, 6 S1–12 | 8,590 | `external/zex/zexall.src` | GPL-2.0-or-later |
 | `zexdoc` | T8, 10, 12 S1–12 | 8,590 | `external/zex/zexdoc.src` | GPL-2.0-or-later |
 | `gpl` | T20–28 from S1 | 35,150 | `external/zex/LICENSE.txt` | GPL v3 licence text |

@@ -32,7 +32,7 @@ monitor_stack_top: equ 0be00h
 entry:
     di
     xor a
-    out (53h),a             ; unmask text before any IPL error
+    out (53h),a             ; unmask text; preserve inherited CRTC and DMA for IPL errors
     ld sp,monitor_stack_top
     ; Snapshot inputs before changing memory mapping.
     in a,(30h)
@@ -42,14 +42,14 @@ entry:
     in a,(6eh)
     ld (0be02h),a
     xor a
-    out (0e2h),a
-    out (35h),a
-    out (5fh),a
+    out (0e2h),a            ; disable extended RAM read/write mapping
+    out (35h),a             ; disable extended graphics access
+    out (5fh),a             ; deselect the graphics planes over C000h-FFFFh
     ld a,3
-    out (31h),a
+    out (31h),a             ; all RAM, graphics off
     in a,(32h)
     and 0efh
-    out (32h),a
+    out (32h),a             ; select the text aperture where fast text RAM is present
     ld a,91h
     out (0ffh),a
     ld a,2

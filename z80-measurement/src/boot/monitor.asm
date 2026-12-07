@@ -31,28 +31,13 @@ port40_snapshot: equ 0be05h
 raw_values: equ 0f54ah           ; row below raw_labels, starting at column 26
 
     org monitor_origin
-    ; 80x20 text. Disable DMA while initializing character/attribute cells.
+    ; Prepare 80x20 text before the short retrace-time restart sequence.
     xor a
     out (0e6h),a
 entry_pic_state:
     out (0e4h),a
-    out (68h),a              ; 8257 mode set clears the first/last flip-flop
-    out (51h),a
     in a,(40h)
     ld (port40_snapshot),a
-    bit 1,a
-    ld hl,crtc_24k
-    jr z,set_crtc
-    ld hl,crtc_15k
-set_crtc:
-    ld b,5
-crtc_byte:
-    ld a,(hl)
-    out (50h),a
-    inc hl
-    djnz crtc_byte
-    ld a,3
-    out (30h),a
     ld hl,0f3c8h
     ld b,20
 clear_row:
@@ -63,19 +48,33 @@ clear_char:
     ld (hl),a
     inc hl
     djnz clear_char
-    ld (hl),0                ; white at column zero, no effects
-    inc hl
-    ld (hl),0e8h
-    inc hl
-    xor a
-    ld b,38
+    ; Parameter 5 = 13h: transparent monochrome, 20 column/attribute pairs.
+    ; The first pair applies at column zero; all others are off-screen.
+    ld b,20
 clear_attr:
-    ld (hl),a
+    ld (hl),80h
+    inc hl
+    ld (hl),0
     inc hl
     djnz clear_attr
     pop bc
     djnz clear_row
-    ; Channel 2 and reload: address F3C8h, 2400 bytes to device.
+    ld a,(port40_snapshot)
+    bit 1,a
+    ld hl,crtc_24k
+    jr z,restart_display
+    ld hl,crtc_15k
+restart_display:
+    ld a,23h                 ; 80 columns, monochrome
+    out (30h),a
+    ld a,19h                 ; sync on; printer strobe inactive
+    out (40h),a
+    call wait_retrace
+    xor a
+    out (51h),a              ; RESET: stop CRTC and accept five parameters
+    ld a,0a0h
+    out (68h),a              ; autoload, extended write, all channels disabled
+    ; Channel 2: address F3C8h, 2400 bytes to device. Autoload also sets the reload registers.
     ld a,0c8h
     out (64h),a
     ld a,0f3h
@@ -84,18 +83,27 @@ clear_attr:
     out (65h),a
     ld a,89h
     out (65h),a
-    ld a,0c8h
-    out (66h),a
-    ld a,0f3h
-    out (66h),a
-    ld a,5fh
-    out (67h),a
-    ld a,89h
-    out (67h),a
-    ld a,84h
-    out (68h),a              ; DMA autoload/enable
+    ld b,5
+crtc_byte:
+    ld a,(hl)
+    out (50h),a
+    inc hl
+    djnz crtc_byte
+    ld a,43h
+    out (51h),a              ; mask both CRTC interrupts for DMA autoload
+    ld a,0e4h
+    out (68h),a              ; autoload, TC stop, extended write, channel 2
     ld a,20h
-    out (51h),a              ; start display
+    out (51h),a              ; START DISPLAY, normal video
+    call wait_retrace
+    call wait_visible
+    ld a,11h                 ; sync off in the display period
+    out (40h),a
+    ld a,80h
+    out (51h),a              ; LOAD CURSOR POSITION, cursor disabled
+    xor a
+    out (50h),a
+    out (50h),a
     ld hl,title
     ld de,0f3c8h
     call line
@@ -383,6 +391,32 @@ pad_cell:
 
 title:      db "Z80DIAG V1  MONITOR "
 title_hash: db "00000000",0
+; Wait for a new retrace, not the remainder of the current one.
+; Each phase has a 8192-poll fallback if VRTC is stuck or not wired.
+wait_retrace:
+    call wait_visible
+    ld bc,8192
+wait_blank_poll:
+    in a,(40h)
+    and 20h
+    ret nz
+    dec bc
+    ld a,b
+    or c
+    jr nz,wait_blank_poll
+    ret
+wait_visible:
+    ld bc,8192
+wait_visible_poll:
+    in a,(40h)
+    and 20h
+    ret z
+    dec bc
+    ld a,b
+    or c
+    jr nz,wait_visible_poll
+    ret
+
 crtc_15k:   db 0ceh,93h,69h,0beh,13h
 crtc_24k:   db 0ceh,93h,73h,38h,13h
 crt_15k_label: db "CRT 15K",0
