@@ -340,9 +340,16 @@ output and is not a reference here.
 - Factors, one at a time from a baseline: text on/off, DMA on/off,
   graphics on/off, GVRAM selected or not, code and data in main RAM, text
   RAM window, extended RAM, 15/24 kHz, mode, clock.
+- The MA's setup menu has a memory-wait item (on or off) beside the
+  start mode, the text format and the built-in FDD interface. It is a
+  factor of its own: every MA row is taken with it on and with it off,
+  and every MA table and reference value names the setting. Whether a
+  port shows the setting is not known; IDENT taken with each setting
+  answers that, and until then the setting is noted by hand.
 - Per row: at least five repeats, raw counts kept, spread reported.
 
-Gate: the raw tables for the MA (six cells) and the VA and VA2 (four
+Gate: the raw tables for the MA (six cells, each with the memory wait on
+and off) and the VA and VA2 (four
 cells each from a V1/V2 start, and `BRKEM` from V3), published, with the clock of each cell established from two time
 bases. No model yet.
 
@@ -352,7 +359,9 @@ Fit integer waits per cycle type and region where the data support them,
 and time shares where they do not; state which. Implement in the non-VA
 bus-wait path (`BusWaitsApply`, `io/n80_crtc.c`), replacing for the
 MA-class models the M180 shares that were set by ear, and adding the
-8 MHz waits that H lacks today. Gate: fitted rows and held-out rows
+8 MHz waits that H lacks today. The model carries the memory-wait
+setting of B1 as a setting of the machine; which of the two the M180
+shares stand for is settled by the tables. Gate: fitted rows and held-out rows
 within the larger of 2 % and the measured spread, per cell; the sound
 checks of M180/M181 still pass or their change is explained to the
 maintainer.
