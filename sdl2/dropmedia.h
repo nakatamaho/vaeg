@@ -33,6 +33,19 @@ extern "C" {
 BOOL dropmedia_process_event(const void *event);
 BOOL dropmedia_path_is_archive(const char *path);
 BOOL dropmedia_mount_archive(const char *path, UINT first_drive);
+/* M196: what an image is by content (bits): usable in an FDD, usable in a
+ * 2TD drive, and a 2TD-format image (media type 50h). */
+enum {
+	DROPMEDIA_IMAGE_FDD = 0x01,
+	DROPMEDIA_IMAGE_TD2 = 0x02,
+	DROPMEDIA_IMAGE_TD2_FORMAT = 0x04
+};
+UINT dropmedia_image_kind(const char *path);
+/* M196: the other disks of an archive in a drive, and 2TD archives. */
+UINT dropmedia_archive_members(const char *mounted_path, char (*paths)[MAX_PATH], UINT max_paths);
+BOOL dropmedia_mount_archive_member(const char *path, UINT drive, const char *member, UINT image);
+BOOL dropmedia_path_is_td2_archive(const char *path);
+BOOL dropmedia_extract_td2(const char *path, const char *member, char *extracted, UINT size);
 BOOL dropmedia_path_is_tape_archive(const char *path);
 BOOL dropmedia_extract_tape(const char *path, char *extracted, UINT size);
 BOOL dropmedia_source_archive(const char *mounted_path, char *archive, UINT size);
@@ -41,6 +54,7 @@ BOOL dropmedia_fdd_source_directory(UINT drive, const char *mounted_path, char *
 const char *dropmedia_status(void);
 void dropmedia_initialize(void);
 void dropmedia_set_session_fdd_references(const char *first, const char *second);
+void dropmedia_set_session_td2_references(const char *first, const char *second);
 void dropmedia_prune_storage(void);
 void dropmedia_shutdown(void);
 BOOL dropmedia_selftest(void);
