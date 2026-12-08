@@ -72,7 +72,7 @@ expected on the VA2); they are not what the published claim rests on.
 | FDD unit as a coprocessor | transfer rates and a CPU loop count against VRTC, MS-DOS program | `demos/fdd-subsystem` |
 | H/S and mode read-back on the VA | IN 6Eh and IN 31h for VA/VA2 x V1/V2 x H/S | M132 |
 | PC-8801 and PC-8001 models | started from extra ROMs, the MA first; an independent main CPU instance with the Zilog profile | M113, M114, M139 |
-| Waits of the non-VA models | S: 27 % / 16 % of the frame and a GVRAM wait, set by ear against a reference; H: none; PC-8001mkII/SR take the same | M180, M181, M184; `docs/modernization/pc8801-s-mode-waits.md` |
+| Waits of the non-VA models | S: 27 % / 16 % of the frame and a GVRAM wait, not fitted to measurements; H: none; PC-8001mkII/SR take the same | M180, M181, M184; `docs/modernization/pc8801-s-mode-waits.md` |
 | Self-booting free disks | a V1/V2 IPL with no file system (`demos/vab`), a V3 one (`demos/sgp-boot`) | M160, M106 |
 
 Open items those milestones left, which this plan takes up:
@@ -285,6 +285,18 @@ check, then change the layer it belongs to.
 - Expected tables: `tests/z80_compat/<role>_zexall_expected.txt` and
   probe lists per role, as M108 set up.
 - Ledger entry for each guest-visible correction.
+- M200: conditional costs of the uPD70008 role (found by reading the source,
+  2026-12-07; no machine timing involved). `cpu/upd9002_upd70008.cpp`
+  decides "taken" after execution by comparing the new PC with
+  `pc + length`, so a taken transfer whose target is the next address is
+  charged as not taken: `JR cc,+0`, `DJNZ +0` with B not reaching zero,
+  `JP cc`/`CALL cc` to the next address, `RET cc` returning there.
+  First a regression test that runs the same bytes with the condition
+  true and false and fails on the taken cases; then decide the condition
+  before execution (cc against F, `DJNZ` by B) instead of from the PC.
+  The cost values stay as they are; their check on the machines is B1.
+  The non-VA main CPU and the FDD-unit CPU take their costs from the
+  core and are not affected.
 
 Gate: every recorded group and probe of each role reproduced by vaeg's
 production configuration of that role, or listed as open with its
@@ -356,8 +368,11 @@ bases. No model yet.
 Fit integer waits per cycle type and region where the data support them,
 and time shares where they do not; state which. Implement in the non-VA
 bus-wait path (`BusWaitsApply`, `io/n80_crtc.c`), replacing for the
-MA-class models the M180 shares that were set by ear, and adding the
-8 MHz waits that H lacks today. The model carries the memory-wait
+MA-class models the M180 shares that were not fitted to measurements, and adding the
+8 MHz waits that H lacks today. The setting itself (which models have
+it, whether the guest can read it, a per-model on/off setting with no
+timing effect) is M198's, outside this plan; the measurements and the
+wait values stay here. The model carries the memory-wait
 setting of B1 as a setting of the machine; which of the two the M180
 shares stand for is settled by the tables. Gate: fitted rows and held-out rows
 within the larger of 2 % and the measured spread, per cell; the sound
