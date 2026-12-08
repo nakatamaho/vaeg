@@ -7336,6 +7336,474 @@ static void selftest_delete_rom(const char *dir, const char *name) {
 	file_delete(path);
 }
 
+/* Advance the guest clock without executing guest instructions or reading RX. */
+static void cassette_advance(SINT32 clocks) {
+	while (CPU_REMCLOCK <= clocks) {
+		clocks -= CPU_REMCLOCK;
+		CPU_REMCLOCK = 0;
+		nevent_progress();
+	}
+	CPU_REMCLOCK -= clocks;
+}
+
+static void cassette_next_event(void) {
+	const SINT32 clocks = nevent_getremain(NEVENT_CMT);
+
+	if (clocks >= 0) {
+		cassette_advance(clocks);
+	}
+}
+
+/* Compensate for the I/O dispatcher's bus waits: these fixtures advance
+ * the tape clock explicitly while driving the actual port handlers. */
+static void cassette_out(UINT port, REG8 data) {
+	CPU_REMCLOCK += pccore.multiple;
+	iocore_out8(port, data);
+}
+
+static REG8 cassette_in(UINT port) {
+	CPU_REMCLOCK += pccore.multiple;
+	return iocore_inp8(port);
+}
+
+static void cassette_reset_8251(void) {
+	cassette_out(0x021, 0x00);
+	cassette_out(0x021, 0x00);
+	cassette_out(0x021, 0x00);
+	cassette_out(0x021, 0x40);
+	cassette_out(0x021, 0x4e);
+	cassette_out(0x021, 0x14);
+}
+
+typedef enum {
+	CMT_TEST_RUNNING,
+	CMT_TEST_PAUSE,
+	CMT_TEST_CARRIER_RESTART,
+	CMT_TEST_SHORT_RESTART
+} CMTTESTSTOP;
+
+/* M202: keep up, let the running tape overwrite RX, or stop at the first
+ * end record and restart as a loader would. */
+static const char *cassette_monitor_fixture(BOOL keep_up, BOOL mutate, CMTTESTSTOP stop,
+                                           UINT scale) {
+	static const BYTE first[] = {':', 0x12, 0x34, 0x46, ':', 1, 0x55, 0x56, ':', 0, ':', 0};
+	static const BYTE second[] = {':', 0x56, 0x78, 0xce};
+	static const char signature[] = "PC-8801 Tape Image(T88)";
+	enum {
+		BYTE_TICKS = 44,
+		FIRST_TICKS = sizeof(first) * BYTE_TICKS,
+		SPACE_TICKS = 39
+	};
+	const UINT mark_ticks = stop == CMT_TEST_SHORT_RESTART ? 240 : 480;
+	const UINT blank_ticks = stop == CMT_TEST_SHORT_RESTART ? 0 : 88;
+	BYTE t88[sizeof(signature) + 16 + sizeof(first) + 24 + 16 + sizeof(second) + 4] = {0};
+	BYTE *tag = t88 + sizeof(signature);
+	const SINT32 first_clocks = (SINT32)((UINT64)pccore.realclock * FIRST_TICKS / (4800 * scale));
+	const SINT32 mark = (SINT32)((UINT64)pccore.realclock * mark_ticks / (4800 * scale));
+	const SINT32 blank = (SINT32)((UINT64)pccore.realclock * blank_ticks / (4800 * scale));
+	const SINT32 space = (SINT32)((UINT64)pccore.realclock * SPACE_TICKS / (4800 * scale));
+	const SINT32 second_clocks = (SINT32)((UINT64)pccore.realclock * sizeof(second) * BYTE_TICKS /
+	                                     (4800 * scale));
+	const UINT read_count = keep_up ? sizeof(first) : sizeof(first) - 2;
+	SINT32 offset = 0;
+	BOOL bad_marker = FALSE;
+	UINT i;
+
+	CopyMemory(t88, signature, sizeof(signature));
+	STOREINTELWORD(tag, 0x0101);
+	STOREINTELWORD(tag + 2, 12 + sizeof(first));
+	STOREINTELDWORD(tag + 8, FIRST_TICKS);
+	STOREINTELWORD(tag + 12, sizeof(first));
+	STOREINTELWORD(tag + 14, 0x01cc);
+	CopyMemory(tag + 16, first, sizeof(first));
+	tag += 16 + sizeof(first);
+	STOREINTELWORD(tag, 0x0103);
+	STOREINTELWORD(tag + 2, 8);
+	STOREINTELDWORD(tag + 4, FIRST_TICKS);
+	STOREINTELDWORD(tag + 8, mark_ticks);
+	tag += 12;
+	STOREINTELWORD(tag, 0x0102);
+	STOREINTELWORD(tag + 2, 8);
+	STOREINTELDWORD(tag + 4, FIRST_TICKS + mark_ticks);
+	STOREINTELDWORD(tag + 8, SPACE_TICKS);
+	tag += 12;
+	STOREINTELWORD(tag, 0x0101);
+	STOREINTELWORD(tag + 2, 12 + sizeof(second));
+	STOREINTELDWORD(tag + 4, FIRST_TICKS + mark_ticks + SPACE_TICKS + blank_ticks);
+	STOREINTELDWORD(tag + 8, sizeof(second) * BYTE_TICKS);
+	STOREINTELWORD(tag + 12, sizeof(second));
+	STOREINTELWORD(tag + 14, 0x01cc);
+	CopyMemory(tag + 16, second, sizeof(second));
+	if (mutate) {
+		tag[16] = ';'; /* single bad record marker */
+	}
+	cassette_out(0x030, 0x00);
+	np2cfg.cmt_fast = (scale == 16);
+	if (cmt_open_memory(t88, sizeof(t88)) != SUCCESS) {
+		return "M202_CMT_FIXTURE";
+	}
+	cassette_reset_8251();
+	cassette_out(0x030, 0x18); /* motor on, cassette 1200 baud */
+	for (i = 0; i < read_count; i++) {
+		const SINT32 period = first_clocks * (SINT32)(i + 1) / (SINT32)sizeof(first) -
+		                      first_clocks * (SINT32)i / (SINT32)sizeof(first);
+		const SINT32 read_delay = stop ? 0 : period / 3;
+
+		cassette_advance(period - offset - 1);
+		if (i == 0 && !keep_up && !stop) {
+			cassette_out(0x153, 0x40);
+			cassette_advance(period * 2);
+			if (cmt_position() != 0 || (cmt_status(0x04) & 0x02)) {
+				return "M202_CMT_MODE_PAUSE";
+			}
+			cassette_out(0x153, 0x00);
+			if (nevent_getremain(NEVENT_CMT) != 1) {
+				return "M202_CMT_MODE_RESUME";
+			}
+		}
+		if (cmt_status(0x04) & 0x02) {
+			fprintf(stderr, "cassette early: i=%u keep=%d mutate=%d stop=%d scale=%u pos=%u rem=%d\n",
+			        i, keep_up, mutate, stop, scale, cmt_position(), nevent_getremain(NEVENT_CMT));
+			return "M202_CMT_EARLY_BYTE";
+		}
+		cassette_advance(1 + read_delay);
+		if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != first[i]) {
+			return "M202_CMT_FIRST_RECORD";
+		}
+		offset = read_delay;
+	}
+	if (stop == CMT_TEST_CARRIER_RESTART || stop == CMT_TEST_SHORT_RESTART) {
+		cassette_out(0x030, 0x10);
+		cassette_out(0x030, 0x18); /* no guest clocks pass with the motor off */
+		cassette_reset_8251();
+		/* Wait for the mark before arming reception, so the duplicate
+		 * cannot linger in the latch while the loader polls port 40h. */
+		cassette_out(0x021, 0x10);
+		const BOOL carrier_in_data = !!(cassette_in(0x040) & 0x04);
+
+		for (i = 0; i < 16 && !(cassette_in(0x040) & 0x04); i++) {
+			cassette_next_event();
+		}
+		if (!(cassette_in(0x040) & 0x04)) {
+			return "M202_CMT_CARRIER_MARK";
+		}
+		const UINT carrier_position = cmt_position();
+
+		cassette_out(0x021, 0x14);
+		for (i = 0; i < 16 && !(cassette_in(0x021) & 0x02); i++) {
+			cassette_next_event();
+		}
+		if (!(cassette_in(0x021) & 0x02)) {
+			return "M202_CMT_CARRIER_NO_BYTE";
+		}
+		const REG8 byte = cassette_in(0x020);
+
+		if (carrier_in_data && cmt_position() == read_count + 1 && byte == first[read_count]) {
+			return "M202_CMT_CARRIER_DATA";
+		}
+		if (carrier_in_data || carrier_position != sizeof(first)) {
+			return "M202_CMT_CARRIER_POSITION";
+		}
+		if (cmt_position() != sizeof(first) + 1 || byte != second[0]) {
+			return "M202_CMT_CARRIER_NEXT_BYTE";
+		}
+		return NULL;
+	}
+	if (stop == CMT_TEST_PAUSE) {
+		/* Freeze halfway through the duplicate marker's byte time. */
+		const SINT32 period = first_clocks * (SINT32)(read_count + 1) / (SINT32)sizeof(first) -
+		                      first_clocks * (SINT32)read_count / (SINT32)sizeof(first);
+
+		cassette_advance(period / 2);
+		cassette_out(0x030, 0x10);
+		cassette_advance(mark * 4);
+		if (cmt_position() != read_count || (cassette_in(0x021) & 0x02) || cmt_carrier()) {
+			return "M202_CMT_PAUSE_POSITION";
+		}
+		cassette_out(0x030, 0x18);
+		cassette_advance(period - period / 2 - 1);
+		if (cassette_in(0x021) & 0x02) {
+			return "M202_CMT_QUICK_START_EARLY";
+		}
+		cassette_advance(1);
+		if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != first[read_count]) {
+			return "M202_CMT_QUICK_START_BYTE";
+		}
+		return NULL;
+	}
+	cassette_advance(first_clocks - first_clocks * (SINT32)read_count / (SINT32)sizeof(first) -
+	                 offset + mark - 1);
+	if (cmt_position() != sizeof(first) || !cmt_carrier()) {
+		return "M202_CMT_DUPLICATE_DID_NOT_PASS";
+	}
+	cassette_advance(1);
+	if (cmt_carrier()) {
+		return "M202_CMT_GAP_START";
+	}
+	cassette_advance(space);
+	if (cmt_carrier()) {
+		return "M202_CMT_GAP_BLANK";
+	}
+	cassette_advance(blank);
+	if (cmt_carrier() || cmt_position() != sizeof(first)) {
+		return "M202_CMT_GAP_END";
+	}
+	if (!!(cmt_status(0x04) & 0x02) == keep_up) {
+		return "M202_CMT_DUPLICATE_LATCH";
+	}
+	for (i = 0; i < sizeof(second); i++) {
+		cassette_advance(second_clocks * (SINT32)(i + 1) / (SINT32)sizeof(second) -
+		                 second_clocks * (SINT32)i / (SINT32)sizeof(second));
+		if (!(cmt_status(0x04) & 0x02)) {
+			return "M202_CMT_NEXT_READY";
+		}
+		const REG8 byte = cmt_read();
+
+		if (i == 0) {
+			bad_marker = (byte == ';');
+			if (!bad_marker && byte != second[i]) {
+				return "M202_CMT_NEXT_HEADER";
+			}
+		} else if (byte != second[i]) {
+			return "M202_CMT_NEXT_BODY";
+		}
+	}
+	return bad_marker ? "M202_CMT_NEXT_RECORD" : NULL;
+}
+
+static const char *cassette_edge_fixture(UINT scale) {
+	static const char signature[] = "PC-8801 Tape Image(T88)";
+	BYTE t88[sizeof(signature) + 17 + 12 + 4] = {0};
+	BYTE *data = t88 + sizeof(signature);
+	BYTE *gap = data + 17;
+	const SINT32 second = (SINT32)pccore.realclock;
+	const SINT32 byte_clocks = second / 120 / (SINT32)scale;
+	const SINT32 retry = second / 600;
+
+	CopyMemory(t88, signature, sizeof(signature));
+	STOREINTELWORD(data, 0x0101);
+	STOREINTELWORD(data + 2, 13);
+	STOREINTELWORD(data + 12, 1);
+	data[16] = 0xa5;
+	cassette_out(0x030, 0x10);
+	np2cfg.cmt_fast = (scale == 16);
+	if (cmt_open_memory(t88, sizeof(t88)) != SUCCESS) {
+		return "M202_CMT_DATA_ONLY_FIXTURE";
+	}
+	cassette_reset_8251();
+	cassette_out(0x021, 0x10); /* receiver prepares after the motor starts */
+	cassette_out(0x030, 0x18);
+	if (scale == 1) {
+		cassette_advance((second * 3) / 2 - 1);
+		if (cmt_carrier() || cmt_position() != 0) {
+			return "M202_CMT_DATA_ONLY_SPACE";
+		}
+		cassette_advance(1);
+	}
+	const SINT32 mark_clocks = second / (2 * (SINT32)scale);
+
+	if (!cmt_carrier() || nevent_getremain(NEVENT_CMT) != mark_clocks) {
+		return "M202_CMT_DATA_ONLY_MARK";
+	}
+	cassette_advance(mark_clocks);
+	cassette_out(0x021, 0x14);
+	cassette_advance(byte_clocks - 1);
+	if (cmt_carrier() || cmt_position() != 0 || (cassette_in(0x021) & 0x02)) {
+		return "M202_CMT_DATA_ONLY_EARLY";
+	}
+	if (scale == 16) {
+		/* Real machine reset must preserve the one clock still owed. */
+		pccore_reset();
+		cassette_out(0x153, 0x00);
+		cassette_reset_8251();
+		cassette_out(0x030, 0x18);
+		if (!cmt_carrier()) {
+			return "M202_CMT_MACHINE_RESET_MARK";
+		}
+		cassette_advance(mark_clocks);
+		if (nevent_getremain(NEVENT_CMT) != 1) {
+			return "M202_CMT_MACHINE_RESET_DEADLINE";
+		}
+	}
+	cassette_advance(1);
+	if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != 0xa5) {
+		return "M202_CMT_DATA_ONLY_BYTE";
+	}
+
+	STOREINTELWORD(gap, 0x0102);
+	STOREINTELWORD(gap + 2, 8);
+	for (UINT ticks = 1; ticks <= 41; ticks += 40) {
+		const SINT32 gap_clocks = (SINT32)((UINT64)second * ticks / (4800 * scale));
+
+		STOREINTELDWORD(gap + 8, ticks);
+		if (cmt_open_memory(t88, sizeof(t88)) != SUCCESS) {
+			return "M202_CMT_SPACE_FIXTURE";
+		}
+		if (scale == 1) {
+			cassette_advance(second * 3 / 2);
+		}
+		if (!(cassette_in(0x040) & 0x04)) {
+			return "M202_CMT_SPACE_FALLBACK_MARK";
+		}
+		cassette_advance(mark_clocks + byte_clocks);
+		if (ticks > 1) {
+			if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != 0xa5) {
+				return "M202_CMT_SPACE_DATA";
+			}
+			cassette_advance(byte_clocks);
+			if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != 0) {
+				return "M202_CMT_SPACE_FULL_BYTE";
+			}
+			cassette_advance(gap_clocks - byte_clocks);
+			if (cassette_in(0x021) & 0x02) {
+				return "M202_CMT_SPACE_EXTRA_BYTE";
+			}
+		} else {
+			cassette_advance(gap_clocks);
+			if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != 0xa5) {
+				return "M202_CMT_SHORT_SPACE_OVERWRITE";
+			}
+		}
+	}
+
+	/* Leave a byte in RX while a long mark is playing. The first request
+	 * on re-enable is masked, so only the scheduled retry can latch IR0. */
+	STOREINTELWORD(gap, 0x0103);
+	STOREINTELDWORD(gap + 8, 9600);
+	cassette_out(0x0e6, 0);
+	pic8214_withdraw(PIC8214_RXRDY);
+	if (cmt_open_memory(t88, sizeof(t88)) != SUCCESS) {
+		return "M202_CMT_IRQ_FIXTURE";
+	}
+	cassette_advance(byte_clocks);
+	cassette_out(0x021, 0x10);
+	cassette_advance(retry);
+	if (!(cassette_in(0x021) & 0x02) || !cmt_carrier() ||
+	    nevent_getremain(NEVENT_CMT) <= retry || (pic8214.irr & 1)) {
+		return "M202_CMT_IRQ_PRECONDITION";
+	}
+	cassette_out(0x021, 0x14);
+	cassette_out(0x0e6, 4); /* enable RXRDY, level 0 */
+	cassette_advance(retry);
+	if (!(pic8214.irr & 1) || cassette_in(0x020) != 0xa5) {
+		return "M202_CMT_IRQ_RETRY";
+	}
+	cassette_advance(second * 2 / (SINT32)scale - 2 * retry - 1);
+	if (!cmt_carrier()) {
+		return "M202_CMT_IRQ_MOVED_DEADLINE";
+	}
+	cassette_advance(1);
+	if (cmt_carrier()) {
+		return "M202_CMT_IRQ_MOVED_DEADLINE";
+	}
+	cassette_out(0x0e6, 0);
+	pic8214_withdraw(PIC8214_RXRDY);
+	return NULL;
+}
+
+/* No recorded mark: poll the synthetic leader on each motor start. */
+static const char *cassette_fallback_restart(UINT scale, BOOL t88, BOOL space) {
+	static const char signature[] = "PC-8801 Tape Image(T88)";
+	static const BYTE raw[] = {0xa5, 0x5a};
+	BYTE image[sizeof(signature) + 12 + 16 + sizeof(raw) + 4] = {0};
+	BYTE *tag = image + sizeof(signature);
+	const SINT32 clock = (SINT32)pccore.realclock;
+	const SINT32 byte_clocks = clock / 120 / (SINT32)scale;
+	const SINT32 mark_clocks = clock / (2 * (SINT32)scale);
+	const SINT32 space_clocks = clock * 3 / 2;
+
+	CopyMemory(image, signature, sizeof(signature));
+	if (space) {
+		STOREINTELWORD(tag, 0x0102);
+		STOREINTELWORD(tag + 2, 8);
+		STOREINTELDWORD(tag + 8, 41);
+		tag += 12;
+	}
+	STOREINTELWORD(tag, 0x0101);
+	STOREINTELWORD(tag + 2, 12 + sizeof(raw));
+	STOREINTELWORD(tag + 12, sizeof(raw));
+	CopyMemory(tag + 16, raw, sizeof(raw));
+	cassette_out(0x030, 0x10);
+	if (cmt_open_memory(t88 ? image : raw, t88 ? sizeof(image) : sizeof(raw)) != SUCCESS) {
+		return "M202_CMT_FALLBACK_FIXTURE";
+	}
+	for (UINT pass = 0; pass < 2; pass++) {
+		cassette_reset_8251();
+		cassette_out(0x021, 0x10);
+		cassette_out(0x030, 0x18);
+		if (scale == 1) {
+			cassette_advance(space_clocks - 1);
+			if ((cassette_in(0x040) & 0x04) || cmt_position() != pass) {
+				return "M202_CMT_FALLBACK_SPACE";
+			}
+			cassette_advance(1);
+		}
+		if (!(cassette_in(0x040) & 0x04) || cmt_position() != pass) {
+			return pass ? "M202_CMT_FALLBACK_RESTART_MARK" : "M202_CMT_FALLBACK_FIRST_MARK";
+		}
+		cassette_out(0x021, 0x14);
+		cassette_advance(mark_clocks);
+		if (space && pass == 0) {
+			cassette_advance(byte_clocks);
+			if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != 0) {
+				return "M202_CMT_FALLBACK_RECORDED_SPACE";
+			}
+			const SINT32 recorded = (SINT32)((UINT64)clock * 41 / (4800 * scale));
+
+			cassette_advance(recorded - byte_clocks);
+		}
+		cassette_advance(byte_clocks - (pass ? byte_clocks / 2 : 0) - 1);
+		if (cmt_position() != pass || (cassette_in(0x021) & 0x02)) {
+			return "M202_CMT_FALLBACK_EARLY";
+		}
+		cassette_advance(1);
+		if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != raw[pass]) {
+			return "M202_CMT_FALLBACK_BYTE";
+		}
+		cassette_advance(byte_clocks / 2);
+		cassette_out(0x030, 0x10);
+		cassette_advance(clock);
+	}
+	return NULL;
+}
+
+/* At 1200 baud ten untimed bytes occupy 400 ticks. At 600 baud the
+ * timestamp overlaps their 800 ticks, so the mark starts without a gap. */
+static const char *cassette_mixed_timing(UINT scale, BOOL baud1200) {
+	static const char signature[] = "PC-8801 Tape Image(T88)";
+	BYTE image[sizeof(signature) + 26 + 12 + 4] = {0};
+	BYTE *data = image + sizeof(signature);
+	BYTE *mark = data + 26;
+	const SINT32 byte_clocks = (SINT32)pccore.realclock / (baud1200 ? 120 : 60) / (SINT32)scale;
+	const SINT32 gap = baud1200 ? byte_clocks : 0;
+	const SINT32 start = byte_clocks * 10 + gap;
+
+	CopyMemory(image, signature, sizeof(signature));
+	STOREINTELWORD(data, 0x0101);
+	STOREINTELWORD(data + 2, 22);
+	STOREINTELWORD(data + 12, 10);
+	STOREINTELWORD(mark, 0x0103);
+	STOREINTELWORD(mark + 2, 8);
+	STOREINTELDWORD(mark + 4, 440);
+	STOREINTELDWORD(mark + 8, 240);
+	cassette_out(0x030, 0x00);
+	if (cmt_open_memory(image, sizeof(image)) != SUCCESS) {
+		return "M202_CMT_MIXED_FIXTURE";
+	}
+	cassette_reset_8251();
+	cassette_out(0x021, 0x10);
+	cassette_out(0x030, baud1200 ? 0x18 : 0x08);
+	cassette_advance(start - 1);
+	if ((cassette_in(0x040) & 0x04) || cmt_position() != (baud1200 ? 10 : 9)) {
+		return "M202_CMT_MIXED_EARLY_MARK";
+	}
+	cassette_advance(1);
+	if (!(cassette_in(0x040) & 0x04) || cmt_position() != 10) {
+		return "M202_CMT_MIXED_MARK_DEADLINE";
+	}
+	return NULL;
+}
+
 /* M103j: cassette tape through the 88-mode uPD8251: a T88 image's data
  * blocks, carrier and RXRDY, the byte read through port 20h, transmit to the
  * recording, and RS-232C selection leaving the tape alone. */
@@ -7376,16 +7844,19 @@ static int test_cassette_tape(void) {
 	memoryva_88_mode = 1;
 	np2cfg.cmt_fast = 1;
 	cmt_reset();
+	nevent_allreset();
+	nevent_get1stevent();
 	if ((cmt_open_memory(t88, sizeof(t88)) != SUCCESS) || (cmt_length() != 2)) {
 		problem = "T88 data blocks";
 	}
 	iocore_out8(0x030, 0x08); /* motor on, cassette 600 baud */
+	cassette_next_event(); /* fast synthetic mark precedes the recorded blank */
 	if ((problem == NULL) && (iocore_inp8(0x040) & 0x04)) {
 		problem = "carrier during a T88 blank block";
 	}
-	cmt_event(NULL); /* the end of the short blank block before the data */
-	if ((problem == NULL) && (!(iocore_inp8(0x040) & 0x04) || !cmt_selected())) {
-		problem = "cassette carrier";
+	cassette_next_event(); /* the end of the short blank block before the data */
+	if ((problem == NULL) && !cmt_selected()) {
+		problem = "cassette channel selection";
 	}
 	iocore_out8(0x021, 0x00);
 	iocore_out8(0x021, 0x00);
@@ -7394,13 +7865,13 @@ static int test_cassette_tape(void) {
 	iocore_out8(0x021, 0x4e); /* mode */
 	iocore_out8(0x021, 0x14); /* command: RXE */
 	for (i = 0; (i < 64) && !(iocore_inp8(0x021) & 0x02); i++) {
-		cmt_event(NULL);
+		cassette_next_event();
 	}
 	if ((problem == NULL) && (!(iocore_inp8(0x021) & 0x02) || (iocore_inp8(0x020) != 0xd3))) {
 		problem = "first tape byte through port 20h";
 	}
 	for (i = 0; (i < 64) && !(iocore_inp8(0x021) & 0x02); i++) {
-		cmt_event(NULL);
+		cassette_next_event();
 	}
 	if ((problem == NULL) && (iocore_inp8(0x020) != 0x42)) {
 		problem = "second tape byte";
@@ -7408,6 +7879,7 @@ static int test_cassette_tape(void) {
 	if ((problem == NULL) && (iocore_inp8(0x040) & 0x04)) {
 		problem = "carrier after the end of the tape";
 	}
+	cmt_rewind(); /* start recording with the motor on during a playback blank */
 	cmt_save_begin("");
 	if ((problem == NULL) && (cmt_save_begin("vaeg-selftest-unused.cmt") != SUCCESS)) {
 		problem = "recording start";
@@ -7415,6 +7887,10 @@ static int test_cassette_tape(void) {
 	iocore_out8(0x020, 0x5a);
 	if ((problem == NULL) && ((cmt_saved_bytes() != 1) || (cmt_saved_data()[0] != 0x5a))) {
 		problem = "transmitted byte recorded";
+	}
+	cassette_advance((SINT32)(pccore.realclock / 8));
+	if ((problem == NULL) && cmt_position() != 0) {
+		problem = "playback advanced while recording";
 	}
 	iocore_out8(0x030, 0x28); /* RS-232C selected */
 	iocore_out8(0x020, 0x11);
@@ -7425,7 +7901,7 @@ static int test_cassette_tape(void) {
 	if ((problem == NULL) && ((cmt_position() != 0) || cmt_selected())) {
 		problem = "rewind";
 	}
-	/* Tape sound: carrier while the motor runs, silence with it off or at
+	/* Tape sound: audible while the motor runs, silence with it off or at
 	 * volume 0. */
 	if (problem == NULL) {
 		static SINT32 pcm[2 * 64];
@@ -7454,7 +7930,7 @@ static int test_cassette_tape(void) {
 			problem = "tape volume 0";
 		}
 		/* The tape sound switch: off is silent at a nonzero volume, on
-		 * restores the carrier. */
+		 * restores the sound. */
 		np2cfg.CMTSND = 0;
 		cmt_setvol(64);
 		ZeroMemory(pcm, sizeof(pcm));
@@ -7475,9 +7951,7 @@ static int test_cassette_tape(void) {
 	}
 	/* M106 leader of a raw image without fast load: 1200 Hz for 1.5 s with
 	 * no carrier, then 2400 Hz for 0.5 s with it, and no byte until both
-	 * end; none with fast load. Calling cmt_event directly leaves the event
-	 * pending, and the next block is timed from its due clock, so the
-	 * second remaining time includes the first. */
+	 * end. Fast load skips the space and shortens the mark. */
 	cmt_save_discard();
 	if ((problem == NULL) && (cmt_open_memory(raw, sizeof(raw)) != SUCCESS)) {
 		problem = "raw tape image";
@@ -7487,7 +7961,6 @@ static int test_cassette_tape(void) {
 		const UINT saved_rate = soundcfg.rate;
 		const SINT32 second = (SINT32)pccore.realclock;
 		UINT edges[2];
-		SINT32 remain[2];
 		BOOL carrier[2];
 		UINT k;
 
@@ -7496,11 +7969,10 @@ static int test_cassette_tape(void) {
 		np2cfg.cmt_fast = 0;
 		cmt_rewind();
 		iocore_out8(0x030, 0x00);
-		iocore_out8(0x030, 0x08);
 		iocore_out8(0x021, 0x14); /* RXE */
+		iocore_out8(0x030, 0x08);
 		for (i = 0; i < 2; i++) {
-			remain[i] = nevent_getremain(NEVENT_CMT);
-			carrier[i] = (iocore_inp8(0x040) & 0x04) ? TRUE : FALSE;
+			carrier[i] = cmt_carrier();
 			/* zero crossings over 0.1 s: 1200 Hz gives 240, 2400 Hz 480 */
 			ZeroMemory(pcm, sizeof(pcm));
 			cmt_getpcm(NULL, pcm, 2205);
@@ -7510,16 +7982,14 @@ static int test_cassette_tape(void) {
 					edges[i]++;
 				}
 			}
-			if (iocore_inp8(0x021) & 0x02) {
+			if (cmt_status(0x04) & 0x02) {
 				problem = "tape leader did not hold the data back";
 			}
-			cmt_event(NULL); /* the end of this part of the leader */
-		}
-		if ((problem == NULL) && ((remain[0] < second * 3 / 2 - second / 100) ||
-		                          (remain[0] > second * 3 / 2 + second / 100) ||
-		                          (remain[1] - remain[0] < second / 2 - second / 100) ||
-		                          (remain[1] - remain[0] > second / 2 + second / 100))) {
-			problem = "tape leader was not 1.5 s then 0.5 s";
+			cassette_advance((i == 0 ? second * 3 : second) / 2 - 1);
+			if (carrier[i] != cmt_carrier() || (cmt_status(0x04) & 0x02)) {
+				problem = "tape leader was not 1.5 s then 0.5 s";
+			}
+			cassette_advance(1);
 		}
 		if ((problem == NULL) &&
 		    ((edges[0] < 230) || (edges[0] > 250) || (edges[1] < 470) || (edges[1] > 490))) {
@@ -7531,17 +8001,25 @@ static int test_cassette_tape(void) {
 		if ((problem == NULL) && (iocore_inp8(0x021) & 0x02)) {
 			problem = "tape leader end delivered a byte";
 		}
-		cmt_event(NULL);
+		cassette_next_event();
 		if ((problem == NULL) && (!(iocore_inp8(0x021) & 0x02) || (iocore_inp8(0x020) != 0xd3))) {
 			problem = "first byte after the tape leader";
 		}
 		np2cfg.cmt_fast = 1;
+		cassette_out(0x030, 0x00);
 		cmt_rewind();
-		iocore_out8(0x030, 0x00);
-		iocore_out8(0x030, 0x08);
-		cmt_event(NULL);
+		cassette_out(0x030, 0x08);
+		if ((problem == NULL) &&
+		    (!(cassette_in(0x040) & 0x04) || nevent_getremain(NEVENT_CMT) != second / 32)) {
+			problem = "fast load did not start with a shortened mark";
+		}
+		cassette_next_event();
+		if ((problem == NULL) && (cassette_in(0x021) & 0x02)) {
+			problem = "fast load delivered a byte during the mark";
+		}
+		cassette_next_event();
 		if ((problem == NULL) && (!(iocore_inp8(0x021) & 0x02) || (iocore_inp8(0x020) != 0xd3))) {
-			problem = "fast load played a tape leader";
+			problem = "first fast-load byte after the mark";
 		}
 		iocore_out8(0x030, 0x00);
 		cmt_setvol(np2cfg.cmt_vol);
@@ -7570,7 +8048,7 @@ static int test_cassette_tape(void) {
 		for (k = 0; (k < 400) && (data < 2); k++) {
 			const BOOL carrier = (iocore_inp8(0x040) & 0x04) ? TRUE : FALSE;
 
-			cmt_event(NULL);
+			cassette_next_event();
 			if (iocore_inp8(0x021) & 0x02) {
 				const REG8 dat = iocore_inp8(0x020);
 
@@ -7596,6 +8074,42 @@ static int test_cassette_tape(void) {
 			problem = "T88 carrier during a block";
 		}
 		iocore_out8(0x030, 0x00);
+	}
+	for (i = 1; i <= 16 && problem == NULL; i *= 16) {
+		problem = cassette_monitor_fixture(FALSE, FALSE, CMT_TEST_CARRIER_RESTART, (UINT)i);
+		if (problem == NULL) {
+			problem = cassette_monitor_fixture(TRUE, FALSE, CMT_TEST_RUNNING, (UINT)i);
+		}
+		if (problem == NULL) {
+			problem = cassette_monitor_fixture(FALSE, FALSE, CMT_TEST_RUNNING, (UINT)i);
+		}
+		if (problem == NULL) {
+			const char *negative = cassette_monitor_fixture(FALSE, TRUE, CMT_TEST_RUNNING, (UINT)i);
+
+			if (negative == NULL || strcmp(negative, "M202_CMT_NEXT_RECORD") != 0) {
+				fprintf(stderr, "M202 cassette negative returned: %s\n",
+				        negative != NULL ? negative : "PASS");
+				problem = "M202_CMT_NEGATIVE_CONTRACT";
+			}
+		}
+		if (problem == NULL) {
+			problem = cassette_monitor_fixture(FALSE, FALSE, CMT_TEST_SHORT_RESTART, (UINT)i);
+		}
+		if (problem == NULL) {
+			problem = cassette_monitor_fixture(FALSE, FALSE, CMT_TEST_PAUSE, (UINT)i);
+		}
+		if (problem == NULL) {
+			problem = cassette_edge_fixture((UINT)i);
+		}
+		for (UINT format = 0; problem == NULL && format < 3; format++) {
+			problem = cassette_fallback_restart((UINT)i, format != 0, format == 2);
+		}
+		if (problem == NULL) {
+			problem = cassette_mixed_timing((UINT)i, TRUE);
+		}
+		if (problem == NULL) {
+			problem = cassette_mixed_timing((UINT)i, FALSE);
+		}
 	}
 	cmt_eject();
 	iocore_out8(0x030, 0x00);
@@ -13978,6 +14492,9 @@ int vaeg_selftest_run(void) {
 		if (kbdmap_selftest() != SUCCESS || test_japanese_keys() != SUCCESS)
 			return FAILURE;
 		return SUCCESS;
+	}
+	if (SDL_getenv("VAEG_SELFTEST_CASSETTE_ONLY") != NULL) {
+		return test_cassette_tape();
 	}
 	if (SDL_getenv("VAEG_SELFTEST_HOSTDRV_TRANSPORT_ONLY") != NULL) {
 		if (test_hostfat_transport() != SUCCESS) {

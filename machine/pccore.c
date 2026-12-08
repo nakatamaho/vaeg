@@ -515,6 +515,8 @@ void pccore_reset(void) {
 		mem[0xa3fe2 + i * 4] = np2cfg.memsw[i];
 	}
 
+	/* Capture tape timing before the clock and event queue are reset. */
+	cmt_reset();
 	pccore_set();
 	{
 		UPD8087_CONFIG upd8087_config;

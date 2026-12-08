@@ -563,6 +563,11 @@ static void IOOUTCALL rs232c_o32(UINT port, REG8 dat) {
 	} else {
 		if ((rs232c.dummyinst >= 3) && (dat == 0x40)) {
 			rs232c.pos = 0;
+			if (cmt_selected()) {
+				rs232c.cmd = 0;
+				cmt_command(0);
+				(void)cmt_read();
+			}
 		}
 		rs232c.dummyinst = 0;
 	}
@@ -609,6 +614,13 @@ static void IOOUTCALL rs232c_o32(UINT port, REG8 dat) {
 		break;
 
 	case 0x02: // cmd
+		if (cmt_selected() && (dat & 0x40)) {
+			rs232c.pos = 1;
+			rs232c.cmd = 0;
+			cmt_command(0);
+			(void)cmt_read(); /* discard the 8251 receive latch on reset */
+			break;
+		}
 		if (commng_serial_attached() && !cmt_selected() && (dat & 0x40)) {
 			rs232c.pos = 1;
 			rs232c.cmd = 0;

@@ -38,6 +38,7 @@ extern "C" {
 void cmt_initialize(void);
 void cmt_deinitialize(void);
 void cmt_reset(void);
+void cmt_mode_changed(void);
 
 /* Tape images. */
 BOOL cmt_open(const char *path); /* raw byte image or T88 */

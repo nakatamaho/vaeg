@@ -32,9 +32,15 @@
  * baud, 1x = RS-232C); BASIC writes by polling TXRDY and reads through the
  * receive interrupt (8214 level 0). See docs/agents/tasks/M103j_*.md.
  *
- * Tape images are a raw byte stream, or T88. A T88's data blocks are played
- * back in order, and its blank, space (1200 Hz) and mark (2400 Hz) blocks
- * take their recorded time before the data that follows them (M106).
+ * The motor drives the playback clock, not reads of the 8251 data port.
+ * Each completed byte replaces the receive latch (even if still unread);
+ * RXE gates reception, not tape motion. Motor-off freezes the next deadline.
+ * A T88 plays its tags in order, including forward gaps in the tag times.
+ * Port 40h bit 2 detects the 2400 Hz mark, not data, space or blank.
+ * A timed data tag distributes its bytes across its recorded duration
+ * (e.g. 44 ticks/byte at 1200 baud = 11 bit times). Raw data, untimed
+ * data tags and space-generated zero bytes retain the 10-bit baud timing
+ * (one start, eight data, one stop). Fast load divides all times by 16.
  * Saving records the transmitted bytes as a raw image.
  */
 
@@ -61,21 +67,21 @@ enum {
 	CMT_LEADER_MARK_TICKS = 2400
 };
 
-/* A timed tape block without data, before the data byte at offset at. */
+/* A playback block, starting at the given offset in the decoded data. */
 enum {
 	CMT_TONE_NONE = 0,
 	CMT_TONE_BLANK,
 	CMT_TONE_SPACE,
-	CMT_TONE_MARK
+	CMT_TONE_MARK,
+	CMT_BLOCK_DATA
 };
 typedef struct {
 	UINT32 at;
+	UINT32 bytes;
 	UINT32 ticks;
+	UINT32 begin;
 	UINT8 kind;
-} CMTTONE;
-
-static const CMTTONE cmt_raw_leader[2] = {{0, CMT_LEADER_SPACE_TICKS, CMT_TONE_SPACE},
-                                          {0, CMT_LEADER_MARK_TICKS, CMT_TONE_MARK}};
+} CMTBLOCK;
 
 static const char t88_signature[] = "PC-8801 Tape Image(T88)";
 
@@ -92,14 +98,19 @@ static struct {
 	UINT8 data;
 	BOOL rxready;
 	BOOL rxe;
-	CMTTONE *tones; /* T88 blank/space/mark blocks, in tape order */
-	UINT32 ntones;
-	UINT32 tonepos; /* next T88 block */
-	UINT32 leadpos; /* next raw-image leader block; 2 = none pending */
-	UINT8 tone;     /* block sounding; no data until it ends */
-	BOOL toneisraw; /* the block sounding is from cmt_raw_leader */
-	BOOL inevent;   /* inside cmt_event: time from its due clock */
-	SINT32 toneremain; /* CPU clocks left in the block sounding */
+	CMTBLOCK *blocks;
+	UINT32 nblocks;
+	UINT32 blockpos;
+	BOOL has_mark;
+	UINT8 leadtone;
+	UINT64 leadremaining;
+	UINT8 tone;
+	UINT64 toneremain;
+	UINT64 remaining; /* clocks until the next byte or recorded tone transition */
+	UINT64 tape_ticks;
+	BOOL implicit_gap;
+	BOOL space_byte; /* next tone deadline completes a whole byte */
+	SINT32 step;     /* scheduled playback clocks; 0 for an EOF IRQ retry */
 } cmt;
 
 /*
@@ -154,7 +165,6 @@ void cmt_getpcm(void *hdl, SINT32 *pcm, UINT count) {
 		return;
 	}
 	if (!cmt_selected() || !(cmt.control & 0x08)) {
-		/* Motor off: the tape stops, and so does its sound. */
 		cmtsnd.bits = 0;
 		cmtsnd.pending = FALSE;
 		return;
@@ -165,11 +175,13 @@ void cmt_getpcm(void *hdl, SINT32 *pcm, UINT count) {
 		UINT32 freq;
 		SINT32 samp;
 
-		if (cmt.tone != CMT_TONE_NONE) {
+		const UINT8 tone = cmt.leadtone != CMT_TONE_NONE ? cmt.leadtone : cmt.tone;
+
+		if (!cmt.saving && tone != CMT_TONE_NONE) {
 			/* A block without data: 1200 Hz, 2400 Hz, or silence. */
 			cmtsnd.bits = 0;
-			if (cmt.tone != CMT_TONE_BLANK) {
-				freq = (cmt.tone == CMT_TONE_MARK) ? 2400 : 1200;
+			if (tone != CMT_TONE_BLANK) {
+				freq = (tone == CMT_TONE_MARK) ? 2400 : 1200;
 				cmtsnd.phase += (UINT32)(((UINT64)freq << 16) / rate);
 				samp = (cmtsnd.phase & 0x8000) ? cmtsnd.level : -cmtsnd.level;
 				pcm[0] += samp;
@@ -220,39 +232,35 @@ void cmt_getpcm(void *hdl, SINT32 *pcm, UINT count) {
 void cmt_initialize(void) {
 	ZeroMemory(&cmt, sizeof(cmt));
 	ZeroMemory(&cmtsnd, sizeof(cmtsnd));
-	cmt.leadpos = 2;
 	cmt_setvol(np2cfg.cmt_vol);
 }
 
 void cmt_deinitialize(void) {
 	cmt_save_end();
 	cmt_eject();
-	if (cmt.tones != NULL) {
-		_MFREE(cmt.tones);
-	}
 	if (cmt.out != NULL) {
 		_MFREE(cmt.out);
 	}
 	ZeroMemory(&cmt, sizeof(cmt));
 }
 
+static void cmt_pause(void);
+
 void cmt_reset(void) {
 	cmtsnd.bits = 0;
 	cmtsnd.pending = FALSE;
+	cmt_pause();
 	cmt.control = 0;
 	cmt.rxready = FALSE;
 	cmt.rxe = FALSE;
-	cmt.tone = CMT_TONE_NONE;
-	cmt.leadpos = 2;
-	nevent_reset(NEVENT_CMT);
 }
 
 BOOL cmt_selected(void) {
 	return (memoryva_88_mode && !(cmt.control & 0x20)) ? TRUE : FALSE;
 }
 
-static BOOL cmt_running(void) {
-	return (cmt_selected() && (cmt.control & 0x08) && cmt.rxe) ? TRUE : FALSE;
+static BOOL cmt_powered(void) {
+	return cmt_selected() && (cmt.control & 0x08) && !cmt.saving;
 }
 
 /* CPU clocks per tape byte: start, 8 data and stop bits; faster when the
@@ -267,177 +275,224 @@ static SINT32 cmt_byteclock(void) {
 	return (clock > 0) ? clock : 1;
 }
 
-/*
- * Blocks without data (decision C11): a T88's blank, space and mark blocks
- * sound for their recorded time when the tape reaches them. A raw image (or
- * a T88 without such blocks) has no times, so when the motor starts for
- * reading it gets the leader of most recorded tapes, 1200 Hz for 1.5 s then
- * 2400 Hz for 0.5 s ([MEAS] the space and mark blocks before the first data
- * in 87 T88 images of commercial tapes). The carrier (port 40h bit 2) is up
- * only during 2400 Hz, so BASIC prints "Found" after them. A T88 space
- * block is a run of 0 bits, which the 8251 receives as 00h bytes at the
- * baud rate: BASIC ends a load by reading one byte past its program, and on
- * a tape that byte comes from the gap, not from the next block (M106). Mark
- * and blank blocks deliver nothing, nor does the raw-image leader. With
- * fast load T88 blocks are shortened like the bytes (1/16) and the raw
- * leader is skipped; nothing plays while recording. A block cut off by the
- * motor stopping starts again with it.
- */
-static void cmt_leader_start(void) {
-	cmt.leadpos = (cmt.ntones == 0) ? 0 : 2;
+static UINT64 cmt_tickclocks(UINT32 ticks) {
+	const UINT scale = np2cfg.cmt_fast ? 16 : 1;
+
+	return (UINT64)pccore.realclock * ticks / (CMT_TICKS_PER_SECOND * scale);
 }
 
-static SINT32 cmt_byteclock(void);
+/* Keep fractional byte clocks within a timed tag, so its last byte lands
+ * at the tag's end rather than accumulating one rounding error per byte. */
+static UINT64 cmt_dataclocks(const CMTBLOCK *block) {
+	if (block != NULL && block->ticks != 0) {
+		const UINT64 total = cmt_tickclocks(block->ticks);
+		const UINT32 i = cmt.pos - block->at;
+		const UINT32 fraction = (UINT32)(total % block->bytes);
 
-/* T88 space blocks deliver 00h at the baud rate; other blocks run whole. */
-static BOOL cmt_tone_bytes(void) {
-	return ((cmt.tone == CMT_TONE_SPACE) && !cmt.toneisraw) ? TRUE : FALSE;
-}
-
-/* Schedule the next step of the block sounding. After a block or byte the
- * next starts at its due time; from a port write (the motor starting) now. */
-static void cmt_tone_step(void) {
-	SINT32 step = cmt.toneremain;
-
-	if (cmt_tone_bytes() && (cmt_byteclock() < step)) {
-		step = cmt_byteclock();
-	}
-	nevent_set(NEVENT_CMT, step, cmt_event, cmt.inevent ? NEVENT_RELATIVE : NEVENT_ABSOLUTE);
-}
-
-static BOOL cmt_tone_start(void) {
-	const CMTTONE *t;
-
-	if (!cmt_selected() || !(cmt.control & 0x08) || cmt.saving || (cmt.tape == NULL) ||
-	    (cmt.pos >= cmt.size)) {
-		return FALSE;
-	}
-	if (np2cfg.cmt_fast) {
-		cmt.leadpos = 2;
-	}
-	for (;;) {
-		if (cmt.leadpos < 2) {
-			t = &cmt_raw_leader[cmt.leadpos++];
-			cmt.toneisraw = TRUE;
-		} else if ((cmt.tonepos < cmt.ntones) && (cmt.tones[cmt.tonepos].at <= cmt.pos)) {
-			t = &cmt.tones[cmt.tonepos++];
-			cmt.toneisraw = FALSE;
-		} else {
-			return FALSE;
-		}
-		if (t->ticks != 0) {
-			break;
+		/* A tag too short to schedule even one clock per byte is unusable. */
+		if (total >= block->bytes) {
+			return total / block->bytes + (i + 1) * fraction / block->bytes -
+			       i * fraction / block->bytes;
 		}
 	}
-	cmt.tone = t->kind;
-	cmt.toneremain = (SINT32)(((UINT64)pccore.realclock * t->ticks) / CMT_TICKS_PER_SECOND);
-	if (np2cfg.cmt_fast) {
-		cmt.toneremain /= 16;
+	return cmt_byteclock();
+}
+
+static const CMTBLOCK *cmt_block(void) {
+	return (cmt.blockpos < cmt.nblocks) ? &cmt.blocks[cmt.blockpos] : NULL;
+}
+
+static void cmt_leader_tone(UINT8 tone) {
+	const UINT ticks = tone == CMT_TONE_SPACE ? CMT_LEADER_SPACE_TICKS : CMT_LEADER_MARK_TICKS;
+
+	cmt.leadtone = tone;
+	cmt.leadremaining = cmt_tickclocks(ticks);
+	if (cmt.leadremaining == 0) {
+		cmt.leadremaining = 1;
 	}
-	if (cmt.toneremain <= 0) {
+}
+
+static void cmt_start_leader(void) {
+	if (!cmt.has_mark && (cmt.pos < cmt.size || cmt.blockpos < cmt.nblocks)) {
+		/* Pause the recorded timeline during the synthetic leader. */
+		cmt_leader_tone(np2cfg.cmt_fast ? CMT_TONE_MARK : CMT_TONE_SPACE);
+	}
+}
+
+static void cmt_next_step(void) {
+	const CMTBLOCK *block = cmt_block();
+
+	/* Evaluate absolute starts at playback: untimed bytes consume 10 bit
+	 * times at the baud selected when each byte is scheduled. */
+	if (block != NULL && cmt.tone == CMT_TONE_NONE && block->begin > cmt.tape_ticks) {
+		cmt.tone = CMT_TONE_BLANK;
+		cmt.toneremain = cmt_tickclocks((UINT32)(block->begin - cmt.tape_ticks));
+		cmt.tape_ticks = block->begin;
+		cmt.implicit_gap = TRUE;
+	}
+	if (cmt.tone == CMT_TONE_NONE && (block == NULL || block->kind == CMT_BLOCK_DATA)) {
+		cmt.remaining = (cmt.pos < cmt.size) ? cmt_dataclocks(block) : 0;
+		if (block != NULL && block->ticks == 0) {
+			cmt.tape_ticks += (cmt.control & 0x10) ? 40 : 80;
+		}
+		return;
+	}
+	if (cmt.tone == CMT_TONE_NONE) {
+		cmt.tone = block->kind;
+		cmt.toneremain = cmt_tickclocks(block->ticks);
+	}
+	if (cmt.toneremain == 0) {
 		cmt.toneremain = 1;
 	}
-	nevent_reset(NEVENT_CMT); /* a byte may have been scheduled */
-	cmt_tone_step();
-	return TRUE;
+	/* M106: recorded space supplies the zero byte BASIC reads past its program. */
+	const UINT byteclock = (UINT)cmt_byteclock();
+
+	cmt.space_byte = cmt.tone == CMT_TONE_SPACE && cmt.toneremain >= byteclock;
+	cmt.remaining = cmt.space_byte ? byteclock : cmt.toneremain;
 }
 
-static void cmt_tone_stop(void) {
-	/* The motor stopped in the middle of a block: play it again later. */
-	if (cmt.toneisraw) {
-		cmt.leadpos--;
+static void cmt_elapse(UINT clocks) {
+	if (cmt.leadtone != CMT_TONE_NONE) {
+		cmt.leadremaining -= clocks;
 	} else {
-		cmt.tonepos--;
+		cmt.remaining -= clocks;
+		if (cmt.tone != CMT_TONE_NONE) {
+			cmt.toneremain -= clocks;
+		}
 	}
-	cmt.tone = CMT_TONE_NONE;
-	nevent_reset(NEVENT_CMT);
 }
 
-static void cmt_schedule(void) {
-	if (cmt.tone != CMT_TONE_NONE) {
-		if (!cmt_selected() || !(cmt.control & 0x08)) {
-			cmt_tone_stop();
+/* Save elapsed clocks from the pending chunk before rescheduling. Leave
+ * byte/tone completion to the event callback. */
+static void cmt_pause(void) {
+	if (nevent_iswork(NEVENT_CMT)) {
+		if (cmt.step != 0) {
+			const SINT32 remain = nevent_getremain(NEVENT_CMT);
+
+			if (remain < cmt.step) {
+				cmt_elapse((UINT)(cmt.step - ((remain > 0) ? remain : 1)));
+			}
 		}
-		return;
-	}
-	if (!cmt.rxready && cmt_tone_start()) {
-		return;
-	}
-	if (cmt_running() && (cmt.rxready || (cmt.pos < cmt.size))) {
-		if (!nevent_iswork(NEVENT_CMT)) {
-			nevent_set(NEVENT_CMT,
-			           cmt.rxready ? (SINT32)(pccore.realclock / CMT_REQUEST_HZ) : cmt_byteclock(),
-			           cmt_event, NEVENT_RELATIVE);
-		}
-	} else if (nevent_iswork(NEVENT_CMT)) {
 		nevent_reset(NEVENT_CMT);
+	}
+}
+
+static void cmt_schedule(BOOL absolute) {
+	const SINT32 retry = (SINT32)(pccore.realclock / CMT_REQUEST_HZ);
+	const BOOL irq = cmt_powered() && cmt.rxready && cmt.rxe;
+	SINT32 delay;
+
+	if (!cmt_powered()) {
+		cmt_pause();
+		return;
+	}
+	if (nevent_iswork(NEVENT_CMT)) {
+		return;
+	}
+	if (cmt.leadtone == CMT_TONE_NONE && cmt.remaining == 0) {
+		cmt_next_step();
+	}
+	const UINT64 remaining = cmt.leadtone != CMT_TONE_NONE ? cmt.leadremaining : cmt.remaining;
+
+	cmt.step = remaining > NEVENT_MAXCLOCK ? NEVENT_MAXCLOCK : (SINT32)remaining;
+	/* Retry during gaps and at EOF without changing the playback deadline. */
+	if (irq && cmt.step > retry) {
+		cmt.step = retry;
+	}
+	delay = (cmt.step == 0 && irq) ? retry : cmt.step;
+	if (delay != 0) {
+		nevent_set(NEVENT_CMT, delay, cmt_event, absolute);
+	}
+}
+
+static void cmt_receive(BYTE data) {
+	if (cmt_powered() && cmt.rxe) {
+		cmt.data = data;
+		cmt.rxready = TRUE;
 	}
 }
 
 void cmt_event(NEVENTITEM item) {
 	(void)item;
-	cmt.inevent = TRUE;
-	if (cmt.tone != CMT_TONE_NONE) {
-		SINT32 step = cmt.toneremain;
+	if (!cmt_powered()) {
+		return;
+	}
+	if (cmt.step != 0) {
+		cmt_elapse((UINT)cmt.step);
+		if (cmt.leadtone != CMT_TONE_NONE) {
+			if (cmt.leadremaining == 0) {
+				if (cmt.leadtone == CMT_TONE_SPACE) {
+					cmt_leader_tone(CMT_TONE_MARK);
+				} else {
+					cmt.leadtone = CMT_TONE_NONE;
+				}
+			}
+		} else if (cmt.remaining == 0) {
+			if (cmt.tone != CMT_TONE_NONE) {
+				if (cmt.space_byte) {
+					cmt_receive(0x00);
+				}
+				if (cmt.toneremain == 0) {
+					cmt.tone = CMT_TONE_NONE;
+					if (cmt.implicit_gap) {
+						cmt.implicit_gap = FALSE;
+					} else {
+						cmt.tape_ticks += cmt_block()->ticks;
+						cmt.blockpos++;
+					}
+				}
+			} else {
+				const CMTBLOCK *block = cmt_block();
+				const BYTE data = cmt.tape[cmt.pos++];
 
-		if (cmt_tone_bytes() && (cmt_byteclock() < step)) {
-			step = cmt_byteclock();
+				cmt_receive(data);
+				cmtsnd_push(data);
+				if (block != NULL && cmt.pos == block->at + block->bytes) {
+					cmt.tape_ticks += block->ticks;
+					cmt.blockpos++;
+				}
+			}
 		}
-		cmt.toneremain -= step;
-		if (cmt_tone_bytes() && cmt_running() && !cmt.rxready) {
-			cmt.data = 0x00; /* a byte of 0 bits from the space block */
-			cmt.rxready = TRUE;
-		}
-		if (cmt.rxready && cmt_running()) {
-			pic8214_request(PIC8214_RXRDY);
-		}
-		if (cmt.toneremain > 0) {
-			cmt_tone_step();
-		} else {
-			cmt.tone = CMT_TONE_NONE;
-			cmt_schedule();
-		}
-		cmt.inevent = FALSE;
-		return;
 	}
-	if (!cmt_running()) {
-		cmt.inevent = FALSE;
-		return;
-	}
-	if (!cmt.rxready && (cmt.pos < cmt.size)) {
-		cmt.data = cmt.tape[cmt.pos++];
-		cmt.rxready = TRUE;
-		cmtsnd_push(cmt.data);
-	}
-	if (cmt.rxready) {
+	if (cmt_powered() && cmt.rxready && cmt.rxe) {
 		pic8214_request(PIC8214_RXRDY);
 	}
-	cmt_schedule();
-	cmt.inevent = FALSE;
+	/* Relative to the due clock, even when CPU execution ran past it. */
+	cmt_schedule(NEVENT_RELATIVE);
 }
 
-/* Carrier on the tape: [ROM] BASIC waits for port 40h bit 2 before it
- * starts reading (7EDFh). Inside a block without data it is the 2400 Hz. */
+/* [ROM] BASIC waits for port 40h bit 2 before reading (7EDFh).
+ * Only a mark tag or the mark part of a synthetic leader asserts it. */
 BOOL cmt_carrier(void) {
-	if (!cmt_selected() || !(cmt.control & 0x08) || (cmt.pos >= cmt.size)) {
-		return FALSE;
-	}
-	return (cmt.tone == CMT_TONE_NONE) || (cmt.tone == CMT_TONE_MARK);
+	return cmt_powered() && (cmt.leadtone == CMT_TONE_MARK || cmt.tone == CMT_TONE_MARK);
+}
+
+void cmt_mode_changed(void) {
+	cmt_schedule(NEVENT_ABSOLUTE);
 }
 
 void cmt_port30(REG8 dat) {
-	const BOOL motor = (cmt.control & 0x08) ? TRUE : FALSE;
+	const BOOL powered = cmt_powered();
 
+	cmt_pause();
 	cmt.control = (UINT8)(dat & 0x3c);
-	if (!motor && (cmt.control & 0x08)) {
-		cmt_leader_start();
+	if (!powered && cmt_powered()) {
+		cmt_start_leader();
 	}
-	cmt_schedule();
+	cmt_schedule(NEVENT_ABSOLUTE);
 }
 
 void cmt_command(REG8 cmd) {
+	const BOOL was_enabled = cmt.rxe;
+
 	cmt.rxe = (cmd & 0x04) ? TRUE : FALSE;
-	cmt_schedule();
+	if (cmt_powered() && cmt.rxe && cmt.rxready) {
+		pic8214_request(PIC8214_RXRDY);
+		if (!was_enabled) {
+			cmt_pause(); /* shorten the retry, not the byte/tone deadline */
+		}
+	}
+	cmt_schedule(NEVENT_ABSOLUTE);
 }
 
 /* 8251 status: DSR, TXE and TXRDY always set; RXRDY while a byte waits. */
@@ -448,10 +503,9 @@ REG8 cmt_status(REG8 rxe) {
 
 REG8 cmt_read(void) {
 	cmt.rxready = FALSE;
-	if ((cmt.tone == CMT_TONE_NONE) && nevent_iswork(NEVENT_CMT)) {
+	if (cmt.step == 0) { /* only an end-of-tape IRQ retry may be pending */
 		nevent_reset(NEVENT_CMT);
 	}
-	cmt_schedule();
 	return cmt.data;
 }
 
@@ -480,81 +534,86 @@ void cmt_write(REG8 dat) {
 	cmtsnd_push(dat);
 }
 
-/* T88 blank (0100h), space (0102h) and mark (0103h) tags carry begin and
- * length ticks; each is kept with the offset of the data that follows it.
- * Returns the count; dst may be NULL. */
-static UINT32 cmt_t88_tones(const BYTE *src, UINT size, CMTTONE *dst) {
+/* Count (or decode) the playable tags, retaining their absolute starts. */
+static UINT32 cmt_t88_blocks(const BYTE *src, UINT size, CMTBLOCK *blocks, BYTE *data,
+                             UINT32 *bytes, BOOL *has_mark) {
 	UINT32 p = sizeof(t88_signature);
 	UINT32 n = 0;
 	UINT32 at = 0;
 
-	while (p + 4 <= size) {
+	while (size - p >= 4) {
 		const UINT type = LOADINTELWORD(src + p);
 		const UINT len = LOADINTELWORD(src + p + 2);
 
 		p += 4;
-		if ((type == 0x0000) || (p + len > size)) {
+		if ((type == 0x0000) || (len > size - p)) {
 			break;
 		}
-		if ((type == 0x0101) && (len >= 12)) {
-			UINT bytes = LOADINTELWORD(src + p + 8);
+		if ((type >= 0x0100) && (type <= 0x0103) && (len >= 8)) {
+			const UINT32 begin = LOADINTELDWORD(src + p);
+			const UINT32 ticks = LOADINTELDWORD(src + p + 4);
+			const BOOL isdata = (type == 0x0101);
+			UINT count = (isdata && len >= 12) ? LOADINTELWORD(src + p + 8) : 0;
 
-			at += (bytes > len - 12) ? len - 12 : bytes;
-		} else if (((type == 0x0100) || (type == 0x0102) || (type == 0x0103)) && (len >= 8)) {
-			if (dst != NULL) {
-				dst[n].at = at;
-				dst[n].ticks = LOADINTELDWORD(src + p + 4);
-				dst[n].kind = (type == 0x0100)   ? CMT_TONE_BLANK
-				              : (type == 0x0102) ? CMT_TONE_SPACE
-				                                 : CMT_TONE_MARK;
+			if (count != 0 && count > len - 12) {
+				count = len - 12;
 			}
-			n++;
+			if (isdata ? (count != 0) : (ticks != 0)) {
+				if (type == 0x0103) {
+					*has_mark = TRUE;
+				}
+				if (blocks != NULL) {
+					const UINT8 kind = isdata           ? CMT_BLOCK_DATA
+					                   : (type == 0x0100) ? CMT_TONE_BLANK
+					                   : (type == 0x0102) ? CMT_TONE_SPACE
+					                                      : CMT_TONE_MARK;
+
+					blocks[n] = (CMTBLOCK){at, count, ticks, begin, kind};
+					if (count != 0) {
+						CopyMemory(data + at, src + p + 12, count);
+					}
+				}
+				n++;
+				at += count;
+			}
 		}
 		p += len;
 	}
+	*bytes = at;
 	return n;
 }
 
-/* T88: 24-byte signature, then tags (type, length, body); data tags carry
- * begin and length ticks, data size and type, then the bytes. */
-static UINT32 cmt_t88_data(const BYTE *src, UINT size, BYTE *dst) {
-	UINT32 p = sizeof(t88_signature);
-	UINT32 n = 0;
-
-	while (p + 4 <= size) {
-		const UINT type = LOADINTELWORD(src + p);
-		const UINT len = LOADINTELWORD(src + p + 2);
-
-		p += 4;
-		if ((type == 0x0000) || (p + len > size)) {
-			break;
-		}
-		if ((type == 0x0101) && (len >= 12)) {
-			UINT bytes = LOADINTELWORD(src + p + 8);
-
-			if (bytes > len - 12) {
-				bytes = len - 12;
-			}
-			if (dst != NULL) {
-				CopyMemory(dst + n, src + p + 12, bytes);
-			}
-			n += bytes;
-		}
-		p += len;
+static void cmt_playback_reset(void) {
+	cmt.pos = 0;
+	cmt.blockpos = 0;
+	cmt.leadtone = CMT_TONE_NONE;
+	cmt.leadremaining = 0;
+	cmt.rxready = FALSE;
+	cmt.tone = CMT_TONE_NONE;
+	cmt.remaining = 0;
+	cmt.tape_ticks = 0;
+	cmt.implicit_gap = FALSE;
+	cmt.step = 0;
+	nevent_reset(NEVENT_CMT);
+	if (cmt_powered()) {
+		cmt_start_leader();
 	}
-	return n;
+	cmt_schedule(NEVENT_ABSOLUTE);
 }
 
 BOOL cmt_open_memory(const BYTE *data, UINT size) {
 	BOOL t88;
-	UINT32 bytes;
-	UINT32 ntones;
+	BOOL has_mark = FALSE;
+	UINT32 bytes = size;
+	UINT32 nblocks = 0;
 	BYTE *tape;
-	CMTTONE *tones = NULL;
+	CMTBLOCK *blocks = NULL;
 
 	t88 = (size >= sizeof(t88_signature)) &&
 	      (memcmp(data, t88_signature, sizeof(t88_signature)) == 0);
-	bytes = t88 ? cmt_t88_data(data, size, NULL) : size;
+	if (t88) {
+		nblocks = cmt_t88_blocks(data, size, NULL, NULL, &bytes, &has_mark);
+	}
 	if ((bytes == 0) || (bytes > CMT_MAXSIZE)) {
 		return FAILURE;
 	}
@@ -562,28 +621,23 @@ BOOL cmt_open_memory(const BYTE *data, UINT size) {
 	if (tape == NULL) {
 		return FAILURE;
 	}
-	ntones = t88 ? cmt_t88_tones(data, size, NULL) : 0;
-	if (ntones != 0) {
-		tones = (CMTTONE *)_MALLOC(ntones * sizeof(CMTTONE), "cmt-tones");
-		if (tones == NULL) {
+	if (t88) {
+		blocks = (CMTBLOCK *)_MALLOC(nblocks * sizeof(CMTBLOCK), "cmt-blocks");
+		if (blocks == NULL) {
 			_MFREE(tape);
 			return FAILURE;
 		}
-		cmt_t88_tones(data, size, tones);
-	}
-	if (t88) {
-		cmt_t88_data(data, size, tape);
+		cmt_t88_blocks(data, size, blocks, tape, &bytes, &has_mark);
 	} else {
 		CopyMemory(tape, data, bytes);
 	}
 	cmt_eject();
 	cmt.tape = tape;
 	cmt.size = bytes;
-	cmt.pos = 0;
-	cmt.tones = tones;
-	cmt.ntones = ntones;
-	cmt.tonepos = 0;
-	cmt_schedule();
+	cmt.blocks = blocks;
+	cmt.nblocks = nblocks;
+	cmt.has_mark = has_mark;
+	cmt_playback_reset();
 	return SUCCESS;
 }
 
@@ -617,30 +671,19 @@ void cmt_eject(void) {
 	if (cmt.tape != NULL) {
 		_MFREE(cmt.tape);
 	}
-	if (cmt.tones != NULL) {
-		_MFREE(cmt.tones);
+	if (cmt.blocks != NULL) {
+		_MFREE(cmt.blocks);
 	}
 	cmt.tape = NULL;
 	cmt.size = 0;
-	cmt.pos = 0;
-	cmt.tones = NULL;
-	cmt.ntones = 0;
-	cmt.tonepos = 0;
-	cmt.leadpos = 2;
-	cmt.rxready = FALSE;
-	cmt.tone = CMT_TONE_NONE;
-	nevent_reset(NEVENT_CMT);
-	cmt_schedule();
+	cmt.blocks = NULL;
+	cmt.nblocks = 0;
+	cmt.has_mark = FALSE;
+	cmt_playback_reset();
 }
 
 void cmt_rewind(void) {
-	cmt.pos = 0;
-	cmt.tonepos = 0;
-	cmt.leadpos = 2;
-	cmt.rxready = FALSE;
-	cmt.tone = CMT_TONE_NONE;
-	nevent_reset(NEVENT_CMT);
-	cmt_schedule();
+	cmt_playback_reset();
 }
 
 BOOL cmt_inserted(void) {
@@ -662,7 +705,9 @@ BOOL cmt_save_begin(const char *path) {
 	}
 	milstr_ncpy(cmt.outpath, path, sizeof(cmt.outpath));
 	cmt.outsize = 0;
+	cmt_pause();
 	cmt.saving = TRUE;
+	cmt_schedule(NEVENT_ABSOLUTE);
 	return SUCCESS;
 }
 
@@ -674,6 +719,7 @@ BOOL cmt_save_end(void) {
 		return SUCCESS;
 	}
 	cmt.saving = FALSE;
+	cmt_schedule(NEVENT_ABSOLUTE);
 	if (cmt.outpath[0] != '\0') {
 		fh = file_create(cmt.outpath);
 		if (fh == FILEH_INVALID) {
@@ -692,6 +738,7 @@ void cmt_save_discard(void) {
 	cmt.saving = FALSE;
 	cmt.outpath[0] = '\0';
 	cmt.outsize = 0;
+	cmt_schedule(NEVENT_ABSOLUTE);
 }
 
 BOOL cmt_saving(void) {

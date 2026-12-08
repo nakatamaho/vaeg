@@ -14,6 +14,7 @@
 #include "bkupmemva.h"
 #include "sound.h"
 #include "fmboard.h"
+#include "cmt.h"
 
 // ---- I/O
 
@@ -219,6 +220,7 @@ static void IOOUTCALL memctrlva_o153(UINT port, REG8 dat) {
 		TRACEOUT(("memctrlva: out %x %x %.4x:%.4x", port, dat, CPU_CS, CPU_IP));
 	memoryva.sysm_bank = dat & 0x0f;
 	memoryva_88_mode = (dat & 0x40) ? 0 : 1;
+	cmt_mode_changed();
 	fdc_trace_text("banktrace port=%03x val=%02x sysm_bank=%02x", port, dat, memoryva.sysm_bank);
 	if ((dat ^ gactrlva.gmsp) & 0x10) {
 		// Reset access state when GMSP changes between multi- and single-plane modes.
