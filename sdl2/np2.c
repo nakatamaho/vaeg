@@ -2378,6 +2378,8 @@ int main(int argc, char **argv) {
 	dropmedia_initialize();
 	dropmedia_set_session_fdd_references(saved_cli.fdd[0] ? saved_cli.saved_fdd[0] : NULL,
 	                                     saved_cli.fdd[1] ? saved_cli.saved_fdd[1] : NULL);
+	dropmedia_set_session_td2_references(saved_cli.td2[0] ? saved_cli.saved_td2[0] : NULL,
+	                                     saved_cli.td2[1] ? saved_cli.saved_td2[1] : NULL);
 	if (options.model != VAEG_CLI_MODEL_UNSET) {
 		cli_model = cli_model_name(options.model);
 	}
