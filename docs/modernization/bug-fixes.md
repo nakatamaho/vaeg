@@ -35,6 +35,21 @@ land.
 
 ## Maintenance Rules
 
+### M202 — Cassette reads could resume on a duplicate end record
+
+- **Symptom/scope:** An 88-mode cassette loader that stopped reading after
+  the first of two end records could see the duplicate instead of the next
+  block on resuming.
+- **Demonstrated cause:** The receive latch had to be read before the next
+  byte was scheduled, so the tape did not advance while the guest was idle.
+- **Correction:** Run playback from guest-clock deadlines, replacing unread
+  bytes as new ones arrive. Freeze the deadline when the motor stops and
+  use T88 tag times when present, with the existing baud fallback otherwise.
+- **Verification:** The [synthetic cassette self-test](../../sdl2/selftest.c)
+  checks the next record after an idle interval, in-order reads, motor pause,
+  and a one-byte negative at normal and fast playback speeds.
+- **Milestone/commit:** [M202](../agents/tasks/M202_tape_read.md), TODO (fix commit link).
+
 ### M193 — HOSTDRV diagnostics could overwrite an unrelated sidecar file
 
 - **Symptom/scope:** Recording a refusal could replace an existing regular

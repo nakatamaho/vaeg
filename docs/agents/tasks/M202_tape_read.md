@@ -23,8 +23,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M202 — テープ（T88）の読み込みが途中で失敗する件の調査と修正
 
-Status: **PLANNED; investigation NOT_STARTED; G202 human gate PENDING.**
-Branch: `milestone/m202-tape-read`（未作成）; commit prefix `M202:`.
+Status: **Implemented; G202 human gate PENDING.**
+Branch: `milestone/m202-tape-read`; commit prefix `M202:`.
 
 ## 依頼（保守者、2026-12-08）
 
@@ -59,6 +59,25 @@ Branch: `milestone/m202-tape-read`（未作成）; commit prefix `M202:`.
 3. 合成のテープイメージで回帰テストを足す。
 4. ゲストから見える誤りを直すので、`docs/modernization/bug-fixes.md` に
    記録する。
+
+## 実装と合成回帰テスト
+
+- `io/cmt.c` はモーターが回っている間、ゲスト時刻でテープを進める。
+  RXE は受信だけを制御し、未読の受信データは次のバイトで上書きする。
+  停止時は次のイベントまでの残り時間も保持する。8251 のステータスビットは
+  変更していない。
+- T88 のデータタグは記録された開始位置と長さ（1/4800 秒単位）を使う。
+  タグの開始位置が前ブロックの終了より先なら、その間は無信号になる。
+  重複する開始位置はファイル順と各タグの長さを優先し、後戻りしない。
+  1200 baud の 44 tick/byte は 11 ビット時間に相当する。タイミングのない
+  データと M106 のスペース中の `00h` には従来の 10 ビット時間
+  （開始 1、データ 8、停止 1）を使う。高速読み込みでは時間を 1/16 にする。
+- `vaeg_cassette_tape`（CTest の `romless` ラベル）は、合成 T88 の二重終了
+  レコードから次のブロックへの移行、読み続けた場合の順序、停止・再開、
+  マークと無信号の境界を通常速度と高速読み込みで検証する。
+  次のレコードの先頭 1 バイトだけを変える負例は `M202_CMT_NEXT_RECORD`
+  を要求する。従来のスペース、キャリア、raw リーダー、録音の確認も残す。
+- BASIC の `LOAD "CAS:"`、`BLOAD` とモニタのコマンドを通した確認は G202 に残す。
 
 ## G202（人のゲート、案）
 
