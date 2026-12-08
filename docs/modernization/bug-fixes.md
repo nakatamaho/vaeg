@@ -40,20 +40,23 @@ land.
 - **Symptom/scope:** An 88-mode cassette loader that stopped reading after
   the first of two end records could see the duplicate instead of the next
   block on resuming.
-- **Demonstrated cause:** The receive latch had to be read before the next
-  byte was scheduled. Even with continuous playback while powered, clearing
-  port 30h bit 3 immediately froze the tape, preserving trailing bytes that
-  the next load would mistake for the next header.
-- **Correction:** Play from guest-clock deadlines, replacing unread bytes as
-  new ones arrive. On motor-off, advance without receiving for 100 ms of tape
-  time (a relay-release and deceleration approximation), then retain the new
-  position and deadline. Respect T88 timing, retain the synthetic leader for
-  data-only images, and only receive space bytes after a complete byte time.
+- **Demonstrated cause:** Transport originally depended on the guest reading
+  the receive latch before the next byte was scheduled. Even with independent
+  transport timing, a loader that toggled port 30h bit 3 off and back on before
+  run-down could advance the tape started reading too early: port 40h bit 2
+  falsely signaled carrier during the trailing data of the previous block.
+- **Correction:** Advance from guest-clock deadlines independently of reads,
+  replacing unread bytes. Retain the 100 ms motor-off run-down approximation
+  without reception, T88 timing, and complete-byte timing for space bytes.
+  Assert carrier only during the 2400 Hz mark. Raw and data-only T88 images
+  retain a synthetic mark leader, shortened rather than skipped in fast load.
 - **Verification:** The [synthetic cassette self-test](../../sdl2/selftest.c)
-  checks continuous reads and a motor stop immediately after the first end
-  record, then an 8251 reset and the first received byte after restart, at
-  normal and fast load settings. Forcing zero coast reproduces the leftover
-  byte. The G202 end-to-end loader checks remain pending.
+  checks continuous reads, run-down, and an immediate restart with no run-down
+  time. After an 8251 reset it polls port 40h, checks that the duplicate data
+  does not assert carrier and the next mark does, and verifies that the first
+  byte received is from the next block at normal and fast load settings.
+  Restoring carrier during data alone delivers a duplicate byte and fails
+  with `M202_CMT_CARRIER_DATA`. G202 end-to-end checks remain pending.
 - **Milestone/commit:** [M202](../agents/tasks/M202_tape_read.md), TODO (fix commit link).
 
 ### M193 — HOSTDRV diagnostics could overwrite an unrelated sidecar file
