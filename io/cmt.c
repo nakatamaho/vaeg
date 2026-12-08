@@ -37,6 +37,7 @@
  * RXE gates reception, not tape motion. Motor-off coasts without reception
  * before freezing the next deadline.
  * A T88 plays its tags in order, including forward gaps in the tag times.
+ * Port 40h bit 2 detects the 2400 Hz mark, not data, space or blank.
  * A timed data tag distributes its bytes across its recorded duration
  * (e.g. 44 ticks/byte at 1200 baud = 11 bit times). Raw data, untimed
  * data tags and space-generated zero bytes retain the 10-bit baud timing
@@ -323,7 +324,8 @@ static void cmt_next_step(void) {
 	const CMTBLOCK *block;
 
 	if ((cmt.leadpos == 0) && np2cfg.cmt_fast) {
-		cmt.leadpos = 2;
+		/* Skip the synthetic space, but keep a shortened mark for BASIC. */
+		cmt.leadpos = 1;
 	}
 	block = cmt_block();
 	if (block == NULL || block->kind == CMT_BLOCK_DATA) {
@@ -451,13 +453,10 @@ void cmt_event(NEVENTITEM item) {
 	cmt_schedule(NEVENT_RELATIVE);
 }
 
-/* Carrier on the tape: [ROM] BASIC waits for port 40h bit 2 before it
- * starts reading (7EDFh). Inside a block without data it is the 2400 Hz. */
+/* [ROM] BASIC waits for port 40h bit 2 before reading (7EDFh).
+ * Only a mark tag or the mark part of a synthetic leader asserts it. */
 BOOL cmt_carrier(void) {
-	if (!cmt_selected() || !(cmt.control & 0x08)) {
-		return FALSE;
-	}
-	return (cmt.tone == CMT_TONE_MARK) || (cmt.tone == CMT_TONE_NONE && cmt.pos < cmt.size);
+	return cmt_powered() && (cmt.tone == CMT_TONE_MARK);
 }
 
 void cmt_mode_changed(void) {

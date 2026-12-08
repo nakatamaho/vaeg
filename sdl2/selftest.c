@@ -7375,7 +7375,12 @@ static void cassette_reset_8251(void) {
 	cassette_out(0x021, 0x14);
 }
 
-typedef enum { CMT_TEST_RUNNING, CMT_TEST_STOP, CMT_TEST_QUICK_START } CMTTESTSTOP;
+typedef enum {
+	CMT_TEST_RUNNING,
+	CMT_TEST_STOP,
+	CMT_TEST_QUICK_START,
+	CMT_TEST_CARRIER_RESTART
+} CMTTESTSTOP;
 
 /* M202: keep up, let the running tape overwrite RX, or stop at the first
  * end record and restart as a loader would. */
@@ -7467,6 +7472,43 @@ static const char *cassette_monitor_fixture(BOOL keep_up, BOOL mutate, CMTTESTST
 		}
 		offset = read_delay;
 	}
+	if (stop == CMT_TEST_CARRIER_RESTART) {
+		cassette_out(0x030, 0x10);
+		cassette_out(0x030, 0x18); /* no guest clocks pass with the motor off */
+		cassette_reset_8251();
+		/* Wait for the mark before arming reception, so the duplicate
+		 * cannot linger in the latch while the loader polls port 40h. */
+		cassette_out(0x021, 0x10);
+		const BOOL carrier_in_data = !!(cassette_in(0x040) & 0x04);
+
+		for (i = 0; i < 16 && !(cassette_in(0x040) & 0x04); i++) {
+			cassette_next_event();
+		}
+		if (!(cassette_in(0x040) & 0x04)) {
+			return "M202_CMT_CARRIER_MARK";
+		}
+		const UINT carrier_position = cmt_position();
+
+		cassette_out(0x021, 0x14);
+		for (i = 0; i < 16 && !(cassette_in(0x021) & 0x02); i++) {
+			cassette_next_event();
+		}
+		if (!(cassette_in(0x021) & 0x02)) {
+			return "M202_CMT_CARRIER_NO_BYTE";
+		}
+		const REG8 byte = cassette_in(0x020);
+
+		if (carrier_in_data && cmt_position() == read_count + 1 && byte == first[read_count]) {
+			return "M202_CMT_CARRIER_DATA";
+		}
+		if (carrier_in_data || carrier_position != sizeof(first)) {
+			return "M202_CMT_CARRIER_POSITION";
+		}
+		if (cmt_position() != sizeof(first) + 1 || byte != second[0]) {
+			return "M202_CMT_CARRIER_NEXT_BYTE";
+		}
+		return NULL;
+	}
 	if (stop == CMT_TEST_QUICK_START) {
 		/* Restart halfway through the duplicate marker's byte time. */
 		const SINT32 period = first_clocks * (SINT32)(read_count + 1) / (SINT32)sizeof(first) -
@@ -7529,8 +7571,12 @@ static const char *cassette_monitor_fixture(BOOL keep_up, BOOL mutate, CMTTESTST
 	if (cmt_carrier()) {
 		return "M202_CMT_GAP_START";
 	}
-	cassette_advance(space + blank);
-	if (!cmt_carrier() || cmt_position() != sizeof(first)) {
+	cassette_advance(space);
+	if (cmt_carrier()) {
+		return "M202_CMT_GAP_BLANK";
+	}
+	cassette_advance(blank);
+	if (cmt_carrier() || cmt_position() != sizeof(first)) {
 		return "M202_CMT_GAP_END";
 	}
 	if (!!(cmt_status(0x04) & 0x02) == keep_up) {
@@ -7584,14 +7630,16 @@ static const char *cassette_edge_fixture(UINT scale) {
 			return "M202_CMT_DATA_ONLY_SPACE";
 		}
 		cassette_advance(1);
-		if (!cmt_carrier()) {
-			return "M202_CMT_DATA_ONLY_MARK";
-		}
-		cassette_advance(second / 2);
 	}
+	const SINT32 mark_clocks = second / (2 * (SINT32)scale);
+
+	if (!cmt_carrier() || nevent_getremain(NEVENT_CMT) != mark_clocks) {
+		return "M202_CMT_DATA_ONLY_MARK";
+	}
+	cassette_advance(mark_clocks);
 	cassette_out(0x021, 0x14);
 	cassette_advance(byte_clocks - 1);
-	if (!cmt_carrier() || cmt_position() != 0 || (cassette_in(0x021) & 0x02)) {
+	if (cmt_carrier() || cmt_position() != 0 || (cassette_in(0x021) & 0x02)) {
 		return "M202_CMT_DATA_ONLY_EARLY";
 	}
 	if (scale == 16) {
@@ -7724,8 +7772,8 @@ static int test_cassette_tape(void) {
 		problem = "carrier during a T88 blank block";
 	}
 	cassette_next_event(); /* the end of the short blank block before the data */
-	if ((problem == NULL) && (!(iocore_inp8(0x040) & 0x04) || !cmt_selected())) {
-		problem = "cassette carrier";
+	if ((problem == NULL) && !cmt_selected()) {
+		problem = "cassette channel selection";
 	}
 	iocore_out8(0x021, 0x00);
 	iocore_out8(0x021, 0x00);
@@ -7770,7 +7818,7 @@ static int test_cassette_tape(void) {
 	if ((problem == NULL) && ((cmt_position() != 0) || cmt_selected())) {
 		problem = "rewind";
 	}
-	/* Tape sound: carrier while the motor runs, silence with it off or at
+	/* Tape sound: audible while the motor runs, silence with it off or at
 	 * volume 0. */
 	if (problem == NULL) {
 		static SINT32 pcm[2 * 64];
@@ -7799,7 +7847,7 @@ static int test_cassette_tape(void) {
 			problem = "tape volume 0";
 		}
 		/* The tape sound switch: off is silent at a nonzero volume, on
-		 * restores the carrier. */
+		 * restores the sound. */
 		np2cfg.CMTSND = 0;
 		cmt_setvol(64);
 		ZeroMemory(pcm, sizeof(pcm));
@@ -7820,7 +7868,7 @@ static int test_cassette_tape(void) {
 	}
 	/* M106 leader of a raw image without fast load: 1200 Hz for 1.5 s with
 	 * no carrier, then 2400 Hz for 0.5 s with it, and no byte until both
-	 * end; none with fast load. */
+	 * end. Fast load skips the space and shortens the mark. */
 	cmt_save_discard();
 	if ((problem == NULL) && (cmt_open_memory(raw, sizeof(raw)) != SUCCESS)) {
 		problem = "raw tape image";
@@ -7875,12 +7923,20 @@ static int test_cassette_tape(void) {
 			problem = "first byte after the tape leader";
 		}
 		np2cfg.cmt_fast = 1;
+		cassette_out(0x030, 0x00);
 		cmt_rewind();
-		iocore_out8(0x030, 0x00);
-		iocore_out8(0x030, 0x08);
+		cassette_out(0x030, 0x08);
+		if ((problem == NULL) &&
+		    (!(cassette_in(0x040) & 0x04) || nevent_getremain(NEVENT_CMT) != second / 32)) {
+			problem = "fast load did not start with a shortened mark";
+		}
+		cassette_next_event();
+		if ((problem == NULL) && (cassette_in(0x021) & 0x02)) {
+			problem = "fast load delivered a byte during the mark";
+		}
 		cassette_next_event();
 		if ((problem == NULL) && (!(iocore_inp8(0x021) & 0x02) || (iocore_inp8(0x020) != 0xd3))) {
-			problem = "fast load played a tape leader";
+			problem = "first fast-load byte after the mark";
 		}
 		iocore_out8(0x030, 0x00);
 		cmt_setvol(np2cfg.cmt_vol);
@@ -7937,7 +7993,10 @@ static int test_cassette_tape(void) {
 		iocore_out8(0x030, 0x00);
 	}
 	for (i = 1; i <= 16 && problem == NULL; i *= 16) {
-		problem = cassette_monitor_fixture(TRUE, FALSE, CMT_TEST_RUNNING, (UINT)i);
+		problem = cassette_monitor_fixture(FALSE, FALSE, CMT_TEST_CARRIER_RESTART, (UINT)i);
+		if (problem == NULL) {
+			problem = cassette_monitor_fixture(TRUE, FALSE, CMT_TEST_RUNNING, (UINT)i);
+		}
 		if (problem == NULL) {
 			problem = cassette_monitor_fixture(FALSE, FALSE, CMT_TEST_RUNNING, (UINT)i);
 		}
