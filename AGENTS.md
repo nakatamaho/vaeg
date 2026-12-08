@@ -340,9 +340,12 @@ Release notes may summarize the ledger but do not replace it.
   that directory's allow-list, is rebuilt byte-for-byte by
   `z80-measurement/build.py` from the repository's sources, and holds only
   source-built, freely distributable files (ADR-0015 Amendment 1 for the
-  ZEX programs; the M106 exception for the MS-DOS 4.0 system files). No
-  other raw D88 is tracked, and a disk returned from a machine is not
-  tracked as an image.
+  ZEX programs; the M106 exception for the MS-DOS 4.0 system files).
+  A maintainer-approved extension (2026-12-07) admits the pinned MIT
+  LSX-Dodgers 1.64 PC-88 release system and files in this same directory
+  and allow-list, with ZIP, member image and upstream licence verified by
+  SHA-256 and the licence included as `LSXLIC.TXT`. No other raw D88 is
+  tracked, and a disk returned from a machine is not tracked as an image.
 - Treat private integration asset identities as sensitive. Tracked files must
   use neutral stable test identifiers; do not record private filenames,
   absolute paths, or hashes unless the maintainer explicitly authorizes that
