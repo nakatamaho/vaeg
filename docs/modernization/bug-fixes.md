@@ -58,7 +58,10 @@ land.
   untimed/absolute tag timing. Restoring carrier during data alone delivers
   a duplicate byte and fails with `M202_CMT_CARRIER_DATA`. G202 end-to-end
   checks remain pending.
-- **Milestone/commit:** [M202](../agents/tasks/M202_tape_read.md), TODO (fix commit link).
+- **Milestone/commit:** [M202](../agents/tasks/M202_tape_read.md),
+  [guest-clock transport](https://github.com/nakatamaho/vaeg/commit/082c6461f8ca5abe3235931521a6616098eb0960),
+  [mark-only carrier](https://github.com/nakatamaho/vaeg/commit/52af9f2d1bce90da03fc568dc279667c4ba89f45),
+  [immediate stops and leader fallback](https://github.com/nakatamaho/vaeg/commit/d1ba68bd8020bfd938d72334bf80a9adbd03425b).
 
 ### M193 — HOSTDRV diagnostics could overwrite an unrelated sidecar file
 
@@ -6178,6 +6181,15 @@ profile is not a defect. No predicate change was made. See the
 and [profile decision record](https://github.com/nakatamaho/vaeg/commit/b66bf8bcfca9abc6f1d857a5425ed7924ceff9b6).
 
 ## Open Defects
+
+### M202 — Fast cassette loading can miss the end of a BASIC program
+
+With fast load enabled, an N-BASIC `LOAD "CAS:"` can fail to detect the
+end of the program, read the `00h` bytes generated from the following
+space, and end with `?BO Error`. Holding each byte until the guest reads
+it does not cure it. The cause is not established. The maintainer deferred
+it from [M202](../agents/tasks/M202_tape_read.md); normal-speed loading is
+the corrected path.
 
 ### M173 — Initial NTFS fixture preflight rejected a normal test directory
 
