@@ -110,8 +110,7 @@ static struct {
 	UINT64 tape_ticks;
 	BOOL implicit_gap;
 	BOOL space_byte; /* next tone deadline completes a whole byte */
-	BOOL fast_hold;  /* restart this byte's interval when the latch is read */
-	SINT32 step;     /* scheduled playback clocks; 0 for an IRQ-only retry */
+	SINT32 step;     /* scheduled playback clocks; 0 for an EOF IRQ retry */
 } cmt;
 
 /*
@@ -254,7 +253,6 @@ void cmt_reset(void) {
 	cmt.control = 0;
 	cmt.rxready = FALSE;
 	cmt.rxe = FALSE;
-	cmt.fast_hold = FALSE;
 }
 
 BOOL cmt_selected(void) {
@@ -394,11 +392,10 @@ static void cmt_schedule(BOOL absolute) {
 	if (cmt.leadtone == CMT_TONE_NONE && cmt.remaining == 0) {
 		cmt_next_step();
 	}
-	const UINT64 remaining = cmt.leadtone != CMT_TONE_NONE ? cmt.leadremaining :
-	                         cmt.fast_hold ? 0 : cmt.remaining;
+	const UINT64 remaining = cmt.leadtone != CMT_TONE_NONE ? cmt.leadremaining : cmt.remaining;
 
 	cmt.step = remaining > NEVENT_MAXCLOCK ? NEVENT_MAXCLOCK : (SINT32)remaining;
-	/* Retry during gaps, a fast hold and at EOF without moving the tape deadline. */
+	/* Retry during gaps and at EOF without changing the playback deadline. */
 	if (irq && cmt.step > retry) {
 		cmt.step = retry;
 	}
@@ -406,10 +403,6 @@ static void cmt_schedule(BOOL absolute) {
 	if (delay != 0) {
 		nevent_set(NEVENT_CMT, delay, cmt_event, absolute);
 	}
-}
-
-static BOOL cmt_fast_latch_full(void) {
-	return np2cfg.cmt_fast && cmt.rxready;
 }
 
 static void cmt_receive(BYTE data) {
@@ -436,8 +429,7 @@ void cmt_event(NEVENTITEM item) {
 			}
 		} else if (cmt.remaining == 0) {
 			if (cmt.tone != CMT_TONE_NONE) {
-				/* Space still runs on time; its filler cannot displace unread data. */
-				if (cmt.space_byte && !cmt_fast_latch_full()) {
+				if (cmt.space_byte) {
 					cmt_receive(0x00);
 				}
 				if (cmt.toneremain == 0) {
@@ -451,21 +443,13 @@ void cmt_event(NEVENTITEM item) {
 				}
 			} else {
 				const CMTBLOCK *block = cmt_block();
+				const BYTE data = cmt.tape[cmt.pos++];
 
-				/* Fast load is not real time: a guest paced for the real baud
-				 * must not lose data to the compressed byte intervals. */
-				if (cmt.rxe && cmt_fast_latch_full()) {
-					cmt.fast_hold = TRUE;
-					cmt.remaining = cmt_dataclocks(block);
-				} else {
-					const BYTE data = cmt.tape[cmt.pos++];
-
-					cmt_receive(data);
-					cmtsnd_push(data);
-					if (block != NULL && cmt.pos == block->at + block->bytes) {
-						cmt.tape_ticks += block->ticks;
-						cmt.blockpos++;
-					}
+				cmt_receive(data);
+				cmtsnd_push(data);
+				if (block != NULL && cmt.pos == block->at + block->bytes) {
+					cmt.tape_ticks += block->ticks;
+					cmt.blockpos++;
 				}
 			}
 		}
@@ -519,12 +503,8 @@ REG8 cmt_status(REG8 rxe) {
 
 REG8 cmt_read(void) {
 	cmt.rxready = FALSE;
-	if (cmt.step == 0) { /* cancel an IRQ-only retry */
+	if (cmt.step == 0) { /* only an end-of-tape IRQ retry may be pending */
 		nevent_reset(NEVENT_CMT);
-	}
-	if (cmt.fast_hold) {
-		cmt.fast_hold = FALSE;
-		cmt_schedule(NEVENT_ABSOLUTE);
 	}
 	return cmt.data;
 }
@@ -613,7 +593,6 @@ static void cmt_playback_reset(void) {
 	cmt.remaining = 0;
 	cmt.tape_ticks = 0;
 	cmt.implicit_gap = FALSE;
-	cmt.fast_hold = FALSE;
 	cmt.step = 0;
 	nevent_reset(NEVENT_CMT);
 	if (cmt_powered()) {
