@@ -1,0 +1,365 @@
+/*
+ * Copyright (c) 2026 Nakata Maho
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+ * IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include "cpu/z80_compat_cpu.h"
+
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+using Bytes = std::vector<uint8_t>;
+void check(bool valid, const char *code) {
+    if (!valid) throw std::runtime_error(code);
+}
+
+struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
+    std::array<uint8_t, 65536> ram{};
+    Z80CompatCpu cpu;
+    std::map<std::string, Bytes> files, pending;
+    std::string reading, console;
+    unsigned dma = 0x80, prints = 0, polls = 0, clocks = 0;
+    int budget = 0;
+    unsigned retrace_reads = 0, free_clusters = 250, slots = 112, writes = 0;
+    unsigned menu_key = 0, colour_writes = 0, irq_writes = 0;
+    int break_at = -1, key_at = -1;
+    unsigned breaks = 0, doc_opens = 0, rom_reads = 0;
+    unsigned p31 = 0x26, p71 = 0xfe;
+    std::array<uint8_t, 4> rom{{'9', '.', '8', '7'}};
+    Bytes doc_child;
+    bool flat_retrace = false, irq_enabled = true;
+    bool abort_key = false, read_seen = false, write_error = false;
+    int open_failures = 0, resets = 0;
+
+    unsigned word(unsigned at) const { return ram[at] | ram[at + 1] << 8; }
+    void word(unsigned at, unsigned value) {
+        ram[at] = value & 255;
+        ram[at + 1] = value >> 8;
+    }
+    uint32_t IFCALL Read8(uint32_t address) override {
+        if (address >= 0x79d5 && address < 0x79d9) {
+            check((p31 & 6) == 0 && p71 == 0xff, "LSX_GUEST_ROM_MAPPING");
+            const auto *r = cpu.GetReg();
+            check(!r->iff1 && !r->iff2 && r->pc >= 0x8000 && r->sp >= 0x8000,
+                  "LSX_GUEST_ROM_MAPPING_CONTEXT");
+            ++rom_reads;
+            return rom[address - 0x79d5];
+        }
+        return ram.at(address);
+    }
+    void IFCALL Write8(uint32_t address, uint32_t data) override {
+        // With the ROM mapped, 0000h-7FFFh is ROM and 8000h-83FFh is the
+        // text window, not the RAM behind it.
+        check((p31 & 2) != 0 || address >= 0x8400, "LSX_GUEST_ROM_WINDOW_WRITE");
+        ram.at(address) = data;
+    }
+    uint32_t IFCALL In(uint32_t port) override {
+        if ((port & 255) == 0x40) return 0x05 | (!flat_retrace && ++retrace_reads % 6 < 3 ? 0x20 : 0);
+        if ((port & 255) == 0x71) return p71;
+        return (port & 255) ^ 0x55;
+    }
+    void IFCALL Out(uint32_t port, uint32_t value) override {
+        if ((port & 255) == 0x30 && value == 1) ++colour_writes;
+        else if ((port & 255) == 0xe6 && value == 2 && colour_writes == irq_writes + 1) ++irq_writes;
+        else if ((port & 255) == 0x31) p31 = value;
+        else if ((port & 255) == 0x71) p71 = value;
+        else check(false, "LSX_GUEST_UNEXPECTED_OUT");
+    }
+    uint32_t IFCALL now() override { return clocks; }
+    void IFCALL past(int32_t delta) override { clocks += delta; budget -= delta; }
+    int32_t IFCALL GetRemainclock() override { return budget; }
+    void IFCALL SetRemainclock(int32_t value) override { budget = value; }
+
+    std::string name(unsigned fcb) const {
+        return std::string(ram.begin() + fcb + 1, ram.begin() + fcb + 12);
+    }
+    void run(const char *program, const Bytes &child, unsigned tpa) {
+        ram[0] = ram[5] = 0xc3;
+        word(1, 0xff00);
+        word(6, tpa);
+        const std::string operand = "zexall     ";
+        std::copy(operand.begin(), operand.end(), ram.begin() + 0x5d);
+        if (!child.empty()) {
+            files["ZEXALL  COM"] = child;
+            files["ZEXDOC  COM"] = doc_child.empty() ? child : doc_child;
+        }
+        std::ifstream in(program, std::ios::binary);
+        const Bytes binary{std::istreambuf_iterator<char>(in), {}};
+        check(!binary.empty() && binary.size() < 0x4000, "LSX_GUEST_BAD_BINARY");
+        std::copy(binary.begin(), binary.end(), ram.begin() + 0x100);
+        check(cpu.Init(this, this, this, this, 0xe8), "LSX_GUEST_CPU_INIT");
+        auto r = *cpu.GetReg();
+        r.pc = 0x100;
+        r.sp = tpa - 4;
+        r.iff1 = r.iff2 = irq_enabled;
+        ram[0xeebf] = 0x26;
+        word(r.sp, 0);
+        cpu.SetMainReg(r);
+        for (unsigned i = 0; i < 1000000; ++i) {
+            r = *cpu.GetReg();
+            if (r.pc == 0xff00) {
+                check(word(1) == 0xff00 && word(6) == tpa, "LSX_GUEST_VECTOR_RESTORE");
+                check(p31 == 0x26 && p71 == 0xfe && ram[0xeebf] == 0x26 &&
+                      r.iff1 == irq_enabled && r.iff2 == irq_enabled, "LSX_GUEST_ROM_RESTORE");
+                return;
+            }
+            if (r.pc != tpa) {
+                cpu.ExecOne();
+                continue;
+            }
+            check(p31 == 0x26 && p71 == 0xfe && r.iff1 == irq_enabled && r.iff2 == irq_enabled,
+                  "LSX_GUEST_ROM_RESTORE");
+            const unsigned de = r.de;
+            unsigned a = 0;
+            const bool breaking = word(6) != tpa && break_at == static_cast<int>(polls);
+            switch (r.bc & 255) {
+            case 2:
+                if (!breaking) console += static_cast<char>(de);
+                ++prints;
+                break;
+            case 9: {
+                auto first = ram.begin() + de;
+                auto end = std::find(first, ram.end(), '$');
+                check(end != ram.end(), "LSX_GUEST_BAD_STRING");
+                console.append(first, breaking && end - first > 1 ? first + 1 : end);
+                ++prints;
+                break;
+            }
+            case 6:
+                check(de == 255, "LSX_GUEST_BAD_KEY_READ");
+                if (word(6) != tpa) {
+                    check(prints > polls, "LSX_GUEST_POLL_WITHOUT_OUTPUT");
+                    a = abort_key || key_at == static_cast<int>(polls) ? '0' : 0;
+                    ++polls;
+                } else {
+                    a = menu_key;
+                    menu_key = 0;
+                }
+                break;
+            case 0x0f:
+                if (name(de) == "ZEXDOC  COM") ++doc_opens;
+                if (!files.count(name(de))) a = 255;
+                else if (open_failures > 0) {
+                    --open_failures;
+                    a = 255;
+                } else {
+                    reading = name(de);
+                    const auto size = files.at(reading).size();
+                    word(de + 16, size & 65535);
+                    word(de + 18, size >> 16);
+                }
+                break;
+            case 0x10: {
+                const auto key = name(de);
+                if (reading == key) {
+                    reading.clear();
+                } else {
+                    check(pending.count(key) == 1, "LSX_GUEST_CLOSE_WITHOUT_OPEN");
+                    if (key.substr(8) == "REC" && !pending.at(key).empty()) {
+                        check(files.count(key.substr(0, 8) + "LOG") == 1, "LSX_GUEST_CLOSE_ORDER");
+                    }
+                    files[key] = pending.at(key);
+                    pending.erase(key);
+                }
+                break;
+            }
+            case 0x11: a = files.count(name(de)) || pending.count(name(de)) ? 0 : 255; break;
+            case 0x13: files.erase(name(de)); pending.erase(name(de)); break;
+            case 0x16:
+                check(!files.count(name(de)), "LSX_GUEST_CREATE_OVERWRITE");
+                if (slots) {
+                    --slots;
+                    pending[name(de)] = {};
+                } else a = 255;
+                break;
+            case 0x1a: dma = de; break;
+            case 0x1b: a = 2; r.bc = 512; r.hl = free_clusters; break;
+            case 0x5f: check(pending.empty(), "LSX_GUEST_FLUSH_WITH_OPEN_FILE"); break;
+            case 0x26:
+            case 0x27: {
+                check(word(de + 14) == 1 && word(de + 33) == 0 && word(de + 35) == 0,
+                      "LSX_GUEST_BYTE_RECORD");
+                check(dma + r.hl <= ram.size(), "LSX_GUEST_DMA_BOUNDS");
+                if ((r.bc & 255) == 0x26) {
+                    auto &data = pending.at(name(de));
+                    if (write_error && ++writes == 1) a = 1;
+                    else data.assign(ram.begin() + dma, ram.begin() + dma + r.hl);
+                } else {
+                    check(reading == name(de), "LSX_GUEST_READ_WITHOUT_OPEN");
+                    const auto &data = files.at(reading);
+                    check(data.size() == r.hl && dma == 0x100, "LSX_GUEST_LOAD_BOUNDS");
+                    std::copy(data.begin(), data.end(), ram.begin() + dma);
+                    read_seen = true;
+                }
+                break;
+            }
+            case 0x0d: ++resets; break;
+            default: check(false, "LSX_GUEST_UNEXPECTED_BDOS");
+            }
+            if (breaking && ((r.bc & 255) == 2 || (r.bc & 255) == 9)) {
+                // LSX BREAK leaves the output call via the warm vector.
+                ++breaks;
+                r.pc = 0;
+                cpu.SetMainReg(r);
+                continue;
+            }
+            r.af = (a << 8) | (a == 0 ? 0x40 : 0);
+            r.pc = word(r.sp);
+            r.sp += 2;
+            cpu.SetMainReg(r);
+        }
+        std::cerr << std::hex << "PC=" << cpu.GetReg()->pc << " SP=" << cpu.GetReg()->sp
+                  << " prints=" << prints << " polls=" << polls << " read=" << read_seen << '\n';
+        check(false, "LSX_GUEST_STEP_LIMIT");
+    }
+};
+} // namespace
+
+int main(int argc, char **argv) try {
+    check(argc == 4, "LSX_GUEST_USAGE");
+    Guest guest;
+    const std::string mode(argv[3]);
+    // Stock SP convention, BDOS 2, ordinary BDOS 9, final BDOS 9, JP 0.
+    Bytes child{0x2a,6,0,0xed,0x73,0x70,1,0xf9,
+                0x1e,'A',0x0e,2,0xcd,5,0,0x11,0x80,1,0x0e,9,0xcd,5,0};
+    const auto append = [&child](std::initializer_list<uint8_t> code) {
+        child.insert(child.end(), code);
+    };
+    if (mode != "ret" && mode != "bdos0" && mode != "jp0")
+        append({0x11,0x84,1,0x0e,9,0xcd,5,0});
+    if (mode == "trailing") append({0x1e,'X',0x0e,2,0xcd,5,0});
+    if (mode == "ret" || mode == "ret-complete") append({0xed,0x7b,0x70,1,0xc9});
+    else if (mode == "bdos0" || mode == "bdos0-complete") append({0x0e,0,0xc3,5,0});
+    else append({0xc3,0,0});
+    child.resize(0x80);
+    append({'B','\r','\n','$','T','e','s','t','s',' ','c','o','m','p','l','e','t','e','\r','\n','$'});
+    if (mode == "split" || mode == "inline") {
+        child.assign({0x11,0x80,1,0x0e,9,0xcd,5,0});
+        if (mode == "split") append({0x11,0x8a,1,0x0e,9,0xcd,5,0});
+        append({0xc3,0,0});
+        child.resize(0x80);
+        const std::string split = "AB\r\nTests$ complete\r\n$";
+        const std::string inline_marker = "AB\r\nTests complete\r\n$";
+        const auto &text = mode == "split" ? split : inline_marker;
+        child.insert(child.end(), text.begin(), text.end());
+    }
+    if (mode.compare(0, 6, "limit-") == 0) {
+        const bool over2 = mode.find("over2") != std::string::npos;
+        const bool over9 = mode.find("over9") != std::string::npos;
+        const unsigned prefix = 9177 + over9;
+        const unsigned marker_at = 0x180 + prefix + 1;
+        child.assign({0xdd,0x2e,static_cast<uint8_t>(mode.back() == '0' ? 0 : 255),
+                      0x11,0x80,1,0x0e,9,0xcd,5,0});
+        append({0x11,static_cast<uint8_t>(marker_at),static_cast<uint8_t>(marker_at >> 8),
+                0x0e,9,0xcd,5,0});
+        if (over2) append({0x1e,'X',0x0e,2,0xcd,5,0});
+        append({0xc3,0,0});
+        child.resize(0x80);
+        child.insert(child.end(), prefix - 1, 'P');
+        append({'\n','$'});
+        const std::string marker = "Tests complete\r\n$";
+        child.insert(child.end(), marker.begin(), marker.end());
+    }
+    if (mode == "empty") child.assign({0xc3,0,0});
+    if (mode == "auto-no-second-marker") {
+        guest.doc_child = child;
+        guest.doc_child[23] = 0xc3; // jump to warm boot instead of printing the marker
+        guest.doc_child[24] = guest.doc_child[25] = 0;
+    }
+    if (mode == "auto-late-key") guest.key_at = 2;
+    if (mode == "open-retry") guest.open_failures = 1;
+    if (mode == "open-fail") guest.open_failures = 2;
+    if (mode == "ident-hex") guest.rom[0] = 0x01;
+    if (mode == "ident-cr") guest.rom[3] = 0x0d;
+    if (mode.compare(0, 5, "ident") == 0) child.clear();
+    if (mode == "oversize") child.resize(0x7f00);
+    if (mode == "break-2" || mode == "auto-break") guest.break_at = 0;
+    if (mode == "break-9") guest.break_at = 1;
+    if (mode == "break-marker") guest.break_at = 2;
+    guest.abort_key = mode == "abort" || mode == "auto-abort" || mode == "auto-abort-both";
+    if (mode == "auto-one" || mode == "auto-abort" || mode == "auto-repeat") guest.menu_key = '1';
+    if (mode == "auto-abort-both") guest.menu_key = 'A';
+    if (mode == "auto-two") guest.menu_key = '2';
+    if (mode == "auto-exit") guest.menu_key = '?';
+    if (mode == "auto-flat") guest.flat_retrace = true;
+    if (mode == "space") guest.free_clusters = 17;
+    if (mode == "directory-full") guest.slots = 1;
+    if (mode == "half-pair") guest.files["ZD00    LOG"] = {'x'};
+    if (mode == "numbers-full") {
+        for (unsigned i = 0; i < 100; ++i) {
+            std::string key = "ZD00    LOG";
+            key[2] += i / 10;
+            key[3] += i % 10;
+            guest.files[key] = {'x'};
+        }
+    }
+    guest.write_error = mode == "write-error";
+    guest.run(argv[1], child, mode == "small" ? 0xa000 : 0xd905);
+    if (guest.break_at >= 0) check(guest.breaks == 1, "LSX_GUEST_BREAK_NOT_TAKEN");
+    if (mode == "auto-break") check(!guest.doc_opens, "LSX_GUEST_SECOND_CHILD_AFTER_ABORT");
+    if (mode == "auto-late-key") check(!guest.doc_opens && guest.polls == 3, "LSX_GUEST_LATE_KEY_SEQUENCE");
+    if (mode == "auto-default" || mode == "auto-no-second-marker")
+        check(guest.doc_opens == 1, "LSX_GUEST_SECOND_CHILD_NOT_STARTED");
+    if (mode.compare(0, 5, "ident") == 0) check(guest.rom_reads == 4, "LSX_GUEST_ROM_MAPPING");
+    if (mode == "open-retry") check(guest.resets == 1 && guest.read_seen, "LSX_GUEST_OPEN_RETRY");
+    else if (mode == "open-fail")
+        check(guest.resets == 1 && !guest.read_seen && guest.console.find("cannot load") != std::string::npos,
+              "LSX_GUEST_OPEN_RETRY");
+    else check(guest.resets == 0, "LSX_GUEST_OPEN_RETRY");
+    if (mode == "small") check(!guest.read_seen && guest.console.find("TPA too small") != std::string::npos,
+                               "LSX_GUEST_TPA_GUARD");
+    if (mode == "oversize") check(!guest.read_seen && guest.console.find("cannot load") != std::string::npos,
+                                  "LSX_GUEST_SIZE_GUARD");
+    if (mode == "write-error") check(guest.console.find("write failed") != std::string::npos,
+                                     "LSX_GUEST_WRITE_ERROR");
+    if (mode == "auto-repeat") {
+        guest.menu_key = '1';
+        guest.run(argv[1], child, 0xd905);
+    }
+    if (mode.compare(0, 5, "auto-") == 0) {
+        check(guest.colour_writes == (mode == "auto-repeat" ? 2u : 1u) && guest.ram[0xeebe] == 1,
+              "LSX_GUEST_COLOUR");
+        check(guest.irq_writes == guest.colour_writes && guest.ram[0xeeb8] == 2,
+              "LSX_GUEST_VRTC_IRQ");
+    }
+    for (const auto &pair : guest.files) {
+        if (pair.first.compare(0, 2, "ZD") != 0) continue;
+        const auto key = pair.first.substr(0, 4) + '.' + pair.first.substr(8);
+        std::ofstream out(std::string(argv[2]) + '/' + key, std::ios::binary);
+        out.write(reinterpret_cast<const char *>(pair.second.data()), pair.second.size());
+        check(out.good(), "LSX_GUEST_OUTPUT");
+    }
+    std::cout << guest.console;
+    return 0;
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+}

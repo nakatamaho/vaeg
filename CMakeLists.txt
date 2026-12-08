@@ -2677,21 +2677,6 @@ if(VAEG_ENABLE_TESTS)
             set(z80asm_1_8_available TRUE)
         endif()
     endif()
-    if(z80asm_1_8_available)
-        add_test(NAME vaeg_z80diag_build
-            COMMAND "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_build.py"
-                --assembler "${VAEG_Z80ASM_EXECUTABLE}")
-    else()
-        add_test(NAME vaeg_z80diag_build
-            COMMAND "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa/z80_role_probes.py" skip
-                --reason "z80asm 1.8 unavailable; Z80DIAG build tests NOT_RUN")
-        set_tests_properties(vaeg_z80diag_build PROPERTIES SKIP_RETURN_CODE 77)
-    endif()
-    set_tests_properties(vaeg_z80diag_build PROPERTIES
-        LABELS "romless;compatibility;host-only" TIMEOUT 30)
-
     set(nasm_dir "")
     if(VAEG_NASM_EXECUTABLE)
         get_filename_component(nasm_dir "${VAEG_NASM_EXECUTABLE}" DIRECTORY)
@@ -2739,24 +2724,27 @@ if(VAEG_ENABLE_TESTS)
             LABELS "romless;compatibility;host-only" TIMEOUT 30)
     endforeach()
 
+    add_test(NAME vaeg_z80diag_lsx_fat COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_lsx.py")
+    set_tests_properties(vaeg_z80diag_lsx_fat PROPERTIES
+        LABELS "romless;compatibility;host-only" TIMEOUT 30)
     if(z80asm_1_8_available)
-        add_executable(vaeg_z80diag_guest tests/z80_compat/z80diag_guest.cpp)
-        target_link_libraries(vaeg_z80diag_guest PRIVATE vaeg_z80_compat_wrapper)
-        target_compile_options(vaeg_z80diag_guest PRIVATE -Wall -fsigned-char)
+        add_executable(vaeg_z80diag_lsx_guest tests/z80_compat/z80diag_lsx_guest.cpp)
+        target_link_libraries(vaeg_z80diag_lsx_guest PRIVATE vaeg_z80_compat_wrapper)
+        target_compile_options(vaeg_z80diag_lsx_guest PRIVATE -Wall -fsigned-char)
         if(VAEG_WERROR)
-            target_compile_options(vaeg_z80diag_guest PRIVATE -Werror)
+            target_compile_options(vaeg_z80diag_lsx_guest PRIVATE -Werror)
         endif()
-        add_test(NAME vaeg_z80diag_guest COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_guest.py"
-            --assembler "${VAEG_Z80ASM_EXECUTABLE}" --guest "$<TARGET_FILE:vaeg_z80diag_guest>")
+        add_test(NAME vaeg_z80diag_lsx_guest COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_lsx.py"
+            --assembler "${VAEG_Z80ASM_EXECUTABLE}" --guest "$<TARGET_FILE:vaeg_z80diag_lsx_guest>")
     else()
-        add_test(NAME vaeg_z80diag_guest COMMAND "${Python3_EXECUTABLE}"
+        add_test(NAME vaeg_z80diag_lsx_guest COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa/z80_role_probes.py" skip
-            --reason "z80asm 1.8 unavailable; Z80DIAG guest tests NOT_RUN")
-        set_tests_properties(vaeg_z80diag_guest PROPERTIES SKIP_RETURN_CODE 77)
+            --reason "z80asm 1.8 unavailable; LSX guest tests NOT_RUN")
     endif()
-    set_tests_properties(vaeg_z80diag_guest PROPERTIES
-        LABELS "romless;compatibility;host-only" TIMEOUT 90)
+    set_tests_properties(vaeg_z80diag_lsx_guest PROPERTIES SKIP_RETURN_CODE 77
+        LABELS "romless;compatibility;host-only" TIMEOUT 30)
 
     if(VAEG_Z80ASM_EXECUTABLE)
         add_test(NAME vaeg_upd780_fdc_payloads

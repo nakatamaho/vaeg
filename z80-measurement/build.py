@@ -26,20 +26,36 @@
 import argparse
 import binascii
 import hashlib
+import html
 import importlib.util
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import sys
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
+import zipfile
 
 # The builder never emits Python bytecode into its source tree.
 sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
-IMAGE_NAME = 'z80diag-v1v2.d88'
+sys.path.insert(0, str(HERE))
+from lsx_fat import Disk as LsxDisk, FatError
+
+LSX_IMAGE_NAME = 'z80diag-lsx.d88'
+LSX_RELEASE = 'https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64'
+LSX_INPUTS = {
+    'ldsys_164.zip': ('https://github.com/tablacus/LSX-Dodgers/releases/download/1.64/ldsys_164.zip',
+                      'aac651785125b11e0e9b5f8019dc12e0c086b2cf2ec6b1ad1da9ad7d1b3ccbbc'),
+    'LICENSE.TXT': ('https://raw.githubusercontent.com/tablacus/LSX-Dodgers/1.64/LICENSE.TXT',
+                    'e4d7b5b935fe03c91eb20b08cceabed49ec44c6f40da3049c9ef9a6cf9c0bd3b'),
+}
+LSX_BASE_HASH = '2053e814ca4a8e8272673900289eb09c58344b6b5bf209a44df32b353a35cd4c'
 DOS_IMAGE_NAME = 'z80diag-msdos4.d88'
 HEADER_SIZE = 0x2b0
 SECTOR_SIZE = 256
@@ -69,6 +85,7 @@ PAYLOAD_SIZE = len(PAYLOAD_SECTORS) * SECTOR_SIZE
 VERSION = 2
 # This revision already contains the complete stock sources and assembler adapter.
 ZEX_SOURCE_COMMIT = '4d8a5eb17c99fd23fd7e54feff8e9ec6da056332'
+# Preserve the historical notice byte-for-byte in the unchanged MS-DOS image.
 NOTICE = f'''ZEXALL and ZEXDOC are separate GPL programs.
 Original Copyright (C) 1994 Frank D. Cringle
 Changes at 03-Nov-2002 Copyright (C) 2002 J.G.Harston
@@ -340,6 +357,123 @@ def build_dos(assembler=None, nasm=None, *, cached_only=False, _parts=None):
     return image
 
 
+def lsx_input(name, *, cached_only):
+    path = dos_builder().CACHE_ROOT / 'lsx-dodgers' / name
+    url, digest = LSX_INPUTS[name]
+    if path.is_file():
+        data = path.read_bytes()
+    elif cached_only:
+        raise FormatError('Z80DIAG_CACHE_MISSING', f'pinned LSX input is not cached: {name}')
+    else:
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                data = response.read(1024 * 1024 + 1)
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise FormatError('Z80DIAG_CACHE_MISSING', f'cannot download LSX input {name}: {error}') from error
+        if hashlib.sha256(data).hexdigest() == digest:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
+                output.write(data)
+            Path(output.name).replace(path)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise FormatError('Z80DIAG_LSX_HASH', f'LSX input hash mismatch: {name}')
+    return data
+
+
+def check_lsx_log_limit(resident, symbols):
+    for name, expected in (('limit_high_compare', b'\xfe\xa3'), ('limit_low_compare', b'\xfe\xfe')):
+        offset = symbols.get(name, 0) - 0xb000
+        if offset < 0 or resident[offset:offset + 2] != expected:
+            raise FormatError('Z80DIAG_LSX_LIMIT_COMPARE', f'{name} must use an immediate operand')
+
+
+def lsx_programs(assembler):
+    assembler = validate_assembler(assembler)
+    from zexbuild import BuildError, assemble_with_symbols, build_stock
+    source = HERE / 'src' / 'lsx'
+
+    def assemble(name, **includes):
+        text = (source / (name + '.asm')).read_text(encoding='ascii')
+        for include, body in includes.items():
+            text = text.replace(f'    include "{include}.asm"', body)
+        return assemble_with_symbols(text, assembler, name)
+
+    def pack(resident):
+        # The size symbol precedes the loader because z80asm EQU is not forward-resolved.
+        packed = [f'resident_size: equ {len(resident)}']
+        for i in range(0, len(resident), 16):
+            packed.append('db ' + ','.join(str(b) for b in resident[i:i + 16]))
+        return loader_source.replace('    include "resident.asm"', '\n'.join(packed))
+
+    loader_source = (source / 'loader.asm').read_text(encoding='ascii')
+    try:
+        files = (source / 'files.asm').read_text(encoding='ascii')
+        flags = (HERE / 'src' / 'ident' / 'flags.asm').read_text(encoding='ascii')
+        snapshot = (source / 'snapshot.asm').read_text(encoding='ascii').replace(
+            '    include "flags.asm"', flags)
+        resident, resident_symbols = assemble('run', files=files, snapshot=snapshot)
+        check_lsx_log_limit(resident, resident_symbols)
+        loader = pack(resident)
+        runner, _ = assemble_with_symbols('org 100h\nxor a\n' + loader, assembler, 'loader')
+        auto, _ = assemble('autoexec', loader=loader)
+        ident_resident, symbols = assemble('ident', snapshot=snapshot)
+        ident, _ = assemble_with_symbols('org 100h\n' + pack(ident_resident), assembler, 'ident_loader')
+        stock = {f'{name.upper()}.COM': build_stock(name, assembler) for name in PROGRAM_CYLINDERS}
+    except BuildError as error:
+        raise FormatError(f'Z80DIAG_{error.code}', str(error)) from error
+    offset = symbols['title_hash'] - 0xb000
+    placeholder = b'Z80DIAG LSX  00000000'
+    tag = hashlib.sha256(auto + ident + runner + b''.join(stock.values())).hexdigest()[:8].upper().encode('ascii')
+    if (ident_resident[offset:offset + 8] != b'00000000' or
+            0xb100 + max(len(resident), len(ident_resident)) > 0xd905 or
+            not 0xb000 <= resident_symbols['title_hash'] < 0xd905 or
+            any(p.count(placeholder) != 1 for p in (auto, ident, runner)) or
+            not auto.startswith(bytes.fromhex('3e 01 d3 30 32 be ee'))):
+        raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX colour step, title or resident bounds')
+    title = placeholder[:-8] + tag
+    return {'AUTOEXEC.COM': auto.replace(placeholder, title), **stock,
+            'ZDRUN.COM': runner.replace(placeholder, title),
+            'ZDIDENT.COM': ident.replace(placeholder, title)}
+
+
+def check_lsx_colour(files):
+    # The PC-88 IPL selects LD88.BIN first (LD.BIN is the fallback).
+    system = files.get('LD88.BIN', b'')
+    if system.count(bytes.fromhex('3e 03 d3 30 32 be ee')) != 1:
+        raise FormatError('Z80DIAG_LSX_COLOUR_SIGNATURE', 'LD88.BIN must initialise port 30h and WK30 exactly once')
+    if system.count(bytes.fromhex('3e 22 d3 31 32 bf ee')) != 1:
+        raise FormatError('Z80DIAG_LSX_WK31_SIGNATURE', 'LD88.BIN must initialise port 31h and WK31 exactly once')
+    if system.count(bytes.fromhex('3a b8 ee f6 02 d3 e6 32 b8 ee')) != 1:
+        raise FormatError('Z80DIAG_LSX_KEYBOARD_SIGNATURE', 'LD88.BIN must enable VRTC in port E6h and WKE6 exactly once')
+
+
+def lsx_base(*, cached_only):
+    import io
+    packed = lsx_input('ldsys_164.zip', cached_only=cached_only)
+    with zipfile.ZipFile(io.BytesIO(packed)) as archive:
+        base = archive.read('ldsys.d88')
+    if hashlib.sha256(base).hexdigest() != LSX_BASE_HASH:
+        raise FormatError('Z80DIAG_LSX_HASH', 'LSX base image hash mismatch')
+    return LsxDisk(base)
+
+
+def build_lsx(assembler=None, *, cached_only=False):
+    base = lsx_base(cached_only=cached_only)
+    check_lsx_colour(base.files())
+    licence = lsx_input('LICENSE.TXT', cached_only=cached_only)
+    payload = {**lsx_programs(assembler),
+               'ZEXGPL.TXT': (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(),
+               'ZEXSRC.TXT': NOTICE.replace(b'Build the self-booting disk', b'Build the LSX disk')
+                                  .replace(b'--carrier v1v2 build', b'--carrier lsx build'),
+               'LSXLIC.TXT': licence,
+               'README.TXT': (HERE / 'src/lsx/readme.txt').read_bytes()}
+    return base.add(payload)
+
+
+def is_lsx(disk):
+    return len(disk) >= HEADER_SIZE + 16 and disk[HEADER_SIZE + 4:HEADER_SIZE + 6] == b'\x0a\0'
+
+
 def make_disk(data=b''):
     header = bytearray(HEADER_SIZE)
     header[:7] = b'Z80DIAG'
@@ -426,6 +560,23 @@ def decode_record(data):
     stored, = struct.unpack_from('<H', data, end)
     if binascii.crc_hqx(data[:end], 0xffff) != stored:
         raise FormatError('Z80DIAG_BAD_CRC', 'record CRC mismatch')
+    if kind == 2 and version in (5, 6):
+        prefix_size = 13 if version == 6 else 9
+        if not prefix_size <= length <= LOG_TRACKS * PAYLOAD_SIZE - 10 or end + 2 != len(data):
+            raise FormatError('Z80DIAG_SCHEMA', 'invalid numbered record length')
+        program, state, entry, flags, p30, p31, p32, p40, p6e = data[8:17]
+        if program not in (1, 2) or state not in (1, 2) or entry != 2:
+            raise FormatError('Z80DIAG_SCHEMA', 'unknown numbered record program, status or entry')
+        rom = data[17:21] if version == 6 else None
+        text = data[8 + prefix_size:end]
+        marker = b'Tests complete\r\n'
+        if state == 1 and text != marker and not text.endswith(b'\n' + marker):
+            raise FormatError('Z80DIAG_COMPLETION_MARKER', 'complete record lacks the final completion line')
+        return dict(version=version, type='LOG', program=('ZEXALL', 'ZEXDOC')[program - 1],
+                    state=('complete', 'aborted')[state - 1], entry='LSX', flags=flags,
+                    port_30=p30, port_31=p31, port_32=p32, port_40=p40, port_6e=p6e,
+                    length=length - prefix_size, text=text.decode('latin-1'),
+                    **({'rom': rom_text(rom)} if rom is not None else {}))
     if (version, kind) == (VERSION, 2):
         if length < 2 or len(data) != LOG_TRACKS * PAYLOAD_SIZE or any(data[end + 2:]):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid LOG size or padding')
@@ -449,6 +600,12 @@ def decode_record(data):
         flags, word, p30, p31, p6e, p40, _ = struct.unpack_from('<BH5B', data, 8)
         return dict(version=version, type='IDENT', entry='BRKEM_V3', flags=flags,
                     machine_word=word, port_30=p30, port_31=p31, port_6e=p6e, port_40=p40)
+    if (version, kind) == (4, 1):
+        if length != 7 or len(data) != SECTOR_SIZE or data[8] != 2 or any(data[end + 2:]):
+            raise FormatError('Z80DIAG_SCHEMA', 'invalid LSX IDENT size, entry or padding')
+        flags, p30, p31, p32, p40, p6e = data[9:15]
+        return dict(version=version, type='IDENT', entry='LSX', flags=flags,
+                    port_30=p30, port_31=p31, port_32=p32, port_40=p40, port_6e=p6e)
     if (version, kind, length, len(data)) != (VERSION, 1, 10, SECTOR_SIZE):
         raise FormatError('Z80DIAG_SCHEMA', 'unsupported version, type or payload size')
     flags, word, p30, p31, p6e, rom0, rom1, p40, mapping = struct.unpack_from('<BH7B', data, 8)
@@ -463,43 +620,82 @@ def decode_record(data):
                 port_40=p40, rom_window=[rom0, rom1] if xy == 0x28 else None)
 
 
+def numbered_records(files, *, salvage=False):
+    pairs = {}
+    for name, data in files.items():
+        match = re.fullmatch(r'ZD([0-9]{2})\.(REC|LOG)', name)
+        if match:
+            number, ext = match.groups()
+            pairs.setdefault(int(number), {})[ext] = data
+    if not salvage and sorted(pairs) != list(range(len(pairs))):
+        raise FormatError('Z80DIAG_NUMBER_GAP', 'numbered results must start at 00 and be consecutive')
+    results = []
+    for number, pair in sorted(pairs.items()):
+        try:
+            if salvage:
+                for data in pair.values():
+                    if isinstance(data, FatError) and data.code == 'Z80DIAG_LSX_CHAIN':
+                        raise data
+            if pair.keys() != {'REC', 'LOG'}:
+                raise FormatError('Z80DIAG_RESULT_MISSING', f'ZD{number:02d} is missing a result or companion')
+            for ext in ('REC', 'LOG'):
+                if isinstance(pair[ext], FatError):
+                    raise pair[ext]
+            result = decode_record(pair['REC'])
+            if result['version'] not in (5, 6) or result['type'] != 'LOG':
+                raise FormatError('Z80DIAG_SCHEMA', f'ZD{number:02d} is not an LSX result')
+            if result['text'].encode('latin-1') != pair['LOG']:
+                raise FormatError('Z80DIAG_TEXT_MISMATCH', f'ZD{number:02d}.LOG differs from its record')
+        except (FormatError, FatError) as error:
+            if not salvage:
+                raise
+            result = dict(error=error.code)
+        results.append(dict(number=number, **result))
+    return results
+
+
+def rom_text(rom):
+    # As on the identification screen: the text ends at the first control
+    # character; without a printable prefix the raw bytes are shown.
+    end = next((i for i, byte in enumerate(rom) if byte < 0x20), len(rom))
+    if end and all(byte < 0x7f for byte in rom[:end]):
+        return rom[:end].decode('ascii')
+    return '0x' + rom.hex().upper()
+
+
+def result_table(results):
+    lines = ['| No. | Program | Status | CPU family | Mode | Speed | MHz | F | 30h | 31h | '
+             '32h | 40h | 6Eh | ROM | OK / tests | Not OK |', '| ' + '--- | ' * 15 + '--- |']
+    for result in results:
+        if 'error' in result:
+            lines.append(f"| {result['number']:02d} | - | {result['error']} |" + ' - |' * 13)
+            continue
+        family = {0: 'uPD9002 family? [TO VERIFY]', 0x28: 'Z80 family? [TO VERIFY]'}.get(
+            result['flags'] & 0x28, 'CPU unknown')
+        mode = 'V1' if result['port_31'] & 0x80 else 'V2'
+        speed = 'H' if result['port_31'] & 0x40 else 'S'
+        mhz = 4 if result['port_6e'] & 0x80 else 8
+        # Stock ZEX prints a padded label followed by dots before starting
+        # each test. Include a partial last test when the run was aborted.
+        tests = re.findall(r'^([^\r\n]+?) *\.{2,}([^\r\n]*)', result['text'], re.MULTILINE)
+        failed = [html.escape(name.rstrip()).replace('|', '&#124;') for name, tail in tests
+                  if not re.search(r'(?:^|\s)OK$', tail.rstrip())]
+        values = ' | '.join(f'{result[field]:02X}' for field in
+                            ('flags', 'port_30', 'port_31', 'port_32', 'port_40', 'port_6e'))
+        rom = re.sub(r'[^A-Za-z0-9.]', lambda m: f'&#{ord(m[0])};', result['rom']) if 'rom' in result else '-'
+        lines.append(f"| {result['number']:02d} | {result['program']} | {result['state']} | "
+                     f"{family} | {mode} | {speed} | {mhz} | {values} | {rom} | "
+                     f"{len(tests) - len(failed)} / {len(tests)} | {', '.join(failed) or '-'} |")
+    return '\n'.join(lines)
+
+
 def distribution(assembler, nasm, *, cached_only):
     parts = components(assembler, with_symbols=True)
-    boot, monitor, programs, _ = parts
-    standalone = build(_parts=parts[:3])
     dos = build_dos(nasm=nasm, cached_only=cached_only, _parts=parts)
     disk, files = dos_files(dos)
-    licence_size = (HERE.parent / 'external/zex/LICENSE.txt').stat().st_size
-
-    def linear(track, length):
-        data = b''.join(track_sectors(standalone, t, range(1, SECTORS + 1))
-                        for t in range(track, track + (length + TRACK_SIZE - 1) // TRACK_SIZE))
-        return data[:length]
-
     bsd = 'BSD-2-Clause'
     gpl = 'GPL-2.0-or-later'
     release = '[FreeDOS-88VA msdos4-va.2](https://github.com/FreeDOS-88VA/MS-DOS/releases/tag/msdos4-va.2)'
-    raw = [
-        ('ipl', 'T0 S1', linear(0, len(boot)), '`src/boot/ipl.asm`', bsd),
-        ('monitor', 'T0 S2–13', linear(0, SECTOR_SIZE + len(monitor))[SECTOR_SIZE:],
-         '`src/boot/monitor.asm`, `src/ident/`, `src/shim/`', bsd),
-    ]
-    for name, program in programs.items():
-        tracks = head_zero_tracks(PROGRAM_CYLINDERS[name], PROGRAM_TRACK_COUNT)
-        stored = b''.join(track_sectors(standalone, t, PAYLOAD_SECTORS) for t in tracks)
-        raw.append((name, 'T' + ', '.join(map(str, tracks)) + ' S1–12', stored[:len(program)],
-                    f'`external/zex/{name}.src`', gpl))
-    raw.extend([
-        ('gpl', 'T20–28 from S1', linear(LICENSE_TRACK, licence_size),
-         '`external/zex/LICENSE.txt`', 'GPL v3 licence text'),
-        ('notice', 'T30 from S1', linear(NOTICE_TRACK, len(NOTICE)), '`build.py`', bsd),
-        ('ident-slot', 'T0 S14', result_sector(standalone), '`build.py` (empty)', bsd),
-        ('log-slot', 'T14, 16, 18 S1–12', log_sectors(standalone), '`build.py` (empty)', bsd),
-    ])
-    for cylinder in TRACK_ROLES:
-        track = 2 * cylinder
-        raw.append((f'track-{track}', f'T{track} S{ADDRESS_SECTOR}',
-                    track_sectors(standalone, track, [ADDRESS_SECTOR]), '`build.py`', bsd))
 
     origins = {
         'Z80DIAG.COM': ('`src/dos/`, `src/ident/`, `src/shim/`', bsd),
@@ -512,7 +708,20 @@ def distribution(assembler, nasm, *, cached_only):
     for name, data in sorted(files.items()):
         source, licence = origins.get(name, (release, 'MIT'))
         fat.append((name, f'FAT root: `{name}`', data, source, licence))
-    return distribution_files([(IMAGE_NAME, standalone, raw), (DOS_IMAGE_NAME, dos, fat)])
+    lsx = build_lsx(assembler, cached_only=cached_only)
+    lsx_disk = LsxDisk(lsx)
+    upstream = f'[LSX-Dodgers 1.64]({LSX_RELEASE})'
+    lsx_origins = {**origins, 'ZEXALL.COM': origins['ZEXALL.CIM'],
+                   'ZEXDOC.COM': origins['ZEXDOC.CIM'],
+                   'AUTOEXEC.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
+                   'ZDRUN.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
+                   'ZDIDENT.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
+                   'README.TXT': ('`src/lsx/readme.txt`', bsd)}
+    lsx_fat = [('bootstrap', 'C0 H0 R1 and R10', lsx_disk.read(0, 1) + lsx_disk.second_bootstrap, upstream, 'MIT')]
+    for name, data in sorted(lsx_disk.files().items()):
+        source, licence = lsx_origins.get(name, (upstream, 'MIT'))
+        lsx_fat.append((name, f'FAT root: `{name}`', data, source, licence))
+    return distribution_files([(LSX_IMAGE_NAME, lsx, lsx_fat), (DOS_IMAGE_NAME, dos, fat)])
 
 
 def distribution_files(carriers):
@@ -521,10 +730,9 @@ def distribution_files(carriers):
     listing = [header, '# Z80DIAG disk contents', '',
                'Generated by `../build.py listing`; do not edit.', '',
                'Sources are relative to the repository or to `z80-measurement/`.',
-               'T is a zero-based linear track (`2 × cylinder + head`); S is a sector ID.',
-               'Byte counts and hashes exclude unused sector/file padding, except for',
-               'the explicitly listed raw record slots and TRACK sectors. Other raw space',
-               'is zero-filled. D88 framing and FAT filesystem metadata are covered by',
+               'C/H/S or R denote the cylinder, head and sector ID.',
+               'Byte counts and hashes exclude unused file padding. D88 framing and',
+               'FAT filesystem metadata are covered by',
                'the whole-image hashes. MS-DOS system hashes are pinned by the M106 builder.']
     sums = []
     files = {}
@@ -536,8 +744,14 @@ def distribution_files(carriers):
         files[name] = image
         add_sum(name, image)
         listing.extend(['', f'## [{name}]({name})', '',
-                        f'D88 image: {len(image):,} bytes.', '',
-                        '| Payload | Location | Bytes | Source | Licence |',
+                        f'D88 image: {len(image):,} bytes.', '']
+                       + (['The pinned LSX-Dodgers 1.64 release image is kept as published',
+                           'outside the added files: its deleted directory entries, its',
+                           'unallocated clusters and its file slack are carried unchanged',
+                           '(maintainer decision, 2026-12-08). They belong to that release',
+                           'image, which is pinned by hash, and are not listed as payloads.',
+                           ''] if name == LSX_IMAGE_NAME else [])
+                       + ['| Payload | Location | Bytes | Source | Licence |',
                         '| --- | --- | ---: | --- | --- |'])
         for key, location, data, source, licence in payloads:
             add_sum(f'{name}/{key}', data)
@@ -569,7 +783,7 @@ def main(argv=None):
     parser.add_argument('--output-dir', type=Path, default=HERE.parent.parent / 'z80diag-build')
     parser.add_argument('--assembler', help='path to z80asm 1.8 (default: search PATH)')
     parser.add_argument('--nasm', help='path to NASM (default: search PATH)')
-    parser.add_argument('--carrier', choices=('v1v2', 'msdos4', 'both'), default='v1v2')
+    parser.add_argument('--carrier', choices=('lsx', 'msdos4', 'both', 'all'), default='lsx')
     parser.add_argument('--ndisasm', help='path to the DOS QA prerequisite ndisasm (default: PATH)')
     parser.add_argument('--check', action='store_true', help='verify both distributions, offline')
     subs = parser.add_subparsers(dest='action')
@@ -577,7 +791,10 @@ def main(argv=None):
     subs.add_parser('listing', help='generate both images and their manifests out of tree')
     extract = subs.add_parser('extract', help='verify and decode a record file or D88 result as JSON')
     extract.add_argument('image', type=Path)
-    extract.add_argument('--record', choices=('ident', 'log', 'track'), default='ident')
+    extract.add_argument('--record', choices=('ident', 'log', 'track'))
+    extract.add_argument('--table', action='store_true', help='show LSX numbered results as Markdown')
+    extract.add_argument('--salvage', action='store_true',
+                         help='show an LSX table with per-number errors (exit 3 if any)')
     extract.add_argument('--cylinder', type=int, choices=TRACK_ROLES, help='physical cylinder for TRACK')
     extract.add_argument('--output', type=Path, help='also write the JSON to this path')
     args = parser.parse_args(argv)
@@ -588,6 +805,20 @@ def main(argv=None):
             if (args.record == 'track') != (args.cylinder is not None):
                 parser.error('--cylinder is required for TRACK and invalid for IDENT or LOG')
             disk = args.image.read_bytes()
+            if is_lsx(disk) and args.record != 'track':
+                if args.record is not None:
+                    parser.error('LSX extraction lists all numbered records; omit --record')
+                files = LsxDisk(disk, readback=True, salvage=args.salvage).files(
+                    numbered=True, salvage=args.salvage)
+                result = numbered_records(files, salvage=args.salvage)
+                text = result_table(result) if args.table or args.salvage else json.dumps(result, sort_keys=True)
+                if args.output:
+                    args.output.write_text(text + '\n', encoding='utf-8')
+                print(text)
+                return 3 if any('error' in row for row in result) else 0
+            if args.table or args.salvage:
+                parser.error('--salvage requires an LSX D88' if args.salvage else '--table requires an LSX D88')
+            args.record = args.record or 'ident'
             if args.record == 'track':
                 result = decode_record(track_sectors(disk, 2 * args.cylinder, [ADDRESS_SECTOR]))
                 if result.get('cylinder') != args.cylinder:
@@ -620,7 +851,7 @@ def main(argv=None):
                     data = sectors(disk)
                 result = decode_record(data)
                 if result['type'].lower() != args.record:
-                    raise FormatError('Z80DIAG_SCHEMA', 'unexpected result record type')
+                    raise FormatError('Z80DIAG_SCHEMA', 'unexpected result record type or entry')
                 if plain is not None and result['text'].encode('latin-1') != plain:
                     raise FormatError('Z80DIAG_TEXT_MISMATCH', 'ZEX.LOG differs from LOG.REC')
             text = json.dumps(result, sort_keys=True)
@@ -657,10 +888,10 @@ def main(argv=None):
                         raise FormatError('Z80DIAG_LAYOUT', 'write generated files out of tree')
                     path.write_bytes(data)
         else:
-            for carrier, name in (('v1v2', IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME)):
-                if args.carrier not in (carrier, 'both'):
+            for carrier, name in (('lsx', LSX_IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME)):
+                if args.carrier not in (carrier, 'both', 'all'):
                     continue
-                disk = (build(args.assembler) if carrier == 'v1v2' else
+                disk = (build_lsx(args.assembler) if carrier == 'lsx' else
                         build_dos(args.assembler, args.nasm))
                 output = args.output_dir.resolve()
                 if output.is_relative_to(HERE.parent):
@@ -669,7 +900,10 @@ def main(argv=None):
                 path = output / name
                 path.write_bytes(disk)
                 print(f'{path}  {hashlib.sha256(disk).hexdigest()}')
-    except FormatError as error:
+    except (FormatError, FatError) as error:
+        if error.code == 'Z80DIAG_CACHE_MISSING':
+            print(f'NOT_RUN: {error}', file=sys.stderr)
+            return 77
         print(f'{error.code}: {error}', file=sys.stderr)
         return 1
     except (OSError, ValueError) as error:

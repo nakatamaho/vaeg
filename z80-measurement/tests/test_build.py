@@ -26,7 +26,6 @@
 import argparse
 import hashlib
 import os
-from pathlib import Path
 import struct
 import subprocess
 import sys
@@ -44,13 +43,9 @@ class BuildTest(unittest.TestCase):
                               capture_output=True, text=True, check=False, env=env)
 
     def test_determinism(self):
-        with tempfile.TemporaryDirectory(prefix='z80diag-') as temp:
-            root = Path(temp)
-            for output in (root / 'first', root / 'second'):
-                result = self.cli('--assembler', ASSEMBLER, '--output-dir', output, 'build')
-                self.assertEqual(result.returncode, 0, result.stderr)
-            first = (root / 'first' / builder.IMAGE_NAME).read_bytes()
-            second = (root / 'second' / builder.IMAGE_NAME).read_bytes()
+        # The standalone development fixture is no longer exposed by the CLI.
+        first = builder.build(ASSEMBLER)
+        second = builder.build(ASSEMBLER)
         self.assertEqual(first, second)
         self.assertEqual(len(first), 0x2b0 + 80 * 16 * (16 + 256))
         self.assertEqual(struct.unpack_from('<I', first, 0x1c)[0], len(first))

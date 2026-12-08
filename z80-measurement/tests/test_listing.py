@@ -36,7 +36,7 @@ import build
 class ListingTest(unittest.TestCase):
     def setUp(self):
         self.generated = build.distribution_files([
-            (build.IMAGE_NAME, b'image one', [('ipl', 'T0 S1', b'abc', '`ipl.asm`', 'BSD-2-Clause')]),
+            (build.LSX_IMAGE_NAME, b'image one', [('ipl', 'T0 S1', b'abc', '`ipl.asm`', 'BSD-2-Clause')]),
             (build.DOS_IMAGE_NAME, b'image two', []),
         ])
         directory = tempfile.TemporaryDirectory(prefix='z80diag-listing-')
@@ -51,8 +51,8 @@ class ListingTest(unittest.TestCase):
         self.assertIn(b'| `ipl` | T0 S1 | 3 | `ipl.asm` | BSD-2-Clause |',
                       self.generated['LISTING.md'])
         self.assertIn(b'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
-                      b'  z80diag-v1v2.d88/ipl\n', self.generated['SHA256SUMS'])
-        self.assertEqual(self.generated['ALLOWED'], b'z80diag-v1v2.d88\nz80diag-msdos4.d88\n')
+                      b'  z80diag-lsx.d88/ipl\n', self.generated['SHA256SUMS'])
+        self.assertEqual(self.generated['ALLOWED'], b'z80diag-lsx.d88\nz80diag-msdos4.d88\n')
 
     def mutate(self, name, code):
         path = self.reference / name
@@ -63,7 +63,7 @@ class ListingTest(unittest.TestCase):
         self.assertEqual(error.exception.code, code)
 
     def test_image(self):
-        self.mutate(build.IMAGE_NAME, 'Z80DIAG_BUILD_MISMATCH')
+        self.mutate(build.LSX_IMAGE_NAME, 'Z80DIAG_BUILD_MISMATCH')
 
     def test_dos_image(self):
         self.mutate(build.DOS_IMAGE_NAME, 'Z80DIAG_BUILD_MISMATCH')
@@ -84,7 +84,7 @@ class ListingTest(unittest.TestCase):
         self.assertEqual(error.exception.code, 'Z80DIAG_DISTRIBUTION_EXTRA')
 
     def test_listed_file_replaced_by_symlink(self):
-        listed = self.reference / build.IMAGE_NAME
+        listed = self.reference / build.LSX_IMAGE_NAME
         target = self.reference.parent / listed.name
         target.write_bytes(listed.read_bytes())
         link = self.reference.parent / 'image-link'

@@ -21,123 +21,130 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 
-# Z80DIAG — standalone 2D and MS-DOS 4.0 carriers
+# Z80DIAG — LSX-Dodgers and MS-DOS 4.0 carriers
 
-Z80DIAG V1 is a diagnostic monitor for the PC-88VA and PC-88VA2 in V1/V2
-and for the PC-8801MA in V1/V2 (N only if the firmware boots the IPL).
-The monitor runs IDENT and the stock ZEXALL and ZEXDOC exercisers via a
-minimal CP/M shim. The separate MS-DOS carrier targets the PC-88VA and
-PC-88VA2 in V3. Neither carrier is a CP/M system. Z80TIME and the FDD-unit
-probes are separate instruments.
+The original self-booting carrier is no longer distributed. Its sources
+and development tests remain; it is not a distribution
+or a CTest target. The LSX-Dodgers carrier targets the PC-8801mkIISR and
+later in N88-V2 mode. The MS-DOS carrier targets PC-88VA and PC-88VA2 in V3.
 
-## Build and run
+## Build and run (LSX)
 
-From the repository root, with Python 3 and z80asm 1.8 for builds:
+From the repository root, with Python 3 and z80asm 1.8:
 
 ```sh
-python3 z80-measurement/build.py --output-dir ../z80diag-build
+python3 z80-measurement/build.py --carrier lsx --output-dir ../z80diag-build
 python3 z80-measurement/build.py --check
-python3 z80-measurement/build.py extract ../z80diag-build/returned.d88 --output ../z80diag-build/ident.json
-python3 z80-measurement/build.py extract ../z80diag-build/returned.d88 --record log
+python3 z80-measurement/build.py extract ../z80diag-build/returned.d88
+python3 z80-measurement/build.py extract ../z80diag-build/returned.d88 --table
 ```
 
-The default output directory is `z80diag-build` beside the checkout. The
-optional `build` subcommand is the default action. `--check` always checks
-both images and their three manifests without rewriting the distribution or
-fetching dependencies. It needs z80asm 1.8, NASM, ndisasm and the cached
-`msdos4-va.2` image. Missing prerequisites are `NOT_RUN` (exit 77), not
-success. An incompatible z80asm version is `Z80DIAG_ASSEMBLER_VERSION`
-(exit 1), not `NOT_RUN`. To regenerate the distribution, run
-`build.py --output-dir DIR listing` (with the tool options before `listing`)
-into a directory outside the checkout. [LISTING.md](images/LISTING.md) is
-generated, not edited by hand.
-When regenerated images or manifests change, update `DIAG_IMAGES` and
-`DIAG_MANIFESTS` in [`check_zex_archive.py`](../tests/z80_compat/check_zex_archive.py)
-in the same change.
-[ALLOWED](images/ALLOWED) lists the exact image names; [SHA256SUMS](images/SHA256SUMS)
-lists whole images and logical payloads (`image/key`, not host files).
-The builder reuses the pinned ZEX assembler adapter
-for the IPL and monitor. It searches `PATH` for `z80asm`, or accepts an
-explicit `--assembler PATH`; it does not download tools. `extract` does not
-require an assembler. The title hash is the first eight uppercase hex digits
-of SHA-256 over the full 256-byte IPL sector, the assembled monitor (including
-IDENT and the shim), then the exact stock ZEXALL and ZEXDOC bytes, in that
-order. Compute it with eight ASCII zeroes in the hash field and without
-monitor or exerciser sector padding.
+`lsx` is the default carrier; `both` and `all` build LSX and MS-DOS 4.0.
+`--assembler PATH` overrides the assembler search. `--check` builds and
+compares both images and all manifests offline. It also needs NASM and
+ndisasm. Missing prerequisites give `NOT_RUN` (exit 77); a hash or version
+mismatch is an error, not a skip. `listing` generates both images and their
+manifests outside the checkout (`--output-dir DIR`). Update the pinned hashes
+in [`check_zex_archive.py`](../tests/z80_compat/check_zex_archive.py) when the
+built distribution changes. `extract` needs no assembler.
 
-Use a writable copy in drive 1, or write the image to a 40-cylinder,
-double-sided 2D floppy with a D88-aware disk writer. Boot with the disk
-inserted. The initial display runs IDENT; press the top-row `1` to sample
-IDENT again, `2` to overwrite the IDENT slot, and `3` to read and
-validate it. Use `4` for ZEXALL and `5` for ZEXDOC. The exerciser's
-own text, including its current test name, goes to the scrolling lower ten
-rows and to the log. An exerciser can take hours at 4 MHz. Hold `Esc` or `0` until
-its next console call to abort; there is no polling while a test group
-executes. A hung test that never makes another call cannot save a log.
-`LINES` counts exerciser LF bytes (saturating at 65,535), without
-interrupts or calendar access. The count remains visible at exit. After
-the banner, ZEX emits one line per completed group: the counter advances
-at group boundaries, not inside a group. Without interrupts the monitor
-cannot identify a stalled group; the planned hung marker is not implemented
-in S2.
+The LSX builder checks the pinned public 1.64 ZIP, member image and MIT
+licence hashes. Missing items are downloaded to `lsx-dodgers/` under the
+shared utility cache (`VAEG_CACHE_DIR` overrides the cache root). The
+bootstrap, directory prefix (including deleted entries), allocated FAT
+entries and original data sectors are preserved. Additions append in
+never-used root slots and allocate consecutive clusters above the
+release's highest occupied cluster. The original release uses the PC-88-specific DPB, not a
+standard FAT boot-sector BPB: 40 cylinders, two heads, nine 512-byte
+sectors per track except C0H0, where R1 and the extra R10 are 256-byte
+bootstrap sectors. The additional R10 is outside the FAT logical-sector
+sequence. See the generated [listing](images/LISTING.md). Generation
+requires identical FAT copies. Readback validates the primary FAT and
+its live directory entries because LSX can leave the secondary FAT stale.
 
-Each operation has a status line. `[COMPLETE: LOG SAVED]` means the program
-exited and the monitor finished writing the log, not that the CRC tests
-agreed. `[ABORTED: LOG SAVED]` retains only the captured prefix; this also
-covers an unsupported BDOS function or a full buffer. Disk errors and 8255
-timeouts are separate aborts. Power down/eject only after the write ends.
-An interrupted write need not retain the previous log.
-Read a physical floppy back as a 2D D88, or use the writable image after
-closing the emulator, then run `extract`. Extract prints JSON and optionally
-writes the same JSON to a file. Keep the source-built disk separate from
-returned results; this is a raw layout, not a filesystem.
+Boot a writable copy in drive 1 in N88-V2 mode. LSX-Dodgers 1.64 runs
+`AUTOEXEC.COM` automatically. The system selects colour CRTC attributes
+but writes `03h` to port `30h` (bit 1 selects monochrome). AUTOEXEC writes
+`01h` (colour, 80 columns) so machines whose text attribute decoding
+follows bit 1 display the colour attributes as text. It also updates the
+system's copy, WK30 at `EEBEh`, an address specific to the pinned release.
+The builder requires the matching initialization sequence exactly once in
+`LD88.BIN`, the IPL's preferred system file. AUTOEXEC also enables the
+VRTC keyboard interrupt before the first prompt would normally do so;
+the builder checks the corresponding port `E6h` and WKE6 sequence.
 
-The firmware loads the IPL at C000h; the IPL runs there, disables maskable
-interrupts, selects all-RAM mode with the text aperture available, and
-loads the monitor at C100h. The IPL unmasks text (`53h` ← `00h`) before any
-error display and selects 20 rows (`31h` ← `03h`). The monitor programs
-80 columns by 20 rows starting at
-F3C8h, with a 120-byte row pitch and a 2,400-byte DMA transfer. It follows
-the documented uPD3301/8257 restart procedure: assert CRT sync, wait for
-a fresh vertical retrace, reset the CRTC, and program DMA channel 2 with
-autoload selected and all channels disabled (`A0h`). Then send the five
-CRTC format parameters, mask both CRTC interrupts (`43h`), enable DMA
-with `E4h`, and start the display (`20h`). Wait for the next retrace to
-end, then release CRT sync and hide the cursor. If the expected level is
-not seen within 8,192 polls in any wait phase, the monitor proceeds anyway.
-Without the expected edges, the CRTC reset or sync release may occur outside
-the intended period; the monitor still initializes the menu and polls for
-keys. The only writes to port `40h` are `19h` and `11h`: only the
-CRT sync bit changes; printer strobe, calendar strobe/clock and beep stay
-inactive. There are no writes to port `10h`.
+AUTOEXEC prints the same identification as `ZDIDENT`: F, raw IN
+30h/31h/32h/40h/6Eh, the ROM version field, and a CPU family hint
+**[TO VERIFY]**. The ROM read temporarily switches the lower memory
+mapping from upper RAM, with interrupts disabled, and restores the mapping
+without calling a ROM service; it returns with interrupts enabled, as the
+OS runs its programs (NMI is not handled). It changes ports `31h` and
+`71h` only: with another read priority in force, such as extension RAM
+selected for reading on port `E2h` (the OS deselects it after each
+transfer), the field holds whatever is mapped at that address. The builder guards the release-specific `WK31` shadow at `EEBFh`.
+The title hash is the first eight uppercase SHA-256 digits of AUTOEXEC,
+ZDIDENT, ZDRUN (zero placeholders), then stock ZEXALL and ZEXDOC, in order.
 
-The fifth uPD3301 parameter (`13h`) selects transparent monochrome with
-20 attribute pairs per row. Each pair is `80h,00h`: the first applies at
-column zero, and the rest are off-screen instead of duplicating column
-zero. `00h` has no display effects; `E8h` would enable semigraphics and
-underline. Text updates write only character cells; scrolling copies the
-complete rows, including their attribute pairs.
-The DOS carrier delegates display to DOS and the text BIOS without writing
-attribute pairs directly. The standalone monitor scans the keyboard matrix
-directly. The boot and monitor code do not directly
-`CALL` compatibility ROM routines; IDENT has the separate native service
-below. On VA/VA2 the display path depends on compatibility I/O translation
-installed by the firmware (`50h`, `51h`, `53h`, `60h`–`68h`).
+| Key | Action |
+| --- | --- |
+| `A` or no key | Run ZEXALL, then ZEXDOC |
+| `1` | Run only ZEXALL |
+| `2` | Run only ZEXDOC |
+| Any other key | Leave to `A>` |
 
-- **[TO VERIFY]** The IPL error messages (`IPL IO S` for disk status,
-  `IPL IO T` for 8255 timeout) assume the firmware leaves text display
-  running at IPL entry (CRTC active, DMA starting at F3C8h). The IPL does
-  not stop either controller. Confirm access to the inherited screen and
-  the monitor's retrace-synchronized restart at both monitor frequencies.
-  N mode may inherit a different DMA base from V1/V2, so the IPL error
-  may not be visible even when the inherited display is active.
-- **[TO VERIFY]** The boot entry inherits 256-byte sector mode.
-- **[TO VERIFY]** The main-side 8255 (`FCh`–`FFh`) resynchronizes with ATN,
-  and the disk unit supports commands `01h` (write), `02h` (read), `03h`
-  (send buffer), and `06h` (status) as used here.
-- **[TO VERIFY]** The handshake bound of 16 batches of 65,536 polls per
-  wait (about 6.8 seconds at 8 MHz or 13.6 at 4 MHz, excluding bus waits)
-  allows motor start, recalibration and rotation without false aborts.
+The menu waits 600 vertical retrace periods (about 10 seconds), with
+bounded polling that selects the default if the signal does not change.
+At `A>` the manual commands are `ZDIDENT`, `ZDRUN ZEXALL`, and
+`ZDRUN ZEXDOC`; type the ZDRUN operand in either case. ZDRUN loads the
+selected stock program at `0100h` after moving its resident code to
+`B000h` and checking the TPA limit and file size. STOP or Ctrl+C during
+console output, or an ordinary key polled after output, saves the partial
+result as `aborted` and stops the sequence. Once the exact final
+`Tests complete` line (CRLF) has been printed and the OS call has returned,
+a key at that poll preserves `complete` but skips the second program;
+the save summary reports the skip. Later output invalidates the marker.
+Ctrl+S pauses output; any key resumes it without aborting. A hung test
+that never returns or reaches console output leaves no record. Direct
+`ZEXALL` and `ZEXDOC` do not capture a result. When the program file
+cannot be opened, ZDRUN resets the disk system and tries once more
+before it reports the error.
+
+Each wrapped run takes a fresh identification snapshot and saves a pair
+`ZDnn.REC` and `ZDnn.LOG`, using the first free number from `00` to `99`.
+Even a half-pair occupies its number. The wrapper checks free space and
+claims two directory entries before starting, writes LOG before REC, and
+prints a summary naming the successfully written pairs. An interrupted
+write can leave an incomplete pair. An aborted run with no output is
+saved with an empty LOG text file. Keep the pairs together.
+
+`extract` lists the verified records in number order; it rejects gaps,
+duplicate entries, incomplete pairs, bad CRCs and differing LOG bytes.
+`--table` shows status, F, the raw port values in hex, and the count of
+lines ending in `OK` versus the number of test lines. It names tests that
+did not print `OK`, including a last test interrupted after printing its
+label. A run that completed is not necessarily a run with all tests OK.
+The CPU family column decodes the flag probe just as `ZDIDENT` does.
+Mode and Speed decode IN `31h`: bit 7 clear/set is `V2`/`V1`, and bit 6
+clear/set is `S` (standard)/`H` (high speed). MHz decodes IN `6Eh` bit 7:
+clear is `8`, set is `4`. These are decodings of the raw snapshot, not
+measurements of clock rate or an inference of the machine name. The `ROM`
+column on the identification screen and in the table shows the mapped
+N88-BASIC ROM's own version text, the four bytes at `79D5h`–`79D8h`:
+bytes `20h`–`7Eh` as text, ending at the first byte below `20h`; when the
+first byte is below `20h`, or a byte `7Fh`–`FFh` comes before the end, the
+four bytes in hex. The field is the raw content of that address, not a
+proof of what is mapped there. See
+[the PC-88 identification reference](https://www.kiwi-us.com/~ohta/pc88/ident.htm)
+for interpretation.
+
+For a partially written LSX image, `extract returned.d88 --salvage`
+prints a table of all numbers found, retaining their original numbers
+across gaps. An incomplete pair, empty file, broken chain or invalid
+record is shown with its error code; all numbers involved in a shared
+chain are marked, and unrelated pairs are decoded normally. Unlike strict
+extraction, salvage flags an empty LOG even when the REC is valid.
+The command exits 0 if no row is in error and 3 otherwise. Image-level
+errors (such as invalid geometry) still prevent extraction.
 
 ## MS-DOS 4.0 carrier (V3)
 
@@ -166,7 +173,7 @@ native stack owns the BRKEM/CALLN frames. The compatible flag probe and
 BDOS dispatch through the four relative branches are copied byte for byte
 from the assembled monitor; the absolute jumps at the branch targets and
 console implementation differ between carriers. The separate, unchanged
-stock `.CIM` files are byte-identical to the standalone disk payloads.
+stock `.CIM` files are byte-identical to their LSX `.COM` counterparts.
 The COM contains their expected lengths and CRC-16 values, not their code;
 it loads and verifies the selected file before BRKEM. The `.CIM` suffix
 prevents normal launch from the DOS prompt as native code.
@@ -209,195 +216,42 @@ python3 z80-measurement/build.py extract LOG.REC --record log
 
 ## Physical disks and G192 checklist
 
-These are single-disk D88 containers with a track-offset table and sector
-headers, not flat sector dumps. Use a writer and drive that support the
-selected format; do not write the D88 container bytes as raw sectors.
-Use separate writable work disks, verify the intended destination before
-overwriting it, and read back an untouched write to check sector contents.
+Use a D88-aware writer and separate writable work floppies. Do not write
+the D88 container bytes as a flat sector dump. The LSX image uses the
+release's own mixed-sector 2D format; preserve sector IDs and sizes.
+Verify the destination and compare the initial readback before testing.
 
-| Carrier | Physical floppy | Geometry | Start |
-| --- | --- | --- | --- |
-| [z80diag-v1v2.d88](images/z80diag-v1v2.d88) | Double-sided 2D | 40 cylinders × 2 heads × 16 sectors × 256 bytes, IDs 1–16 | Boot in drive 1; wait for `Z80DIAG V1  MONITOR` followed by the eight-digit title hash |
-| [z80diag-msdos4.d88](images/z80diag-msdos4.d88) | Double-sided 2HD | 80 cylinders × 2 heads × 8 sectors × 1,024 bytes, IDs 1–8; FAT12 | Boot in V3; type `Z80DIAG` at the DOS prompt |
+1. In N88-V2 mode on PC-8801MA, PC-88VA and PC-88VA2, boot
+   [z80diag-lsx.d88](images/z80diag-lsx.d88) in drive 1. Record settings
+   (including clock) and distinguish boot, command launch and save failures.
+2. Photograph the automatic title, eight-digit hash and probes, with the
+   machine and settings identified. Select `1`, then use a key to abort
+   at a console call. Check the saved-pair summary. A full sweep belongs to A2.
+3. Read the result D88 back after disk I/O ends (exit vaeg before reading a
+   writable emulator image). Validate with `build.py extract returned.d88
+   --table`. Keep raw results out
+   of Git and retain a cell-to-file mapping.
+4. Test [z80diag-msdos4.d88](images/z80diag-msdos4.d88) in V3 on PC-88VA
+   and PC-88VA2. Capture the identification and validate the saved record
+   as described above. The standard MinGW/V3/demo/OS gate is separate.
 
-1. **PC-88VA and PC-88VA2:** test V1 and V2 at H and S on each machine.
-   Also test the DOS carrier in V3 on each. **PC-8801MA:** test V1S, V1H
-   and V2 at both 4 and 8 MHz; try N where the machine allows it. Record
-   unavailable cells separately from cells that start but fail.
-2. For each cell, record the physical model, mode and clock settings.
-   Photograph the whole screen with title, eight-digit program hash and
-   IDENT output visible; include the settings in the photo or its label.
-   Treat reported machine and mode clues as `[TO VERIFY]`, not proof by
-   themselves. For the standalone carrier press `1` to refresh IDENT, `2`
-   to save and `3` to validate; photograph the save/read status as well.
-   For DOS press `1` to save IDENT, photograph the result/status and use
-   `Q` to exit when done.
-3. **No standalone title** is an IPL-stage failure for the gate, even if
-   neither `IPL IO S` nor `IPL IO T` is visible. Stop that cell without
-   trying menu keys. Photograph the screen (even if blank) and report the
-   model, settings and what appeared. On the DOS path distinguish failure
-   to reach the DOS prompt from failure to reach the diagnostic title.
-4. Return one readback per tested cell with a saved result, plus the photos
-   and a cell-to-file mapping. Use distinct filenames so later writes
-   cannot hide earlier results. Read the standalone disk back as a D88 and
-   run `build.py extract returned.d88` to validate IDENT. For DOS, return
-   the readback D88 or copy `IDENT.REC` as binary and run `build.py extract
-   IDENT.REC`. Keep returned media and raw results out of Git. Full ZEX
-   sweeps are A2, not required for G192. If a sweep is run, preserve IDENT
-   first, and return `LOG.REC` and `ZEX.LOG` together on DOS; extract with
-   `--record log`. The standard MinGW/V3/demo/OS gate is separate.
+## Result format
 
-## Identification rules (standalone 2D)
-
-- **[TO VERIFY]** After `POP AF` with F=FFh, immediately `PUSH AF` and inspect
-  the saved F. Bits 5 and 3 both clear suggest uPD9002; both set suggest a
-  Z80-family CPU in the intended machine matrix. A mixed pair is unknown.
-- **[TO VERIFY]** On the uPD9002 path, two `CALLN 91h` native byte reads at
-  F000:FFFE and F000:FFFF return the low and high bytes in C. FFFFh suggests
-  PC-88VA, FFFEh PC-88VA2 or VA3 (not distinguishable by this word alone),
-  and FFFDh PC-88VA with the PC-88VA-91 board. Other values are unknown.
-- **[TO VERIFY]** On the Z80 path, temporarily enable the N88 overlay and
-  display bytes at 0000h and 0001h raw. The label names the PC-8801 family
-  for this target matrix; the sample does not establish a specific model.
-- **[TO VERIFY]** `IN 30h`, `IN 31h`, and `IN 6Eh` are raw IPL-entry samples,
-  captured before changing the mapping. This version does not decode them
-  into an asserted mode or clock. Later IDENT runs reuse these boot samples.
-- **[TO VERIFY]** The monitor separately snapshots raw `IN 40h` at display
-  setup and uses bit 1 to select the documented firmware CRTC parameters:
-  set means `CE 93 69 BE 13` (`CRT 15K`); clear means `CE 93 73 38 13`
-  (`CRT 24K`). The screen label names the selected configuration, not a
-  measured line frequency. Verify both configurations and the meaning of
-  bit 1 on the target hardware, including PC-8801MA.
-
-## Memory map
-
-| Inclusive RAM range | Use |
-| --- | --- |
-| `0000–00FF` | Shim page zero: `JP` at `0000h` (warm exit), `0005h` (BDOS), and `0038h` (Z80 interrupt guard) |
-| `0100–24FF` | Exerciser load area: 36 sectors including zero padding |
-| `8000–A3FF` | LOG header, bytes, CRC and padding |
-| `B800–BBFF` | Exerciser and BDOS stack; initial SP = `BC00h` |
-| `BC00–BC02` | BDOS trampoline; the operand of the jump at `0005h` also supplies the initial SP to ZEX |
-| `BD00–BDFF` | IPL/monitor stack; SP reset to `BE00h` on exit, I/O abort and menu entry |
-| `BE00–BE05` | IDENT port/overlay snapshots |
-| `C000–C0FF` | IPL load area |
-| `C100–CCFF` | Monitor load area, including shim routines |
-| `CE00–CEFF` | IDENT and TRACK readback buffer |
-| `F3C8–FD27` | Text screen, including attributes |
-
-Unlisted ranges are unallocated by the instrument. BDOS `2` prints E,
-BDOS `9` prints the `$`-terminated string at DE, and BDOS `0` exits as
-`JP 0000h` does. The exercisers execute `EI` during the sweep. At entry and
-again before launch, the monitor masks interrupt sources and closes the
-8214 priority gate at `E6h`/`E4h` (**[TO VERIFY]** on hardware). Only the
-identified Z80 path selects IM 1, so a latched interrupt can reach the
-`0038h` guard, which disables interrupts and records the interrupted PC
-before saving an aborted LOG and returning to the menu. The VA/VA2
-interrupt path is **[TO VERIFY]** and not under guest control; the native
-path relies on masking and does not execute IM 1.
-The builder checks assembly layout symbols and disjoint memory/disk
-reservations (`Z80DIAG_LAYOUT`).
-
-## Disk layout and record format
-
-Unprotected 2D D88: 80 linear tracks (`2 × cylinder + head`), 16 sectors
-per track, 256-byte sector payloads. No filesystem or directory is embedded.
-
-| Linear track(s) | Sector(s) | Payload |
-| --- | --- | --- |
-| 0 | 1 | IPL |
-| 0 | 2–13 | Monitor |
-| 0 | 14 | IDENT result slot (moved from sector 10 in S1) |
-| 2, 4, 6 | 1–12 | ZEXALL (8,590 bytes, then zero padding) |
-| 8, 10, 12 | 1–12 | ZEXDOC (8,590 bytes, then zero padding) |
-| 14, 16, 18 | 1–12 | One LOG result slot for the most recent saved exerciser |
-| 2, 4, …, 18 | 15 | Read-only TRACK identification records (head 0 of cylinders 1–9) |
-| 20–28 | from 1 | Full GPL licence text (`external/zex/LICENSE.txt`, 35,150 bytes) |
-| 30 | from 1 | GPL notice with corresponding-source commit and build command (ASCII, zero padded) |
-
-Unlisted space and both result slots start zero-filled. Before WRITE or
-an exerciser launch, the monitor reads drive 0, address 2, sector 15. A
-valid head-zero TRACK record identifying cylinder 1 means linear-track
-addressing; cylinder 2 means cylinder addressing (**[TO VERIFY]**). If
-undetermined, IDENT can still be written at address 0; an exerciser cannot
-start. The monitor checks the first program track's identity and verifies
-CRC over all 9,216 loaded bytes before entering the program. It checks all
-three LOG track identities before writing any LOG bytes, then writes the
-header track last. Like the IPL, payload transfers use at most 12 sectors
-and stop before physical end of track. The S1 development disk and records
-are not supported; the formats are incompatible.
-Extraction accepts one 2D D88 member whose
-declared size equals the file length. It scans each requested track within
-the track table bounds and requires unique sector IDs in the requested set.
-
-| Offset | Size | Contents |
-| --- | ---: | --- |
-| 0 | 4 | ASCII `ZD80` |
-| 4 | 1 | Record format version: 2 (standalone IDENT, LOG and TRACK), 3 (DOS IDENT only) |
-| 5 | 1 | Record type, 1 = IDENT, 2 = LOG, 3 = TRACK |
-| 6 | 2 | Payload length, little-endian (IDENT v2 = 10, IDENT v3 = 8, TRACK = 6) |
-| 8 | length | Payload |
-| 8 + length | 2 | CRC-16/CCITT over header and payload, little-endian |
-| 10 + length | rest | Reserved zero padding (not covered by CRC) |
-
-IDENT payload: saved F, machine-word low and high, raw `30h`, `31h`,
-`6Eh`, N88 window bytes `0000h`, `0001h`, raw `40h`, and the detected
-2D track mapping (0 = undetermined, 1 = cylinder, 2 = linear).
-The machine word applies only when F bits 5 and 3 are both clear;
-the window applies only when both are set. Inapplicable fields must be zero
-on disk and are JSON `null` on extraction. The CRC uses polynomial `1021h`,
-initial value `FFFFh`, no reflection and no final XOR. The guest checks a
-fixed CRC vector at startup. On readback, both the guest and the host
-validate the IDENT header and CRC and reject nonzero inapplicable fields or
-padding.
-
-LOG payload: one program ID byte (1 = ZEXALL, 2 = ZEXDOC), one end-state
-byte (1 = complete, 2 = aborted), then exactly `length - 2` original
-console bytes (including CR and LF). The same header, CRC and padding rules
-apply across the entire 9,216-byte slot. The maximum text length is 9,204
-bytes, with 24 bytes of console capacity reserved for the interrupt line. `extract --record log` exposes text (byte-preserving Latin-1 mapping),
-text byte length, program and state. A key held during loading is honored
-at the first console call after output exists. The guest distinguishes
-key abort, unsupported BDOS, a full LOG buffer and interrupt abort on screen.
-Menu key `3` validates only IDENT.
-
-TRACK payload: cylinder, head (0), role (1 = ZEXALL, 2 = ZEXDOC,
-3 = LOG), zero-based part, and the little-endian program CRC-16/CCITT.
-The CRC is present only on part 0 of a program; elsewhere the field is
-zero. `extract --record track --cylinder N` validates and decodes the
-identification sector at physical cylinder N.
-
-Extract exits 1 on error and prefixes its diagnostic with a stable code:
-`Z80DIAG_BAD_MAGIC` (including an empty slot), `Z80DIAG_BAD_CRC`,
-`Z80DIAG_TRUNCATED`, `Z80DIAG_SCHEMA`, `Z80DIAG_D88_TYPE` (not 2D),
-`Z80DIAG_D88_SIZE` (trailing bytes), `Z80DIAG_D88_BOUNDS` (invalid track
-bounds or sector count), `Z80DIAG_D88_DUPLICATE` (duplicate result ID), or
-`Z80DIAG_D88` (invalid result sector metadata or missing slot).
+Records begin with `ZD80`, version, kind, and 16-bit little-endian payload
+length, followed by the payload, a little-endian CRC-16/CCITT (1021h,
+initial FFFFh, no reflection or final XOR). The CRC covers the header and
+payload. LSX numbered records are v6, kind 2, with no padding. The payload
+is program ID (1 ZEXALL, 2 ZEXDOC), state (1 complete, 2 aborted), entry
+tag 2, raw F, raw ports 30h, 31h, 32h, 40h, 6Eh, four raw ROM version bytes,
+then exact console bytes. The paired LOG contains the console bytes without
+conversion or a terminator. V5 numbered records omit the four ROM bytes
+and show `-` in the ROM column. Legacy binary IDENT records (including v4)
+and padded LOG v2 remain readable. The MS-DOS carrier continues to use IDENT v3 and LOG v2.
 
 ## Host checks
 
-CTest `vaeg_z80diag_format`, `vaeg_z80diag_build` and `vaeg_z80diag_guest`
-cover wire validation, deterministic packaging, and execution of the built
-IPL and monitor with a synthetic bus. The latter two skip when z80asm is
-unavailable. `vaeg_z80diag_dos_com` checks the COM structure, the shared
-bytes and result-file extraction without emulator or system image;
-`vaeg_z80diag_dos_media` additionally checks deterministic assembly of the
-DOS disk and skips if the pinned image is not cached (no download in CTest).
-Both DOS tests require z80asm 1.8, NASM and ndisasm (included with NASM)
-and skip if any is unavailable. `vaeg_z80diag_check` compares both
-published images and all manifests against a fresh offline build.
-`vaeg_z80diag_listing` tests listing generation and mismatch codes without
-assembly tools. `vaeg_zex_archive_audit` tests the source-only image
-exception and unchanged executable-package policy.
-
-The full stock runs are a separate, long-running host check:
-
-```sh
-python3 z80-measurement/tests/check_exercisers.py --assembler /path/to/z80asm \
-  --runner /path/to/vaeg_cpm_runner --image ../z80diag-build/z80diag-v1v2.d88 \
-  --output-dir ../z80diag-host-results
-```
-
-This extracts the same program bytes the monitor loads, verifies them
-against the pinned stock builds, and compares output against the existing
-uPD70008 (ZEXALL and ZEXDOC) and uPD780 (ZEXALL) expectation tables.
+CTest covers record validation, FAT12 writer mutations, and assembled LSX
+programs under synthetic BDOS. This does not check LSX device drivers.
+The DOS COM and media checks remain separate; the media and distribution
+checks skip when the pinned inputs are missing. The source-archive audit
+allows only the pinned diagnostic images; release mode rejects them.

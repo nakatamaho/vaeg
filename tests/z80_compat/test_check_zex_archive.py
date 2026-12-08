@@ -205,9 +205,9 @@ class DiagnosticMediaTest(unittest.TestCase):
     def test_modified_payload_name(self):
         i = self.manifest_index('SHA256SUMS')
         name, data = self.fixture[i]
-        old = b'  z80diag-v1v2.d88/ipl\n'
+        old = b'  z80diag-lsx.d88/bootstrap\n'
         self.assertEqual(data.count(old), 1)
-        self.fixture[i] = (name, data.replace(old, b'  z80diag-v1v2.d88/other\n', 1))
+        self.fixture[i] = (name, data.replace(old, b'  z80diag-lsx.d88/other\n', 1))
         self.assertEqual(self.audit(self.fixture), ['DIAG_SUMS'])
 
     def test_replaced_listing(self):
