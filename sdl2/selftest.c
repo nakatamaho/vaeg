@@ -7571,6 +7571,73 @@ static const char *cassette_monitor_fixture(BOOL keep_up, BOOL mutate, CMTTESTST
 	return bad_marker ? "M202_CMT_NEXT_RECORD" : NULL;
 }
 
+/* A slow guest leaves each byte in RX through several fast byte intervals.
+ * The trailing space must still run on time without overwriting the last byte. */
+static const char *cassette_fast_slow_reader(void) {
+	static const char signature[] = "PC-8801 Tape Image(T88)";
+	static const BYTE bytes[] = {0x91, 0x42, 0xf3, 0x64};
+	enum { BYTE_TICKS = 44, SPACE_TICKS = 88 };
+	BYTE t88[sizeof(signature) + 16 + sizeof(bytes) + 24 + 4] = {0};
+	BYTE *data = t88 + sizeof(signature);
+	BYTE *space = data + 16 + sizeof(bytes);
+	BYTE *mark = space + 12;
+	const UINT64 clock = pccore.realclock;
+	const SINT32 total = (SINT32)(clock * BYTE_TICKS * sizeof(bytes) / (4800 * 16));
+	const SINT32 space_clocks = (SINT32)(clock * SPACE_TICKS / (4800 * 16));
+
+	CopyMemory(t88, signature, sizeof(signature));
+	STOREINTELWORD(data, 0x0101);
+	STOREINTELWORD(data + 2, 12 + sizeof(bytes));
+	STOREINTELDWORD(data + 8, BYTE_TICKS * sizeof(bytes));
+	STOREINTELWORD(data + 12, sizeof(bytes));
+	STOREINTELWORD(data + 14, 0x01cc);
+	CopyMemory(data + 16, bytes, sizeof(bytes));
+	STOREINTELWORD(space, 0x0102);
+	STOREINTELWORD(space + 2, 8);
+	STOREINTELDWORD(space + 4, BYTE_TICKS * sizeof(bytes));
+	STOREINTELDWORD(space + 8, SPACE_TICKS);
+	STOREINTELWORD(mark, 0x0103);
+	STOREINTELWORD(mark + 2, 8);
+	STOREINTELDWORD(mark + 4, BYTE_TICKS * sizeof(bytes) + SPACE_TICKS);
+	STOREINTELDWORD(mark + 8, 4800);
+	cassette_out(0x030, 0x10);
+	np2cfg.cmt_fast = TRUE;
+	if (cmt_open_memory(t88, sizeof(t88)) != SUCCESS) {
+		return "M202_CMT_FAST_FIXTURE";
+	}
+	cassette_reset_8251();
+	cassette_out(0x030, 0x18);
+	for (UINT i = 0; i < sizeof(bytes); i++) {
+		const SINT32 period = total * (SINT32)(i + 1) / (SINT32)sizeof(bytes) -
+		                      total * (SINT32)i / (SINT32)sizeof(bytes);
+
+		cassette_advance(period - 1);
+		if ((cassette_in(0x021) & 0x02) || cmt_position() != i) {
+			return "M202_CMT_FAST_DEADLINE";
+		}
+		cassette_advance(1);
+		if (!(cassette_in(0x021) & 0x02) || cmt_position() != i + 1) {
+			return "M202_CMT_FAST_DEADLINE";
+		}
+		if (i + 1 == sizeof(bytes)) {
+			cassette_advance(space_clocks - 1);
+			if (cassette_in(0x040) & 0x04) {
+				return "M202_CMT_FAST_TONE_DEADLINE";
+			}
+			cassette_advance(1);
+			if (!(cassette_in(0x040) & 0x04)) {
+				return "M202_CMT_FAST_TONE_DEADLINE";
+			}
+		}
+		cassette_advance(total);
+		if (cmt_position() != i + 1 || !(cassette_in(0x021) & 0x02) ||
+		    cassette_in(0x020) != bytes[i]) {
+			return "M202_CMT_FAST_OVERRUN";
+		}
+	}
+	return NULL;
+}
+
 static const char *cassette_edge_fixture(UINT scale) {
 	static const char signature[] = "PC-8801 Tape Image(T88)";
 	BYTE t88[sizeof(signature) + 17 + 12 + 4] = {0};
@@ -8081,10 +8148,12 @@ static int test_cassette_tape(void) {
 			problem = cassette_monitor_fixture(TRUE, FALSE, CMT_TEST_RUNNING, (UINT)i);
 		}
 		if (problem == NULL) {
-			problem = cassette_monitor_fixture(FALSE, FALSE, CMT_TEST_RUNNING, (UINT)i);
+			/* Only real-time playback overwrites the unread duplicate. */
+			problem = i == 1 ? cassette_monitor_fixture(FALSE, FALSE, CMT_TEST_RUNNING, 1) :
+			                   cassette_fast_slow_reader();
 		}
 		if (problem == NULL) {
-			const char *negative = cassette_monitor_fixture(FALSE, TRUE, CMT_TEST_RUNNING, (UINT)i);
+			const char *negative = cassette_monitor_fixture(i == 16, TRUE, CMT_TEST_RUNNING, (UINT)i);
 
 			if (negative == NULL || strcmp(negative, "M202_CMT_NEXT_RECORD") != 0) {
 				fprintf(stderr, "M202 cassette negative returned: %s\n",
