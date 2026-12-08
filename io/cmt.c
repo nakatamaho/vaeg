@@ -34,8 +34,7 @@
  *
  * The motor drives the playback clock, not reads of the 8251 data port.
  * Each completed byte replaces the receive latch (even if still unread);
- * RXE gates reception, not tape motion. Motor-off coasts without reception
- * before freezing the next deadline.
+ * RXE gates reception, not tape motion. Motor-off freezes the next deadline.
  * A T88 plays its tags in order, including forward gaps in the tag times.
  * Port 40h bit 2 detects the 2400 Hz mark, not data, space or blank.
  * A timed data tag distributes its bytes across its recorded duration
@@ -62,9 +61,6 @@ enum {
 	CMT_REQUEST_HZ = 600,
 	/* T88 times are in 1/4800 s. */
 	CMT_TICKS_PER_SECOND = 4800,
-	/* 100 ms of tape time: an approximation of relay release and
-	 * deceleration, not a measurement. */
-	CMT_COAST = CMT_TICKS_PER_SECOND / 10,
 	/* Raw-image leader, as on most recorded tapes: 1200 Hz for 1.5 s, then
 	 * 2400 Hz for 0.5 s (M106). */
 	CMT_LEADER_SPACE_TICKS = 7200,
@@ -83,11 +79,9 @@ typedef struct {
 	UINT32 at;
 	UINT32 bytes;
 	UINT32 ticks;
+	UINT32 begin;
 	UINT8 kind;
 } CMTBLOCK;
-
-static const CMTBLOCK cmt_raw_leader[2] = {{0, 0, CMT_LEADER_SPACE_TICKS, CMT_TONE_SPACE},
-                                         {0, 0, CMT_LEADER_MARK_TICKS, CMT_TONE_MARK}};
 
 static const char t88_signature[] = "PC-8801 Tape Image(T88)";
 
@@ -107,14 +101,16 @@ static struct {
 	CMTBLOCK *blocks;
 	UINT32 nblocks;
 	UINT32 blockpos;
-	BOOL has_tones;
-	UINT32 leadpos; /* current synthetic leader block; 2 = none pending */
+	BOOL has_mark;
+	UINT8 leadtone;
+	UINT64 leadremaining;
 	UINT8 tone;
 	UINT64 toneremain;
-	UINT64 remaining; /* clocks until the next byte or tone transition */
-	BOOL space_byte;  /* next tone deadline completes a whole byte */
-	UINT64 coast;     /* clocks of unpowered motion left */
-	SINT32 step;      /* scheduled playback clocks; 0 for an EOF IRQ retry */
+	UINT64 remaining; /* clocks until the next byte or recorded tone transition */
+	UINT64 tape_ticks;
+	BOOL implicit_gap;
+	BOOL space_byte; /* next tone deadline completes a whole byte */
+	SINT32 step;     /* scheduled playback clocks; 0 for an EOF IRQ retry */
 } cmt;
 
 /*
@@ -169,7 +165,6 @@ void cmt_getpcm(void *hdl, SINT32 *pcm, UINT count) {
 		return;
 	}
 	if (!cmt_selected() || !(cmt.control & 0x08)) {
-		/* Run-down affects playback position, not tape sound. */
 		cmtsnd.bits = 0;
 		cmtsnd.pending = FALSE;
 		return;
@@ -180,11 +175,13 @@ void cmt_getpcm(void *hdl, SINT32 *pcm, UINT count) {
 		UINT32 freq;
 		SINT32 samp;
 
-		if (!cmt.saving && cmt.tone != CMT_TONE_NONE) {
+		const UINT8 tone = cmt.leadtone != CMT_TONE_NONE ? cmt.leadtone : cmt.tone;
+
+		if (!cmt.saving && tone != CMT_TONE_NONE) {
 			/* A block without data: 1200 Hz, 2400 Hz, or silence. */
 			cmtsnd.bits = 0;
-			if (cmt.tone != CMT_TONE_BLANK) {
-				freq = (cmt.tone == CMT_TONE_MARK) ? 2400 : 1200;
+			if (tone != CMT_TONE_BLANK) {
+				freq = (tone == CMT_TONE_MARK) ? 2400 : 1200;
 				cmtsnd.phase += (UINT32)(((UINT64)freq << 16) / rate);
 				samp = (cmtsnd.phase & 0x8000) ? cmtsnd.level : -cmtsnd.level;
 				pcm[0] += samp;
@@ -235,7 +232,6 @@ void cmt_getpcm(void *hdl, SINT32 *pcm, UINT count) {
 void cmt_initialize(void) {
 	ZeroMemory(&cmt, sizeof(cmt));
 	ZeroMemory(&cmtsnd, sizeof(cmtsnd));
-	cmt.leadpos = 2;
 	cmt_setvol(np2cfg.cmt_vol);
 }
 
@@ -254,7 +250,6 @@ void cmt_reset(void) {
 	cmtsnd.bits = 0;
 	cmtsnd.pending = FALSE;
 	cmt_pause();
-	cmt.coast = 0;
 	cmt.control = 0;
 	cmt.rxready = FALSE;
 	cmt.rxe = FALSE;
@@ -266,10 +261,6 @@ BOOL cmt_selected(void) {
 
 static BOOL cmt_powered(void) {
 	return cmt_selected() && (cmt.control & 0x08) && !cmt.saving;
-}
-
-static BOOL cmt_running(void) {
-	return cmt_powered() || (memoryva_88_mode && cmt.coast != 0 && !cmt.saving);
 }
 
 /* CPU clocks per tape byte: start, 8 data and stop bits; faster when the
@@ -308,50 +299,66 @@ static UINT64 cmt_dataclocks(const CMTBLOCK *block) {
 }
 
 static const CMTBLOCK *cmt_block(void) {
-	if (cmt.leadpos < 2) {
-		return &cmt_raw_leader[cmt.leadpos];
-	}
 	return (cmt.blockpos < cmt.nblocks) ? &cmt.blocks[cmt.blockpos] : NULL;
 }
 
-/* M106: space supplies the zero byte BASIC reads past its program.
- * Mark and blank blocks (and both parts of the raw leader) supply no bytes. */
-static BOOL cmt_space(void) {
-	return (cmt.tone == CMT_TONE_SPACE) && (cmt.leadpos == 2);
+static void cmt_leader_tone(UINT8 tone) {
+	const UINT ticks = tone == CMT_TONE_SPACE ? CMT_LEADER_SPACE_TICKS : CMT_LEADER_MARK_TICKS;
+
+	cmt.leadtone = tone;
+	cmt.leadremaining = cmt_tickclocks(ticks);
+	if (cmt.leadremaining == 0) {
+		cmt.leadremaining = 1;
+	}
+}
+
+static void cmt_start_leader(void) {
+	if (!cmt.has_mark && (cmt.pos < cmt.size || cmt.blockpos < cmt.nblocks)) {
+		/* Pause the recorded timeline during the synthetic leader. */
+		cmt_leader_tone(np2cfg.cmt_fast ? CMT_TONE_MARK : CMT_TONE_SPACE);
+	}
 }
 
 static void cmt_next_step(void) {
-	const CMTBLOCK *block;
+	const CMTBLOCK *block = cmt_block();
 
-	if ((cmt.leadpos == 0) && np2cfg.cmt_fast) {
-		/* Skip the synthetic space, but keep a shortened mark for BASIC. */
-		cmt.leadpos = 1;
+	/* Evaluate absolute starts at playback: untimed bytes consume 10 bit
+	 * times at the baud selected when each byte is scheduled. */
+	if (block != NULL && cmt.tone == CMT_TONE_NONE && block->begin > cmt.tape_ticks) {
+		cmt.tone = CMT_TONE_BLANK;
+		cmt.toneremain = cmt_tickclocks((UINT32)(block->begin - cmt.tape_ticks));
+		cmt.tape_ticks = block->begin;
+		cmt.implicit_gap = TRUE;
 	}
-	block = cmt_block();
-	if (block == NULL || block->kind == CMT_BLOCK_DATA) {
+	if (cmt.tone == CMT_TONE_NONE && (block == NULL || block->kind == CMT_BLOCK_DATA)) {
 		cmt.remaining = (cmt.pos < cmt.size) ? cmt_dataclocks(block) : 0;
-	} else {
-		if (cmt.tone == CMT_TONE_NONE) {
-			cmt.tone = block->kind;
-			cmt.toneremain = cmt_tickclocks(block->ticks);
-			if (cmt.toneremain == 0) {
-				cmt.toneremain = 1;
-			}
+		if (block != NULL && block->ticks == 0) {
+			cmt.tape_ticks += (cmt.control & 0x10) ? 40 : 80;
 		}
-		const UINT byteclock = (UINT)cmt_byteclock();
-
-		cmt.space_byte = cmt_space() && cmt.toneremain >= byteclock;
-		cmt.remaining = cmt.space_byte ? byteclock : cmt.toneremain;
+		return;
 	}
+	if (cmt.tone == CMT_TONE_NONE) {
+		cmt.tone = block->kind;
+		cmt.toneremain = cmt_tickclocks(block->ticks);
+	}
+	if (cmt.toneremain == 0) {
+		cmt.toneremain = 1;
+	}
+	/* M106: recorded space supplies the zero byte BASIC reads past its program. */
+	const UINT byteclock = (UINT)cmt_byteclock();
+
+	cmt.space_byte = cmt.tone == CMT_TONE_SPACE && cmt.toneremain >= byteclock;
+	cmt.remaining = cmt.space_byte ? byteclock : cmt.toneremain;
 }
 
 static void cmt_elapse(UINT clocks) {
-	cmt.remaining -= clocks;
-	if (cmt.tone != CMT_TONE_NONE) {
-		cmt.toneremain -= clocks;
-	}
-	if (cmt.coast != 0) {
-		cmt.coast -= clocks;
+	if (cmt.leadtone != CMT_TONE_NONE) {
+		cmt.leadremaining -= clocks;
+	} else {
+		cmt.remaining -= clocks;
+		if (cmt.tone != CMT_TONE_NONE) {
+			cmt.toneremain -= clocks;
+		}
 	}
 }
 
@@ -375,20 +382,19 @@ static void cmt_schedule(BOOL absolute) {
 	const BOOL irq = cmt_powered() && cmt.rxready && cmt.rxe;
 	SINT32 delay;
 
-	if (!cmt_running()) {
+	if (!cmt_powered()) {
 		cmt_pause();
 		return;
 	}
 	if (nevent_iswork(NEVENT_CMT)) {
 		return;
 	}
-	if (cmt.remaining == 0) {
+	if (cmt.leadtone == CMT_TONE_NONE && cmt.remaining == 0) {
 		cmt_next_step();
 	}
-	cmt.step = (cmt.remaining > NEVENT_MAXCLOCK) ? NEVENT_MAXCLOCK : (SINT32)cmt.remaining;
-	if (cmt.coast != 0 && cmt.coast < (UINT)cmt.step) {
-		cmt.step = (SINT32)cmt.coast;
-	}
+	const UINT64 remaining = cmt.leadtone != CMT_TONE_NONE ? cmt.leadremaining : cmt.remaining;
+
+	cmt.step = remaining > NEVENT_MAXCLOCK ? NEVENT_MAXCLOCK : (SINT32)remaining;
 	/* Retry during gaps and at EOF without changing the playback deadline. */
 	if (irq && cmt.step > retry) {
 		cmt.step = retry;
@@ -396,8 +402,6 @@ static void cmt_schedule(BOOL absolute) {
 	delay = (cmt.step == 0 && irq) ? retry : cmt.step;
 	if (delay != 0) {
 		nevent_set(NEVENT_CMT, delay, cmt_event, absolute);
-	} else {
-		cmt.coast = 0; /* no more tape to advance */
 	}
 }
 
@@ -410,21 +414,30 @@ static void cmt_receive(BYTE data) {
 
 void cmt_event(NEVENTITEM item) {
 	(void)item;
-	if (!cmt_running()) {
+	if (!cmt_powered()) {
 		return;
 	}
 	if (cmt.step != 0) {
 		cmt_elapse((UINT)cmt.step);
-		if (cmt.remaining == 0) {
+		if (cmt.leadtone != CMT_TONE_NONE) {
+			if (cmt.leadremaining == 0) {
+				if (cmt.leadtone == CMT_TONE_SPACE) {
+					cmt_leader_tone(CMT_TONE_MARK);
+				} else {
+					cmt.leadtone = CMT_TONE_NONE;
+				}
+			}
+		} else if (cmt.remaining == 0) {
 			if (cmt.tone != CMT_TONE_NONE) {
 				if (cmt.space_byte) {
 					cmt_receive(0x00);
 				}
 				if (cmt.toneremain == 0) {
 					cmt.tone = CMT_TONE_NONE;
-					if (cmt.leadpos < 2) {
-						cmt.leadpos++;
+					if (cmt.implicit_gap) {
+						cmt.implicit_gap = FALSE;
 					} else {
+						cmt.tape_ticks += cmt_block()->ticks;
 						cmt.blockpos++;
 					}
 				}
@@ -433,10 +446,9 @@ void cmt_event(NEVENTITEM item) {
 				const BYTE data = cmt.tape[cmt.pos++];
 
 				cmt_receive(data);
-				if (cmt_powered()) {
-					cmtsnd_push(data);
-				}
+				cmtsnd_push(data);
 				if (block != NULL && cmt.pos == block->at + block->bytes) {
+					cmt.tape_ticks += block->ticks;
 					cmt.blockpos++;
 				}
 			}
@@ -445,10 +457,6 @@ void cmt_event(NEVENTITEM item) {
 	if (cmt_powered() && cmt.rxready && cmt.rxe) {
 		pic8214_request(PIC8214_RXRDY);
 	}
-	/* Prepare the new tone/byte even if coast expired at this deadline. */
-	if (cmt.remaining == 0) {
-		cmt_next_step();
-	}
 	/* Relative to the due clock, even when CPU execution ran past it. */
 	cmt_schedule(NEVENT_RELATIVE);
 }
@@ -456,7 +464,7 @@ void cmt_event(NEVENTITEM item) {
 /* [ROM] BASIC waits for port 40h bit 2 before reading (7EDFh).
  * Only a mark tag or the mark part of a synthetic leader asserts it. */
 BOOL cmt_carrier(void) {
-	return cmt_powered() && (cmt.tone == CMT_TONE_MARK);
+	return cmt_powered() && (cmt.leadtone == CMT_TONE_MARK || cmt.tone == CMT_TONE_MARK);
 }
 
 void cmt_mode_changed(void) {
@@ -468,10 +476,8 @@ void cmt_port30(REG8 dat) {
 
 	cmt_pause();
 	cmt.control = (UINT8)(dat & 0x3c);
-	if (cmt.control & 0x08) {
-		cmt.coast = 0;
-	} else if (powered) {
-		cmt.coast = cmt_tickclocks(CMT_COAST);
+	if (!powered && cmt_powered()) {
+		cmt_start_leader();
 	}
 	cmt_schedule(NEVENT_ABSOLUTE);
 }
@@ -528,14 +534,12 @@ void cmt_write(REG8 dat) {
 	cmtsnd_push(dat);
 }
 
-/* Count (or decode) the playable tags. Respect forward timestamps, but
- * keep tags with overlapping or unset starts in file order. */
+/* Count (or decode) the playable tags, retaining their absolute starts. */
 static UINT32 cmt_t88_blocks(const BYTE *src, UINT size, CMTBLOCK *blocks, BYTE *data,
-                             UINT32 *bytes, BOOL *has_tones) {
+                             UINT32 *bytes, BOOL *has_mark) {
 	UINT32 p = sizeof(t88_signature);
 	UINT32 n = 0;
 	UINT32 at = 0;
-	UINT64 end = 0;
 
 	while (size - p >= 4) {
 		const UINT type = LOADINTELWORD(src + p);
@@ -555,15 +559,8 @@ static UINT32 cmt_t88_blocks(const BYTE *src, UINT size, CMTBLOCK *blocks, BYTE 
 				count = len - 12;
 			}
 			if (isdata ? (count != 0) : (ticks != 0)) {
-				if (!isdata) {
-					*has_tones = TRUE;
-				}
-				if (begin > end) {
-					if (blocks != NULL) {
-						blocks[n] = (CMTBLOCK){at, 0, (UINT32)(begin - end), CMT_TONE_BLANK};
-					}
-					n++;
-					end = begin;
+				if (type == 0x0103) {
+					*has_mark = TRUE;
 				}
 				if (blocks != NULL) {
 					const UINT8 kind = isdata           ? CMT_BLOCK_DATA
@@ -571,13 +568,12 @@ static UINT32 cmt_t88_blocks(const BYTE *src, UINT size, CMTBLOCK *blocks, BYTE 
 					                   : (type == 0x0102) ? CMT_TONE_SPACE
 					                                      : CMT_TONE_MARK;
 
-					blocks[n] = (CMTBLOCK){at, count, ticks, kind};
+					blocks[n] = (CMTBLOCK){at, count, ticks, begin, kind};
 					if (count != 0) {
 						CopyMemory(data + at, src + p + 12, count);
 					}
 				}
 				n++;
-				end += ticks;
 				at += count;
 			}
 		}
@@ -590,19 +586,24 @@ static UINT32 cmt_t88_blocks(const BYTE *src, UINT size, CMTBLOCK *blocks, BYTE 
 static void cmt_playback_reset(void) {
 	cmt.pos = 0;
 	cmt.blockpos = 0;
-	cmt.leadpos = (!cmt.has_tones && cmt.size != 0) ? 0 : 2;
+	cmt.leadtone = CMT_TONE_NONE;
+	cmt.leadremaining = 0;
 	cmt.rxready = FALSE;
 	cmt.tone = CMT_TONE_NONE;
 	cmt.remaining = 0;
+	cmt.tape_ticks = 0;
+	cmt.implicit_gap = FALSE;
 	cmt.step = 0;
-	cmt.coast = 0;
 	nevent_reset(NEVENT_CMT);
+	if (cmt_powered()) {
+		cmt_start_leader();
+	}
 	cmt_schedule(NEVENT_ABSOLUTE);
 }
 
 BOOL cmt_open_memory(const BYTE *data, UINT size) {
 	BOOL t88;
-	BOOL has_tones = FALSE;
+	BOOL has_mark = FALSE;
 	UINT32 bytes = size;
 	UINT32 nblocks = 0;
 	BYTE *tape;
@@ -611,7 +612,7 @@ BOOL cmt_open_memory(const BYTE *data, UINT size) {
 	t88 = (size >= sizeof(t88_signature)) &&
 	      (memcmp(data, t88_signature, sizeof(t88_signature)) == 0);
 	if (t88) {
-		nblocks = cmt_t88_blocks(data, size, NULL, NULL, &bytes, &has_tones);
+		nblocks = cmt_t88_blocks(data, size, NULL, NULL, &bytes, &has_mark);
 	}
 	if ((bytes == 0) || (bytes > CMT_MAXSIZE)) {
 		return FAILURE;
@@ -626,7 +627,7 @@ BOOL cmt_open_memory(const BYTE *data, UINT size) {
 			_MFREE(tape);
 			return FAILURE;
 		}
-		cmt_t88_blocks(data, size, blocks, tape, &bytes, &has_tones);
+		cmt_t88_blocks(data, size, blocks, tape, &bytes, &has_mark);
 	} else {
 		CopyMemory(tape, data, bytes);
 	}
@@ -635,7 +636,7 @@ BOOL cmt_open_memory(const BYTE *data, UINT size) {
 	cmt.size = bytes;
 	cmt.blocks = blocks;
 	cmt.nblocks = nblocks;
-	cmt.has_tones = has_tones;
+	cmt.has_mark = has_mark;
 	cmt_playback_reset();
 	return SUCCESS;
 }
@@ -677,7 +678,7 @@ void cmt_eject(void) {
 	cmt.size = 0;
 	cmt.blocks = NULL;
 	cmt.nblocks = 0;
-	cmt.has_tones = FALSE;
+	cmt.has_mark = FALSE;
 	cmt_playback_reset();
 }
 
@@ -705,7 +706,6 @@ BOOL cmt_save_begin(const char *path) {
 	milstr_ncpy(cmt.outpath, path, sizeof(cmt.outpath));
 	cmt.outsize = 0;
 	cmt_pause();
-	cmt.coast = 0;
 	cmt.saving = TRUE;
 	cmt_schedule(NEVENT_ABSOLUTE);
 	return SUCCESS;
