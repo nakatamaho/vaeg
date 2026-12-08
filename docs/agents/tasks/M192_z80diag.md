@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M192 — Z80DIAG: the free diagnostic disks and identification (A1)
 
-Status: **Candidate complete (S1–S6); G192 pending.** No gate decision yet.
+Status: **S8 candidate; G192 pending.** No gate decision yet.
 Branch: `milestone/m192-z80diag` (from origin/main `11028b7f`); commit prefix
 `M192:`.
 Plan: [`z80-accuracy-wait-plan.md`](../plans/z80-accuracy-wait-plan.md),
@@ -35,30 +35,22 @@ AGENTS.md exception for raw `.d88` under `z80-measurement/images/`.
 Raise the accuracy of the N, V1 and V2 modes: first the Z80-family CPUs
 (main and FDD unit), then the bus waits. The measuring instrument must be
 free and publishable, so the earlier measurements are repeated with it.
-M192 builds that instrument and proves that it starts and names its
-machine; it changes no emulator behaviour.
+M192 provides that instrument and its identification and result-capture
+interfaces; it changes no emulator behaviour.
 
 ## Scope
 
 1. `z80-measurement/` with the layout of the plan's section 9: `README.md`,
    `LICENSES.md`, `build.py`, `src/`, `images/`.
-2. The self-booting 2D disk `z80diag-v1v2.d88` (PC-88VA and PC-88VA2 in
-   V1/V2, PC-8801MA in V1/V2/N where the mode exists):
-   - IPL and monitor, own code, no ROM call after start; 64 KiB RAM;
-     text output; keyboard menu; sector read and write through the FDD
-     unit's 8255 commands;
-   - IDENT: CPU kind from flag bits 5 and 3 (`POP AF` / `PUSH AF`), on the
-     uPD9002 the ROM word at F000:FFFE through `CALLN 91h`, IN 30h, 31h
-     and 6Eh raw, the instrument version and program hashes on the title
-     line;
-   - fixed result sectors on the same disk (magic, instrument version,
-     record type, length, check sum), written by the monitor and read
-     back by `build.py extract`;
-   - the CP/M shim (page zero, BDOS 2 and 9, warm-boot exit) and the
-     ZEXALL and ZEXDOC programs assembled unpatched from `external/zex/`
-     (stock bytes; `external/zex/patches/` is not applied, see
-     `z80-measurement/LICENSES.md`), as menu items. Running them on the machines is A2;
-     here they prove the shim.
+2. The LSX-Dodgers 1.64 disk `z80diag-lsx.d88`, for N88-V2 mode:
+   `AUTOEXEC.COM` selects colour text, prints the raw probes and offers a
+   retrace-timed choice of stock ZEXALL/ZEXDOC. Each run uses numbered
+   v6 record and console files with a fresh identification snapshot;
+   extraction verifies the pairs and can render a Markdown report.
+   `ZDIDENT` and case-insensitive `ZDRUN` operands remain available at
+   the prompt. The upstream licence and ZEX source notice accompany the
+   programs. The previous standalone carrier's sources and development
+   tests remain.
 3. The MS-DOS 4.0 disk `z80diag-msdos4.d88` (PC-88VA and PC-88VA2 in V3):
    `Z80DIAG.COM` on the `msdos4-va.2` system (M106 exception), machine
    word read natively, entry to the compatible mode with `BRKEM`, the same
@@ -89,6 +81,8 @@ independent Opus run, in stages:
 | S4 | images, allow-list, listing, archive check, CTest |
 | S5 | monochrome text attributes, guest regression, regenerated distribution |
 | S6 | documented uPD3301/8257 display restart, final attribute pairs, regenerated distribution |
+| S7 | LSX-Dodgers carrier replaces standalone distribution |
+| S8 | Append-only FAT placement, automatic menu and numbered records |
 
 ## Labels
 
@@ -97,17 +91,9 @@ rule, the `CALLN 91h` read, and what IN 30h/31h/6Eh return in each cell.
 
 ## Gate
 
-G192 (human): the self-booting disk starts on the PC-88VA, PC-88VA2 and
-PC-8801MA in each cell of the matrix that exists, and the MS-DOS disk on
-the PC-88VA and PC-88VA2; photographs show the identification; a result
-sector written on each machine reads back with `build.py extract`. Cells
-that do not start are recorded as such. If `Z80DIAG V1  MONITOR` (normally
-followed by the eight-digit title hash) does not appear after starting,
-treat it as an IPL-stage failure (`IPL IO S` or `IPL IO T`
-may not be visible). Stop there, take a photograph and report it.
-Plus the standard gate (MinGW
-build, V3 boot, bundled demo, OS boot), since nothing in the emulator
-changes.
+G192 (human): follow the [G192 checklist](../../../z80-measurement/README.md#physical-disks-and-g192-checklist)
+for LSX in N88-V2 mode and MS-DOS in V3, plus the standard gate. CPU and
+port interpretations remain `[TO VERIFY]`.
 
 ## Record
 
@@ -120,9 +106,9 @@ and loaded CRC before execution, and checks all LOG track identities before
 writing. Payload transfers stop before the physical track end. The monitor
 masks the legacy interrupt controller at entry and before stock ZEX can
 execute `EI`; the Z80 path uses an IM 1 guard to log a latched interrupt. The aggregate carries the corresponding-source notice
-and the full ZEX licence. The exact disk payloads are checked against the
-stock builds and can be compared with the existing role tables through
-`vaeg_cpm_runner`.
+and the full ZEX licence. The checker can compare disk payloads with the
+stock builds. `vaeg_cpm_runner` can compare results with the existing
+role tables.
 
 The CTest guest harness executes the assembled IPL and monitor with a
 synthetic level-based 8255/intelligent FDD peer, keyboard matrix, CALLN
@@ -180,3 +166,18 @@ hashes are in [`SHA256SUMS`](../../../z80-measurement/images/SHA256SUMS).
 The DOS image and title hash (`FCA3946D`) are unchanged.
 
 Residual risk: release archive auditing does not inspect nested archives or detect arbitrary D88 contents under other extensions; both checks are deferred.
+
+The S7 carrier replaces the standalone distribution. It adds files to
+the pinned LSX-Dodgers 1.64 FAT12 layout and
+uses its BDOS instead of a custom IPL, monitor or raw sector result path.
+The MS-DOS distribution is unchanged. Standalone sources and development
+tests remain; the standalone image/build and guest CTest registrations are
+withdrawn. G192 remains pending.
+
+S8 residual risks:
+
+- Finding 2: LSX write errors transfer control to the OS error display and warm boot rather than printing `Saved`, and the host verifies the CRC and LOG agreement, so the unchecked flush return does not attest to a false success.
+- Finding 3: Misattribution requires deliberate replacement of a stock COM on the carrier, whose distribution bytes are pinned by `--check`; a follow-up can verify the COM SHA-256 values during host extraction.
+- Finding 6: Corruption of the format discriminator fails closed (nonzero exit, no table), affecting error-code precision only.
+- ZDRUN retries a failed program open once after a disk reset; what makes an open fail is not established, and the other disk calls are not retried.
+- A hung run leaves no record of its own; absence of that record does not imply completion, and salvage can report any incomplete pair left by a reset.

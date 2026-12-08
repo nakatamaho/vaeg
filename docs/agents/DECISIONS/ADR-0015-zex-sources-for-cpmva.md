@@ -102,8 +102,9 @@ generates with the CP/MVA installer.") is replaced by:
 - Assembled ZEX programs and ZEX-derived programs may be stored on the
   **free diagnostic disks** and those disk images may be tracked and
   published. The free diagnostic disks are:
-  - the self-booting V1/V2/N disk, which holds only code built from this
-    repository;
+  - the LSX-Dodgers 1.64 PC-88 disk for N88-V2 (2026-12-07 extension;
+    the original standalone carrier is withdrawn), whose system files
+    are from the pinned MIT release under the AGENTS.md exception;
   - the MS-DOS 4.0 disk for V3 (the compatible mode entered with `BRKEM`),
     whose system files are those of the FreeDOS-88VA `msdos4-va.2` release
     under the existing M106 exception.
@@ -116,7 +117,8 @@ generates with the CP/MVA installer.") is replaced by:
     programs that are GPL, the commit of this repository that holds their
     complete corresponding source, and the build command;
   - the image's directory has an explicit allow-list, its listing shows
-    that every stored file is source-built and freely distributable, and
+    that every stored file is freely distributable and either source-built
+    or covered by a pinned system-file exception, and
     the tracked image is byte-identical to the one the builder generates.
     These images are tracked as raw `.d88` under `z80-measurement/images/`
     by the exception recorded in AGENTS.md (2026-12-06);

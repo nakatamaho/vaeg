@@ -22,6 +22,9 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 # N / V1 / V2 accuracy plan: Z80-family CPUs first, then bus waits
 
+M192 S7 supersedes the standalone carrier with LSX-Dodgers 1.64 in N88-V2 mode.
+See [M192](../tasks/M192_z80diag.md) for the current gate.
+
 Status: **ADOPTED by the maintainer on 2026-12-06 (revision 2).** A1 is
 M192. No new measurement claimed. Revision 1 was the maintainer's draft
 "Z80 Accuracy and Hardware Timing Roadmap" (2026-12-05); this revision
@@ -179,9 +182,8 @@ What follows from this:
 
 Two carriers for the same test programs, byte for byte:
 
-- **the self-booting 2D disk** for V1/V2/N on all three machines, built
-  from this repository only (these modes cannot run MS-DOS, so the
-  self-booting exception of AGENTS.md applies);
+- **the LSX-Dodgers 1.64 2D disk** for N88-V2, with the stock exercisers,
+  `ZDIDENT` probes and a `ZDRUN` console logger using LSX BDOS;
 - **the MS-DOS 4.0 disk** for the VA and VA2 in V3 (`Z80DIAG.COM` on the
   FreeDOS-88VA `msdos4-va.2` system, as the other measuring programs):
   it enters the compatible mode with `BRKEM`, runs the same program
@@ -194,7 +196,7 @@ from V3, for every CPU-behaviour and timing program. The two are the same
 CPU mode reached differently, and whether they behave and cost the same
 is a result to record, not an assumption. The MA has only the first.
 
-The self-booting disk:
+Historical standalone design (superseded by the LSX carrier in M192):
 
 - **IPL and monitor**, own code (the `demos/vab` IPL is the starting
   point): relocates to high memory, switches the ROM out for 64 KiB RAM,
@@ -221,12 +223,9 @@ The self-booting disk:
 - **Menu**: IDENT, ZEXALL, the probe set, Z80TIME, FDD-unit tests; one
   key each, a progress line, and a distinct end mark for complete,
   aborted and hung.
-- **In vaeg** the same image runs on the VA, VA2 and MA models, and the
+- **In vaeg** the same image is built to run on the VA, VA2 and MA models, and the
   same program bytes run in the host runner (`vaeg_cpm_runner --role`),
   which is what CI uses.
-- LSX-Dodgers (MIT) is an optional second route for cross-checking the
-  shim, not a dependency: its V2-only start and its own use of the FDD
-  unit would otherwise decide what can be measured.
 
 Decision D1 (section 10) settles how the GPL exercisers ride on a
 distributed disk.
@@ -238,11 +237,10 @@ Milestone numbers are assigned when each starts. A1 is **M192**
 
 ### A1 (M192). Z80DIAG disks and identification
 
-Build the disk, the monitor and IDENT; run them in vaeg on the three
-models. Gate (human): the disk boots on the VA, VA2 and MA in each cell of
-the matrix that exists, photographs show the identification, a result
-sector written on each machine reads back. Cells that do not boot are
-recorded as such.
+Build the two diagnostic carriers and follow the gate in
+[M192](../tasks/M192_z80diag.md): N88-V2 with LSX on VA, VA2 and MA,
+V3 with MS-DOS on VA and VA2. Preserve identification and read back
+result files.
 
 ### A2. Main-CPU records
 
@@ -429,7 +427,7 @@ z80-measurement/
     timing/        Z80TIME 3
     fdd/           loader and programs for the FDD-unit CPU
   images/
-    z80diag-v1v2.d88
+    z80diag-lsx.d88
     z80diag-msdos4.d88
     ALLOWED        the allow-list
     SHA256SUMS     the images and every stored file
