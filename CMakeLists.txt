@@ -1329,6 +1329,12 @@ if(VAEG_ENABLE_TESTS)
     add_test(NAME vaeg_pr201_cli COMMAND vaeg_pr201_cli_test)
     set_tests_properties(vaeg_pr201_cli PROPERTIES LABELS "romless;printer;cli")
 
+    # M198: the --n88-memory-wait option.
+    add_executable(vaeg_n88_memory_wait_cli_test tests/n88/memory_wait_cli.c sdl2/cliopts.c)
+    target_include_directories(vaeg_n88_memory_wait_cli_test PRIVATE ${VAEG_INCLUDE_DIRS})
+    add_test(NAME vaeg_n88_memory_wait_cli COMMAND vaeg_n88_memory_wait_cli_test)
+    set_tests_properties(vaeg_n88_memory_wait_cli PROPERTIES LABELS "romless;cli")
+
     # M176: the EMJ-4000 EMS board model.
     add_executable(vaeg_emj_test tests/emj/model.c io/emj.c)
     target_include_directories(vaeg_emj_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/io")

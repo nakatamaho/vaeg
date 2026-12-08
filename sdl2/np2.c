@@ -330,6 +330,9 @@ typedef struct {
 	BOOL printer_paper;
 	BYTE saved_printer_paper;
 	BYTE applied_printer_paper;
+	BOOL memory_wait;
+	UINT8 saved_memory_wait;
+	UINT8 applied_memory_wait;
 } CLI_SAVED_CONFIG;
 
 static UINT framecnt;
@@ -364,6 +367,7 @@ static void usage(const char *progname) {
 	printf("\t--roms path         ROM directory override\n");
 	printf("\t--list-extra-roms   list the ROMs under extra/ in the ROM directory\n");
 	printf("\t--extra-machine NAME  start the PC-8801 model in extra/NAME (session only)\n");
+	printf("\t--n88-memory-wait on|off  FH/MH and later, PC-98DO: setup memory wait (session)\n");
 	printf("Persistence (paths are relative to the current directory):\n");
 	printf("\t--cfg path | --no-cfg\n");
 	printf("\t--bkupmem path | --no-bkupmem\n");
@@ -1265,6 +1269,8 @@ static void save_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *s
 	saved->saved_td2_drives = np2cfg.td2_drives;
 	saved->printer_paper = options->printer_paper != VAEG_CLI_PRINTER_PAPER_UNSET;
 	saved->saved_printer_paper = np2oscfg.printer_paper;
+	saved->memory_wait = options->n88_memory_wait != VAEG_CLI_MEMORY_WAIT_UNSET;
+	saved->saved_memory_wait = np2cfg.n88_memory_wait;
 }
 
 static void apply_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *saved) {
@@ -1401,6 +1407,10 @@ static void apply_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *
 		                             : PRINTER_PDF_PAPER_A4;
 		saved->applied_printer_paper = np2oscfg.printer_paper;
 	}
+	if (saved->memory_wait) {
+		np2cfg.n88_memory_wait = (options->n88_memory_wait == VAEG_CLI_MEMORY_WAIT_ON) ? 1 : 0;
+		saved->applied_memory_wait = np2cfg.n88_memory_wait;
+	}
 }
 
 static void update_applied_display(CLI_SAVED_CONFIG *saved) {
@@ -1524,6 +1534,9 @@ static void restore_cli_config(const VAEG_CLI_OPTIONS *options, const CLI_SAVED_
 	if (saved->printer_paper && (np2oscfg.printer_paper == saved->applied_printer_paper)) {
 		np2oscfg.printer_paper = saved->saved_printer_paper;
 	}
+	if (saved->memory_wait && (np2cfg.n88_memory_wait == saved->applied_memory_wait)) {
+		np2cfg.n88_memory_wait = saved->saved_memory_wait;
+	}
 }
 
 BOOL np2_cli_override_selftest(void) {
@@ -1577,6 +1590,7 @@ BOOL np2_cli_override_selftest(void) {
 	file_cpyname(np2oscfg.fdd_image[0], "saved1.d88", sizeof(np2oscfg.fdd_image[0]));
 	file_cpyname(np2oscfg.fdd_image[1], "saved2.d88", sizeof(np2oscfg.fdd_image[1]));
 	np2oscfg.printer_paper = PRINTER_PDF_PAPER_A4;
+	np2cfg.n88_memory_wait = 0;
 	mouseifvacfg.device = MOUSEIFVA_JOYPAD;
 	opngen_setbackend(OPN_BACKEND_YMFM);
 	ymfm_opn_setfidelity(YMFMBRIDGE_FIDELITY_MINIMUM);
@@ -1617,6 +1631,7 @@ BOOL np2_cli_override_selftest(void) {
 	options.scsi_mode[6] = VAEG_CLI_MEDIA_PATH;
 	options.scsi_path[6] = "cli6.hdd";
 	options.printer_paper = VAEG_CLI_PRINTER_PAPER_C15;
+	options.n88_memory_wait = VAEG_CLI_MEMORY_WAIT_ON;
 	save_cli_config(&options, &saved);
 	file_cpyname(np2cfg.model, str_VA1, sizeof(np2cfg.model));
 	apply_cli_config(&options, &saved);
@@ -1638,7 +1653,8 @@ BOOL np2_cli_override_selftest(void) {
 	    !strcmp(np2cfg.scsihdd[0], "cli0.hdd") && (np2cfg.scsihdd[1][0] == '\0') &&
 	    !strcmp(np2cfg.scsihdd[2], "saved2.hdd") && !strcmp(np2cfg.scsihdd[3], "saved3.hdd") &&
 	    !strcmp(np2cfg.scsihdd[4], "saved4.hdd") && !strcmp(np2cfg.scsihdd[5], "saved5.hdd") &&
-	    !strcmp(np2cfg.scsihdd[6], "cli6.hdd") && (np2oscfg.printer_paper == PRINTER_PDF_PAPER_C15);
+	    !strcmp(np2cfg.scsihdd[6], "cli6.hdd") &&
+	    (np2oscfg.printer_paper == PRINTER_PDF_PAPER_C15) && (np2cfg.n88_memory_wait == 1);
 	restore_cli_config(&options, &saved);
 	result = result && !memcmp(&np2cfg, &baseline_cfg, sizeof(np2cfg)) &&
 	         !memcmp(&np2oscfg, &baseline_oscfg, sizeof(np2oscfg)) &&

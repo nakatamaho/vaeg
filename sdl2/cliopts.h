@@ -48,6 +48,13 @@ enum {
 	VAEG_CLI_PRINTER_PAPER_C15
 };
 
+/* M198: --n88-memory-wait; 0 = unset (use the N88MemoryWait setting). */
+enum {
+	VAEG_CLI_MEMORY_WAIT_UNSET = 0,
+	VAEG_CLI_MEMORY_WAIT_OFF,
+	VAEG_CLI_MEMORY_WAIT_ON
+};
+
 enum {
 	VAEG_CLI_FM_SOUND_UNSET = 0,
 	VAEG_CLI_FM_SOUND_OPN,
@@ -185,6 +192,7 @@ typedef struct {
 	BOOL hostdrv_write;
 	const char *roms_path;
 	const char *extra_machine; /* M113: --extra-machine model directory */
+	UINT n88_memory_wait;      /* M198: VAEG_CLI_MEMORY_WAIT_* */
 	const char *config_path;
 	const char *bkupmem_path;
 	const char *headless_input_script;

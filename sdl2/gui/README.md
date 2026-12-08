@@ -223,6 +223,12 @@ are listed first:
 - PCG-8100/8800 (V1/V2), PC-8801-17 ビデオアートボード, and the
   enable and view choices under HyPER-FRAME+... take effect immediately
   without resetting.
+- メモリーウエイト (FH 以降・PC-98DO) (M198) is the setup item of the
+  PC-8801 FH/MH and later models and the PC-98DO, stored as
+  `N88MemoryWait` (default OFF).
+  It is enabled only while such a model from extra/ is the machine, and
+  is read at the next guest reset. It has no timing effect yet: the wait
+  it stands for comes with the measured wait model.
 - I/O バンクメモリ… and EMS ボード… open individual dialogs. OK applies a
   change and resets the guest; Cancel leaves the running guest as it was.
 

@@ -130,6 +130,8 @@ BOOL extrarom_read(const EXTRAROM_MACHINE *machine, const EXTRAROM_FILE *file, B
 int extrarom_list(void);
 const char *extrarom_machine_name(const char *name);
 BOOL extrarom_profile(const char *name, EXTRAROM_PROFILE *out);
+/* M198: whether the model's setup has the メモリーウエイト item. */
+BOOL extrarom_memory_wait_item(const char *name);
 BOOL extrarom_startable(const EXTRAROM_MACHINE *machine);
 void extrarom_apply(void);
 

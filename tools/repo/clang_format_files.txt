@@ -356,6 +356,7 @@ tests/frontend/recording/test_recording_autorelease_pool.mm
 tests/frontend/recording/test_recording_mp4.cpp
 tests/idp/m69_status_composition.c
 tests/idp/m69_status_composition.h
+tests/n88/memory_wait_cli.c
 tests/pr201/cli.c
 tests/pr201/model.c
 tests/pr201/pdf.c

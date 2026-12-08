@@ -143,8 +143,26 @@ void machine_status_publish_info(void) {
 	VAEG_MACHINE_STATUS status;
 	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
 	char next[16];
+	char running[48];
+	char *close;
+	UINT wait;
 
 	machine_status_get(&status);
+	/* M198: the FH and later also name their memory-wait setting
+	 * ("V2 (8MHz, memory wait off)"); About moves it after "mode". */
+	snprintf(running, sizeof(running), "%s", status.mode);
+	wait = pccore_88_memory_wait();
+	if (wait != PCCORE_88_MEMWAIT_NONE) {
+		const char *state = wait == PCCORE_88_MEMWAIT_ON ? "on" : "off";
+		close = strrchr(running, ')');
+		if (close != NULL) {
+			snprintf(close, sizeof(running) - (size_t)(close - running), ", memory wait %s)",
+			         state);
+		} else {
+			snprintf(running + strlen(running), sizeof(running) - strlen(running),
+			         " (memory wait %s)", state);
+		}
+	}
 	if (np2cfg.extra_machine[0] && extrarom_profile(np2cfg.extra_machine, &profile))
 		family = mode_label_family(profile.v2, profile.high);
 	if (np2cfg.boot_mode == BOOTMODE_N)
@@ -152,7 +170,7 @@ void machine_status_publish_info(void) {
 	else
 		mode_label_format(next, sizeof(next), family, bkupmemva_get_88v1() != FALSE,
 		                  np2cfg.v1v2_standard != 0);
-	np2info_set_mode_labels(status.machine, status.mode, next);
+	np2info_set_mode_labels(status.machine, running, next);
 }
 
 BOOL machine_status_layout(int window_height, int drawable_height, int status_height,
