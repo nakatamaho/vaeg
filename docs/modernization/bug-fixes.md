@@ -44,9 +44,10 @@ land.
   so a loader waiting for a mark could read the previous block's trailing
   data. Transport also depended on the guest reading the receive latch before
   the next byte was scheduled.
-- **Correction:** Advance from guest-clock deadlines independently of reads,
-  replacing unread bytes. Motor-off stops immediately and preserves position
-  and remaining time. Assert carrier only during the 2400 Hz mark. Raw and
+- **Correction:** At normal speed, advance from guest-clock deadlines
+  independently of reads, replacing unread bytes. Motor-off stops immediately
+  and preserves position and remaining time. Assert carrier only during the
+  2400 Hz mark. Raw and
   T88 images without a recorded mark supply a synthetic leader at every
   motor start without advancing the underlying tape. Use the playback baud
   to count untimed data toward the next absolute T88 timestamp.
@@ -58,6 +59,26 @@ land.
   untimed/absolute tag timing. Restoring carrier during data alone delivers
   a duplicate byte and fails with `M202_CMT_CARRIER_DATA`. G202 end-to-end
   checks remain pending.
+- **Milestone/commit:** [M202](../agents/tasks/M202_tape_read.md), TODO (fix commit link).
+
+### M202 — Fast cassette playback could overwrite unread bytes
+
+- **Symptom/scope:** In 88-mode fast cassette playback, a slow receiver could
+  lose bytes and abort a BASIC or monitor load. Normal speed is unaffected by
+  this correction and still models hardware overwrite.
+- **Demonstrated cause:** Scaling byte intervals to 1/16 while still replacing
+  unread data made delivery outpace a receiver paced for the real baud rate.
+- **Correction:** If a fast data byte is due while the enabled receiver's
+  latch is full, hold transport and start a fresh byte interval when the
+  guest reads the latch. Tones retain their scaled durations; space filler
+  is dropped rather than overwriting a full latch. Carrier, immediate motor
+  stop and per-start synthetic leader behavior are unchanged.
+- **Verification:** The [synthetic cassette self-test](../../sdl2/selftest.c)
+  delays each read for several fast byte times and checks ordered delivery,
+  read-relative deadlines, and the trailing space-to-mark transition with
+  an unread byte. Re-enabling only fast data overwrite fails with
+  `M202_CMT_FAST_OVERRUN`. The normal-speed overwrite check remains; G202
+  end-to-end checks are pending.
 - **Milestone/commit:** [M202](../agents/tasks/M202_tape_read.md), TODO (fix commit link).
 
 ### M193 — HOSTDRV diagnostics could overwrite an unrelated sidecar file
