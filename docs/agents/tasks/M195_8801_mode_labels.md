@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M195 — PC-8801 系のモード表記を機種に合わせて正規化する
 
-Status: **G195 PASSED (2026-12-08, combined build 8e5a542c with G195/G196/G198); merge to `main` pending.**
+Status: **G195 PASSED (2026-12-08, combined build 8e5a542c with G195/G196/G198); merged to `main` with `--no-ff` at 6ebade93.**
 Branch: `milestone/m195-8801-modes`（main `a6495ca9` から）; commit prefix `M195:`.
 
 ## 依頼（保守者、2026-12-06）

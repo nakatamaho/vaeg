@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M196 — アーカイブ内の複数ディスクを入れ替えられるようにする
 
-Status: **G196 PASSED (2026-12-08, combined build 8e5a542c with G195/G196/G198); merge to `main` pending.**
+Status: **G196 PASSED (2026-12-08, combined build 8e5a542c with G195/G196/G198); merged to `main` with `--no-ff` at d790176a.**
 Branch: `milestone/m196-archive-disks`（main `a6495ca9` から）; commit prefix `M196:`.
 
 ## 依頼（保守者、2026-12-06）

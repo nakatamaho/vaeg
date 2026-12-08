@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M198 — PC-8801 FH 以降のメモリーウエイト設定（調査と配線）
 
-Status: **G198 PASSED (2026-12-08, combined build 8e5a542c with G195/G196/G198); merge to `main` pending.**
+Status: **G198 PASSED (2026-12-08, combined build 8e5a542c with G195/G196/G198); merged to `main` with `--no-ff` at d0456086.**
 Branch: `milestone/m198-memory-wait`; commit prefix `M198:`.
 
 ## 依頼（保守者、2026-12-07）
