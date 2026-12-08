@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M198 — PC-8801 FH 以降のメモリーウエイト設定（調査と配線）
 
-Status: **Implementation done; G198 human gate PENDING.**
+Status: **G198 PASSED (2026-12-08, combined build 8e5a542c with G195/G196/G198); merge to `main` pending.**
 Branch: `milestone/m198-memory-wait`; commit prefix `M198:`.
 
 ## 依頼（保守者、2026-12-07）
@@ -162,3 +162,17 @@ wait off)」。起動メニューとステータスには出さない（実機�
 
 標準のゲートに加えて、設定を切り替えて保存・再読み込みでき、PC-8801 系と
 VA の速さが変わらないことを確かめる。
+
+### G198 記録
+
+- 2026-12-08: 保守者が **G195・G196・G198 合格** と判定（3 つを一つの
+  バイナリでまとめて確認、保守者の指示）。対象は統合ブランチ
+  `integration/g195-m195-m196-m198` の
+  [8e5a542c](https://github.com/nakatamaho/vaeg/commit/8e5a542c20b99fc840c7070e7a52a3a74f439027)
+  の静的 MinGW ビルド（`vaeg.exe` SHA-256
+  `ee28b84ea1fb48a82490919b7c7a64f66b76d33eee726eb730058ae82e7a6be9`、
+  Linux の MinGW クロス、トラック `m198`、表示
+  `Rel.20261208 (m198, 8e5a542c)`）。このビルドには main の
+  M164 の Printer メニューの表記の修正も入っている。
+- 統合キャンペーン（媒体とデモの回帰、画面の自動確認）: 両方とも
+  **NOT_RUN**（保守者が実行しないと判断、2026-12-08）。
