@@ -41,13 +41,19 @@ land.
   the first of two end records could see the duplicate instead of the next
   block on resuming.
 - **Demonstrated cause:** The receive latch had to be read before the next
-  byte was scheduled, so the tape did not advance while the guest was idle.
-- **Correction:** Run playback from guest-clock deadlines, replacing unread
-  bytes as new ones arrive. Freeze the deadline when the motor stops and
-  use T88 tag times when present, with the existing baud fallback otherwise.
+  byte was scheduled. Even with continuous playback while powered, clearing
+  port 30h bit 3 immediately froze the tape, preserving trailing bytes that
+  the next load would mistake for the next header.
+- **Correction:** Play from guest-clock deadlines, replacing unread bytes as
+  new ones arrive. On motor-off, advance without receiving for 100 ms of tape
+  time (a relay-release and deceleration approximation), then retain the new
+  position and deadline. Respect T88 timing, retain the synthetic leader for
+  data-only images, and only receive space bytes after a complete byte time.
 - **Verification:** The [synthetic cassette self-test](../../sdl2/selftest.c)
-  checks the next record after an idle interval, in-order reads, motor pause,
-  and a one-byte negative at normal and fast playback speeds.
+  checks continuous reads and a motor stop immediately after the first end
+  record, then an 8251 reset and the first received byte after restart, at
+  normal and fast load settings. Forcing zero coast reproduces the leftover
+  byte. The G202 end-to-end loader checks remain pending.
 - **Milestone/commit:** [M202](../agents/tasks/M202_tape_read.md), TODO (fix commit link).
 
 ### M193 — HOSTDRV diagnostics could overwrite an unrelated sidecar file
