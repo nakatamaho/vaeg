@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M195 — PC-8801 系のモード表記を機種に合わせて正規化する
 
-Status: **implementation done; G195 human gate PENDING.**
+Status: **G195 PASSED (2026-12-08, combined build 8e5a542c with G195/G196/G198); merge to `main` pending.**
 Branch: `milestone/m195-8801-modes`（main `a6495ca9` から）; commit prefix `M195:`.
 
 ## 依頼（保守者、2026-12-06）
@@ -216,6 +216,21 @@ VRAM の選択やハイスピードの待ちがどう違うかは、
 ## Gate
 
 G195: 保守者が MinGW ビルドで、PC-8801／mkII のメニューとステータスが
-V1・N、mkIISR／FR／MR が V1S・V1H（灰色）・V2・N、FH 以降と VA が
+V1・N、mkIISR／FR／MR が V1S・V1H（灰色）・V2・N、FH 以降が
+V2 (8MHz)・V2 (4MHz)・V1H (8MHz)・V1S (4MHz)・N、VA が
 V2H・V2S・V1H・V1S であること（空白なし）、About の MODE が機種と
 モードを出すことを確かめる。起動したモードが前と変わらないこと、標準の確認。
+
+### G195 記録
+
+- 2026-12-08: 保守者が **G195・G196・G198 合格** と判定（3 つを一つの
+  バイナリでまとめて確認、保守者の指示）。対象は統合ブランチ
+  `integration/g195-m195-m196-m198` の
+  [8e5a542c](https://github.com/nakatamaho/vaeg/commit/8e5a542c20b99fc840c7070e7a52a3a74f439027)
+  の静的 MinGW ビルド（`vaeg.exe` SHA-256
+  `ee28b84ea1fb48a82490919b7c7a64f66b76d33eee726eb730058ae82e7a6be9`、
+  Linux の MinGW クロス、トラック `m198`、表示
+  `Rel.20261208 (m198, 8e5a542c)`）。このビルドには main の
+  M164 の Printer メニューの表記の修正も入っている。
+- 統合キャンペーン（媒体とデモの回帰、画面の自動確認）: 両方とも
+  **NOT_RUN**（保守者が実行しないと判断、2026-12-08）。
