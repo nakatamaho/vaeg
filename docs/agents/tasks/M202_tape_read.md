@@ -1,0 +1,65 @@
+<!--
+Copyright (c) 2026 Nakata Maho
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+OF THE POSSIBILITY OF SUCH DAMAGE.
+-->
+
+# M202 — テープ（T88）の読み込みが途中で失敗する件の調査と修正
+
+Status: **PLANNED; investigation NOT_STARTED; G202 human gate PENDING.**
+Branch: `milestone/m202-tape-read`（未作成）; commit prefix `M202:`.
+
+## 依頼（保守者、2026-12-08）
+
+正常と思われるテープのイメージ（T88）が読めない。タイミングがずれている
+感じがする。必要ならマイルストーンを一つ切って調べる。
+
+次の形の T88 の読み込みが途中で失敗する（保守者の報告）。
+
+- **T1**（N88-BASIC V1。マシン語モニタでテープから読む作り）: `mon` で
+  モニタに入り、`R` でテープを読むと `?` を出して止まる。
+- **T2**（N88-BASIC V1。BASIC のローダーから続けてマシン語を読む作り）:
+  読み込みの途中で再起動する。
+
+## 現状（2026-12-08、main `50e80ef5`）
+
+- テープは `io/cmt.c`（M103j、M106）。T88 のデータのタグ（0101h）の
+  バイトを、8251 のボーレート（600／1200、ポート 30h のビット 5-4）の
+  1 バイトの時間ごとに渡す。ブランク（0100h）、スペース（0102h）、
+  マーク（0103h）のタグは、記録された長さで時間を取る（M106）。
+- 次のバイトは、ゲストが前のバイトを読んでから用意する。ゲストが読まない
+  間、テープは止まっているのと同じで、バイトが失われることはない。実機の
+  テープは、モーターが回っている間はゲストが読まなくても進む。
+
+## 範囲（案、着手時に確定）
+
+1. 失敗する箇所（どのブロック、どのバイト、ゲストが待っている状態）を
+   突き止め、合成のテープイメージで再現する。
+2. 原因を直す。候補: ゲストが読まない間もテープを実時間で進め、読まれ
+   なかったバイトを失わせること（8251 のオーバーラン）、ブロックの間の
+   長さと高速読み込みでの短縮、キャリアと 8251 の状態。BASIC の
+   `LOAD "CAS:"`、`BLOAD`、モニタの `R` が今までどおり読めることを確かめる。
+3. 合成のテープイメージで回帰テストを足す。
+4. ゲストから見える誤りを直すので、`docs/modernization/bug-fixes.md` に
+   記録する。
+
+## G202（人のゲート、案）
+
+標準のゲートと、上の T1 と T2 の形の T88 が最後まで読めて起動すること。
