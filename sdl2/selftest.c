@@ -7804,6 +7804,51 @@ static const char *cassette_mixed_timing(UINT scale, BOOL baud1200) {
 	return NULL;
 }
 
+static const char *cassette_8251_reset_fixture(const BYTE *t88, UINT size) {
+	static const BYTE control[] = {0x0e, 0x40, 0x4e, 0x14};
+	static const BYTE expected[] = {0xd3, 0x42};
+	const char *problem = NULL;
+
+	cassette_out(0x030, 0x00);
+	if (cmt_open_memory(t88, size) != SUCCESS) {
+		return "M202A_CMT_8251_FIXTURE";
+	}
+	rs232c_reset();
+	cassette_out(0x030, 0x08); /* motor on, cassette 600 baud */
+	/* First from hardware reset, then from the command state without a reset. */
+	for (UINT i = 0; i < NELEMENTS(expected); i++) {
+		for (UINT j = 0; j < NELEMENTS(control); j++) {
+			cassette_out(0x021, control[j]);
+		}
+		for (UINT j = 0; j < 64 && !(cassette_in(0x021) & 0x02); j++) {
+			cassette_next_event();
+		}
+		if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != expected[i]) {
+			problem = i ? "M202A_CMT_8251_REINIT" : "M202A_CMT_8251_RESET_MODE";
+			break;
+		}
+	}
+	/* A bare mode and command right after reset: neither discarded nor a command. */
+	if (problem == NULL) {
+		cassette_out(0x030, 0x00);
+		if (cmt_open_memory(t88, size) != SUCCESS) {
+			return "M202A_CMT_8251_FIXTURE";
+		}
+		rs232c_reset();
+		cassette_out(0x030, 0x08);
+		cassette_out(0x021, 0x4e);
+		cassette_out(0x021, 0x14);
+		for (UINT j = 0; j < 64 && !(cassette_in(0x021) & 0x02); j++) {
+			cassette_next_event();
+		}
+		if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != expected[0]) {
+			problem = "M202A_CMT_8251_RESET_MODE";
+		}
+	}
+	cassette_out(0x030, 0x00);
+	return problem;
+}
+
 /* M103j: cassette tape through the 88-mode uPD8251: a T88 image's data
  * blocks, carrier and RXRDY, the byte read through port 20h, transmit to the
  * recording, and RS-232C selection leaving the tape alone. */
@@ -8074,6 +8119,9 @@ static int test_cassette_tape(void) {
 			problem = "T88 carrier during a block";
 		}
 		iocore_out8(0x030, 0x00);
+	}
+	if (problem == NULL) {
+		problem = cassette_8251_reset_fixture(t88, sizeof(t88));
 	}
 	for (i = 1; i <= 16 && problem == NULL; i *= 16) {
 		problem = cassette_monitor_fixture(FALSE, FALSE, CMT_TEST_CARRIER_RESTART, (UINT)i);

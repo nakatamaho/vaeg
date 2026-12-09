@@ -668,7 +668,7 @@ void rs232c_reset(void) {
 	rs232c.result = 0x05;
 	rs232c.data = 0xff;
 	rs232c.send = 1;
-	rs232c.pos = 0;
+	rs232c.pos = 1; /* Hardware reset leaves the 8251 awaiting a mode instruction. */
 	rs232c.dummyinst = 0;
 	rs232c.mul = 10 * 16;
 	rs232c.cmd = 0;
