@@ -277,9 +277,20 @@ For each A2 difference: reduce it to a probe with full input and output
 state (as DAADUMP did for group 13), write the rule, add the failing
 check, then change the layer it belongs to.
 
-- MA main: if it differs from `kZilog`, a new profile selected by the
-  non-VA main role (which today shares the FDD unit's configuration
-  function and must stop doing so then).
+- First, with no change of behaviour, rename the flag profile `kZilog` to
+  `kUpd780`: it implements SCF/CCF X/Y from A only, the uPD780C-1 rule
+  that M140 fixed on the VA2's FDD-unit CPU, not the Zilog rule
+  (maintainer, 2026-12-09).
+- Profiles by part (maintainer decision, 2026-12-09): where the
+  uPD780C-1 and the uPD70008 behave differently, vaeg distinguishes
+  them. The FDD-unit CPU of every model is uPD780C-1; the main CPU is
+  uPD780C-1 on the PC-8001 to the mkIIMR and uPD70008 on the FH, MH and
+  later; the VA, VA2 and VA3 main CPU is the uPD9002 in its
+  uPD70008-compatible mode, a profile of its own (`kUpd9002`).
+- MA main: if it differs from `kUpd780`, a new `kUpd70008` profile
+  selected by the non-VA main role for the FH and later models; that
+  role then stops sharing the FDD unit's configuration function, and the
+  PC-8001 to mkIIMR models keep `kUpd780`.
 - VA against VA2: if they differ, the uPD70008 role takes the model as a
   parameter.
 - Expected tables: `tests/z80_compat/<role>_zexall_expected.txt` and
