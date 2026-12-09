@@ -35,6 +35,23 @@ land.
 
 ## Maintenance Rules
 
+### M202a — Cassette reception could hang after a machine reset
+
+- **Symptom/scope:** An 88-mode cassette loader that writes `0Eh 40h 4Eh 14h`
+  to port 21h immediately after reset never receives its first byte.
+- **Demonstrated cause:** `rs232c_reset()` discarded the first control write
+  instead of awaiting a mode instruction. After M202 began honoring the
+  cassette command's internal reset bit, `4Eh` triggered an internal reset
+  and `14h` was interpreted as a mode rather than enabling reception.
+- **Correction:** Start in the mode-awaiting state. Leave the existing
+  `00h 00h 00h 40h` preamble handling unchanged.
+- **Verification:** The [synthetic cassette self-test](../../sdl2/selftest.c)
+  checks RXRDY and the first byte after reset, then RXRDY and the second byte
+  after the same initialization from command state. Restoring `pos = 0`
+  fails with `M202A_CMT_8251_RESET_MODE`.
+- **Milestone/commit:** [M202a](../agents/tasks/M202a_8251_reset.md);
+  implementation not yet committed.
+
 ### M202 — Cassette reads could resume on a duplicate end record
 
 - **Symptom/scope:** An 88-mode cassette loader that stopped reading after
