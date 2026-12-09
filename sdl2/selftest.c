@@ -7828,6 +7828,23 @@ static const char *cassette_8251_reset_fixture(const BYTE *t88, UINT size) {
 			break;
 		}
 	}
+	/* A bare mode and command right after reset: neither discarded nor a command. */
+	if (problem == NULL) {
+		cassette_out(0x030, 0x00);
+		if (cmt_open_memory(t88, size) != SUCCESS) {
+			return "M202A_CMT_8251_FIXTURE";
+		}
+		rs232c_reset();
+		cassette_out(0x030, 0x08);
+		cassette_out(0x021, 0x4e);
+		cassette_out(0x021, 0x14);
+		for (UINT j = 0; j < 64 && !(cassette_in(0x021) & 0x02); j++) {
+			cassette_next_event();
+		}
+		if (!(cassette_in(0x021) & 0x02) || cassette_in(0x020) != expected[0]) {
+			problem = "M202A_CMT_8251_RESET_MODE";
+		}
+	}
 	cassette_out(0x030, 0x00);
 	return problem;
 }

@@ -47,10 +47,13 @@ land.
   `00h 00h 00h 40h` preamble handling unchanged.
 - **Verification:** The [synthetic cassette self-test](../../sdl2/selftest.c)
   checks RXRDY and the first byte after reset, then RXRDY and the second byte
-  after the same initialization from command state. Restoring `pos = 0`
-  fails with `M202A_CMT_8251_RESET_MODE`.
-- **Milestone/commit:** [M202a](../agents/tasks/M202a_8251_reset.md);
-  implementation not yet committed.
+  after the same initialization from command state, and reception after a
+  bare `4Eh 14h` right after reset. Starting in the reset-byte (`pos = 0`)
+  or command (`pos = 2`) state fails with `M202A_CMT_8251_RESET_MODE`. A
+  state saved before the first control write by an earlier build restores
+  the old state and keeps the old behavior until the next reset.
+- **Milestone/commit:** [M202a](../agents/tasks/M202a_8251_reset.md),
+  [mode-awaiting reset state](https://github.com/nakatamaho/vaeg/commit/8356e505fefc85bc32141a6d6c1c7fff275a17e4).
 
 ### M202 — Cassette reads could resume on a duplicate end record
 
