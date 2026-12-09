@@ -63,6 +63,25 @@ class FatTest(unittest.TestCase):
         self.assertEqual(error.exception.code, 'Z80DIAG_LSX_FAT')
         self.assertEqual(build.LsxDisk(changed, readback=True).files(), self.files)
 
+    def test_returned_track_numbering(self):
+        # A drive stepping 80 cylinders numbers track (c, h) as 2c, h.
+        offsets = struct.unpack_from('<164I', self.base, 32)
+        renumbered = [0] * 164
+        for track in range(80):
+            renumbered[4 * (track // 2) + track % 2] = offsets[track]
+        changed = bytearray(self.base)
+        struct.pack_into('<164I', changed, 32, *renumbered)
+        changed[:17] = b'READER'.ljust(17, b'\0')
+        self.assertEqual(build.LsxDisk(changed, readback=True).files(), self.files)
+        with self.assertRaises(build.FatError) as error:
+            build.LsxDisk(changed)
+        self.assertEqual(error.exception.code, 'Z80DIAG_LSX_GEOMETRY')
+        stray = bytearray(changed)
+        struct.pack_into('<I', stray, 32 + 4 * 3, renumbered[1])  # an empty cylinder points at data
+        with self.assertRaises(build.FatError) as error:
+            build.LsxDisk(stray, readback=True)
+        self.assertEqual(error.exception.code, 'Z80DIAG_LSX_GEOMETRY')
+
     def test_primary_chain_mutation(self):
         # As with an actual LSX write, the mirror is not authoritative.
         pos, _ = self.disk.sectors[1]

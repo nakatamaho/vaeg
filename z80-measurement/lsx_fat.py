@@ -49,9 +49,18 @@ class Disk:
                 struct.unpack_from('<I', image, 28)[0] != len(image)):
             raise FatError('GEOMETRY', 'invalid size or D88 type')
         offsets = struct.unpack_from('<164I', image, 32)
+        # The built image numbers its 80 tracks 0-79. A disk read back by a
+        # drive that steps 80 cylinders may number the same tracks by that
+        # drive's cylinders, 2c, leaving every other cylinder empty; the
+        # sector headers still name cylinder c. Accept that table only for
+        # a returned disk.
+        index = list(range(80))
+        if readback and not offsets[2] and not any(offsets[160:]):
+            index = [4 * (track // 2) + track % 2 for track in range(80)]
+        slots = set(index)
         pos = 688
         for track in range(80):
-            if offsets[track] != pos:
+            if offsets[index[track]] != pos:
                 raise FatError('GEOMETRY', 'unexpected track offset')
             ids = (1, 10, *range(2, 10)) if track == 0 else range(1, 10)
             for sector in ids:
@@ -65,7 +74,8 @@ class Disk:
                 else:
                     self.sectors.append((pos + 16, size))
                 pos += 16 + size
-        if pos != len(image) or any(offsets[80:]) or self.read(0, 1)[1:9] != b'LD78(IPL':
+        if (pos != len(image) or any(offsets[i] for i in range(164) if i not in slots) or
+                self.read(0, 1)[1:9] != b'LD78(IPL'):
             raise FatError('GEOMETRY', 'unexpected tail or IPL signature')
         self.fat = bytearray(self.read(self.FAT, 2))
         self.root = bytearray(self.read(self.ROOT, self.DATA - self.ROOT))
