@@ -35,6 +35,34 @@ land.
 
 ## Maintenance Rules
 
+### M105 — Port 40h sound (CMD SING, game sound) sounded wrong
+
+- **Symptom/scope:** on the VA in V1/V2 mode, sound made by toggling port
+  40h bit 7 (`CMD SING`, game sound) sounded unclear and as if its timing
+  were off, at 100 % speed (maintainer report during G105 checks,
+  2026-10-07; open since then).
+- **Demonstrated cause:** three defects later demonstrated and fixed
+  together explain it. The CPU-clock-to-sample ratio was truncated, so
+  every beeper edge drifted within each sound_sync interval and left
+  frame-rate sidebands on every harmonic (M181). The port sound averaged
+  its level over each sample, so the square wave's harmonics folded into
+  the audible band; `fbeep` serves every machine, the VA included (M181).
+  The emulation and the audio device drifted apart until blocks were
+  padded with sound generated ahead of the emulation (M180).
+  A later report (M106) that the VA's `BEEP` (bit 5) pitch was also wrong
+  is covered by the same clock-ratio and pacing fixes.
+- **Correction:** see those entries: `beep_clocks_to_position` and
+  `portsound_generate` in `sound/beepc.c` and `sound/beepg.c`, and
+  `sound_pacing_adjust`.
+- **Verification:** the maintainer confirmed that the port sound and the
+  VA's `BEEP` pitch are fixed (2026-12-10); selftests `beep-clock-position`, `88-portsound` and
+  `vaeg_sound_generation` with their negatives.
+- **Milestone/task/commit:** [M181 task](../agents/tasks/M181_8801_port_sound.md),
+  [61d2b800](https://github.com/nakatamaho/vaeg/commit/61d2b800259da626bcbcddc86a00168b3fba1217),
+  [49ee4d4b](https://github.com/nakatamaho/vaeg/commit/49ee4d4bc2b95d94a5a22525cc0cd6d92ea5f7b0);
+  [M180 task](../agents/tasks/M180_8801_wait.md),
+  [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
+
 ### M202a — Cassette reception could hang after a machine reset
 
 - **Symptom/scope:** An 88-mode cassette loader that writes `0Eh 40h 4Eh 14h`
@@ -6650,25 +6678,6 @@ Tracking/carry-forward: [M140](../agents/tasks/M140_fdc_upd780_conformance.md#g1
 - **Cause:** not established.
 - **Next step:** compare the glyph source data and the SGP transfer of the
   overlay between the VA and VA2 models.
-
-### M105 — Port 40h sound (CMD SING, game sound) sounds wrong
-
-- **Symptom/scope:** the sound made through port 40h sounds odd, as if its
-  timing were off (maintainer report during G105 checks, 2026-10-07). A
-  plain `BEEP` (bit 5, the 2400 Hz buzzer) seems fine. `CMD SING` (bit 7,
-  the port sound) is less clear than the maintainer remembers, and ordinary
-  V1/V2 game sound is clearly wrong. `CMD SING` changes pitch with the CPU
-  speed slider, which is expected for software-timed toggling of bit 7. The
-  M104 build (main at `2508ccf4`) sounds the same, so it predates M105.
-  It happens with the speed and the CPU speed both at 100 % (maintainer,
-  2026-10-07), so it is not only the speed-slider effect below.
-  Known separately: with the speed slider away from 100 % the BEEP is
-  garbled because it is built from CPU-clock on/off events while the host
-  consumes samples in real time (`sdl2/README.md`).
-  Later report (maintainer, M106): the `BEEP` pitch is wrong too, so the
-  plain buzzer is not the reference it seemed to be above.
-- **Status:** not investigated; no root cause is claimed. Moved to a later
-  milestone by the maintainer.
 
 ### M104 — V3 programs run about 2.2 times faster than on the PC-88VA2
 
