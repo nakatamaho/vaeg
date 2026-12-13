@@ -308,6 +308,16 @@ check, then change the layer it belongs to.
   The cost values stay as they are; their check on the machines is B1.
   The non-VA main CPU and the FDD-unit CPU take their costs from the
   core and are not affected.
+- uPD9002 mode flag after a BRKEM session (M192, 2026-12-13; a
+  diagnostic COM under MS-DOS 4.0 in V3 on the VA2). After BRKEM and
+  RETEM, a native `POPF` of a word with bit 15 clear entered compatible
+  mode, while the same sequence with bit 15 set did not; a reset clears
+  the state. vaeg keeps MD protected after RETEM (M159: "POPF behavior is
+  unchanged"), so the same program keeps running there. First a guest
+  test of BRKEM/RETEM followed by `POPF 0245h` and `POPF 8245h`; then
+  model the write enable as left set by RETEM. Whether IRET, a second
+  BRKEM or anything short of a reset changes it, and whether the original
+  VA behaves the same, are still open and need further probes.
 
 Gate: every recorded group and probe of each role reproduced by vaeg's
 production configuration of that role, or listed as open with its
