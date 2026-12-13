@@ -5994,6 +5994,25 @@ and [profile decision record](https://github.com/nakatamaho/vaeg/commit/b66bf8bc
 
 ## Open Defects
 
+### M192 — vaeg keeps the uPD9002 mode flag protected after RETEM
+
+- **Symptom:** on the PC-88VA2 in V3, after a BRKEM/RETEM session, a
+  native `POPF` of a word with bit 15 clear enters compatible mode. The
+  MS-DOS 4.0 disk driver for the VA loads such a word before each INT 80h
+  call, so DOS disk access stops after a program has used BRKEM. In vaeg
+  the same program keeps working.
+- **Scope:** native `POPF` after a BRKEM session on the uPD9002; V3
+  software that uses BRKEM and then calls code that POPFs a constant.
+  `IRET` and the original VA are not yet examined.
+- **Evidence:** a diagnostic COM in the M192 task run on the VA2:
+  `POPF 8245h` then INT 80h continued, `POPF 0245h` then INT 80h stopped.
+- **Cause in vaeg:** the M159 model leaves `POPF` unable to change MD
+  after RETEM ([upd9002-upd70008-mode.md](upd9002-upd70008-mode.md)).
+- **Correction:** none yet; planned in A3 of the
+  [Z80 accuracy plan](../agents/plans/z80-accuracy-wait-plan.md). The
+  MS-DOS Z80DIAG works around it
+  ([2aba4004](https://github.com/nakatamaho/vaeg/commit/2aba400440ac066e784edae17505e64df6d3a77c)).
+
 ### M173 — Initial NTFS fixture preflight rejected a normal test directory
 
 The maintainer's diagnostic rerun isolated the failure to `ReOpenFile`
