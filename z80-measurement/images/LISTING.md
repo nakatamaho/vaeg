@@ -102,7 +102,7 @@ D88 image: 1,331,888 bytes.
 | `LICENSE.TXT` | FAT root: `LICENSE.TXT` | 1,096 | [FreeDOS-88VA msdos4-va.2](https://github.com/FreeDOS-88VA/MS-DOS/releases/tag/msdos4-va.2) | MIT |
 | `MSDOS.SYS` | FAT root: `MSDOS.SYS` | 37,376 | [FreeDOS-88VA msdos4-va.2](https://github.com/FreeDOS-88VA/MS-DOS/releases/tag/msdos4-va.2) | MIT |
 | `README.TXT` | FAT root: `README.TXT` | 1,525 | [FreeDOS-88VA msdos4-va.2](https://github.com/FreeDOS-88VA/MS-DOS/releases/tag/msdos4-va.2) | MIT |
-| `Z80DIAG.COM` | FAT root: `Z80DIAG.COM` | 11,424 | `src/dos/`, `src/ident/`, `src/shim/` | BSD-2-Clause |
+| `Z80DIAG.COM` | FAT root: `Z80DIAG.COM` | 11,552 | `src/dos/`, `src/ident/`, `src/shim/` | BSD-2-Clause |
 | `ZEXALL.CIM` | FAT root: `ZEXALL.CIM` | 8,590 | `external/zex/zexall.src` | GPL-2.0-or-later |
 | `ZEXDOC.CIM` | FAT root: `ZEXDOC.CIM` | 8,590 | `external/zex/zexdoc.src` | GPL-2.0-or-later |
 | `ZEXGPL.TXT` | FAT root: `ZEXGPL.TXT` | 35,150 | `external/zex/LICENSE.txt` | GPL v3 licence text |

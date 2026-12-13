@@ -48,6 +48,7 @@ start:
     mov dx,fail_critical
     mov ax,2524h
     int 21h
+    call guard_md
 
     mov ax,0f000h
     mov es,ax
@@ -76,6 +77,8 @@ start:
     call hex_word
     mov dx,word_msg
     call puts
+    mov dx,guard_msg
+    call puts
 
 menu:
     mov dx,choices
@@ -98,6 +101,53 @@ no_memory:
     call puts
     mov ax,4c01h
     int 21h
+
+; After a BRKEM session the uPD9002 keeps the mode flag (PSW bit 15)
+; writable: a later POPF of a word with bit 15 clear enters compatible
+; mode. The MS-DOS 4.0 disk driver for the VA loads such a constant
+; before each ROM floppy call (PUSH CS:[w] / POPF / INT 80h), so DOS
+; disk I/O stops after the first run. Set bit 15 in those words of the
+; block-device drivers; while the flag is protected the bit is ignored.
+; The machine stays in this state until reset.
+guard_md:
+    push es
+    xor bp,bp
+    mov ah,52h
+    int 21h                 ; ES:BX = DOS list of lists
+    les bx,[es:bx+22h]      ; first driver after NUL
+.device:
+    cmp bx,0ffffh
+    je .done
+    test byte [es:bx+5],80h ; attribute bit 15 set: character device
+    jnz .next_device
+    xor di,di
+.scan:
+    cmp word [es:di],0ff2eh ; 2E FF 36 lo hi 9D CD 80
+    jne .next
+    cmp byte [es:di+2],36h
+    jne .next
+    cmp word [es:di+5],0cd9dh
+    jne .next
+    cmp byte [es:di+7],80h
+    jne .next
+    mov si,[es:di+3]
+    test byte [es:si+1],80h
+    jnz .next
+    or byte [es:si+1],80h
+    inc bp
+.next:
+    inc di
+    cmp di,0fff8h
+    jb .scan
+.next_device:
+    les bx,[es:bx]
+    jmp .device
+.done:
+    mov ax,bp
+    mov di,guard_hex
+    call hex_word
+    pop es
+    ret
 
 ignore_break:
     iret
@@ -562,6 +612,8 @@ va91 db 'PC-88VA + PC-88VA-91$'
 unknown db 'UNKNOWN MACHINE$'
 word_msg db ' ROM='
 word_hex db '0000',13,10,'$'
+guard_msg db 'DOS DRIVER MD GUARD='
+guard_hex db '0000',13,10,'$'
 choices db 13,10,'1 IDENT  2 ZEXALL  3 ZEXDOC  Q QUIT',13,10,'$'
 flags_msg db 13,10,'BRKEM from V3  FLAGS='
 flags_hex db '0000',13,10,'$'

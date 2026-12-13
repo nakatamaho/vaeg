@@ -178,6 +178,16 @@ The COM contains their expected lengths and CRC-16 values, not their code;
 it loads and verifies the selected file before BRKEM. The `.CIM` suffix
 prevents normal launch from the DOS prompt as native code.
 
+At start the program sets bit 15 in the flag word that the MS-DOS 4.0
+disk driver for the VA loads with `POPF` before each ROM floppy call
+(`PUSH CS:[w]` / `POPF` / `INT 80h`) and shows the number of words
+changed as `DOS DRIVER MD GUARD`. Bit 15 of the uPD9002 PSW is the mode
+flag; after a `BRKEM` session it can stay writable, so a `POPF` of a word
+with bit 15 clear would enter compatible mode inside the driver and stop
+all later DOS disk access. While the flag is protected the bit is
+ignored. The state lasts until reset: restart the machine after leaving
+Z80DIAG.
+
 The program borrows vectors `70h`/`75h` only during the compatible run,
 saving and restoring them under CLI. Environments with TSRs using those
 vectors are **[TO VERIFY]**. Both V3 PICs remain masked throughout, even

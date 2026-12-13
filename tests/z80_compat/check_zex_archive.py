@@ -98,12 +98,12 @@ DIAG_DIR = "z80-measurement/images/"
 # Pin the published images and manifests independently of the archive.
 DIAG_IMAGES = {
     "z80diag-lsx.d88": "10fa6b9a5b56ed537f0f01ecc5378e00c0ea88536c4a712729eaf4e4952c426e",
-    "z80diag-msdos4.d88": "15f95c75543fbec8190d15317d45dd19c1f4aaf89b849265eab156ff9597a862",
+    "z80diag-msdos4.d88": "99745bc61e975afc39324260654cb56a8fc7f3b29ec72c353baa75557d715c9b",
 }
 DIAG_MANIFESTS = {
     "ALLOWED": "5681e5f216b7f1cf0df3d3cddb4ea758d5814dce2175d3498da509a77be270a2",
-    "SHA256SUMS": "e6a929393228c2b82ff3ee499580425c79cb80118f94eeef0a5ffaae243249c0",
-    "LISTING.md": "3f75e3524e1ed87154dc3bbb19b82c9433de9593c25a272bd23264922f51c3d0",
+    "SHA256SUMS": "920715330b99cf177381645c40c9cea44505541aa24651f71f9fca796a03ec74",
+    "LISTING.md": "7d8952d903d949e20921049778e74d5d73402c43fc72e9bdbb729c891a2c8f29",
 }
 DIAG_MANIFEST_CODES = {
     "ALLOWED": "DIAG_ALLOWLIST",
