@@ -78,10 +78,10 @@ every byte it replaces. The released system keeps its console code
 port `32h` TMODE, over system code and buffers in main RAM at the same
 addresses. A PC-8801 in V1S has no high-speed text RAM, so the release
 stops there. The patched initialization writes `01h` to port `30h` from
-the start, moves the console code to `CE10h` in every mode and, when a
-write through TMODE 0 reaches main RAM, puts the screen at `C258h`. The
-TPA then ends at `C255h` instead of `CE0Dh`; the release ended it at
-`D906h`. The addresses to relocate come from the upstream listing
+the start, moves the console code to `CD10h` in every mode, below the
+stack that INIT and AUTOEXEC use from `D107h` down, and, when a write
+through TMODE 0 reaches main RAM, puts the screen at `C158h`. The TPA
+then ends at `C155h` instead of `CD0Dh`; the release ended it at `D906h`. The addresses to relocate come from the upstream listing
 `88.LST`, which matches the pinned binary. AUTOEXEC also enables the
 VRTC keyboard interrupt before the first prompt would normally do so;
 the builder checks the corresponding port `E6h` and WKE6 sequence.

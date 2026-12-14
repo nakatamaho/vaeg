@@ -25,8 +25,9 @@
 ; Patch for the pinned LSX-Dodgers 1.64 system (LD88.BIN), assembled into
 ; the zero padding of its INIT area (D87Fh-D905h), which runs once at boot
 ; and becomes TPA afterwards. build.py places it and redirects INIT here.
-newscr: equ 0c258h              ; screen without high-speed RAM, 25 x 120 bytes
-newcode: equ 0ce10h             ; console code (2F0h bytes), every mode
+newscr: equ 0c158h              ; screen without high-speed RAM, 25 x 120 bytes
+newcode: equ 0cd10h             ; console code (2F0h bytes), every mode;
+                                ; the stack from D107h grows below D100h
 bdos: equ 0d906h
     org 0d87fh
 ; Replaces IN A,(32h) / AND 0EFh / OUT (32h),A at the start of INIT.
@@ -55,6 +56,14 @@ detect:
     and 0efh
     out (32h),a
     ret
+; HL = the new TPA end: below the console code, or below the screen.
+tpatop:
+    ld hl,newcode-3
+    ld a,(fast)
+    or a
+    ret nz
+    ld hl,newscr-3
+    ret
 ; Replaces LD HL,0F3C8H (screen clear, DMA address and TVRAMTOP).
 scrtop:
     ld hl,0f3c8h
@@ -63,16 +72,10 @@ scrtop:
     ret nz
     ld hl,newscr
     ret
-; Replaces LD HL,BDOS with A = C3h (JP). Writes JP BDOS below the console
-; code, or below the screen without high-speed RAM: the new TPA end.
+; Replaces LD HL,BDOS with A = C3h (JP). Writes JP BDOS at the new TPA end.
 bdostop:
     push af
-    ld hl,newcode-3
-    ld a,(fast)
-    or a
-    jr nz,bdos1
-    ld hl,newscr-3
-bdos1:
+    call tpatop
     pop af
     push hl
     ld (hl),a

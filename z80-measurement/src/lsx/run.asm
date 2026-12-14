@@ -24,7 +24,7 @@
     ; 0100h..7FFFh child (stock ZEX uses SP from (0006h));
     ; 8000h..A3FFh record, A800h launch stack, AF00h BDOS trampoline
     ; and stack below it, B000h resident; the patched LSX 1.64 TPA ends
-    ; at C255h without high-speed text RAM (V1S), else at CE0Dh.
+    ; at C155h without high-speed text RAM (V1S), else at CD0Dh.
     org 0b000h
 log: equ 8000h
 log_size: equ 2400h

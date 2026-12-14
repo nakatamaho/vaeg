@@ -425,7 +425,7 @@ def lsx_programs(assembler):
     placeholder = b'Z80DIAG LSX  00000000'
     tag = hashlib.sha256(auto + ident + runner + b''.join(stock.values())).hexdigest()[:8].upper().encode('ascii')
     if (ident_resident[offset:offset + 8] != b'00000000' or
-            0xb100 + max(len(resident), len(ident_resident)) > 0xc255 or
+            0xb100 + max(len(resident), len(ident_resident)) > 0xc155 or
             not 0xb000 <= resident_symbols['title_hash'] < 0xd905 or
             any(p.count(placeholder) != 1 for p in (auto, ident, runner)) or
             not auto.startswith(bytes.fromhex('3e 01 d3 30 32 be ee'))):
@@ -450,19 +450,22 @@ def check_lsx_colour(files):
 # M203: LD88.BIN patch for PC-8801 V1S (no high-speed text RAM) and for the
 # PC-88VA/VA2 text attributes. File offsets are LD88.BIN offsets plus the load
 # origin D0F9h. The console code (AT_VRAM, D330h-D61Fh in the file) is
-# assembled for F000h in the high-speed RAM; it moves to main RAM at CE10h in
-# every mode. The words to relocate were read from the upstream listing
+# assembled for F000h in the high-speed RAM; it moves to main RAM at CD10h in
+# every mode, below the stack. The words to relocate were read from the upstream listing
 # 88.LST (tablacus/LSX-Dodgers 676336b1, release 1.64), which matches the
 # pinned binary byte for byte: absolute operands inside AT_VRAM that name its
 # own labels, operands elsewhere that name them, and the 32 CTRLTB entries.
 LSX_SYSTEM_ORIGIN = 0xd0f9
 LSX_VRAM_SOURCE = 0xd330
 LSX_VRAM_SIZE = 0x2f0
-LSX_VRAM_TARGET = 0xce10
+LSX_VRAM_TARGET = 0xcd10
 LSX_VRAM_WORDS = (0xd334, 0xd339, 0xd33e, 0xd343, 0xd34c, 0xd351, 0xd356, 0xd35b, 0xd360,
                   0xd365, 0xd39a, 0xd3d1, 0xd40c, 0xd47a, 0xd49f, 0xd4a6, 0xd4e2,
                   0xde41, 0xde47, 0xde4a, 0xde51, 0xde7f, 0xde82, 0xdf3d, 0xdf44, 0xdf4b,
                   0xeed7, *range(0xef80, 0xefc0, 2))
+# INIT and AUTOEXEC use the stack from D107h down to D0D3h in vaeg; keep
+# the moved code out of D000h-D106h.
+LSX_STACK_FLOOR = 0xd000
 LSX_PATCH_START = 0xd87f
 LSX_PATCH_END = 0xd906  # INIT padding up to BDOS, zero in the release
 
@@ -493,6 +496,7 @@ def apply_lsx_patch(system, code, symbols):
 
     if (not {'detect', 'scrtop', 'bdostop', 'newscr'} <= set(symbols) or
             symbols.get('newcode') != LSX_VRAM_TARGET or
+            LSX_VRAM_TARGET + LSX_VRAM_SIZE > LSX_STACK_FLOOR or
             LSX_PATCH_START + len(code) > LSX_PATCH_END or
             symbols['newscr'] + 120 * 25 > LSX_VRAM_TARGET):
         raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX patch layout')

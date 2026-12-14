@@ -92,7 +92,7 @@ land.
 - **Correction:** the sleep shortcut does not apply while the independent
   route is active.
 - **Verification:** selftest `N88 main-RAM text after a blank frame` (fails
-  without the correction); the M203 patched LSX in V1S (screen at C258h)
+  without the correction); the M203 patched LSX in V1S (screen at C158h)
   shows its banner and prompt, black before.
 - **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
 
