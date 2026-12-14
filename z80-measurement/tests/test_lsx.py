@@ -184,6 +184,9 @@ class FatTest(unittest.TestCase):
         at = lambda data, address, n: bytes(data[address - 0xd0f9:address - 0xd0f9 + n])
         self.assertEqual(at(patched, 0xd87f, len(code)), code)
         self.assertEqual(at(patched, 0xd11b, 6), bytes.fromhex('cd7fd8000000'))
+        # Both the screen clear and the DMA address/TVRAMTOP take scrtop.
+        self.assertEqual(at(patched, 0xd121, 3), bytes.fromhex('cda4d8'))
+        self.assertEqual(at(patched, 0xd17b, 3), bytes.fromhex('cda4d8'))
         self.assertEqual(at(patched, 0xd13f, 3), bytes.fromhex('1110cd'))
         self.assertEqual(at(patched, 0xd14d, 2), bytes.fromhex('3e01'))
         self.assertEqual(at(patched, 0xd267, 3), bytes.fromhex('cdb0d8'))
@@ -196,9 +199,11 @@ class FatTest(unittest.TestCase):
             with self.subTest(address=hex(address)), self.assertRaises(build.FormatError) as error:
                 build.apply_lsx_patch(bytes(changed), code, symbols)
             self.assertEqual(error.exception.code, 'Z80DIAG_LSX_PATCH_SIGNATURE')
-        with self.assertRaises(build.FormatError) as error:
-            build.apply_lsx_patch(system, bytes(0x88), symbols)
-        self.assertEqual(error.exception.code, 'Z80DIAG_LAYOUT')
+        for bad_code, bad_symbols in ((bytes(0x88), symbols), (code, symbols | {'detect': 0xd880})):
+            with self.subTest(size=len(bad_code), detect=hex(bad_symbols['detect'])), \
+                    self.assertRaises(build.FormatError) as error:
+                build.apply_lsx_patch(system, bad_code, bad_symbols)
+            self.assertEqual(error.exception.code, 'Z80DIAG_LAYOUT')
 
     def test_colour_signature(self):
         sig = bytes.fromhex('3e 03 d3 30 32 be ee')

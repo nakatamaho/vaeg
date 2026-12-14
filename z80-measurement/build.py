@@ -495,6 +495,7 @@ def apply_lsx_patch(system, code, symbols):
         return bytes([0xcd, symbols[name] & 255, symbols[name] >> 8])
 
     if (not {'detect', 'scrtop', 'bdostop', 'newscr'} <= set(symbols) or
+            symbols['detect'] != LSX_PATCH_START or
             symbols.get('newcode') != LSX_VRAM_TARGET or
             LSX_VRAM_TARGET + LSX_VRAM_SIZE > LSX_STACK_FLOOR or
             LSX_PATCH_START + len(code) > LSX_PATCH_END or

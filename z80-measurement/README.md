@@ -52,7 +52,8 @@ The LSX builder checks the pinned public 1.64 ZIP, member image and MIT
 licence hashes. Missing items are downloaded to `lsx-dodgers/` under the
 shared utility cache (`VAEG_CACHE_DIR` overrides the cache root). The
 bootstrap, directory prefix (including deleted entries), allocated FAT
-entries and original data sectors are preserved. Additions append in
+entries and original data sectors are preserved, except those of
+`LD88.BIN`, which the M203 patch rewrites in place. Additions append in
 never-used root slots and allocate consecutive clusters above the
 release's highest occupied cluster. The original release uses the PC-88-specific DPB, not a
 standard FAT boot-sector BPB: 40 cylinders, two heads, nine 512-byte
@@ -79,10 +80,17 @@ port `32h` TMODE, over system code and buffers in main RAM at the same
 addresses. A PC-8801 in V1S has no high-speed text RAM, so the release
 stops there. The patched initialization writes `01h` to port `30h` from
 the start, moves the console code to `CD10h` in every mode, below the
-stack that INIT and AUTOEXEC use from `D107h` down, and, when a write
-through TMODE 0 reaches main RAM, puts the screen at `C158h`. The TPA
-then ends at `C155h` instead of `CD0Dh`; the release ended it at `D906h`. The addresses to relocate come from the upstream listing
-`88.LST`, which matches the pinned binary. AUTOEXEC also enables the
+stack that INIT and the command processor use from `D107h` down until
+they start AUTOEXEC, and, when a write through TMODE 0 reaches main RAM,
+puts the screen at `C158h`. The BDOS jump at `(0006h)`, the exclusive
+TPA limit, is then at `C155h` instead of `CD0Dh`; the release had it at
+`D906h`. The addresses to relocate come from the upstream listing
+`88.LST`, which matches the pinned binary. The command processor sizes
+its load buffer for that first program from the boot stack, so an
+`AUTOEXEC.COM` larger than about 48 KiB could overwrite the BDOS jump and
+the screen; this carrier's is about 2 KiB.
+
+AUTOEXEC also enables the
 VRTC keyboard interrupt before the first prompt would normally do so;
 the builder checks the corresponding port `E6h` and WKE6 sequence.
 
