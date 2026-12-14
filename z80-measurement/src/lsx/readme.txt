@@ -22,8 +22,9 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 Z80DIAG for LSX-Dodgers 1.64 (PC-8801mkIISR and later)
-Boot a writable copy from drive 1 in N88-V2 mode. AUTOEXEC selects
-colour text, prints identification and offers a menu for about 10 s.
+Boot a writable copy from drive 1 in N88-V2, V1H or V1S mode. The
+system on this disk is patched for V1S. AUTOEXEC selects colour text,
+prints identification and offers a menu for about 10 s.
 A/no key: both programs; 1: ZEXALL; 2: ZEXDOC; other key: A>.
 STOP or Ctrl+C during output saves the run as aborted and stops the sequence.
 An ordinary key polled after output aborts unless the exact final line

@@ -62,14 +62,27 @@ sequence. See the generated [listing](images/LISTING.md). Generation
 requires identical FAT copies. Readback validates the primary FAT and
 its live directory entries because LSX can leave the secondary FAT stale.
 
-Boot a writable copy in drive 1 in N88-V2 mode. LSX-Dodgers 1.64 runs
-`AUTOEXEC.COM` automatically. The system selects colour CRTC attributes
-but writes `03h` to port `30h` (bit 1 selects monochrome). AUTOEXEC writes
-`01h` (colour, 80 columns) so machines whose text attribute decoding
-follows bit 1 display the colour attributes as text. It also updates the
-system's copy, WK30 at `EEBEh`, an address specific to the pinned release.
-The builder requires the matching initialization sequence exactly once in
-`LD88.BIN`, the IPL's preferred system file. AUTOEXEC also enables the
+Boot a writable copy in drive 1 in N88-V2, V1H or V1S mode. LSX-Dodgers
+1.64 runs `AUTOEXEC.COM` automatically. The released system selects
+colour CRTC attributes but writes `03h` to port `30h` (bit 1 selects
+monochrome). AUTOEXEC writes `01h` (colour, 80 columns) so machines whose
+text attribute decoding follows bit 1 display the colour attributes as
+text. It also updates the system's copy, WK30 at `EEBEh`, an address
+specific to the pinned release. The builder requires the matching
+initialization sequence exactly once in `LD88.BIN`, the IPL's preferred
+system file.
+
+The builder then patches `LD88.BIN` (M203, `src/lsx/v1s.asm`), checking
+every byte it replaces. The released system keeps its console code
+(`F000h`) and screen (`F3C8h`) in the high-speed text RAM selected by
+port `32h` TMODE, over system code and buffers in main RAM at the same
+addresses. A PC-8801 in V1S has no high-speed text RAM, so the release
+stops there. The patched initialization writes `01h` to port `30h` from
+the start, moves the console code to `CE10h` in every mode and, when a
+write through TMODE 0 reaches main RAM, puts the screen at `C258h`. The
+TPA then ends at `C255h` instead of `CE0Dh`; the release ended it at
+`D906h`. The addresses to relocate come from the upstream listing
+`88.LST`, which matches the pinned binary. AUTOEXEC also enables the
 VRTC keyboard interrupt before the first prompt would normally do so;
 the builder checks the corresponding port `E6h` and WKE6 sequence.
 

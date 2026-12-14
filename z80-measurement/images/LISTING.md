@@ -57,7 +57,7 @@ image, which is pinned by hash, and are not listed as payloads.
 | `LA.COM` | FAT root: `LA.COM` | 386 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `LD.BIN` | FAT root: `LD.BIN` | 9,728 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `LD.COM` | FAT root: `LD.COM` | 349 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
-| `LD88.BIN` | FAT root: `LD88.BIN` | 9,728 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `LD88.BIN` | FAT root: `LD88.BIN` | 9,728 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64), patched by `src/lsx/v1s.asm` | MIT; patch BSD-2-Clause |
 | `LSXLIC.TXT` | FAT root: `LSXLIC.TXT` | 1,077 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `M8A40.COM` | FAT root: `M8A40.COM` | 538 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `M8A80.COM` | FAT root: `M8A80.COM` | 538 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
@@ -71,7 +71,7 @@ image, which is pinned by hash, and are not listed as payloads.
 | `PMEXTLD.COM` | FAT root: `PMEXTLD.COM` | 569 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `PWD.COM` | FAT root: `PWD.COM` | 384 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `RAMF.COM` | FAT root: `RAMF.COM` | 704 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
-| `README.TXT` | FAT root: `README.TXT` | 2,183 | `src/lsx/readme.txt` | BSD-2-Clause |
+| `README.TXT` | FAT root: `README.TXT` | 2,239 | `src/lsx/readme.txt` | BSD-2-Clause |
 | `RLC.COM` | FAT root: `RLC.COM` | 1,226 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `RMDIR.COM` | FAT root: `RMDIR.COM` | 340 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `SC.COM` | FAT root: `SC.COM` | 992 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |

@@ -120,7 +120,20 @@ class FatTest(unittest.TestCase):
                 raise
             self.skipTest('pinned release cache missing')
         old = base.files()
+        system = old.pop('LD88.BIN')
         self.assertEqual({name: self.files[name] for name in old}, old)
+        # M203: LD88.BIN differs only where the system patch places code,
+        # hooks and relocated console-code addresses.
+        allowed = set(range(build.LSX_PATCH_START, build.LSX_PATCH_END))
+        for address, size in ((0xd11b, 6), (0xd121, 3), (0xd13f, 3), (0xd14e, 1), (0xd17b, 3),
+                              (0xd267, 3)):
+            allowed.update(range(address, address + size))
+        for address in build.LSX_VRAM_WORDS:
+            allowed.update((address, address + 1))
+        changed = {build.LSX_SYSTEM_ORIGIN + i for i, (a, b) in
+                   enumerate(zip(system, self.files['LD88.BIN'])) if a != b}
+        self.assertEqual(len(system), len(self.files['LD88.BIN']))
+        self.assertTrue(changed and changed <= allowed)
         high = max(c for c in range(2, base.LIMIT) if base.fat_get(c))
         prefix = max(p for p in range(0, len(base.root), 32) if base.root[p]) + 32
         self.assertEqual(self.disk.root[:prefix], base.root[:prefix])
@@ -145,9 +158,47 @@ class FatTest(unittest.TestCase):
         self.assertEqual(self.disk.fat, base.fat)
         self.assertEqual(self.disk.mirror, self.disk.read(self.disk.FAT, 2))
         self.assertEqual(self.disk.second_bootstrap, base.second_bootstrap)
+        ld88 = set()
+        for slot in range(0, len(base.root), 32):
+            if base.root[slot:slot + 11] == b'LD88    BIN':
+                cluster = struct.unpack_from('<H', base.root, slot + 26)[0]
+                while 2 <= cluster < base.LIMIT:
+                    ld88.add(cluster)
+                    cluster = base.fat_get(cluster)
+        self.assertTrue(ld88)
         for sector in range(len(base.sectors)):
-            if sector == 0 or sector >= base.DATA and (sector - 8) // 2 not in new:
+            if sector == 0 or sector >= base.DATA and (sector - 8) // 2 not in set(new) | ld88:
                 self.assertEqual(self.disk.read(sector, 1), base.read(sector, 1), sector)
+
+    def test_system_patch(self):
+        try:
+            system = build.lsx_base(cached_only=True).files()['LD88.BIN']
+        except build.FormatError as error:
+            if error.code != 'Z80DIAG_CACHE_MISSING':
+                raise
+            self.skipTest('pinned release cache missing')
+        code = bytes(range(1, 75))
+        symbols = {'detect': 0xd87f, 'scrtop': 0xd8a4, 'bdostop': 0xd8b0, 'newscr': 0xc258,
+                   'newcode': 0xce10}
+        patched = build.apply_lsx_patch(system, code, symbols)
+        at = lambda data, address, n: bytes(data[address - 0xd0f9:address - 0xd0f9 + n])
+        self.assertEqual(at(patched, 0xd87f, len(code)), code)
+        self.assertEqual(at(patched, 0xd11b, 6), bytes.fromhex('cd7fd8000000'))
+        self.assertEqual(at(patched, 0xd13f, 3), bytes.fromhex('1110ce'))
+        self.assertEqual(at(patched, 0xd14d, 2), bytes.fromhex('3e01'))
+        self.assertEqual(at(patched, 0xd267, 3), bytes.fromhex('cdb0d8'))
+        # JP Z,CTRL1E (F0C1h) at the start of the console code, CTRLTB's first entry.
+        self.assertEqual(at(patched, 0xd334, 2), (0xf0c1 - 0xf000 + 0xce10).to_bytes(2, 'little'))
+        self.assertEqual(at(patched, 0xef80, 2), (0xf09f - 0xf000 + 0xce10).to_bytes(2, 'little'))
+        for address, mutation in ((0xd335, 0x20), (0xd11c, 1), (0xd8c0, 1), (0xd14e, 1)):
+            changed = bytearray(system)
+            changed[address - 0xd0f9] ^= mutation
+            with self.subTest(address=hex(address)), self.assertRaises(build.FormatError) as error:
+                build.apply_lsx_patch(bytes(changed), code, symbols)
+            self.assertEqual(error.exception.code, 'Z80DIAG_LSX_PATCH_SIGNATURE')
+        with self.assertRaises(build.FormatError) as error:
+            build.apply_lsx_patch(system, bytes(0x88), symbols)
+        self.assertEqual(error.exception.code, 'Z80DIAG_LAYOUT')
 
     def test_colour_signature(self):
         sig = bytes.fromhex('3e 03 d3 30 32 be ee')

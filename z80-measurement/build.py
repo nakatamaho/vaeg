@@ -425,7 +425,7 @@ def lsx_programs(assembler):
     placeholder = b'Z80DIAG LSX  00000000'
     tag = hashlib.sha256(auto + ident + runner + b''.join(stock.values())).hexdigest()[:8].upper().encode('ascii')
     if (ident_resident[offset:offset + 8] != b'00000000' or
-            0xb100 + max(len(resident), len(ident_resident)) > 0xd905 or
+            0xb100 + max(len(resident), len(ident_resident)) > 0xc255 or
             not 0xb000 <= resident_symbols['title_hash'] < 0xd905 or
             any(p.count(placeholder) != 1 for p in (auto, ident, runner)) or
             not auto.startswith(bytes.fromhex('3e 01 d3 30 32 be ee'))):
@@ -447,6 +447,75 @@ def check_lsx_colour(files):
         raise FormatError('Z80DIAG_LSX_KEYBOARD_SIGNATURE', 'LD88.BIN must enable VRTC in port E6h and WKE6 exactly once')
 
 
+# M203: LD88.BIN patch for PC-8801 V1S (no high-speed text RAM) and for the
+# PC-88VA/VA2 text attributes. File offsets are LD88.BIN offsets plus the load
+# origin D0F9h. The console code (AT_VRAM, D330h-D61Fh in the file) is
+# assembled for F000h in the high-speed RAM; it moves to main RAM at CE10h in
+# every mode. The words to relocate were read from the upstream listing
+# 88.LST (tablacus/LSX-Dodgers 676336b1, release 1.64), which matches the
+# pinned binary byte for byte: absolute operands inside AT_VRAM that name its
+# own labels, operands elsewhere that name them, and the 32 CTRLTB entries.
+LSX_SYSTEM_ORIGIN = 0xd0f9
+LSX_VRAM_SOURCE = 0xd330
+LSX_VRAM_SIZE = 0x2f0
+LSX_VRAM_TARGET = 0xce10
+LSX_VRAM_WORDS = (0xd334, 0xd339, 0xd33e, 0xd343, 0xd34c, 0xd351, 0xd356, 0xd35b, 0xd360,
+                  0xd365, 0xd39a, 0xd3d1, 0xd40c, 0xd47a, 0xd49f, 0xd4a6, 0xd4e2,
+                  0xde41, 0xde47, 0xde4a, 0xde51, 0xde7f, 0xde82, 0xdf3d, 0xdf44, 0xdf4b,
+                  0xeed7, *range(0xef80, 0xefc0, 2))
+LSX_PATCH_START = 0xd87f
+LSX_PATCH_END = 0xd906  # INIT padding up to BDOS, zero in the release
+
+
+def patch_lsx_system(system, assembler):
+    """Return LD88.BIN with the M203 patch assembled from src/lsx/v1s.asm."""
+    from zexbuild import BuildError, assemble_with_symbols
+    try:
+        code, symbols = assemble_with_symbols(
+            (HERE / 'src' / 'lsx' / 'v1s.asm').read_text(encoding='ascii'), assembler, 'v1s')
+    except BuildError as error:
+        raise FormatError(f'Z80DIAG_{error.code}', str(error)) from error
+    return apply_lsx_patch(system, code, symbols)
+
+
+def apply_lsx_patch(system, code, symbols):
+    """Place the patch code and hooks, checking every stock byte replaced."""
+    patched = bytearray(system)
+
+    def put(address, old, new):
+        offset = address - LSX_SYSTEM_ORIGIN
+        if offset < 0 or bytes(patched[offset:offset + len(old)]) != old or len(new) != len(old):
+            raise FormatError('Z80DIAG_LSX_PATCH_SIGNATURE', f'unexpected LD88.BIN bytes at {address:04X}h')
+        patched[offset:offset + len(new)] = new
+
+    def call(name):
+        return bytes([0xcd, symbols[name] & 255, symbols[name] >> 8])
+
+    if (not {'detect', 'scrtop', 'bdostop', 'newscr'} <= set(symbols) or
+            symbols.get('newcode') != LSX_VRAM_TARGET or
+            LSX_PATCH_START + len(code) > LSX_PATCH_END or
+            symbols['newscr'] + 120 * 25 > LSX_VRAM_TARGET):
+        raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX patch layout')
+    put(LSX_PATCH_START, bytes(len(code)), code)
+    put(0xd11b, bytes.fromhex('db32e6efd332'), call('detect') + bytes(3))
+    put(0xd121, bytes.fromhex('21c8f3'), call('scrtop'))
+    put(0xd13c, bytes.fromhex('2130d3') + bytes.fromhex('1100f0') + bytes.fromhex('01f002'),
+        bytes.fromhex('2130d3') + bytes([0x11, LSX_VRAM_TARGET & 255, LSX_VRAM_TARGET >> 8]) +
+        bytes.fromhex('01f002'))
+    # Colour attributes on the VA/VA2 from the start (issue #95); WK30 follows.
+    put(0xd14d, bytes.fromhex('3e03d330'), bytes.fromhex('3e01d330'))
+    put(0xd17b, bytes.fromhex('21c8f3'), call('scrtop'))
+    put(0xd267, bytes.fromhex('2106d9'), call('bdostop'))
+    for address in LSX_VRAM_WORDS:
+        offset = address - LSX_SYSTEM_ORIGIN
+        word = patched[offset] | patched[offset + 1] << 8
+        if not 0xf000 <= word < 0xf000 + LSX_VRAM_SIZE:
+            raise FormatError('Z80DIAG_LSX_PATCH_SIGNATURE', f'no console-code address at {address:04X}h')
+        word += LSX_VRAM_TARGET - 0xf000
+        patched[offset:offset + 2] = bytes([word & 255, word >> 8])
+    return bytes(patched)
+
+
 def lsx_base(*, cached_only):
     import io
     packed = lsx_input('ldsys_164.zip', cached_only=cached_only)
@@ -460,6 +529,8 @@ def lsx_base(*, cached_only):
 def build_lsx(assembler=None, *, cached_only=False):
     base = lsx_base(cached_only=cached_only)
     check_lsx_colour(base.files())
+    system = patch_lsx_system(base.files()['LD88.BIN'], validate_assembler(assembler))
+    base = LsxDisk(base.replace('LD88.BIN', system))
     licence = lsx_input('LICENSE.TXT', cached_only=cached_only)
     payload = {**lsx_programs(assembler),
                'ZEXGPL.TXT': (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(),
@@ -716,7 +787,8 @@ def distribution(assembler, nasm, *, cached_only):
                    'AUTOEXEC.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
                    'ZDRUN.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
                    'ZDIDENT.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
-                   'README.TXT': ('`src/lsx/readme.txt`', bsd)}
+                   'README.TXT': ('`src/lsx/readme.txt`', bsd),
+                   'LD88.BIN': (f'{upstream}, patched by `src/lsx/v1s.asm`', f'MIT; patch {bsd}')}
     lsx_fat = [('bootstrap', 'C0 H0 R1 and R10', lsx_disk.read(0, 1) + lsx_disk.second_bootstrap, upstream, 'MIT')]
     for name, data in sorted(lsx_disk.files().items()):
         source, licence = lsx_origins.get(name, (upstream, 'MIT'))
