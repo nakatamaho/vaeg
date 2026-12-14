@@ -796,13 +796,27 @@ static const char *backup_memory_filename(const char *model) {
 	return ((milstr_cmp(model, str_VA1) == 0) ? va_backup_memory_file : va2_backup_memory_file);
 }
 
+/* M203: the backup memory's V1/V2 switch before the command line's
+ * session choice replaced it (-1: none), and that choice. */
+static int session_88v1_saved = -1;
+static int session_88v1 = -1;
+
+static void restore_session_88v1(void) {
+	if ((session_88v1_saved >= 0) && ((bkupmemva_get_88v1() ? 1 : 0) == session_88v1)) {
+		bkupmemva_set_88v1(session_88v1_saved ? TRUE : FALSE);
+	}
+	session_88v1_saved = -1;
+}
+
 static void switch_backup_memory_model(const char *model) {
 	const char *path;
 
 	if (!backup_memory_path_ready || backup_memory_path_explicit) {
 		return;
 	}
-	/* Preserve the old model before selecting and loading the new image. */
+	/* Preserve the old model before selecting and loading the new image;
+	 * the session's V1/V2 choice stays with the image it was made for. */
+	restore_session_88v1();
 	bkupmemva_save();
 	path = backup_memory_filename(model);
 	bkupmemva_setpath(path);
@@ -2103,7 +2117,6 @@ int main(int argc, char **argv) {
 	char cli_error[256];
 	const char *cli_model;
 	int extra_machine_v1;
-	int saved_88v1 = -1; /* backup memory V1/V2 switch before the session's choice */
 
 #if defined(VAEG_UPD9002_M46_TESTING)
 	if ((argc == 2) && !strcmp(argv[1], "--upd9002-m46-dispatch-qa")) {
@@ -2431,8 +2444,10 @@ int main(int argc, char **argv) {
 			np2cfg.v1v2_standard = 1;
 		}
 		if (options.n88_mode != VAEG_CLI_N88_MODE_UNSET) {
-			/* M203: session-only V2, V1H or V1S where the model has it. */
-			if (((options.n88_mode == VAEG_CLI_N88_MODE_V2) && !profile.v2) ||
+			/* M203: session-only V2, V1H or V1S where the model has it;
+			 * the PC-8001 family has no N88-BASIC. */
+			if ((profile.n_role != 0) ||
+			    ((options.n88_mode == VAEG_CLI_N88_MODE_V2) && !profile.v2) ||
 			    ((options.n88_mode == VAEG_CLI_N88_MODE_V1H) && !profile.high)) {
 				fprintf(stderr, "Error: --n88-mode: %s has no such mode\n",
 				        options.extra_machine);
@@ -2446,7 +2461,16 @@ int main(int argc, char **argv) {
 			}
 		}
 	} else if (options.n88_mode != VAEG_CLI_N88_MODE_UNSET) {
-		/* M203: the VA or VA2 boots in V1/V2 mode, V2 at H. */
+		/* M203: the VA or VA2 boots in V1/V2 mode, V2 at H. A model from
+		 * extra/ kept in the configuration needs --extra-machine. */
+		if (np2cfg.extra_machine[0] != '\0') {
+			fprintf(stderr,
+			        "Error: --n88-mode: the configuration starts %s; give --extra-machine\n",
+			        np2cfg.extra_machine);
+			SDL_Quit();
+			dosio_term();
+			return (FAILURE);
+		}
 		np2cfg.boot_mode = BOOTMODE_V1V2;
 		extra_machine_v1 = (options.n88_mode == VAEG_CLI_N88_MODE_V2) ? 0 : 1;
 		np2cfg.v1v2_standard = (options.n88_mode == VAEG_CLI_N88_MODE_V1S) ? 1 : 0;
@@ -2575,7 +2599,8 @@ int main(int argc, char **argv) {
 	/* M203: after the load, which would otherwise replace the V1/V2 choice;
 	 * the saved switch is restored at exit, as the choice is for the session. */
 	if (extra_machine_v1 >= 0) {
-		saved_88v1 = bkupmemva_get_88v1() ? 1 : 0;
+		session_88v1_saved = bkupmemva_get_88v1() ? 1 : 0;
+		session_88v1 = extra_machine_v1;
 		bkupmemva_set_88v1(extra_machine_v1 ? TRUE : FALSE);
 	}
 	if (splash_visible) {
@@ -2670,8 +2695,10 @@ int main(int argc, char **argv) {
 	    ((sys_updates & (SYS_UPDATECFG | SYS_UPDATEOSCFG)) || initcrtchanged())) {
 		initsave();
 	}
-	if ((saved_88v1 >= 0) && ((bkupmemva_get_88v1() ? 1 : 0) == extra_machine_v1)) {
-		bkupmemva_set_88v1(saved_88v1 ? TRUE : FALSE);
+	restore_session_88v1();
+	if (saved_cli.boot_session) {
+		/* M203: the reset wrote the session's H/S into the backup memory. */
+		bkupmemva_sync_88speed(np2cfg.v1v2_standard ? TRUE : FALSE);
 	}
 	bkupmemva_save();
 	pccore_term();

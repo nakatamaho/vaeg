@@ -103,10 +103,12 @@ land.
 - **Demonstrated cause:** `bkupmemva_load()` ran after the V1/V2 switch had
   been written to the backup memory and replaced it with the saved setting.
 - **Correction:** write the switch after loading the backup memory, and put
-  the saved switch back before the backup memory is written at exit.
+  the saved switch back before the backup memory is written, at exit or
+  when the menu switches the model; at exit the H/S bit that the reset
+  wrote follows the restored setting.
 - **Verification:** the Z80DIAG identification reads port 31h as F9h (V1)
   with `--n88-mode v1s` or `v1h` and 79h with `v2`; the backup file keeps
-  its V1/V2 switch after such a session.
+  its V1/V2 and H/S bits after such a session.
 - **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
 
 ### M202a — Cassette reception could hang after a machine reset
