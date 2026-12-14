@@ -55,6 +55,14 @@ enum {
 	VAEG_CLI_MEMORY_WAIT_ON
 };
 
+/* M203: --n88-mode; 0 = unset (the configured boot, or V2 where an extra model has it). */
+enum {
+	VAEG_CLI_N88_MODE_UNSET = 0,
+	VAEG_CLI_N88_MODE_V2,
+	VAEG_CLI_N88_MODE_V1H,
+	VAEG_CLI_N88_MODE_V1S
+};
+
 enum {
 	VAEG_CLI_FM_SOUND_UNSET = 0,
 	VAEG_CLI_FM_SOUND_OPN,
@@ -193,6 +201,7 @@ typedef struct {
 	const char *roms_path;
 	const char *extra_machine; /* M113: --extra-machine model directory */
 	UINT n88_memory_wait;      /* M198: VAEG_CLI_MEMORY_WAIT_* */
+	UINT n88_mode;             /* M203: VAEG_CLI_N88_MODE_* */
 	const char *config_path;
 	const char *bkupmem_path;
 	const char *headless_input_script;

@@ -706,6 +706,17 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 			} else {
 				return set_error(error, error_size, "--n88-memory-wait accepts on or off", value);
 			}
+		} else if (!strcmp(argument, "--n88-mode")) {
+			value = option_value(argc, argv, &position, argument, error, error_size);
+			if ((value != NULL) && name_equal(value, "v2")) {
+				options->n88_mode = VAEG_CLI_N88_MODE_V2;
+			} else if ((value != NULL) && name_equal(value, "v1h")) {
+				options->n88_mode = VAEG_CLI_N88_MODE_V1H;
+			} else if ((value != NULL) && name_equal(value, "v1s")) {
+				options->n88_mode = VAEG_CLI_N88_MODE_V1S;
+			} else {
+				return set_error(error, error_size, "--n88-mode accepts v2, v1h or v1s", value);
+			}
 		} else if (!strcmp(argument, "--roms")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
 			if ((value == NULL) || (value[0] == '\0')) {

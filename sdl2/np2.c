@@ -261,8 +261,11 @@ typedef struct {
 typedef struct {
 	BOOL model_sound;
 	BOOL extra_machine;
+	BOOL boot_session; /* --extra-machine or --n88-mode: boot mode and H/S restored */
 	char saved_extra_machine[64];
 	UINT8 saved_boot_mode;
+	UINT8 saved_standard;   /* V1V2_Standard, which those options may change */
+	UINT8 applied_standard; /* its value once the session options are applied */
 	char model[sizeof(np2cfg.model)];
 	char applied_model[sizeof(np2cfg.model)];
 	UINT16 sound;
@@ -368,6 +371,7 @@ static void usage(const char *progname) {
 	printf("\t--list-extra-roms   list the ROMs under extra/ in the ROM directory\n");
 	printf("\t--extra-machine NAME  start the PC-8801 model in extra/NAME (session only)\n");
 	printf("\t--n88-memory-wait on|off  FH/MH and later, PC-98DO: setup memory wait (session)\n");
+	printf("\t--n88-mode v2|v1h|v1s  V1/V2 boot of the VA or the --extra-machine model (session)\n");
 	printf("Persistence (paths are relative to the current directory):\n");
 	printf("\t--cfg path | --no-cfg\n");
 	printf("\t--bkupmem path | --no-bkupmem\n");
@@ -1187,9 +1191,12 @@ static void save_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *s
 	                     (options->fm_sound != VAEG_CLI_FM_SOUND_UNSET) ||
 	                     (options->extra_machine != NULL);
 	saved->extra_machine = options->extra_machine != NULL;
+	saved->boot_session =
+	    saved->extra_machine || (options->n88_mode != VAEG_CLI_N88_MODE_UNSET);
 	milstr_ncpy(saved->saved_extra_machine, np2cfg.extra_machine,
 	            sizeof(saved->saved_extra_machine));
 	saved->saved_boot_mode = np2cfg.boot_mode;
+	saved->saved_standard = np2cfg.v1v2_standard;
 	if (saved->model_sound) {
 		file_cpyname(saved->model, np2cfg.model, sizeof(saved->model));
 		saved->sound = np2cfg.SOUND_SW;
@@ -1429,7 +1436,12 @@ static void restore_cli_config(const VAEG_CLI_OPTIONS *options, const CLI_SAVED_
 
 	if (saved->extra_machine) {
 		milstr_ncpy(np2cfg.extra_machine, saved->saved_extra_machine, sizeof(np2cfg.extra_machine));
+	}
+	if (saved->boot_session) {
 		np2cfg.boot_mode = saved->saved_boot_mode;
+		if (np2cfg.v1v2_standard == saved->applied_standard) {
+			np2cfg.v1v2_standard = saved->saved_standard;
+		}
 	}
 
 	if (saved->model_sound && !strcmp(np2cfg.model, saved->applied_model) &&
@@ -2418,7 +2430,28 @@ int main(int argc, char **argv) {
 			/* M180: as the menu does, a model without H runs at S. */
 			np2cfg.v1v2_standard = 1;
 		}
+		if (options.n88_mode != VAEG_CLI_N88_MODE_UNSET) {
+			/* M203: session-only V2, V1H or V1S where the model has it. */
+			if (((options.n88_mode == VAEG_CLI_N88_MODE_V2) && !profile.v2) ||
+			    ((options.n88_mode == VAEG_CLI_N88_MODE_V1H) && !profile.high)) {
+				fprintf(stderr, "Error: --n88-mode: %s has no such mode\n",
+				        options.extra_machine);
+				SDL_Quit();
+				dosio_term();
+				return (FAILURE);
+			}
+			extra_machine_v1 = (options.n88_mode == VAEG_CLI_N88_MODE_V2) ? 0 : 1;
+			if (options.n88_mode != VAEG_CLI_N88_MODE_V2) {
+				np2cfg.v1v2_standard = (options.n88_mode == VAEG_CLI_N88_MODE_V1S) ? 1 : 0;
+			}
+		}
+	} else if (options.n88_mode != VAEG_CLI_N88_MODE_UNSET) {
+		/* M203: the VA or VA2 boots in V1/V2 mode, V2 at H. */
+		np2cfg.boot_mode = BOOTMODE_V1V2;
+		extra_machine_v1 = (options.n88_mode == VAEG_CLI_N88_MODE_V2) ? 0 : 1;
+		np2cfg.v1v2_standard = (options.n88_mode == VAEG_CLI_N88_MODE_V1S) ? 1 : 0;
 	}
+	saved_cli.applied_standard = np2cfg.v1v2_standard;
 	if (options.smoke) {
 		smoke_configure_va((cli_model != NULL) ? cli_model : str_VA2);
 		apply_cli_config(&options, &saved_cli);
