@@ -184,6 +184,9 @@ S8 residual risks:
 
 ## G192 passed (maintainer, 2026-12-14)
 
+Both campaigns (media/demo regression, screen automation): NOT_RUN,
+maintainer opted out.
+
 The maintainer ran the carriers on a PC-8801MA, a PC-88VA and a
 PC-88VA2 and read the result disks back with KryoFlux. The disks used
 were written from the published images in this repository:
