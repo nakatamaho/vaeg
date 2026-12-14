@@ -194,7 +194,8 @@ def check_assembler(assembler: str) -> None:
         )
     except OSError as error:
         raise BuildError("ASSEMBLER_MISSING", f"cannot execute {assembler}: {error}") from error
-    if result.returncode != 0 or f"version {ASSEMBLER_VERSION}" not in result.stdout:
+    banner = result.stdout.splitlines()[:1]
+    if result.returncode != 0 or banner != [f"Z80 assembler version {ASSEMBLER_VERSION}"]:
         raise BuildError("ASSEMBLER_VERSION", f"z80asm {ASSEMBLER_VERSION} is required")
 
 

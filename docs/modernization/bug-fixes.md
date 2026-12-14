@@ -255,6 +255,33 @@ land.
 - **Milestone/commit:** [M193](../agents/tasks/M193_release_20261206.md),
   [6025c3a4](https://github.com/nakatamaho/vaeg/commit/6025c3a45860ef58b2d059793f0ac9c991c92502).
 
+### M192 — Standalone Z80DIAG text-display setup
+
+- **Symptom/scope:** The standalone monitor can fail to display its menu;
+  its initial text attributes also request effects instead of plain text.
+  The DOS carrier does not program these controllers or attributes.
+- **Established specification differences:** In transparent monochrome
+  (`13h`), `E8h` requests semigraphics and underline, not plain text.
+  Repeating column zero also violates the attribute column ordering rule.
+  Separately, the former setup omitted documented uPD3301/8257 restart
+  steps: CRT sync gating, vertical-retrace synchronization, interrupt
+  masking for autoload, and the `A0h` / `E4h` DMA mode sequence. Which, if
+  any, of these differences causes a blank screen on hardware has not
+  been established.
+- **Correction:** Follow the documented restart order with bounded polls
+  and channel 2 programming only. Initialize every row's 20 attribute
+  pairs to `80h,00h`; text writes preserve them and scrolling copies them.
+- **Verification:** [`vaeg_z80diag_guest`](../../z80-measurement/tests/test_guest.py)
+  checks the IPL settings, restart writes and sampled retrace edges with a
+  synthetic 15/24 kHz signal, menu entry on stuck-high/low timeouts, and text
+  memory at START DISPLAY and afterwards. Single-byte mutations of the
+  restart sequence, wait, IPL settings and shim display write fail with
+  `Z80DIAG_DISPLAY_RESTART`; an invalid attribute byte fails with
+  `Z80DIAG_TEXT_ATTRIBUTES`. Physical restart is `[TO VERIFY]`.
+- **Milestone/task:** [M192 S5/S6](../agents/tasks/M192_z80diag.md#record);
+  fixing commit [`bfb5034b`](https://github.com/nakatamaho/vaeg/commit/bfb5034b012c78705fd4d4e9778e0568f393ebce).
+
+
 ### M185 — BEEP dropped and out of pitch after loading a state
 
 - **Symptom/scope:** After loading a state (reported at the 24 kHz PC-8801
@@ -6238,6 +6265,26 @@ space, and end with `?BO Error`. Holding each byte until the guest reads
 it does not cure it. The cause is not established. The maintainer deferred
 it from [M202](../agents/tasks/M202_tape_read.md); normal-speed loading is
 the corrected path.
+
+### M192 — vaeg keeps the uPD9002 mode flag protected after RETEM
+
+- **Symptom:** on the PC-88VA2 in V3, after a BRKEM/RETEM session, a
+  native `POPF` of a word with bit 15 clear enters compatible mode. The
+  MS-DOS 4.0 disk driver for the VA loads such a word before each INT 80h
+  call, so DOS disk access stops after a program has used BRKEM. In vaeg
+  the same program keeps working.
+- **Scope:** native `POPF` after a BRKEM session on the uPD9002; V3
+  software that uses BRKEM and then calls code that POPFs a constant.
+  `IRET` and the original VA are not yet examined.
+- **Evidence:** a diagnostic COM in the M192 task run on the VA2:
+  `POPF 8245h` then INT 80h continued, `POPF 0245h` then INT 80h stopped.
+- **Cause in vaeg:** the M159 model leaves `POPF` unable to change MD
+  after RETEM ([upd9002-upd70008-mode.md](upd9002-upd70008-mode.md)).
+- **Correction:** none yet; planned in A3 of the
+  [Z80 accuracy plan](../agents/plans/z80-accuracy-wait-plan.md). The
+  MS-DOS Z80DIAG works around it
+  ([2aba4004](https://github.com/nakatamaho/vaeg/commit/2aba400440ac066e784edae17505e64df6d3a77c)).
+
 
 ### M173 — Initial NTFS fixture preflight rejected a normal test directory
 

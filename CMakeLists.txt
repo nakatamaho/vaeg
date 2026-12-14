@@ -2686,6 +2686,12 @@ if(VAEG_ENABLE_TESTS)
     set_tests_properties(vaeg_upd780_va2_flags PROPERTIES
         LABELS "romless;compatibility;upd780;host-only" TIMEOUT 60)
 
+    add_test(NAME vaeg_z80diag_format
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_format.py")
+    set_tests_properties(vaeg_z80diag_format PROPERTIES
+        LABELS "romless;compatibility;host-only" TIMEOUT 30)
+
     # M140: mapped FDC RAM payload checks with a synthetic monitor transport.
     # This does not execute a private ROM or establish physical CPU timing.
     add_executable(vaeg_upd780_fdc_probe_runner
@@ -2742,6 +2748,83 @@ if(VAEG_ENABLE_TESTS)
     # M101/M102 probe programs per role: built with z80asm 1.8 and run by
     # vaeg_cpm_runner with each role's production core configuration.
     find_program(VAEG_Z80ASM_EXECUTABLE z80asm)
+    set(z80asm_1_8_available FALSE)
+    if(VAEG_Z80ASM_EXECUTABLE)
+        execute_process(COMMAND "${VAEG_Z80ASM_EXECUTABLE}" --version
+            RESULT_VARIABLE z80asm_status OUTPUT_VARIABLE z80asm_banner ERROR_QUIET)
+        if(z80asm_status STREQUAL "0" AND z80asm_banner MATCHES "^Z80 assembler version 1\\.8([\r\n]|$)")
+            set(z80asm_1_8_available TRUE)
+        endif()
+    endif()
+    set(nasm_dir "")
+    if(VAEG_NASM_EXECUTABLE)
+        get_filename_component(nasm_dir "${VAEG_NASM_EXECUTABLE}" DIRECTORY)
+    endif()
+    find_program(VAEG_NDISASM_EXECUTABLE NAMES ndisasm HINTS "${nasm_dir}")
+
+    set(z80diag_dos_tools_available FALSE)
+    if(z80asm_1_8_available AND VAEG_NASM_EXECUTABLE AND VAEG_NDISASM_EXECUTABLE)
+        set(z80diag_dos_tools_available TRUE)
+    endif()
+
+    add_test(NAME vaeg_z80diag_listing COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_listing.py")
+    if(z80diag_dos_tools_available)
+        add_test(NAME vaeg_z80diag_check COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/build.py" --check
+            --assembler "${VAEG_Z80ASM_EXECUTABLE}" --nasm "${VAEG_NASM_EXECUTABLE}"
+            --ndisasm "${VAEG_NDISASM_EXECUTABLE}")
+    else()
+        add_test(NAME vaeg_z80diag_check COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa/z80_role_probes.py" skip
+            --reason "z80asm 1.8, NASM or ndisasm unavailable; Z80DIAG distribution NOT_RUN")
+    endif()
+    set_tests_properties(vaeg_z80diag_listing vaeg_z80diag_check PROPERTIES
+        LABELS "romless;compatibility;host-only" TIMEOUT 30)
+    set_tests_properties(vaeg_z80diag_check PROPERTIES SKIP_RETURN_CODE 77)
+
+    foreach(dos_case IN ITEMS com media)
+        set(dos_test "vaeg_z80diag_dos_${dos_case}")
+        if(z80diag_dos_tools_available)
+            set(dos_args)
+            if(dos_case STREQUAL "media")
+                list(APPEND dos_args --media)
+            endif()
+            add_test(NAME "${dos_test}" COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_dos.py"
+                --assembler "${VAEG_Z80ASM_EXECUTABLE}" --nasm "${VAEG_NASM_EXECUTABLE}"
+                --ndisasm "${VAEG_NDISASM_EXECUTABLE}" ${dos_args})
+        else()
+            add_test(NAME "${dos_test}" COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa/z80_role_probes.py" skip
+                --reason "z80asm 1.8, NASM or ndisasm unavailable; Z80DIAG DOS tests NOT_RUN")
+        endif()
+        set_tests_properties("${dos_test}" PROPERTIES SKIP_RETURN_CODE 77
+            LABELS "romless;compatibility;host-only" TIMEOUT 30)
+    endforeach()
+
+    add_test(NAME vaeg_z80diag_lsx_fat COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_lsx.py")
+    set_tests_properties(vaeg_z80diag_lsx_fat PROPERTIES
+        LABELS "romless;compatibility;host-only" TIMEOUT 30)
+    if(z80asm_1_8_available)
+        add_executable(vaeg_z80diag_lsx_guest tests/z80_compat/z80diag_lsx_guest.cpp)
+        target_link_libraries(vaeg_z80diag_lsx_guest PRIVATE vaeg_z80_compat_wrapper)
+        target_compile_options(vaeg_z80diag_lsx_guest PRIVATE -Wall -fsigned-char)
+        if(VAEG_WERROR)
+            target_compile_options(vaeg_z80diag_lsx_guest PRIVATE -Werror)
+        endif()
+        add_test(NAME vaeg_z80diag_lsx_guest COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_lsx.py"
+            --assembler "${VAEG_Z80ASM_EXECUTABLE}" --guest "$<TARGET_FILE:vaeg_z80diag_lsx_guest>")
+    else()
+        add_test(NAME vaeg_z80diag_lsx_guest COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa/z80_role_probes.py" skip
+            --reason "z80asm 1.8 unavailable; LSX guest tests NOT_RUN")
+    endif()
+    set_tests_properties(vaeg_z80diag_lsx_guest PROPERTIES SKIP_RETURN_CODE 77
+        LABELS "romless;compatibility;host-only" TIMEOUT 30)
+
     if(VAEG_Z80ASM_EXECUTABLE)
         add_test(NAME vaeg_upd780_fdc_payloads
             COMMAND "${Python3_EXECUTABLE}"

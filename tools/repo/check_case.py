@@ -24,6 +24,10 @@ ALLOW = {
     "INSTALL.md",
     "MANIFEST.json",
     "MANIFEST.sha256.json",
+    "z80-measurement/LICENSES.md",
+    "z80-measurement/images/ALLOWED",
+    "z80-measurement/images/LISTING.md",
+    "z80-measurement/images/SHA256SUMS",
 }
 ALLOW_PREFIXES = ("docs/", ".git", "external/", "LICENSES/")
 # Tool-mandated basenames that cannot be made lowercase.

@@ -180,7 +180,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config libsdl2-dev gcc g++ z80asm
+          sudo apt-get install -y cmake ninja-build pkg-config libsdl2-dev gcc g++ z80asm nasm
       - name: Cache external ZEX inputs
         uses: actions/cache@v4
         with:
@@ -206,6 +206,7 @@ jobs:
           vaeg_z80_compat_wrapper_default
           vaeg_z80_compat_wrapper_no_functional_test
           vaeg_z80_compat_role_zex_runner
+          vaeg_z80diag_guest
           vaeg_cpm_runner
           vaeg_z80_compat_trace_reference
           vaeg_z80_compat_trace_repeat
@@ -213,8 +214,8 @@ jobs:
       - name: Run standalone conformance
         run: >-
           ctest --test-dir build/linux-ci-gcc --output-on-failure --parallel 4
-          -R '^vaeg_(z80_compat_(header|interrupt|flag_profile|wrapper|zex|regression)|z80_role_probes_selftest|upd70008_(zex|probes)|upd780_(zex|probes))'
-      - name: Verify source archive contains only recorded ZEX sources
+          -R '^vaeg_(z80_compat_(header|interrupt|flag_profile|wrapper|zex|regression)|z80_role_probes_selftest|upd70008_(zex|probes)|upd780_(zex|probes)|z80diag_|zex_archive_audit$)'
+      - name: Verify source archive ZEX sources and diagnostic disks
         run: |
           git archive --format=tar.gz --output=/tmp/vaeg-source.tar.gz HEAD
           python3 tests/z80_compat/check_zex_archive.py --mode source /tmp/vaeg-source.tar.gz
