@@ -823,7 +823,10 @@ void maketextva_begin(BOOL *scrn200) {
 	BYTE *fbinfo;
 
 #if defined(SLEEP_HACK)
-	if (work.allzero && !textmem_dirty && !tsp_dirty && !videova_textmerge()) {
+	/* M203: the independent uPD3301 route may read main RAM, whose writes
+	 * do not mark textmem dirty; a blank frame must not stop its drawing. */
+	if (work.allzero && !textmem_dirty && !tsp_dirty && !videova_textmerge() &&
+	    !independent_text_active()) {
 		work.sleep = TRUE;
 	} else {
 		work.sleep = FALSE;

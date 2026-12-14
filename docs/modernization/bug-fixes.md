@@ -63,6 +63,20 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M203 — 8801 text in main RAM disappeared after a blank frame
+
+- **Symptom/scope:** on a PC-8801 model, a screen whose text is in main RAM
+  below F000h stayed black after a frame with no visible text.
+- **Demonstrated cause:** `maketextva_begin` stops redrawing after an
+  all-blank frame until the VA text memory is written (`SLEEP_HACK`). The
+  independent uPD3301 route reads 8801 main RAM, whose writes do not mark
+  the text dirty.
+- **Correction:** the sleep shortcut does not apply while the independent
+  route is active.
+- **Verification:** the M203 patched LSX in V1S (screen at C258h) shows its
+  banner and prompt; it was black before.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M203 — The command line could not boot V1
 
 - **Symptom/scope:** an `--extra-machine` model whose profile selects V1
