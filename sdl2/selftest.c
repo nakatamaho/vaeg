@@ -14234,6 +14234,60 @@ static int test_88_bus_share(void) {
 }
 
 /*
+ * M203: a PC-8801 at S (V1S) has no high-speed text RAM: with TMODE clear,
+ * F000h-FFFFh is still main RAM and the text DMA reads main RAM. At H, and on
+ * the VA in every mode (M131), the high-speed RAM stays.
+ */
+static int test_88_v1s_text_ram(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_a = sysportva.a;
+	const UINT8 saved_032 = sysportva.port032;
+	const UINT8 saved_plane = memoryva_88_plane;
+	const BYTE saved_fast = textmem[0x63c8];
+	const REG8 saved_main = upd9002_mainram_read(0x1f3c8);
+	const PC88_TEXT_MEMORY *text = n80_crtc_memory();
+	const char *problem = NULL;
+	int pass;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8001 = FALSE;
+	memoryva_88_plane = 3; /* no GVRAM plane */
+	sysportva.port032 = (UINT8)(saved_032 & ~0x10); /* TMODE 0 */
+	for (pass = 0; pass < 3 && problem == NULL; pass++) {
+		/* pass 0: PC-8801 at S; 1: PC-8801 at H; 2: the VA at S */
+		const BOOL fast = pass != 0;
+
+		memoryva_pc8801 = pass != 2;
+		sysportva.a = (UINT8)(pass == 1 ? (saved_a | 0x20) : (saved_a & ~0x20));
+		textmem[0x63c8] = 0x11;
+		upd9002_mainram_write(0x1f3c8, 0x22);
+		if (memoryva_n88_fast_text() != fast) {
+			problem = "M203_V1S_FAST_TEXT_STATE";
+		} else if (upd9002_memoryread_va(0x1f3c8) != (fast ? 0x11 : 0x22)) {
+			problem = "M203_V1S_CPU_READ";
+		} else {
+			upd9002_memorywrite_va(0x1f3c8, 0x33);
+			if (textmem[0x63c8] != (fast ? 0x33 : 0x11) || upd9002_mainram_read(0x1f3c8) != (fast ? 0x22 : 0x33)) {
+				problem = "M203_V1S_CPU_WRITE";
+			} else if (text->peek(text->peek_opaque, 0xf3c8) != 0x33) {
+				problem = "M203_V1S_DMA_SOURCE";
+			}
+		}
+	}
+	textmem[0x63c8] = saved_fast;
+	upd9002_mainram_write(0x1f3c8, saved_main);
+	memoryva_88_plane = saved_plane;
+	sysportva.port032 = saved_032;
+	sysportva.a = saved_a;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-v1s-text-ram", problem) : SUCCESS;
+}
+
+/*
  * M198: the FH-and-later setup item メモリーウエイト. The models that have it,
  * the state latched at reset from the setting (NONE on the others), and no
  * timing effect yet: the M180 bus and GVRAM waits are the same with it ON
@@ -14792,6 +14846,9 @@ int vaeg_selftest_run(void) {
 		}
 		if (test_88_bus_share() != SUCCESS) {
 			return (FAILURE);
+		}
+		if (test_88_v1s_text_ram() != SUCCESS) {
+			return FAILURE;
 		}
 		if (test_88_memory_wait() != SUCCESS) {
 			return (FAILURE);

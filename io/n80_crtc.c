@@ -305,10 +305,11 @@ void n80_crtc_irq_acknowledge(void) {
 
 /* The N80 model maps the guest F000h-FFFFh text window into the TVRAM
  * image (textmem 6000h-6FFFh); the real device DMA reads that memory.
- * Addresses below F000h read the main-RAM backing without side effects. */
+ * Addresses below F000h read the main-RAM backing without side effects.
+ * M203: a PC-8801 at S has no high-speed text RAM; the DMA reads main RAM. */
 static uint8_t n80_crtc_text_peek(void *opaque, uint32_t address) {
 	(void)opaque;
-	if (address >= 0xf000) {
+	if (address >= 0xf000 && memoryva_n88_fast_text()) {
 		return textmem[0x6000 + (address & 0x0fff)];
 	}
 	return upd9002_mainram_read(0x10000 + address);

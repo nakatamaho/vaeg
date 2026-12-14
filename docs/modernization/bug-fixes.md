@@ -63,6 +63,24 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M203 — A PC-8801 in V1S had high-speed text RAM
+
+- **Symptom/scope:** LSX-Dodgers 1.64 stops in V1S on a real PC-8801MA
+  (G192), but booted in vaeg. Every PC-8801 model in S mode (V1S, and the
+  N/N88 S modes of the older models); the VA keeps its high-speed RAM in
+  every mode (M131).
+- **Demonstrated cause:** vaeg mapped the high-speed text RAM at
+  F000h-FFFFh with TMODE (port 32h bit 4) clear and fed the text DMA from it
+  whatever the H/S mode. The LSX release keeps its console code and screen
+  there over system code in main RAM at the same addresses; with one RAM
+  the two overwrite each other.
+- **Correction:** `memoryva_n88_fast_text()` is false for a PC-8801 at S;
+  the CPU window and `n80_crtc_text_peek` then use main RAM.
+- **Verification:** selftest `88-v1s-text-ram` (S, H and the VA; fails when
+  the window stays); stock LSX stops on the MA in V1S and boots in V1H and
+  V2. The hardware probe (TVPROBE) is **[TO VERIFY]**.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M203 — 8801 text in main RAM disappeared after a blank frame
 
 - **Symptom/scope:** on a PC-8801 model, a screen whose text is in main RAM
