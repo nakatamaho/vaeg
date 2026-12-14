@@ -181,3 +181,49 @@ S8 residual risks:
 - Finding 6: Corruption of the format discriminator fails closed (nonzero exit, no table), affecting error-code precision only.
 - ZDRUN retries a failed program open once after a disk reset; what makes an open fail is not established, and the other disk calls are not retried.
 - A hung run leaves no record of its own; absence of that record does not imply completion, and salvage can report any incomplete pair left by a reset.
+
+## G192 passed (maintainer, 2026-12-14)
+
+The maintainer ran the carriers on a PC-8801MA, a PC-88VA and a
+PC-88VA2 and read the result disks back with KryoFlux. The disks used
+were written from the published images in this repository:
+[`z80diag-lsx.d88`](../../../z80-measurement/images/z80diag-lsx.d88)
+(SHA-256
+`10fa6b9a5b56ed537f0f01ecc5378e00c0ea88536c4a712729eaf4e4952c426e`)
+and [`z80diag-msdos4.d88`](../../../z80-measurement/images/z80diag-msdos4.d88)
+(SHA-256
+`99745bc61e975afc39324260654cb56a8fc7f3b29ec72c353baa75557d715c9b`,
+from
+[2aba4004](https://github.com/nakatamaho/vaeg/commit/2aba400440ac066e784edae17505e64df6d3a77c)).
+Gate build: `vaeg.exe` SHA-256
+`87e02209ec13ff7fb327882947009e112692e6bb53b26738fb8748a835bc926d`,
+built from
+[97653099](https://github.com/nakatamaho/vaeg/commit/9765309934500a3b8089d3ad9d89a4e6c6b1c05b).
+
+| Machine | Mode, clock | Carrier | ZEXALL | ZEXDOC |
+| --- | --- | --- | --- | --- |
+| PC-8801MA | V2 and V1H, 4 and 8 MHz, memory wait off | LSX | 66/67 | 67/67 |
+| PC-88VA | V2, 8 MHz | LSX | 35/67 | 55/67 |
+| PC-88VA2 | V2, 4 MHz | LSX | 35/67 | 55/67 |
+| PC-88VA | V3 | MS-DOS | 35/67 | not run |
+| PC-88VA2 | V3 | MS-DOS | 35/67 | not run |
+
+- PC-8801MA main CPU: only `<daa,cpl,scf,ccf>` fails, with a CRC that
+  changed between runs at 4 MHz (`426c1eb9`, `06c1ed2e`, `ee047ed3`)
+  and was `c4ab71f0` in both 8 MHz runs. vaeg passes 67/67 on this
+  machine. The cause is not established; A2 examines it.
+- PC-88VA and PC-88VA2: every group, failing CRCs included, matches
+  `tests/z80_compat/upd9002_zexall_expected.txt` and
+  `upd9002_zexdoc_expected.txt`, whether entered from V2 or by BRKEM
+  from V3. The IDENT flags are `D7` in all four runs.
+- LSX-Dodgers 1.64 did not boot in V1S on the PC-8801MA at 4 or 8 MHz,
+  so V1S is not measured; it fails before the LSX banner.
+- The MS-DOS carrier stopped at the first save until the guard of
+  [2aba4004](https://github.com/nakatamaho/vaeg/commit/2aba400440ac066e784edae17505e64df6d3a77c);
+  see the open defect "M192 — vaeg keeps the uPD9002 mode flag
+  protected after RETEM" in
+  [bug-fixes.md](../../modernization/bug-fixes.md) and
+  [FreeDOS-88VA/freedos#22](https://github.com/FreeDOS-88VA/freedos/issues/22).
+- The identification fields read in these runs are no longer
+  `[TO VERIFY]` for these machines and modes; V1S and other models
+  remain unverified.
