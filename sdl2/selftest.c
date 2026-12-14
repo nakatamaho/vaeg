@@ -11751,6 +11751,94 @@ static int test_n80_text_composition(void) {
 	return SUCCESS;
 }
 
+/* M203: a PC-8801 at S shows text from main RAM (DMA at C000h): a frame
+ * with nothing visible must not stop the drawing of the next one, although
+ * the CPU's main-RAM writes do not mark the text memory dirty. */
+static BOOL n88_main_text_lit(void) {
+	BOOL scrn200;
+	UINT i, x;
+
+	maketextva_begin(&scrn200);
+	for (i = 0; i < 20; i++) {
+		maketextva_raster();
+		for (x = 0; x < 8; x++) {
+			if (textraster[x]) {
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+static int test_n88_main_text_after_blank(void) {
+	const BOOL saved_88 = memoryva_88_mode, saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_a = sysportva.a;
+	const WORD saved_grmode = videova.grmode;
+	const UINT8 saved_txtmode = videova.txtmode;
+	const UINT8 saved_pcg = np2cfg.pcg_enable;
+	const int saved_crtmode = videova.crtmode;
+	const char *problem = NULL;
+	UINT i;
+
+	soundmng_initialize();
+	commng_initialize();
+	pccore_init();
+	pccore_reset();
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	sysportva.a = (UINT8)(sysportva.a & ~0x20); /* S */
+	np2cfg.pcg_enable = 0;
+	videova.txtmode = 0;
+	videova.crtmode = 0;
+	videova.grmode = 0x3000;
+	videova.palette[15] = 0x1111;
+	/* As the LSX-Dodgers INIT at 15 kHz: RESET with 80 columns, 25 rows,
+	 * colour attributes; DMA from C000h; START. */
+	iocore_out8(0x51, 0x00);
+	iocore_out8(0x68, 0xa0);
+	iocore_out8(0x64, 0x00);
+	iocore_out8(0x64, 0xc0);
+	iocore_out8(0x50, 0xce);
+	iocore_out8(0x50, 0x98);
+	iocore_out8(0x50, 0x6f);
+	iocore_out8(0x50, 0x58);
+	iocore_out8(0x50, 0x53);
+	iocore_out8(0x51, 0x43);
+	iocore_out8(0x68, 0xe4);
+	iocore_out8(0x51, 0x20);
+	iocore_out8(0x30, 0x01);
+	for (i = 0; i < 120; i++) {
+		upd9002_mainram_write(0x1c000 + i, i < 80 ? 0x20 : (i & 1) ? 0xe8 : 0x80);
+	}
+	upd3301_frame_boundary(&n80_crtc);
+	if (n88_main_text_lit()) {
+		problem = "M203_N88_BLANK_FIXTURE";
+	}
+	/* Semigraphics need no character ROM: FFh lights the whole cell. */
+	upd9002_mainram_write(0x1c000, 0xff);
+	upd9002_mainram_write(0x1c000 + 80, 0x00); /* from column 0: */
+	upd9002_mainram_write(0x1c000 + 81, 0xf8); /* white semigraphics */
+	upd3301_frame_boundary(&n80_crtc);
+	if (!problem && !n88_main_text_lit()) {
+		problem = "M203_N88_TEXT_AFTER_BLANK";
+	}
+	pccore_term();
+	soundmng_deinitialize();
+	memoryva_88_mode = saved_88;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	sysportva.a = saved_a;
+	videova.grmode = saved_grmode;
+	videova.txtmode = saved_txtmode;
+	videova.crtmode = saved_crtmode;
+	np2cfg.pcg_enable = saved_pcg;
+	if (problem)
+		return fail("N88 main-RAM text after a blank frame", problem);
+	return SUCCESS;
+}
+
 static int test_pcg88(void) {
 	const UINT8 saved_enable = np2cfg.pcg_enable;
 	const BOOL saved_88 = memoryva_88_mode;
@@ -14848,6 +14936,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88_v1s_text_ram() != SUCCESS) {
+			return FAILURE;
+		}
+		if (test_n88_main_text_after_blank() != SUCCESS) {
 			return FAILURE;
 		}
 		if (test_88_memory_wait() != SUCCESS) {
