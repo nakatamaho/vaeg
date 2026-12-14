@@ -77,3 +77,38 @@ ZEXALL/ZEXDOC; vaeg stops stock LSX in V1S on the MA model and draws its
 screen as semigraphics on the VA and VA2 models; standard gate.
 
 ## Record
+
+### 2026-12-14
+
+- G192's notes stand: stock LSX stops before its banner in V1S on the
+  PC-8801MA. Issue #95's statement that the MA showed the banner in V1S is
+  set aside (maintainer, 2026-12-14).
+- The upstream listing `88.LST` (tablacus/LSX-Dodgers `676336b1`, release
+  1.64) matches the pinned `LD88.BIN` byte for byte. INIT copies the
+  console code (AT_VRAM, 2F0h bytes assembled for F000h) to the high-speed
+  RAM and clears the screen at F3C8h there; main RAM F000h-F6F8h holds
+  system code, FATBF F700h, DTBUF FD00h and the key buffer, so with one RAM
+  both are destroyed.
+- P2 (provisional, before the probe): with no high-speed RAM at S on the
+  8801 family, vaeg stops stock LSX on the MA in V1S and boots it in V1H
+  and V2; the VA and VA2 boot it in every mode.
+- Two vaeg defects found on the way (bug-fix ledger): the blank-frame sleep
+  stopped 8801 main-RAM text, and the command line could not boot V1.
+- P4: `src/lsx/v1s.asm` in INIT's zero padding; the builder places it and
+  relocates the console code, checking every replaced byte. In vaeg the
+  patched carrier shows its banner and menu on the MA, VA and VA2 in V1S,
+  V1H and V2.
+- The boot stack: START sets SP to D107h and INIT, the CCP and AUTOEXEC run
+  on it until a program is started with SP from (0006h). A dump from
+  AUTOEXEC showed the 32 bytes below D100h overwritten when the console
+  code sat at CE10h-D0FFh, and the lowest written byte at D0D3h once it
+  moved to CD10h-CFFFh; the builder keeps it below D000h.
+- Moving the stack instead (to the new TPA end, in INIT's first call)
+  works with high-speed RAM, but on the MA in V1S the search for
+  AUTOEXEC then fails in vaeg: the FDD subsystem returns a 0-sector result
+  to the same commands. Not explained; set aside with that design.
+- vaeg TVPROBE (provisional model): MA V1S `88 F9 FF C0 20 20 54 4D 00 00
+  54 4D`, display `M`; MA V2 `A9 79 7F C0 00 20 00 54 00 00 00 54`, `T`;
+  VA2 V1S `88 F9 FF C0 00 20 00 54 00 00 00 54`, `T`. The hardware
+  probe is pending; the disks autorun it from copies of the N88-BASIC
+  system disks (ID sector text `RUN"TVPRB"`).
