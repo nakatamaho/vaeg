@@ -63,6 +63,19 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M203 — The command line could not boot V1
+
+- **Symptom/scope:** an `--extra-machine` model whose profile selects V1
+  booted in the V1/V2 mode saved in the backup memory.
+- **Demonstrated cause:** `bkupmemva_load()` ran after the V1/V2 switch had
+  been written to the backup memory and replaced it with the saved setting.
+- **Correction:** write the switch after loading the backup memory, and put
+  the saved switch back before the backup memory is written at exit.
+- **Verification:** the Z80DIAG identification reads port 31h as F9h (V1)
+  with `--n88-mode v1s` or `v1h` and 79h with `v2`; the backup file keeps
+  its V1/V2 switch after such a session.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M202a — Cassette reception could hang after a machine reset
 
 - **Symptom/scope:** An 88-mode cassette loader that writes `0Eh 40h 4Eh 14h`

@@ -2091,6 +2091,7 @@ int main(int argc, char **argv) {
 	char cli_error[256];
 	const char *cli_model;
 	int extra_machine_v1;
+	int saved_88v1 = -1; /* backup memory V1/V2 switch before the session's choice */
 
 #if defined(VAEG_UPD9002_M46_TESTING)
 	if ((argc == 2) && !strcmp(argv[1], "--upd9002-m46-dispatch-qa")) {
@@ -2441,9 +2442,6 @@ int main(int argc, char **argv) {
 		apply_cli_config(&options, &saved_cli);
 	}
 	select_backup_memory_path(&options);
-	if (extra_machine_v1 >= 0) {
-		bkupmemva_set_88v1(extra_machine_v1 ? TRUE : FALSE);
-	}
 	warn_va_config_sanity();
 	if (np2_debug) {
 		fprintf(stderr,
@@ -2541,6 +2539,12 @@ int main(int argc, char **argv) {
 	taskmng_initialize();
 	pccore_init();
 	bkupmemva_load();
+	/* M203: after the load, which would otherwise replace the V1/V2 choice;
+	 * the saved switch is restored at exit, as the choice is for the session. */
+	if (extra_machine_v1 >= 0) {
+		saved_88v1 = bkupmemva_get_88v1() ? 1 : 0;
+		bkupmemva_set_88v1(extra_machine_v1 ? TRUE : FALSE);
+	}
 	if (splash_visible) {
 		wait_startup_splash(splash_started);
 	}
@@ -2632,6 +2636,9 @@ int main(int argc, char **argv) {
 	if ((!options.smoke) &&
 	    ((sys_updates & (SYS_UPDATECFG | SYS_UPDATEOSCFG)) || initcrtchanged())) {
 		initsave();
+	}
+	if ((saved_88v1 >= 0) && ((bkupmemva_get_88v1() ? 1 : 0) == extra_machine_v1)) {
+		bkupmemva_set_88v1(saved_88v1 ? TRUE : FALSE);
 	}
 	bkupmemva_save();
 	pccore_term();
