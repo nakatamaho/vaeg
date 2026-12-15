@@ -44,7 +44,7 @@ image, which is pinned by hash, and are not listed as payloads.
 | Payload | Location | Bytes | Source | Licence |
 | --- | --- | ---: | --- | --- |
 | `bootstrap` | C0 H0 R1 and R10 | 512 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
-| `AUTOEXEC.COM` | FAT root: `AUTOEXEC.COM` | 2,145 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
+| `AUTOEXEC.COM` | FAT root: `AUTOEXEC.COM` | 2,138 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
 | `BPBINFO.COM` | FAT root: `BPBINFO.COM` | 946 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `EMM.COM` | FAT root: `EMM.COM` | 405 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `FAKEFREE.COM` | FAT root: `FAKEFREE.COM` | 159 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
@@ -71,7 +71,7 @@ image, which is pinned by hash, and are not listed as payloads.
 | `PMEXTLD.COM` | FAT root: `PMEXTLD.COM` | 569 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `PWD.COM` | FAT root: `PWD.COM` | 384 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `RAMF.COM` | FAT root: `RAMF.COM` | 704 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
-| `README.TXT` | FAT root: `README.TXT` | 2,239 | `src/lsx/readme.txt` | BSD-2-Clause |
+| `README.TXT` | FAT root: `README.TXT` | 2,288 | `src/lsx/readme.txt` | BSD-2-Clause |
 | `RLC.COM` | FAT root: `RLC.COM` | 1,226 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `RMDIR.COM` | FAT root: `RMDIR.COM` | 340 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `SC.COM` | FAT root: `SC.COM` | 992 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |

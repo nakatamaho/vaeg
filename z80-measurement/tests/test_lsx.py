@@ -179,7 +179,7 @@ class FatTest(unittest.TestCase):
             self.skipTest('pinned release cache missing')
         code = bytes(range(1, 75))
         symbols = {'detect': 0xd87f, 'scrtop': 0xd8a4, 'bdostop': 0xd8b0, 'newscr': 0xc158,
-                   'newcode': 0xcd10}
+                   'newcode': 0xcd10, 'scrattr': 0xd8c0, 'mode30': 0xd8c9, 'crtcattr': 0xd8d5}
         patched = build.apply_lsx_patch(system, code, symbols)
         at = lambda data, address, n: bytes(data[address - 0xd0f9:address - 0xd0f9 + n])
         self.assertEqual(at(patched, 0xd87f, len(code)), code)
@@ -188,12 +188,15 @@ class FatTest(unittest.TestCase):
         self.assertEqual(at(patched, 0xd121, 3), bytes.fromhex('cda4d8'))
         self.assertEqual(at(patched, 0xd17b, 3), bytes.fromhex('cda4d8'))
         self.assertEqual(at(patched, 0xd13f, 3), bytes.fromhex('1110cd'))
-        self.assertEqual(at(patched, 0xd14d, 2), bytes.fromhex('3e01'))
+        self.assertEqual(at(patched, 0xd124, 3), bytes.fromhex('cdc0d8'))
+        self.assertEqual(at(patched, 0xd14d, 4), bytes.fromhex('cdc9d800'))
+        self.assertEqual(at(patched, 0xd1a9, 4), bytes.fromhex('cdd5d800'))
         self.assertEqual(at(patched, 0xd267, 3), bytes.fromhex('cdb0d8'))
         # JP Z,CTRL1E (F0C1h) at the start of the console code, CTRLTB's first entry.
         self.assertEqual(at(patched, 0xd334, 2), (0xf0c1 - 0xf000 + 0xcd10).to_bytes(2, 'little'))
         self.assertEqual(at(patched, 0xef80, 2), (0xf09f - 0xf000 + 0xcd10).to_bytes(2, 'little'))
-        for address, mutation in ((0xd335, 0x20), (0xd11c, 1), (0xd8c0, 1), (0xd14e, 1)):
+        for address, mutation in ((0xd335, 0x20), (0xd11c, 1), (0xd8c0, 1), (0xd14e, 1),
+                                  (0xd125, 1), (0xd1aa, 1)):
             changed = bytearray(system)
             changed[address - 0xd0f9] ^= mutation
             with self.subTest(address=hex(address)), self.assertRaises(build.FormatError) as error:

@@ -85,4 +85,37 @@ bdostop:
     ld (hl),bdos/256
     pop hl
     ret
+; Text colour. With high-speed RAM: colour (30h=01h, CRTC attribute mode
+; 53h, attribute E8h white), so the VA/VA2 show the attributes as text
+; (issue #95). Without it (PC-8801 at S): monochrome (30h=03h, CRTC 13h,
+; attribute 00h). On a PC-8801MA at S, colour text from this boot is black
+; (M203 hardware, cause unknown); monochrome text is shown.
+; Replaces LD DE,080E8H (screen clear: attribute position, value).
+scrattr:
+    ld de,080e8h
+    ld a,(fast)
+    or a
+    ret nz
+    ld e,0
+    ret
+; Replaces LD A,03H / OUT (30H),A; LD (WK30),A follows.
+mode30:
+    ld a,(fast)
+    or a
+    ld a,01h
+    jr nz,mode30a
+    ld a,03h
+mode30a:
+    out (30h),a
+    ret
+; Replaces LD A,053H / OUT (050H),A (CRTC reset, fifth parameter).
+crtcattr:
+    ld a,(fast)
+    or a
+    ld a,53h
+    jr nz,crtcattra
+    ld a,13h
+crtcattra:
+    out (50h),a
+    ret
 fast: db 0

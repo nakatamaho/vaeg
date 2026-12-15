@@ -428,8 +428,8 @@ def lsx_programs(assembler):
             0xb100 + max(len(resident), len(ident_resident)) > 0xc155 or
             not 0xb000 <= resident_symbols['title_hash'] < 0xd905 or
             any(p.count(placeholder) != 1 for p in (auto, ident, runner)) or
-            not auto.startswith(bytes.fromhex('3e 01 d3 30 32 be ee'))):
-        raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX colour step, title or resident bounds')
+            not auto.startswith(bytes.fromhex('3a b8 ee f6 02 d3 e6 32 b8 ee'))):
+        raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX VRTC step, title or resident bounds')
     title = placeholder[:-8] + tag
     return {'AUTOEXEC.COM': auto.replace(placeholder, title), **stock,
             'ZDRUN.COM': runner.replace(placeholder, title),
@@ -494,7 +494,7 @@ def apply_lsx_patch(system, code, symbols):
     def call(name):
         return bytes([0xcd, symbols[name] & 255, symbols[name] >> 8])
 
-    if (not {'detect', 'scrtop', 'bdostop', 'newscr'} <= set(symbols) or
+    if (not {'detect', 'scrtop', 'bdostop', 'newscr', 'scrattr', 'mode30', 'crtcattr'} <= set(symbols) or
             symbols['detect'] != LSX_PATCH_START or
             symbols.get('newcode') != LSX_VRAM_TARGET or
             LSX_VRAM_TARGET + LSX_VRAM_SIZE > LSX_STACK_FLOOR or
@@ -504,11 +504,15 @@ def apply_lsx_patch(system, code, symbols):
     put(LSX_PATCH_START, bytes(len(code)), code)
     put(0xd11b, bytes.fromhex('db32e6efd332'), call('detect') + bytes(3))
     put(0xd121, bytes.fromhex('21c8f3'), call('scrtop'))
+    put(0xd124, bytes.fromhex('11e880'), call('scrattr'))
     put(0xd13c, bytes.fromhex('2130d3') + bytes.fromhex('1100f0') + bytes.fromhex('01f002'),
         bytes.fromhex('2130d3') + bytes([0x11, LSX_VRAM_TARGET & 255, LSX_VRAM_TARGET >> 8]) +
         bytes.fromhex('01f002'))
-    # Colour attributes on the VA/VA2 from the start (issue #95); WK30 follows.
-    put(0xd14d, bytes.fromhex('3e03d330'), bytes.fromhex('3e01d330'))
+    # Colour with high-speed RAM (VA/VA2 attributes as text, issue #95),
+    # monochrome without it (PC-8801 at S); WK30 follows. Screen clear
+    # attribute (D124h) and CRTC attribute mode (D1A9h) match.
+    put(0xd14d, bytes.fromhex('3e03d330'), call('mode30') + bytes(1))
+    put(0xd1a9, bytes.fromhex('3e53d350'), call('crtcattr') + bytes(1))
     put(0xd17b, bytes.fromhex('21c8f3'), call('scrtop'))
     put(0xd267, bytes.fromhex('2106d9'), call('bdostop'))
     for address in LSX_VRAM_WORDS:
