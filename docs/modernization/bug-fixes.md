@@ -79,7 +79,7 @@ land.
 - **Verification:** The synthetic `test_v1v2_graphics()` cases pass for VA
   and VA2 colour (`1Ch`, `1Ah`), VA and VA2 monochrome (`08h`) and the
   return to 400-line monochrome after `1Ch`; the test fails without the
-  correction.
+  correction. G206 human gate passed on 2026-12-16 (build 66eeb449).
 - **Milestone/commit:** [M206](../agents/tasks/M206_va_color_200line.md),
   [69393451](https://github.com/nakatamaho/vaeg/commit/6939345169e38304329e4940a4730a037bbb46e6).
 

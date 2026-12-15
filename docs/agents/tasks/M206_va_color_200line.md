@@ -21,7 +21,7 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 
 # M206 — VA の V1/V2 でカラー画面が上下に二重に表示される不具合の修正
 
-Status: **Implemented; G206 human gate PENDING.**
+Status: **Implemented; G206 PASSED (2026-12-16, build 66eeb449).**
 Branch: `milestone/m206-va-color-200line`; commit prefix `M206:`.
 
 ## 依頼
@@ -87,11 +87,12 @@ pi の独立レビューの判定は「条件付き承認」（論理式は正�
    使ってきた経路と同じ。100h への直接の書き込みは変えていない。
 4. 境界の行の不足: 受け入れ、VA の `09h`、`10h`、VA2 の `18h` を表に加えた。
 
-## 統合キャンペーンの扱い
+## 統合キャンペーンの扱い（保守者の判断、2026-12-16）
 
-マージ前に、2 種のキャンペーンを M206 の候補で実施するか、保守者に確認する。
+メディア／デモの回帰と、実際の表示・画面自動化の 2 種は、**NOT_RUN
+（保守者が見送りを選択）**。PASS ではない。
 
-## G206（人のゲート、PENDING）
+## G206（人のゲート、2026-12-16 合格、ビルド 66eeb449）
 
 標準の人のゲートに加え、PC-88VA の V1 でカラー画面が上下に重複せず、
 モノクロ 400 ラインにも切り替えられることを確認する。
