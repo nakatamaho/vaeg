@@ -112,3 +112,37 @@ screen as semigraphics on the VA and VA2 models; standard gate.
   VA2 V1S `88 F9 FF C0 00 20 00 54 00 00 00 54`, `T`. The hardware
   probe is pending; the disks autorun it from copies of the N88-BASIC
   system disks (ID sector text `RUN"TVPRB"`).
+
+### 2026-12-15
+
+- Hardware, PC-8801MA in V1S (switch checked with N88-BASIC `IN 32h` = 98h
+  before each run): F000h-FFFFh is one RAM whatever port 32h bit 4 says
+  (write probe `22 22 44 44 55 66`, V1H `11 22 33 44 33 55`); the
+  display shows main RAM. The 2026-12-14 TVPROBE, FETCH and carrier runs
+  read as V1S were most likely made at H. This confirms P2's model.
+- IN 31h on the MA reads F9h in V1H and B9h in V1S (bit 6 = H); N88-BASIC
+  sets port 32h to 98h (S) or 88h (H) from it (ROM 3BF2h). vaeg now
+  clears bit 6 at S on the PC-8801 family and leaves the VA readback
+  unchanged (M131); vaeg TVPROBE on the MA in V1S now starts `98 B9`.
+- Unresolved: with the carrier's colour setup (30h=01h, CRTC 53h,
+  attribute E8h) the MA in V1S stays black after a disk boot, although
+  LSX runs and its screen is intact in RAM (memory dump after reset).
+  The same setup is readable when started from N88-BASIC, and adding the
+  palette, port 52h/53h and BASIC's 31h value to INIT changed nothing.
+  The carrier therefore selects monochrome (30h=03h, CRTC 13h, attribute
+  00h) when INIT finds no high-speed RAM, and colour otherwise; AUTOEXEC
+  no longer writes port 30h. Readable on the MA in V1S (maintainer).
+- The patched carrier also boots on the PC-8801mkII at 4 MHz, with
+  readable monochrome text (maintainer, 2026-12-15; V1S, no high-speed
+  RAM); ZEXALL/ZEXDOC were not run there. Other mkII/SR-family models are
+  not tested.
+- vaeg FDC defect (bug-fix ledger): a read sector moved to the next
+  sector one byte time after its last data byte, so a terminal count from
+  a slower subsystem CPU was ignored and LSX's multi-sector read of its
+  own code ended with No Data on the MA at 4 MHz. The FDC now waits for
+  the sector's CRC (2 byte times) first; selftest
+  `selftest_fdc_read_tc_after_sector`.
+- Pending: ZEXALL/ZEXDOC to the end on the MA in V1S at 4 and 8 MHz and in
+  V1H; readable text on the VA and VA2 in V1S, V1H and V2; vaeg's 40h/6Eh
+  identification values and E6C2h; the MA V1S clock (vaeg halves it);
+  issue #95 regression.

@@ -286,12 +286,19 @@ static REG8 IOINPCALL memctrlva_i030(UINT port) {
 }
 
 /*
- * IN 31h reads memory switch B1FC6h. On the PC-8801 bit 6 reports H, but
- * M131 VA/VA2 hardware returns F9h in V1 and 79h in V2 for both H and S.
- * Preserve the ROM's memory-switch value; H/S must not mask this readback.
+ * IN 31h reads memory switch B1FC6h. M131 VA/VA2 hardware returns F9h in V1
+ * and 79h in V2 for both H and S, so H/S must not mask it on the VA and the
+ * stored switch is never changed. The PC-8801 family reports H in bit 6
+ * (M203 PC-8801MA hardware: V1H F9h, V1S B9h); N88-BASIC sets port 32h to
+ * 98h (S) or 88h (H) from it (ROM 3BF2h).
  */
 static REG8 IOINPCALL memctrlva_i031(UINT port) {
-	return backupmem[0x1fc6];
+	REG8 value = backupmem[0x1fc6];
+
+	if (memoryva_pc8801 && !memoryva_pc8001 && pccore_88_standard()) {
+		value &= (REG8)~0x40;
+	}
+	return value;
 }
 
 /*

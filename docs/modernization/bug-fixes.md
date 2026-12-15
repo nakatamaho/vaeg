@@ -101,7 +101,22 @@ land.
   the CPU window and `n80_crtc_text_peek` then use main RAM.
 - **Verification:** selftest `88-v1s-text-ram` (S, H and the VA; fails when
   the window stays); stock LSX stops on the MA in V1S and boots in V1H and
-  V2. The hardware probe (TVPROBE) is **[TO VERIFY]**.
+  V2. Hardware: on the PC-8801MA in V1S a write through either TMODE view
+  reaches the other, and in V1H they are separate RAMs (2026-12-15).
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — IN 31h reported H on a PC-8801 in S
+
+- **Symptom/scope:** on the PC-8801 models in S mode, IN 31h bit 6 read 1
+  (H), so N88-BASIC set port 32h to 88h instead of 98h. The VA is not
+  affected (M131: F9h in V1 and 79h in V2 for both H and S).
+- **Demonstrated cause:** port 31h returned the VA memory switch B1FC6h on
+  every model. A real PC-8801MA reads F9h in V1H and B9h in V1S.
+- **Correction:** `memctrlva_i031` clears bit 6 on the PC-8801 family at S;
+  the stored switch is unchanged.
+- **Verification:** the backup-memory selftest covers the PC-8801 and the VA
+  at H and S; vaeg TVPROBE on the MA in V1S reads `98 B9` like the
+  machine.
 - **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
 
 ### M203 — 8801 text in main RAM disappeared after a blank frame

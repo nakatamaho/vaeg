@@ -12458,6 +12458,38 @@ static int test_v1v2_memory_switch(void) {
 		backupmem[0x1fc6] = 0x79;
 		np2cfg.v1v2_standard = 0;
 	}
+	/* M203 PC-8801MA hardware: IN 31h bit 6 reports H (V1H F9h, V1S B9h)
+	 * without changing the stored switch; the VA keeps it at S. */
+	if (problem == NULL) {
+		const BOOL saved_pc8801 = memoryva_pc8801;
+		const BOOL saved_pc8001 = memoryva_pc8001;
+		const UINT8 saved_a = sysportva.a;
+		UINT v1, standard, pc8801;
+
+		memoryva_pc8001 = FALSE;
+		for (pc8801 = 0; pc8801 < 2; pc8801++) {
+			memoryva_pc8801 = pc8801 ? TRUE : FALSE;
+			for (v1 = 0; v1 < 2; v1++) {
+				const BYTE stored = (BYTE)(0x79 | (v1 << 7));
+
+				backupmem[0x1fc6] = stored;
+				for (standard = 0; standard < 2; standard++) {
+					const BYTE expected = (pc8801 && standard) ? (BYTE)(stored & ~0x40) : stored;
+
+					sysportva.a = (UINT8)((saved_a & ~0x20) | (standard ? 0 : 0x20));
+					if ((problem == NULL) &&
+					    ((iocore_inp8(0x031) != expected) || (backupmem[0x1fc6] != stored))) {
+						problem = pc8801 ? "PC-8801 IN 31h bit 6 did not follow H/S"
+						                 : "S changed VA IN 31h";
+					}
+				}
+			}
+		}
+		memoryva_pc8801 = saved_pc8801;
+		memoryva_pc8001 = saved_pc8001;
+		sysportva.a = saved_a;
+		backupmem[0x1fc6] = 0x79;
+	}
 	/* N-BASIC ROM (vaeg extension): RMODE shows it at 0000h-7FFFh in 88
 	 * mode; without it RMODE keeps N-88 BASIC below 6000h. */
 	if (problem == NULL) {
