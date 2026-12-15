@@ -150,3 +150,9 @@ screen as semigraphics on the VA and VA2 models; standard gate.
   to the end in each of V1S, V1H and V2; both pre-merge integration
   campaigns (media/demo regression and presenter/screen automation) are
   requested, since the FDC change affects every disk.
+- Both integration campaigns ran on `129c7001`
+  ([report](../reports/m203_integration_qa.md)): demo media closure 9/9,
+  drawing 34/34, MANDEL, SGP boot and utility boots 4/4 PASS; runtime-speed
+  capture 10/10; layout 32/32 APPROVAL_REQUIRED after load-related capture
+  failures. The runtime-speed OCR and the comparison against approved
+  references were deferred by the maintainer (NOT_RUN, not PASS).
