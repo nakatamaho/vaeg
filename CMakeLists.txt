@@ -2825,6 +2825,26 @@ if(VAEG_ENABLE_TESTS)
     set_tests_properties(vaeg_z80diag_lsx_guest PROPERTIES SKIP_RETURN_CODE 77
         LABELS "romless;compatibility;host-only" TIMEOUT 30)
 
+    # M203: `cmake --build <dir> --target z80diag_lsx` builds the LSX-Dodgers
+    # carrier (V1S patch, ZEXALL/ZEXDOC, Z80DIAG) into <dir>/z80diag/. Not in
+    # ALL: the first build may download the pinned LSX-Dodgers release into
+    # the shared cache. The build directory must lie outside the checkout.
+    if(z80asm_1_8_available)
+        set(VAEG_Z80DIAG_LSX_D88 "${CMAKE_CURRENT_BINARY_DIR}/z80diag/z80diag-lsx.d88")
+        file(GLOB_RECURSE z80diag_lsx_sources CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/src/*"
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/*.py")
+        add_custom_command(OUTPUT "${VAEG_Z80DIAG_LSX_D88}"
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/build.py"
+                --assembler "${VAEG_Z80ASM_EXECUTABLE}" --carrier lsx
+                --output-dir "${CMAKE_CURRENT_BINARY_DIR}/z80diag" build
+            DEPENDS ${z80diag_lsx_sources}
+            COMMENT "Building z80diag-lsx.d88 (LSX-Dodgers V1S carrier with ZEXALL/ZEXDOC)"
+            VERBATIM)
+        add_custom_target(z80diag_lsx DEPENDS "${VAEG_Z80DIAG_LSX_D88}")
+    endif()
+
     if(VAEG_Z80ASM_EXECUTABLE)
         add_test(NAME vaeg_upd780_fdc_payloads
             COMMAND "${Python3_EXECUTABLE}"

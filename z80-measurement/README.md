@@ -39,6 +39,12 @@ python3 z80-measurement/build.py extract ../z80diag-build/returned.d88
 python3 z80-measurement/build.py extract ../z80diag-build/returned.d88 --table
 ```
 
+From a CMake build directory outside the checkout configured with z80asm
+1.8, `cmake --build <dir> --target z80diag_lsx` runs the same LSX build and
+writes `<dir>/z80diag/z80diag-lsx.d88` (LSX-Dodgers 1.64 with the M203 V1
+patch, ZEXALL, ZEXDOC and the Z80DIAG autorun). The target is not part of
+the default build because the first run may download the pinned release.
+
 `lsx` is the default carrier; `both` and `all` build LSX and MS-DOS 4.0.
 `--assembler PATH` overrides the assembler search. `--check` builds and
 compares both images and all manifests offline. It also needs NASM and
