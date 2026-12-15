@@ -63,6 +63,23 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M204 — PC-8801 colour graphics appeared twice vertically
+
+- **Symptom and scope:** On PC-8801 profiles, a program writing port 31h
+  with HCOLOR set and 200LINE clear (`1Ch` or `1Ah`, for example) saw two
+  copies of the same 200-line colour picture stacked vertically.
+- **Root cause:** `memctrlva_o031()` derived `grmode` bit 1 solely from
+  port 31h bit 0, allowing 400-line colour even though only monochrome
+  supports 400 lines on the PC-8801.
+- **Correction:** In 88 mode, HCOLOR also selects 200 lines on PC-8801
+  profiles only. The stored port byte and VA/VA2 V1/V2 behaviour are unchanged.
+- **Verification:** The synthetic `test_v1v2_graphics()` cases passed for
+  the stored byte, `grmode`, `grres` and `scrn200`, including the return to
+  400-line monochrome on `1Ch` followed by `08h` and both VA controls.
+  G204 human gate pending.
+- **Milestone/commit:** [M204](../agents/tasks/M204_8801_color_200line.md),
+  [44654840](https://github.com/nakatamaho/vaeg/commit/446548406a8a6cee61b5ef3aad9bdfe213776a7f).
+
 ### M202a — Cassette reception could hang after a machine reset
 
 - **Symptom/scope:** An 88-mode cassette loader that writes `0Eh 40h 4Eh 14h`
