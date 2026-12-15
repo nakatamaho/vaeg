@@ -28,3 +28,5 @@
 snapshot: db 2
     defs 20,0
     include "snapshot.asm"
+emit_log: db 0
+append: ret

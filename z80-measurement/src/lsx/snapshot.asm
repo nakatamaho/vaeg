@@ -175,8 +175,7 @@ show_byte:
     inc hl
     djnz show_byte
     ld de,title
-    ld c,9
-    call 5
+    call emit
     ld hl,snapshot+7
     ld b,4
 rom_check:
@@ -200,8 +199,7 @@ rom_text:
     ld e,(hl)
     push bc
     push hl
-    ld c,2
-    call 5
+    call emit_char
     pop hl
     pop bc
     inc hl
@@ -223,12 +221,10 @@ rom_byte:
     inc hl
     djnz rom_byte
     ld de,rom_hex_msg
-    ld c,9
-    call 5
+    call emit
 rom_end:
     ld de,rom_eol
-    ld c,9
-    call 5
+    call emit
     ld a,(snapshot+1)
     and 28h
     ld de,va
@@ -238,8 +234,7 @@ rom_end:
     jr z,kind
     ld de,unknown
 kind:
-    ld c,9
-    call 5
+    call emit
     ; M203: high-speed RAM (01 yes, 00 no, FF unknown), loop count per
     ; VRTC period, and the calendar clock as yy-mm-dd hh:mm:ss.
     ld a,(snapshot+11)
@@ -260,8 +255,7 @@ clock_next:
     inc hl
     djnz clock_next
     ld de,info_msg
-    ld c,9
-    call 5
+    call emit
     ; M203: the mode in words. V1/V2 from 31h bit 7. S/H: on a Z80 (PC-8801)
     ; from 31h bit 6; on the uPD9002 (VA, VA2) from 6Eh bit 7, which the VA
     ; ROM derives from the setup's H/S (VA2 ROM analysis). MHz: 6Eh bit 7.
@@ -285,23 +279,20 @@ mode_hs:
     jr nz,mode_print
     ld de,mode_v1s
 mode_print:
-    ld c,9
-    call 5
+    call emit
     ld de,mhz8
     ld a,(snapshot+6)
     rlca
     jr nc,mhz_print
     ld de,mhz4
 mhz_print:
-    ld c,9
-    call 5
+    call emit
     ; Extension ROM byte 7377h and, for the uPD9002, the machine it names.
     ld a,(snapshot+20)
     ld de,ext_hex
     call hex_byte
     ld de,ext_msg
-    ld c,9
-    call 5
+    call emit
     ld a,(snapshot+1)
     and 28h
     ld de,eol_msg
@@ -315,7 +306,40 @@ mhz_print:
     jr z,machine_print
     ld de,name_unknown
 machine_print:
+    jp emit
+; M203: console output of the identification. With emit_log set (ZDRUN,
+; at the start of each run) the text also goes to the saved transcript, so
+; ZDnn.LOG names the machine and mode. DE = $-terminated string.
+emit:
+    ld a,(emit_log)
+    or a
+    jr z,emit_print
+    push de
+emit_copy:
+    ld a,(de)
+    cp '$'
+    jr z,emit_copied
+    push de
+    call append
+    pop de
+    inc de
+    jr emit_copy
+emit_copied:
+    pop de
+emit_print:
     ld c,9
+    jp 5
+; E = one character (BDOS 2).
+emit_char:
+    ld a,(emit_log)
+    or a
+    jr z,emit_char_print
+    ld a,e
+    push de
+    call append
+    pop de
+emit_char_print:
+    ld c,2
     jp 5
 hex_byte:
     push af

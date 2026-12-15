@@ -131,7 +131,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         ram[0xeebf] = 0x26;
         word(r.sp, 0);
         cpu.SetMainReg(r);
-        for (unsigned i = 0; i < 1000000; ++i) {
+        for (unsigned i = 0; i < 3000000; ++i) { // M203: VRTC timeouts in flat cases
             r = *cpu.GetReg();
             if (r.pc == 0xff00) {
                 check(word(1) == 0xff00 && word(6) == tpa, "LSX_GUEST_VECTOR_RESTORE");
@@ -285,7 +285,7 @@ int main(int argc, char **argv) try {
     if (mode.compare(0, 6, "limit-") == 0) {
         const bool over2 = mode.find("over2") != std::string::npos;
         const bool over9 = mode.find("over9") != std::string::npos;
-        const unsigned prefix = 9167 + over9;
+        const unsigned prefix = 8996 + over9; // M203: 171-byte identification header
         const unsigned marker_at = 0x180 + prefix + 1;
         child.assign({0xdd,0x2e,static_cast<uint8_t>(mode.back() == '0' ? 0 : 255),
                       0x11,0x80,1,0x0e,9,0xcd,5,0});

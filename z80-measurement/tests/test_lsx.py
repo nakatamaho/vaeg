@@ -25,6 +25,7 @@
 
 import argparse
 import binascii
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -425,6 +426,21 @@ def guest_contract(valid, code, case):
         raise AssertionError(f'LSX_GUEST_{code}: {case}')
 
 
+# M203: each run's transcript (screen and ZDnn.LOG) starts with the
+# identification block; the guest's values give a fixed length.
+IDENT_HEADER = re.compile(r'Z80DIAG LSX  [0-9A-F]{8}\r\nF  30 31 32 40 6E ROM\r\n'
+                          r'FF 65 64 67 [02]5 3B 9\.87\r\nZ80 family\? \[TO VERIFY\]\r\n'
+                          r'HS RAM FF  LOOP [0-9A-F]{4}  CLOCK 26-12-15 14:22:05\r\n'
+                          r'MODE V2 8MHz\r\nEXT0 7377h=19\r\n')
+IDENT_HEADER_SIZE = 171
+
+
+def strip_header(text, case):
+    match = IDENT_HEADER.match(text)
+    guest_contract(match is not None and match.end() == IDENT_HEADER_SIZE, 'LOG_IDENT_HEADER', case)
+    return text[match.end():]
+
+
 def check_guest_results(records, programs, states, text, case):
     guest_contract([entry['program'] for entry in records] == programs, 'PROGRAM_SEQUENCE', case)
     guest_contract([entry['state'] for entry in records] == states, 'SAVED_STATE', case)
@@ -515,22 +531,24 @@ def guest_tests(assembler, guest):
                                      'split': full, 'inline': full, 'empty': ''})
                 if case.startswith('limit-'):
                     kind = case.split('-')[1]
-                    prefix = 'P' * (9167 if kind == 'over9' else 9166) + '\n'
+                    prefix = 'P' * (8996 if kind == 'over9' else 8995) + '\n'
                     full = prefix + MARKER.decode('ascii')
                     if kind != 'exact':
                         aborted_text[case] = prefix if kind == 'over9' else full
                     visible = aborted_text.get(case, full).encode('ascii')
-                    guest_contract(result.stdout.split(b'\r\nSaved: ', 1)[0] == visible,
+                    shown = strip_header(result.stdout.decode('latin-1'), case).encode('latin-1')
+                    guest_contract(shown.split(b'\r\nSaved: ', 1)[0] == visible,
                                    'VISIBLE_TRANSCRIPT', case)
                 states = ['aborted' if case in aborted_text else 'complete'] * len(expected)
                 texts = [aborted_text.get(case, full)] * len(expected)
                 if case == 'auto-no-second-marker':
                     states[1], texts[1] = 'aborted', 'AB\r\n'
+                records = [dict(entry, text=strip_header(entry['text'], case)) for entry in records]
                 check_guest_results(records, expected, states, texts, case)
                 if case == 'auto-late-key':
                     guest_contract(b'key: second program not started' in result.stdout, 'LATE_KEY_SUMMARY', case)
                 if case == 'empty':
-                    guest_contract(files['ZD00.LOG'] == b'', 'EMPTY_LOG', case)
+                    guest_contract(strip_header(files['ZD00.LOG'].decode('latin-1'), case) == '', 'EMPTY_LOG', case)
                 assert b'ZD01.REC ZD01.LOG' in result.stdout if len(records) == 2 or case == 'half-pair' else (
                     b'ZD00.REC ZD00.LOG' in result.stdout)
             else:

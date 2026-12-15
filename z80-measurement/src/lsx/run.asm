@@ -143,6 +143,12 @@ opened:
     call capture
     ld hl,text_start
     ld (end_text),hl
+    ; M203: the identification heads the transcript (screen and ZDnn.LOG).
+    ld a,1
+    ld (emit_log),a
+    call show_ident
+    xor a
+    ld (emit_log),a
     ld hl,(1)
     ld (old_warm+1),hl
     ld hl,(6)
@@ -572,6 +578,7 @@ old_warm: jp 0
 header: db 'ZD80',7,2,0,0
 marker: db 'Tests complete',13,10
 marker_end:
+emit_log: db 0
 done: db 0
 late_stop: db 0
 program: db 0

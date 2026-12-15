@@ -140,6 +140,11 @@ before it reports the error.
 
 Each wrapped run takes a fresh identification snapshot and saves a pair
 `ZDnn.REC` and `ZDnn.LOG`, using the first free number from `00` to `99`.
+From M203 the run first prints the identification block (the `ZDIDENT`
+screen: ports, ROM, CPU family, `HS RAM`, `LOOP`, `CLOCK`, `MODE`, `EXT0`)
+and it becomes the start of the saved transcript, so `ZDnn.LOG` alone names
+the machine and mode of the run. After boot, AUTOEXEC runs ZEXALL then
+ZEXDOC unless a key is pressed within about ten seconds; no key is needed.
 Even a half-pair occupies its number. The wrapper checks free space and
 claims two directory entries before starting, writes LOG before REC, and
 prints a summary naming the successfully written pairs. An interrupted
