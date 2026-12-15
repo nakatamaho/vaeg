@@ -7077,6 +7077,59 @@ static int test_v1v2_graphics(void) {
 		}
 	}
 
+	/* Only PC-8801 colour overrides 200LINE. */
+	if (problem == NULL) {
+		static const struct {
+			BOOL pc8801;
+			UINT8 model, dat;
+			WORD grmode, grres;
+		} cases[] = {
+		    {TRUE, PCMODEL_VA1, 0x1c, 0xb062, 0x0001},
+		    {TRUE, PCMODEL_VA1, 0x1a, 0xb062, 0x0001},
+		    {TRUE, PCMODEL_VA1, 0x19, 0xb062, 0x0001},
+		    {TRUE, PCMODEL_VA1, 0x08, 0xb060, 0x0000},
+		    {TRUE, PCMODEL_VA1, 0x09, 0xb062, 0x0000},
+		    {FALSE, PCMODEL_VA1, 0x1c, 0xb060, 0x0001},
+		    {FALSE, PCMODEL_VA2, 0x1c, 0xb060, 0x0001},
+		};
+		const BOOL saved_pc8801 = memoryva_pc8801, saved_pc8001 = memoryva_pc8001;
+		const UINT8 saved_model = pccore.model_va, saved_port31 = memoryva_88_port31;
+		const UINT8 saved_88 = memoryva_88_mode;
+		const _VIDEOVA saved_video = videova;
+		BOOL scrn200;
+
+		memoryva_pc8001 = FALSE;
+		memoryva_88_mode = 1;
+		for (size_t i = 0; i < NELEMENTS(cases); i++) {
+			memoryva_pc8801 = cases[i].pc8801;
+			pccore.model_va = cases[i].model;
+			videova.grmode = 0x3060;
+			videova.grres = 0;
+			iocore_out8(0x031, cases[i].dat);
+			makegrphva_begin(&scrn200);
+			if (memoryva_88_port31 != cases[i].dat || videova.grmode != cases[i].grmode ||
+			    videova.grres != cases[i].grres || !!scrn200 != !!(cases[i].grmode & 2)) {
+				problem = "M204_PORT31_DISPLAY_MODE";
+				break;
+			}
+			if (cases[i].pc8801 && cases[i].dat == 0x1c) {
+				iocore_out8(0x031, 0x08);
+				makegrphva_begin(&scrn200);
+				if (memoryva_88_port31 != 0x08 || videova.grmode != 0xb060 || videova.grres ||
+				    scrn200) {
+					problem = "M204_PORT31_MONO_RELEASE";
+					break;
+				}
+			}
+		}
+		videova = saved_video;
+		memoryva_88_port31 = saved_port31;
+		memoryva_88_mode = saved_88;
+		pccore.model_va = saved_model;
+		memoryva_pc8001 = saved_pc8001;
+		memoryva_pc8801 = saved_pc8801;
+	}
+
 	/* Palette mode: PLTM2 set uses PLTM1-0, clear derives from PMODE/PM00. */
 	if (problem == NULL) {
 		videova.palmode = 0x01c0;
