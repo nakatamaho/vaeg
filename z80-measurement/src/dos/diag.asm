@@ -50,6 +50,9 @@ start:
     int 21h
     call guard_md
 
+    push ds
+    pop es
+    call read_setup
     mov ax,0f000h
     mov es,ax
     mov ax,[es:0fffeh]
@@ -76,6 +79,24 @@ start:
     mov di,word_hex
     call hex_word
     mov dx,word_msg
+    call puts
+    ; M203: the setup menu's V1/V2 and H/S (the PC-8801 clock flag of the
+    ; V1/V2 modes) from the memory switch record, for the next V1/V2 boot.
+    mov ax,[ident+21]
+    mov di,setup_hex
+    call hex_word
+    mov dx,setup_msg
+    call puts
+    mov dx,no_setup
+    cmp word [ident+24],'KZ'
+    jne .setup_shown
+    cmp byte [ident+26],'M'
+    jne .setup_shown
+    mov bl,[ident+21]
+    and bx,3
+    shl bx,1
+    mov dx,[setup_modes+bx]
+.setup_shown:
     call puts
     mov dx,guard_msg
     call puts
@@ -149,6 +170,31 @@ guard_md:
     pop es
     ret
 
+; M203: copy the memory switch record B1FC0h-B1FCAh (setup values and
+; the BIOS signature KZM) to ident+16. Backup RAM is at B0000h in system
+; memory bank 9 (port 153h SMBC); the bank is restored at once.
+read_setup:
+    pushf
+    cli
+    mov dx,153h
+    in al,dx
+    mov ah,al
+    and al,0f0h
+    or al,09h
+    out dx,al
+    push ds
+    mov bx,0b1fch
+    mov ds,bx
+    xor si,si
+    mov di,ident+16
+    mov cx,11
+    rep movsb
+    pop ds
+    mov al,ah
+    out dx,al
+    popf
+    ret
+
 ignore_break:
     iret
 fail_critical:
@@ -172,7 +218,7 @@ do_ident:
     in al,40h
     mov [ident+14],al
     mov si,ident
-    mov cx,16
+    mov cx,27
     call crc16
     mov [si],dx
     xor ax,ax
@@ -612,6 +658,14 @@ va91 db 'PC-88VA + PC-88VA-91$'
 unknown db 'UNKNOWN MACHINE$'
 word_msg db ' ROM='
 word_hex db '0000',13,10,'$'
+setup_msg db 'SETUP B1FC6/5='
+setup_hex db '0000  NEXT V1/V2 BOOT: $'
+setup_modes dw mode_v2s,mode_v1s,mode_v2h,mode_v1h
+mode_v2s db 'V2 4MHz',13,10,'$'
+mode_v1s db 'V1S 4MHz',13,10,'$'
+mode_v2h db 'V2 8MHz',13,10,'$'
+mode_v1h db 'V1H 8MHz',13,10,'$'
+no_setup db 'NO SETUP RECORD',13,10,'$'
 guard_msg db 'DOS DRIVER MD GUARD='
 guard_hex db '0000',13,10,'$'
 choices db 13,10,'1 IDENT  2 ZEXALL  3 ZEXDOC  Q QUIT',13,10,'$'
@@ -641,7 +695,7 @@ master_mask db 0
 slave_mask db 0
 selection db 0
 log_pos dw 0
-ident db 'ZD80',3,1,8,0,0,0,0,0,0,0,0,1
+ident db 'ZD80',5,1,19,0,0,0,0,0,0,0,0,1
     times 256-($-ident) db 0
 compat_image: incbin "compat.bin"
 compat_end:

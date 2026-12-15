@@ -174,8 +174,11 @@ V1S; anything else is `?`. `Loop` is the number of passes of a fixed
 58-state loop over one VRTC period with interrupts off, which reflects
 the effective CPU speed including the cycles the text DMA takes; it is
 `-` when port `40h` bit 5 does not change. On the VA and VA2, IN `31h`
-does not distinguish H and S, so the Speed column is `H` in both; the
-loop count may. `Clock` is the date and time from LSX BDOS 2Ah and 2Ch
+does not distinguish H and S; for the uPD9002 family the Speed column and
+the screen's `MODE` line take S/H from IN `6Eh` bit 7 instead (clear is H),
+which the VA ROM sets from the setup's H/S (VA2 ROM analysis, to be
+confirmed on the original VA). The identification screen shows the mode as
+`MODE V1S 4MHz`, `MODE V1H 8MHz` or `MODE V2 8MHz` (MHz from IN `6Eh`). `Clock` is the date and time from LSX BDOS 2Ah and 2Ch
 as `yy-mm-dd hh:mm:ss`; the PC-88VA and PC-88VA2 have no backup battery
 for their clock, so their value is not the real date, and the year of a
 uPD1990AC clock is not meaningful.
@@ -199,7 +202,8 @@ root contains only the M106 vanilla system files, `Z80DIAG.COM`,
 `ZEXALL.CIM`, `ZEXDOC.CIM`, `ZEXGPL.TXT` and `ZEXSRC.TXT`. The original release `AUTOEXEC.BAT` is
 unchanged; the diagnostic does not auto-start. `--check` verifies both carriers.
 
-From a writable copy, run `Z80DIAG`. Choose `1` IDENT, `2` ZEXALL,
+From a writable copy, run `Z80DIAG` (from M203 the disk's `AUTOEXEC.BAT`
+starts it after boot). Choose `1` IDENT, `2` ZEXALL,
 `3` ZEXDOC, or `Q` to return to DOS. The title shows the instrument
 version, the first eight SHA-256 hex digits of the complete COM with its
 hash field set to ASCII zeroes, and the native machine word and label
@@ -244,9 +248,16 @@ cannot terminate it during result saving. This does not mask NMI. Display
 and cursor consistency with DOS, V3 interrupt routing, flag preservation,
 and physical keyboard and PIC behavior are **[TO VERIFY]** on hardware.
 
-`IDENT.REC` is a 256-byte IDENT v3 record: saved F, native machine word
+`IDENT.REC` is a 256-byte IDENT record: saved F, native machine word
 (little-endian), raw native reads of `30h`, `31h`, `6Eh`, `40h`, and entry
-byte 1 (BRKEM from V3). No track or overlay fields apply. These port reads
+byte 1 (BRKEM from V3). From M203 (IDENT v5) it also holds the memory
+switch record B1FC0h-B1FCAh, read through system memory bank 9 at start-up:
+the setup values and the BIOS signature `KZM`. The start-up screen shows
+B1FC6h/B1FC5h and, with the signature, the mode of the next V1/V2 boot in
+words: B1FC5h bit 0 is V1, bit 1 is H. On the VA, H is the 8 MHz clock of
+the V1/V2 modes (`V1S 4MHz`, `V1H 8MHz`, `V2 4MHz`, `V2 8MHz`), as the
+ROM reports it in IN `6Eh` bit 7 (VA2 ROM analysis). The V3 test itself
+does not depend on these settings. No track or overlay fields apply. These port reads
 are raw values, not measured clock/mode indicators. Before starting a run,
 the program deletes its previous result files and checks that it can write.
 After RETEM, an exerciser run writes and closes `ZEX.LOG` (exact console

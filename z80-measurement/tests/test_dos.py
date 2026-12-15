@@ -142,9 +142,17 @@ class DosTest(unittest.TestCase):
         self.assertEqual(builder.decode_record(ident)['entry'], 'BRKEM_V3')
         self.assertEqual(builder.decode_record(ident)['machine_word'], 0xfffe)
         self.assertEqual(builder.decode_record(log)['text'], 'ZEXDOC\r\n')
+        # M203: IDENT v5 adds the memory switch record B1FC0h-B1FCAh.
+        setup = bytes.fromhex('0000db02640701f9') + b'KZM'
+        v5 = builder.decode_record(record(5, 1, ident[8:16] + setup, 256))
+        self.assertEqual((v5['machine_word'], v5['setup'], v5['setup_signature'], v5['setup_v1'], v5['setup_high']),
+                         (0xfffe, '0000DB02640701F9', True, True, True))
+        unsigned = builder.decode_record(record(5, 1, ident[8:16] + setup[:8] + b'\0\0\0', 256))
+        self.assertEqual((unsigned['setup_signature'], 'setup_v1' in unsigned), (False, False))
         for name, bad in (
             ('entry', record(3, 1, ident[8:15] + b'\x00', 256)),
             ('version', record(4, 1, ident[8:16], 256)),
+            ('v5-size', record(5, 1, ident[8:16], 256)),
             ('padding', ident[:-1] + b'\x01'),
         ):
             with self.subTest(name=name):

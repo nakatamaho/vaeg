@@ -243,6 +243,39 @@ clock_next:
     djnz clock_next
     ld de,info_msg
     ld c,9
+    call 5
+    ; M203: the mode in words. V1/V2 from 31h bit 7. S/H: on a Z80 (PC-8801)
+    ; from 31h bit 6; on the uPD9002 (VA, VA2) from 6Eh bit 7, which the VA
+    ; ROM derives from the setup's H/S (VA2 ROM analysis). MHz: 6Eh bit 7.
+    ld de,mode_v2
+    ld a,(snapshot+3)
+    rlca
+    jr nc,mode_print
+    ld a,(snapshot+1)
+    and 28h
+    cp 28h
+    jr nz,mode_va
+    ld a,(snapshot+3)
+    and 40h
+    jr mode_hs
+mode_va:
+    ld a,(snapshot+6)
+    cpl
+    and 80h
+mode_hs:
+    ld de,mode_v1h
+    jr nz,mode_print
+    ld de,mode_v1s
+mode_print:
+    ld c,9
+    call 5
+    ld de,mhz8
+    ld a,(snapshot+6)
+    rlca
+    jr nc,mhz_print
+    ld de,mhz4
+mhz_print:
+    ld c,9
     jp 5
 hex_byte:
     push af
@@ -306,3 +339,8 @@ info_msg: db 'HS RAM '
 info_fast: db '00  LOOP '
 info_loop: db '0000  CLOCK '
 info_clock: db '00-00-00 00:00:00',13,10,'$'
+mode_v2: db 'MODE V2$'
+mode_v1h: db 'MODE V1H$'
+mode_v1s: db 'MODE V1S$'
+mhz8: db ' 8MHz',13,10,'$'
+mhz4: db ' 4MHz',13,10,'$'

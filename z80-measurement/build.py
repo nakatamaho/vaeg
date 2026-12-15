@@ -321,6 +321,9 @@ def dos_files(image, media=None, *, require_system=True):
         raise FormatError('Z80DIAG_MSDOS4', str(error)) from error
 
 
+DOS_AUTOEXEC = b'@ECHO OFF\r\nPATH A:\\\r\nPROMPT $P$G\r\nVER\r\nZ80DIAG\r\n'
+
+
 def build_dos(assembler=None, nasm=None, *, cached_only=False, _parts=None):
     media = dos_builder()
     if cached_only and not media.DEFAULT_SOURCE.is_file():
@@ -329,7 +332,9 @@ def build_dos(assembler=None, nasm=None, *, cached_only=False, _parts=None):
     module = helper.load_pcengine_module()
     module.fat_now = lambda: (media.FIXED_FAT_TIME, media.FIXED_FAT_DATE)
     parts = _parts or components(assembler, with_symbols=True)  # verifies stock SHA-256
-    payload = {'Z80DIAG.COM': dos_program(assembler, nasm, _parts=parts), 'ZEXGPL.TXT':
+    # M203: the system's AUTOEXEC.BAT plus a line that starts Z80DIAG.
+    payload = {'AUTOEXEC.BAT': DOS_AUTOEXEC,
+               'Z80DIAG.COM': dos_program(assembler, nasm, _parts=parts), 'ZEXGPL.TXT':
                (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(), 'ZEXSRC.TXT': NOTICE,
                **{f'{name.upper()}.CIM': data for name, data in parts[2].items()}}
     try:
@@ -351,7 +356,7 @@ def build_dos(assembler=None, nasm=None, *, cached_only=False, _parts=None):
     disk, stored = dos_files(image, media)
     if (hashlib.sha256(disk.boot_sector).hexdigest() != media.MSDOS4_BOOT_SECTOR_SHA256
             or any(name not in stored or hashlib.sha256(stored.pop(name)).hexdigest() != digest
-                   for name, digest in media.MSDOS4_FILES_SHA256.items())
+                   for name, digest in media.MSDOS4_FILES_SHA256.items() if name != 'AUTOEXEC.BAT')
             or stored != payload):
         raise FormatError('Z80DIAG_MSDOS4_CONTENT', 'unexpected boot sector or FAT files')
     return image
@@ -681,12 +686,20 @@ def decode_record(data):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid TRACK location, role, part or program CRC')
         return dict(version=version, type='TRACK', cylinder=cylinder, head=head,
                     role=role, part=part, program_crc=crc)
-    if (version, kind) == (3, 1):
-        if length != 8 or len(data) != SECTOR_SIZE or data[15] != 1 or any(data[end + 2:]):
+    if kind == 1 and version in (3, 5):
+        if (length != (8 if version == 3 else 19) or len(data) != SECTOR_SIZE or data[15] != 1 or
+                any(data[end + 2:])):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid BRKEM IDENT size, entry or padding')
         flags, word, p30, p31, p6e, p40, _ = struct.unpack_from('<BH5B', data, 8)
+        extra = {}
+        if version == 5:
+            # M203: memory switch record B1FC0h-B1FC7h and its BIOS signature.
+            setup = data[16:27]
+            extra = dict(setup=setup[:8].hex().upper(), setup_signature=setup[8:] == b'KZM')
+            if extra['setup_signature']:
+                extra.update(setup_v1=bool(setup[5] & 1), setup_high=bool(setup[5] & 2))
         return dict(version=version, type='IDENT', entry='BRKEM_V3', flags=flags,
-                    machine_word=word, port_30=p30, port_31=p31, port_6e=p6e, port_40=p40)
+                    machine_word=word, port_30=p30, port_31=p31, port_6e=p6e, port_40=p40, **extra)
     if (version, kind) == (4, 1):
         if length != 7 or len(data) != SECTOR_SIZE or data[8] != 2 or any(data[end + 2:]):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid LSX IDENT size, entry or padding')
@@ -761,7 +774,12 @@ def result_table(results):
         family = {0: 'uPD9002 family? [TO VERIFY]', 0x28: 'Z80 family? [TO VERIFY]'}.get(
             result['flags'] & 0x28, 'CPU unknown')
         mode = 'V1' if result['port_31'] & 0x80 else 'V2'
-        speed = 'H' if result['port_31'] & 0x40 else 'S'
+        # S/H: IN 31h bit 6 on the PC-8801 (Z80); on the VA and VA2 IN 31h
+        # does not show it and IN 6Eh bit 7 follows the setup's H/S instead.
+        if result['flags'] & 0x28 == 0:
+            speed = 'S' if result['port_6e'] & 0x80 else 'H'
+        else:
+            speed = 'H' if result['port_31'] & 0x40 else 'S'
         mhz = 4 if result['port_6e'] & 0x80 else 8
         # Stock ZEX prints a padded label followed by dots before starting
         # each test. Include a partial last test when the run was aborted.
@@ -790,6 +808,7 @@ def distribution(assembler, nasm, *, cached_only):
     release = '[FreeDOS-88VA msdos4-va.2](https://github.com/FreeDOS-88VA/MS-DOS/releases/tag/msdos4-va.2)'
 
     origins = {
+        'AUTOEXEC.BAT': (f'{release}, with a line added by `build.py`', f'MIT; addition {bsd}'),
         'Z80DIAG.COM': ('`src/dos/`, `src/ident/`, `src/shim/`', bsd),
         'ZEXALL.CIM': ('`external/zex/zexall.src`', gpl),
         'ZEXDOC.CIM': ('`external/zex/zexdoc.src`', gpl),

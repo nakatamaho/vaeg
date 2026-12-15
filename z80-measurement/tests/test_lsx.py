@@ -266,7 +266,7 @@ class NumberedTest(unittest.TestCase):
         self.assertEqual(build.result_table(rows).splitlines()[2:], [
             '| 00 | ZEXALL | aborted | Z80 family? [TO VERIFY] | V2 | S | 8 | '
             'FF | 30 | 31 | 32 | 40 | 6E | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |',
-            '| 01 | ZEXALL | aborted | uPD9002 family? [TO VERIFY] | V1 | H | 4 | '
+            '| 01 | ZEXALL | aborted | uPD9002 family? [TO VERIFY] | V1 | S | 4 | '
             '00 | 30 | C0 | 32 | 40 | 80 | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |',
             '| 02 | ZEXALL | aborted | CPU unknown | V2 | H | 4 | '
             '08 | 30 | 40 | 32 | 40 | 80 | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |'])
@@ -290,6 +290,11 @@ class NumberedTest(unittest.TestCase):
         self.assertEqual(entry['text'].encode('ascii'), MARKER)
         self.assertIn('| 1.9 | yes | 4660 | 26-12-15 14:22:05 | 0 / 0 |',
                       build.result_table([dict(entry, number=0)]))
+        # VA family: 6Eh bit 7 clear is H, set is S, whatever 31h bit 6 says.
+        for flags, p6e, shown in ((0, 0x7f, '| V1 | H | 8 |'), (0, 0xff, '| V1 | S | 4 |'),
+                                  (0x28, 0xff, '| V1 | H | 4 |')):
+            row = dict(entry, number=0, flags=flags, port_31=0xf9, port_6e=p6e)
+            self.assertIn(shown, build.result_table([row]))
         for fast, loop, shown in ((0, 0xffff, '| no | - |'), (0xff, 7, '| ? | 7 |')):
             changed = payload.replace(extra, bytes([fast]) + struct.pack('<H', loop) + extra[3:])
             entry = build.decode_record(record(b'ZD80' + bytes([7, 2]) + struct.pack('<H', len(changed)) + changed, 0))
@@ -480,7 +485,8 @@ def guest_tests(assembler, guest):
                 rom = {'ident-hex': b'0x012E3837', 'ident-cr': b'9.8'}.get(case, b'9.87')
                 assert title in result.stdout and b'FF 65 64 67' in result.stdout, result.stdout
                 guest_contract(b'HS RAM FF  LOOP ' in result.stdout and
-                               b'  CLOCK 26-12-15 14:22:05\r\n' in result.stdout, 'M203_DISPLAY', case)
+                               b'  CLOCK 26-12-15 14:22:05\r\nMODE V2 8MHz\r\n' in result.stdout,
+                               'M203_DISPLAY', case)
                 guest_contract(b' ' + rom + b'\r\n' in result.stdout, 'ROM_DISPLAY', case)
                 if case.startswith('auto-'):
                     assert b'A/default: both' in result.stdout
