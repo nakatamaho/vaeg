@@ -48,6 +48,7 @@ mapped X11 cases (the status tooltip showed 15% at nominal speed).
 | --- | --- |
 | Linux worker | Built from the clean clone, exit 0 |
 | Demo media closure | **PASS**: compressed round-trip 9/9; per-file payload equality 8/8 FAT images; whole raw-image equality for all-demos-msdos4 and self-booting SGP. The `.d88.xz` bytes match 2/9; archive equality is not the contract. |
+| Z80DIAG carriers (LSX-Dodgers V1 patch with ZEXALL/ZEXDOC; MS-DOS 4.0) | **PASS**: `build.py --check` exit 0, both images and manifests match a fresh build; `--carrier all build` exit 0, `z80diag-lsx.d88` `1ded893b4debb64add41bcf91a37e37dfbb2e10a5731c23e6357e6addd76e869`, `z80diag-msdos4.d88` `99745bc61e975afc39324260654cb56a8fc7f3b29ec72c353baa75557d715c9b` (z80asm 1.8, NASM 3.01). Added at the maintainer's request after the campaign, on the same clone and SHA. |
 | All-demos drawing | **34/34 PASS_DRAW_CONTRACT** (17 PC-Engine, 17 MS-DOS 4.0), first pass |
 | MANDEL.BAS from N88-BASIC | **PASS_PROGRESS_CONTRACT**, red-prefix rows 17 to 27 |
 | Self-booting SGP | **PASS_BOOT_CONTRACT** |

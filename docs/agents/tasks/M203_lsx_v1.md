@@ -156,3 +156,7 @@ screen as semigraphics on the VA and VA2 models; standard gate.
   capture 10/10; layout 32/32 APPROVAL_REQUIRED after load-related capture
   failures. The runtime-speed OCR and the comparison against approved
   references were deferred by the maintainer (NOT_RUN, not PASS).
+- At the maintainer's request the media/demo campaign now also rebuilds the
+  Z80DIAG carriers and compares them with the committed images (AGENTS.md);
+  done for `129c7001`, both match. CMake target `z80diag_lsx` builds the
+  LSX carrier into the build directory.

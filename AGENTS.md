@@ -209,6 +209,15 @@ If skipped, record NOT_RUN / maintainer opted out, never PASS; this does not
 block the otherwise accepted milestone. Preserve existing evidence and
 useful handoff artifacts during cleanup.
 
+The media/demo campaign also rebuilds the Z80DIAG carriers from the
+evaluated candidate (maintainer, M203, 2026-12-15): the LSX-Dodgers carrier
+with the V1 patch, ZEXALL, ZEXDOC and Z80DIAG, and the MS-DOS 4.0 carrier.
+Run `python3 z80-measurement/build.py --assembler <z80asm 1.8> --check`
+(both images and manifests must match the committed ones) and
+`build.py --carrier all --output-dir <scratch> build`, and record both
+exits and the image SHA-256s. A missing z80asm 1.8, NASM or ndisasm is
+BLOCKED, not PASS.
+
 Ordinary milestones still require applicable builds, unit/contract tests,
 repository validators, focused verification of changed behavior and their
 specified human gate. Pure formatting/font/layout contract tests do not
