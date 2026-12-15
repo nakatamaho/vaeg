@@ -63,6 +63,25 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M205 — A multi-sector read missed a TC given right after a sector
+
+- **Symptom/scope:** a READ DATA up to EOT whose terminal count is given
+  by programmed I/O just after the last data byte, followed by a next
+  sector that is missing or does not match (for example 256-byte C0H0 R1
+  read ahead of a 512-byte R2), ended with No Data (ST0 40h, ST1 04h)
+  instead of a normal end, depending on timing.
+- **Root cause:** the FDC moved to the next sector one byte time after
+  the last data byte, before the sector's two CRC bytes, so a TC arriving
+  after that was ignored.
+- **Correction:** the sector ends after its two data CRC bytes; a TC
+  until then ends the command normally.
+- **Verification:** selftest `selftest_fdc_read_tc_after_sector` (TC one
+  byte after the last data byte ends normally; without TC the missing
+  next sector gives No Data); fails without the correction. G205 human
+  gate passed on 2026-12-15 (build a8a72f29).
+- **Milestone/commit:** [M205 task](../agents/tasks/M205_fdc_tc_after_sector.md),
+  [e37546de](https://github.com/nakatamaho/vaeg/commit/e37546de62b274622fddf0aa5de656c26ebb2c7e).
+
 ### M204 — PC-8801 colour graphics appeared twice vertically
 
 - **Symptom and scope:** On PC-8801 profiles, a program writing port 31h
