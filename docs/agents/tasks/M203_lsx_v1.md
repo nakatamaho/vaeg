@@ -146,3 +146,7 @@ screen as semigraphics on the VA and VA2 models; standard gate.
   V1H; readable text on the VA and VA2 in V1S, V1H and V2; vaeg's 40h/6Eh
   identification values and E6C2h; the MA V1S clock (vaeg halves it);
   issue #95 regression.
+- Maintainer decisions (2026-12-15): on the VA and VA2, ZEXALL/ZEXDOC run
+  to the end in each of V1S, V1H and V2; both pre-merge integration
+  campaigns (media/demo regression and presenter/screen automation) are
+  requested, since the FDC change affects every disk.
