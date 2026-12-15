@@ -282,18 +282,20 @@ class NumberedTest(unittest.TestCase):
                 self.assertIn(f'| {rendered or "-"} | - | - | - | 0 / 0 |', build.result_table([dict(entry, number=0)]))
 
     def test_version7_fields(self):
-        extra = bytes([1, 0x34, 0x12, 26, 12, 15, 14, 22, 5])
+        extra = bytes([1, 0x34, 0x12, 26, 12, 15, 14, 22, 5, 0x19])
         payload = bytes([1, 1, 2, 0x28, 0x30, 0x31, 0x32, 0x40, 0x6e]) + b'1.9\r' + extra + MARKER
         entry = build.decode_record(record(b'ZD80' + bytes([7, 2]) + struct.pack('<H', len(payload)) + payload, 0))
-        self.assertEqual((entry['version'], entry['fast_ram'], entry['loop'], entry['clock']),
-                         (7, True, 0x1234, (26, 12, 15, 14, 22, 5)))
+        self.assertEqual((entry['version'], entry['fast_ram'], entry['loop'], entry['clock'], entry['ext_7377']),
+                         (7, True, 0x1234, (26, 12, 15, 14, 22, 5), 0x19))
         self.assertEqual(entry['text'].encode('ascii'), MARKER)
         self.assertIn('| 1.9 | yes | 4660 | 26-12-15 14:22:05 | 0 / 0 |',
                       build.result_table([dict(entry, number=0)]))
         # VA family: 6Eh bit 7 clear is H, set is S, whatever 31h bit 6 says.
-        for flags, p6e, shown in ((0, 0x7f, '| V1 | H | 8 |'), (0, 0xff, '| V1 | S | 4 |'),
-                                  (0x28, 0xff, '| V1 | H | 4 |')):
-            row = dict(entry, number=0, flags=flags, port_31=0xf9, port_6e=p6e)
+        for flags, p6e, ext, shown in ((0, 0x7f, 0x19, 'PC-88VA2 | V1 | H | 8 |'),
+                                       (0, 0xff, 0x29, 'PC-88VA | V1 | S | 4 |'),
+                                       (0, 0xff, 0x00, 'VA model unknown | V1 | S | 4 |'),
+                                       (0x28, 0xff, 0x19, 'Z80 family? [TO VERIFY] | V1 | H | 4 |')):
+            row = dict(entry, number=0, flags=flags, port_31=0xf9, port_6e=p6e, ext_7377=ext)
             self.assertIn(shown, build.result_table([row]))
         for fast, loop, shown in ((0, 0xffff, '| no | - |'), (0xff, 7, '| ? | 7 |')):
             changed = payload.replace(extra, bytes([fast]) + struct.pack('<H', loop) + extra[3:])
@@ -485,7 +487,7 @@ def guest_tests(assembler, guest):
                 rom = {'ident-hex': b'0x012E3837', 'ident-cr': b'9.8'}.get(case, b'9.87')
                 assert title in result.stdout and b'FF 65 64 67' in result.stdout, result.stdout
                 guest_contract(b'HS RAM FF  LOOP ' in result.stdout and
-                               b'  CLOCK 26-12-15 14:22:05\r\nMODE V2 8MHz\r\n' in result.stdout,
+                               b'  CLOCK 26-12-15 14:22:05\r\nMODE V2 8MHz\r\nEXT0 7377h=19\r\n' in result.stdout,
                                'M203_DISPLAY', case)
                 guest_contract(b' ' + rom + b'\r\n' in result.stdout, 'ROM_DISPLAY', case)
                 if case.startswith('auto-'):
@@ -503,6 +505,7 @@ def guest_tests(assembler, guest):
                 # The guest's TPA vector (D905h) is neither patched value;
                 # its VRTC toggles every three reads unless flat.
                 guest_contract(all(entry['fast_ram'] is None and entry['clock'] == (26, 12, 15, 14, 22, 5) and
+                                   entry['ext_7377'] == 0x19 and
                                    ((entry['loop'] is None) == (case == 'auto-flat')) for entry in records),
                                'M203_FIELDS', case)
                 full = 'AB\r\n' + MARKER.decode('ascii')
@@ -512,7 +515,7 @@ def guest_tests(assembler, guest):
                                      'split': full, 'inline': full, 'empty': ''})
                 if case.startswith('limit-'):
                     kind = case.split('-')[1]
-                    prefix = 'P' * (9168 if kind == 'over9' else 9167) + '\n'
+                    prefix = 'P' * (9167 if kind == 'over9' else 9166) + '\n'
                     full = prefix + MARKER.decode('ascii')
                     if kind != 'exact':
                         aborted_text[case] = prefix if kind == 'over9' else full

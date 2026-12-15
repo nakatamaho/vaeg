@@ -646,7 +646,7 @@ def decode_record(data):
     if binascii.crc_hqx(data[:end], 0xffff) != stored:
         raise FormatError('Z80DIAG_BAD_CRC', 'record CRC mismatch')
     if kind == 2 and version in (5, 6, 7):
-        prefix_size = {5: 9, 6: 13, 7: 22}[version]
+        prefix_size = {5: 9, 6: 13, 7: 23}[version]
         if not prefix_size <= length <= LOG_TRACKS * PAYLOAD_SIZE - 10 or end + 2 != len(data):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid numbered record length')
         program, state, entry, flags, p30, p31, p32, p40, p6e = data[8:17]
@@ -658,8 +658,9 @@ def decode_record(data):
             # M203: high-speed RAM as INIT found it, loop count per VRTC
             # period, calendar clock (meaningless on the VA/VA2: no battery).
             fast, loop = data[21], struct.unpack_from('<H', data, 22)[0]
+            ext = data[30]
             extra = dict(fast_ram={1: True, 0: False}.get(fast), loop=None if loop == 0xffff else loop,
-                         clock=tuple(data[24:30]))
+                         clock=tuple(data[24:30]), ext_7377=ext)
         text = data[8 + prefix_size:end]
         marker = b'Tests complete\r\n'
         if state == 1 and text != marker and not text.endswith(b'\n' + marker):
@@ -773,6 +774,9 @@ def result_table(results):
             continue
         family = {0: 'uPD9002 family? [TO VERIFY]', 0x28: 'Z80 family? [TO VERIFY]'}.get(
             result['flags'] & 0x28, 'CPU unknown')
+        # M203: extension ROM bank 0 at 7377h names the VA model.
+        if result['flags'] & 0x28 == 0 and 'ext_7377' in result:
+            family += {0x29: ' PC-88VA', 0x19: ' PC-88VA2'}.get(result['ext_7377'], ' VA model unknown')
         mode = 'V1' if result['port_31'] & 0x80 else 'V2'
         # S/H: IN 31h bit 6 on the PC-8801 (Z80); on the VA and VA2 IN 31h
         # does not show it and IN 6Eh bit 7 follows the setup's H/S instead.

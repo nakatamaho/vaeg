@@ -31,7 +31,7 @@ log_size: equ 2400h
 log_limit: equ log+log_size-2
 limit_hi: equ log_limit/256
 limit_lo: equ log_limit&255
-text_start: equ log+30
+text_start: equ log+31
 text_prefix_size: equ text_start-log-8
 stack: equ 0af00h
     ld sp,stack

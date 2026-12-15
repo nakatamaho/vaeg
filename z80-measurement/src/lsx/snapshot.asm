@@ -38,7 +38,8 @@ capture:
     ; All callers and their stacks are above the switched window.
     ; IN 31h reports switches, not the OUT latch: use LSX 1.64 WK31.
     ; 32h bits 0-1 select the extension bank only when enabled by 71h;
-    ; leave 32h untouched and disable all active-low extension selects.
+    ; disable all active-low extension selects, except for the one read of
+    ; extension bank 0 below, which also clears 32h bits 0-1 until restored.
     ; Every caller runs under the OS with interrupts enabled (its disk
     ; and keyboard services need them), so they are enabled again on
     ; return; LD A,I is not used to sample the state, because an
@@ -59,6 +60,21 @@ capture:
     ld de,rom_bytes
     ld bc,4
     ldir
+    ; M203: extension ROM bank 0 (port 71h bit 0 low, port 32h bits 0-1
+    ; clear) at 7377h: 29h on the PC-88VA, 19h on the PC-88VA2 (one
+    ; instruction changed, ROM image comparison). Restored at once.
+    in a,(32h)
+    push af
+    and 0fch
+    out (32h),a
+    ld a,0feh
+    out (71h),a
+    ld a,(7377h)
+    ld (rom_bytes+4),a
+    ld a,0ffh
+    out (71h),a
+    pop af
+    out (32h),a
     pop af
     out (31h),a
     pop af
@@ -67,6 +83,8 @@ capture:
     ld de,snapshot+7
     ld bc,4
     ldir
+    ld a,(rom_bytes+4)
+    ld (snapshot+20),a
     ei
     ; M203: high-speed text RAM as the patched INIT found it. Its JP BDOS
     ; at (0006h) is at CD0Dh with that RAM and at C155h without it.
@@ -138,7 +156,7 @@ vrtc_phase:
     jr nz,vrtc_phase
     or a
     ret
-rom_bytes: defs 4,0
+rom_bytes: defs 5,0
 
 show_ident:
     ld hl,snapshot+1
@@ -276,6 +294,28 @@ mode_print:
     ld de,mhz4
 mhz_print:
     ld c,9
+    call 5
+    ; Extension ROM byte 7377h and, for the uPD9002, the machine it names.
+    ld a,(snapshot+20)
+    ld de,ext_hex
+    call hex_byte
+    ld de,ext_msg
+    ld c,9
+    call 5
+    ld a,(snapshot+1)
+    and 28h
+    ld de,eol_msg
+    jr nz,machine_print
+    ld a,(snapshot+20)
+    ld de,name_va
+    cp 29h
+    jr z,machine_print
+    ld de,name_va2
+    cp 19h
+    jr z,machine_print
+    ld de,name_unknown
+machine_print:
+    ld c,9
     jp 5
 hex_byte:
     push af
@@ -344,3 +384,9 @@ mode_v1h: db 'MODE V1H$'
 mode_v1s: db 'MODE V1S$'
 mhz8: db ' 8MHz',13,10,'$'
 mhz4: db ' 4MHz',13,10,'$'
+ext_msg: db 'EXT0 7377h='
+ext_hex: db '00$'
+name_va: db '  PC-88VA'
+eol_msg: db 13,10,'$'
+name_va2: db '  PC-88VA2',13,10,'$'
+name_unknown: db '  VA model unknown',13,10,'$'

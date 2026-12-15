@@ -178,7 +178,15 @@ does not distinguish H and S; for the uPD9002 family the Speed column and
 the screen's `MODE` line take S/H from IN `6Eh` bit 7 instead (clear is H),
 which the VA ROM sets from the setup's H/S (VA2 ROM analysis, to be
 confirmed on the original VA). The identification screen shows the mode as
-`MODE V1S 4MHz`, `MODE V1H 8MHz` or `MODE V2 8MHz` (MHz from IN `6Eh`). `Clock` is the date and time from LSX BDOS 2Ah and 2Ch
+`MODE V1S 4MHz`, `MODE V1H 8MHz` or `MODE V2 8MHz` (MHz from IN `6Eh`). The
+last field is the byte at `7377h` of N88 extension ROM bank 0 (port `71h`
+bit 0 low and port `32h` bits 0-1 clear for that one read, interrupts off,
+then restored), shown as `EXT0 7377h=..`. Comparing the PC-88VA and PC-88VA2
+ROM images, it is the only byte that differs in all that 88 mode can map
+(N88-BASIC, the four extension banks, the monitor): one instruction, `29h`
+(ADD HL,HL) on the PC-88VA and `19h` (ADD HL,DE) on the PC-88VA2. For the
+uPD9002 family the screen and the CPU family column name the model from
+it; other values are shown as an unknown VA model. `Clock` is the date and time from LSX BDOS 2Ah and 2Ch
 as `yy-mm-dd hh:mm:ss`; the PC-88VA and PC-88VA2 have no backup battery
 for their clock, so their value is not the real date, and the year of a
 uPD1990AC clock is not meaningful.
