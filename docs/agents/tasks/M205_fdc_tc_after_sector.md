@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M205 — FDC がセクタの最終データ直後の TC を取りこぼす不具合の修正
 
-Status: **Implemented; G205 human gate PENDING.**
+Status: **Implemented; G205 PASSED (2026-12-15, build a8a72f29).**
 Branch: `milestone/m205-fdc-tc`; commit prefix `M205:`.
 
 ## 依頼（保守者、2026-12-15）
@@ -92,6 +92,8 @@ MANDEL、SGP の起動、ユーティリティの起動 4/4 は PASS。速度の
 速度の OCR と承認済み基準画像との比較は、保守者の判断（2026-12-15）で
 **NOT_RUN（見送り）**。PASS ではない。
 
-## G205（人のゲート、PENDING）
+## G205（人のゲート、2026-12-15 合格、ビルド a8a72f29）
 
-標準の人のゲートを適用する。保守者の判定待ち。
+標準の人のゲートに加え、保守者が次を確認した: V3 での起動、本体添付デモ、
+OS の起動と簡単な操作、提供媒体での FILES の一覧、本体添付デモの玉の場面
+でスプライトが化けないこと。

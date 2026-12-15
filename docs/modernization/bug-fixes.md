@@ -77,7 +77,8 @@ land.
   until then ends the command normally.
 - **Verification:** selftest `selftest_fdc_read_tc_after_sector` (TC one
   byte after the last data byte ends normally; without TC the missing
-  next sector gives No Data); fails without the correction.
+  next sector gives No Data); fails without the correction. G205 human
+  gate passed on 2026-12-15 (build a8a72f29).
 - **Milestone/commit:** [M205 task](../agents/tasks/M205_fdc_tc_after_sector.md),
   [e37546de](https://github.com/nakatamaho/vaeg/commit/e37546de62b274622fddf0aa5de656c26ebb2c7e).
 
