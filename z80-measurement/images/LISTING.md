@@ -44,7 +44,7 @@ image, which is pinned by hash, and are not listed as payloads.
 | Payload | Location | Bytes | Source | Licence |
 | --- | --- | ---: | --- | --- |
 | `bootstrap` | C0 H0 R1 and R10 | 512 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
-| `AUTOEXEC.COM` | FAT root: `AUTOEXEC.COM` | 2,138 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
+| `AUTOEXEC.COM` | FAT root: `AUTOEXEC.COM` | 2,391 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
 | `BPBINFO.COM` | FAT root: `BPBINFO.COM` | 946 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `EMM.COM` | FAT root: `EMM.COM` | 405 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `FAKEFREE.COM` | FAT root: `FAKEFREE.COM` | 159 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
@@ -81,8 +81,8 @@ image, which is pinned by hash, and are not listed as payloads.
 | `TYPE.COM` | FAT root: `TYPE.COM` | 105 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `UNZIPFIX.COM` | FAT root: `UNZIPFIX.COM` | 1,275 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `VIEW.COM` | FAT root: `VIEW.COM` | 1,000 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
-| `ZDIDENT.COM` | FAT root: `ZDIDENT.COM` | 466 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
-| `ZDRUN.COM` | FAT root: `ZDRUN.COM` | 2,127 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
+| `ZDIDENT.COM` | FAT root: `ZDIDENT.COM` | 728 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
+| `ZDRUN.COM` | FAT root: `ZDRUN.COM` | 2,380 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
 | `ZEXALL.COM` | FAT root: `ZEXALL.COM` | 8,590 | `external/zex/zexall.src` | GPL-2.0-or-later |
 | `ZEXDOC.COM` | FAT root: `ZEXDOC.COM` | 8,590 | `external/zex/zexdoc.src` | GPL-2.0-or-later |
 | `ZEXGPL.TXT` | FAT root: `ZEXGPL.TXT` | 35,150 | `external/zex/LICENSE.txt` | GPL v3 licence text |

@@ -26,5 +26,5 @@
     call show_ident
     jp 0
 snapshot: db 2
-    defs 10,0
+    defs 19,0
     include "snapshot.asm"

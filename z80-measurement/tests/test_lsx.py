@@ -265,11 +265,11 @@ class NumberedTest(unittest.TestCase):
                                dict(self.results[0], number=2, flags=8, port_31=0x40, port_6e=0x80)]
         self.assertEqual(build.result_table(rows).splitlines()[2:], [
             '| 00 | ZEXALL | aborted | Z80 family? [TO VERIFY] | V2 | S | 8 | '
-            'FF | 30 | 31 | 32 | 40 | 6E | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |',
+            'FF | 30 | 31 | 32 | 40 | 6E | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |',
             '| 01 | ZEXALL | aborted | uPD9002 family? [TO VERIFY] | V1 | H | 4 | '
-            '00 | 30 | C0 | 32 | 40 | 80 | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |',
+            '00 | 30 | C0 | 32 | 40 | 80 | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |',
             '| 02 | ZEXALL | aborted | CPU unknown | V2 | H | 4 | '
-            '08 | 30 | 40 | 32 | 40 | 80 | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |'])
+            '08 | 30 | 40 | 32 | 40 | 80 | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |'])
 
     def test_versioned_rom_field(self):
         for rom, rendered in ((None, None), (b'9.87', '9.87'), (b'9.8\r', '9.8'),
@@ -279,7 +279,21 @@ class NumberedTest(unittest.TestCase):
                 self.assertEqual(entry['version'], 5 if rom is None else 6)
                 self.assertEqual(entry.get('rom'), rendered)
                 self.assertEqual(entry['text'].encode('ascii'), MARKER)
-                self.assertIn(f'| {rendered or "-"} | 0 / 0 |', build.result_table([dict(entry, number=0)]))
+                self.assertIn(f'| {rendered or "-"} | - | - | - | 0 / 0 |', build.result_table([dict(entry, number=0)]))
+
+    def test_version7_fields(self):
+        extra = bytes([1, 0x34, 0x12, 26, 12, 15, 14, 22, 5])
+        payload = bytes([1, 1, 2, 0x28, 0x30, 0x31, 0x32, 0x40, 0x6e]) + b'1.9\r' + extra + MARKER
+        entry = build.decode_record(record(b'ZD80' + bytes([7, 2]) + struct.pack('<H', len(payload)) + payload, 0))
+        self.assertEqual((entry['version'], entry['fast_ram'], entry['loop'], entry['clock']),
+                         (7, True, 0x1234, (26, 12, 15, 14, 22, 5)))
+        self.assertEqual(entry['text'].encode('ascii'), MARKER)
+        self.assertIn('| 1.9 | yes | 4660 | 26-12-15 14:22:05 | 0 / 0 |',
+                      build.result_table([dict(entry, number=0)]))
+        for fast, loop, shown in ((0, 0xffff, '| no | - |'), (0xff, 7, '| ? | 7 |')):
+            changed = payload.replace(extra, bytes([fast]) + struct.pack('<H', loop) + extra[3:])
+            entry = build.decode_record(record(b'ZD80' + bytes([7, 2]) + struct.pack('<H', len(changed)) + changed, 0))
+            self.assertIn(shown, build.result_table([dict(entry, number=0)]))
 
     def expect_code(self, code, files):
         with self.assertRaises(build.FormatError) as error:
@@ -361,7 +375,7 @@ class NumberedTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 3, result.stderr)
                 self.assertEqual(result.stderr, '')
                 self.assertEqual(result.stdout.splitlines(),
-                                 [header, divider, f'| 00 | - | {code} |' + ' - |' * 13, second])
+                                 [header, divider, f'| 00 | - | {code} |' + ' - |' * 16, second])
         gap = self.cli(self.image({k: v for k, v in files.items() if k.startswith('ZD01')}), '--salvage')
         self.assertEqual(gap.returncode, 0, gap.stderr)
         self.assertEqual(gap.stdout.splitlines(), [header, divider, second])
@@ -395,7 +409,7 @@ class NumberedTest(unittest.TestCase):
                                          (1, '', 'Z80DIAG_LSX_CHAIN'))
                         salvage = self.cli(changed.image, '--salvage')
                         self.assertEqual((salvage.returncode, salvage.stderr), (3, ''))
-                        errors = [f'| {i:02} | - | Z80DIAG_LSX_CHAIN |' + ' - |' * 13 for i in (0, 1)]
+                        errors = [f'| {i:02} | - | Z80DIAG_LSX_CHAIN |' + ' - |' * 16 for i in (0, 1)]
                         self.assertEqual(salvage.stdout.splitlines(), clean[:2] + errors + clean[4:])
 
 
@@ -465,6 +479,8 @@ def guest_tests(assembler, guest):
                 title = programs[name].split(b'Z80DIAG LSX  ', 1)[1][:8]
                 rom = {'ident-hex': b'0x012E3837', 'ident-cr': b'9.8'}.get(case, b'9.87')
                 assert title in result.stdout and b'FF 65 64 67' in result.stdout, result.stdout
+                guest_contract(b'HS RAM FF  LOOP ' in result.stdout and
+                               b'  CLOCK 26-12-15 14:22:05\r\n' in result.stdout, 'M203_DISPLAY', case)
                 guest_contract(b' ' + rom + b'\r\n' in result.stdout, 'ROM_DISPLAY', case)
                 if case.startswith('auto-'):
                     assert b'A/default: both' in result.stdout
@@ -476,8 +492,13 @@ def guest_tests(assembler, guest):
                             ['ZEXALL', 'ZEXALL'] if case == 'auto-repeat' else
                             ['ZEXDOC'] if case == 'auto-two' else ['ZEXALL'])
                 assert all(entry['flags'] == 255 and entry['port_32'] == 0x67 for entry in records)
-                guest_contract(all(entry['version'] == 6 and entry['rom'] == '9.87' for entry in records),
+                guest_contract(all(entry['version'] == 7 and entry['rom'] == '9.87' for entry in records),
                                'ROM_RECORD', case)
+                # The guest's TPA vector (D905h) is neither patched value;
+                # its VRTC toggles every three reads unless flat.
+                guest_contract(all(entry['fast_ram'] is None and entry['clock'] == (26, 12, 15, 14, 22, 5) and
+                                   ((entry['loop'] is None) == (case == 'auto-flat')) for entry in records),
+                               'M203_FIELDS', case)
                 full = 'AB\r\n' + MARKER.decode('ascii')
                 aborted_text = dict.fromkeys(('abort', 'auto-abort', 'auto-abort-both', 'break-2', 'auto-break'), 'A')
                 aborted_text.update(dict.fromkeys(('ret', 'bdos0', 'jp0', 'break-9'), 'AB\r\n'))
@@ -485,7 +506,7 @@ def guest_tests(assembler, guest):
                                      'split': full, 'inline': full, 'empty': ''})
                 if case.startswith('limit-'):
                     kind = case.split('-')[1]
-                    prefix = 'P' * (9177 if kind == 'over9' else 9176) + '\n'
+                    prefix = 'P' * (9168 if kind == 'over9' else 9167) + '\n'
                     full = prefix + MARKER.decode('ascii')
                     if kind != 'exact':
                         aborted_text[case] = prefix if kind == 'over9' else full

@@ -166,6 +166,20 @@ proof of what is mapped there. See
 [the PC-88 identification reference](https://www.kiwi-us.com/~ohta/pc88/ident.htm)
 for interpretation.
 
+Records from M203 on (record version 7) add three fields, also shown on
+the identification screen as `HS RAM`, `LOOP` and `CLOCK`. `HS RAM` is
+`yes` when the patched INIT found high-speed text RAM (its BDOS jump at
+`0006h` points to CD0Dh) and `no` without it (C155h), as on a PC-8801 in
+V1S; anything else is `?`. `Loop` is the number of passes of a fixed
+58-state loop over one VRTC period with interrupts off, which reflects
+the effective CPU speed including the cycles the text DMA takes; it is
+`-` when port `40h` bit 5 does not change. On the VA and VA2, IN `31h`
+does not distinguish H and S, so the Speed column is `H` in both; the
+loop count may. `Clock` is the date and time from LSX BDOS 2Ah and 2Ch
+as `yy-mm-dd hh:mm:ss`; the PC-88VA and PC-88VA2 have no backup battery
+for their clock, so their value is not the real date, and the year of a
+uPD1990AC clock is not meaningful.
+
 For a partially written LSX image, `extract returned.d88 --salvage`
 prints a table of all numbers found, retaining their original numbers
 across gaps. An incomplete pair, empty file, broken chain or invalid

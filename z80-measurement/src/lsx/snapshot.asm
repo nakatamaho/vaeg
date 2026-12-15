@@ -68,6 +68,75 @@ capture:
     ld bc,4
     ldir
     ei
+    ; M203: high-speed text RAM as the patched INIT found it. Its JP BDOS
+    ; at (0006h) is at CD0Dh with that RAM and at C155h without it.
+    ld a,(7)
+    ld b,1
+    cp 0cdh
+    jr z,fast_known
+    dec b
+    cp 0c1h
+    jr z,fast_known
+    dec b
+fast_known:
+    ld a,b
+    ld (snapshot+11),a
+    ; Loop count over one VRTC period with interrupts off: effective CPU
+    ; speed, including the cycles the text DMA takes. FFFFh: no VRTC.
+    di
+    ld hl,0
+    ld b,0
+    call vrtc_phase
+    jr c,vrtc_none
+    ld b,20h
+    call vrtc_phase
+    jr c,vrtc_none
+    ld hl,0
+    ld b,0
+    call vrtc_phase
+    jr c,vrtc_none
+    ld b,20h
+    call vrtc_phase
+    jr nc,vrtc_done
+vrtc_none:
+    ld hl,0ffffh
+vrtc_done:
+    ei
+    ld (snapshot+12),hl
+    ; Date and time from the system's calendar clock (LSX BDOS 2Ah, 2Ch):
+    ; year - 2000, month, day, hour, minute, second, all binary. The VA and
+    ; VA2 have no clock backup battery, so their values are not the date.
+    ld c,2ah
+    call 5
+    ld a,d
+    ld (snapshot+15),a
+    ld a,e
+    ld (snapshot+16),a
+    ld de,-2000
+    add hl,de
+    ld a,l
+    ld (snapshot+14),a
+    ld c,2ch
+    call 5
+    ld a,h
+    ld (snapshot+17),a
+    ld a,l
+    ld (snapshot+18),a
+    ld a,d
+    ld (snapshot+19),a
+    ret
+; Count HL until port 40h bit 5 equals B; carry on timeout (HL = 4000h).
+vrtc_phase:
+    inc hl
+    ld a,h
+    cp 40h
+    ccf
+    ret c
+    in a,(40h)
+    and 20h
+    cp b
+    jr nz,vrtc_phase
+    or a
     ret
 rom_bytes: defs 4,0
 
@@ -152,7 +221,65 @@ rom_end:
     ld de,unknown
 kind:
     ld c,9
+    call 5
+    ; M203: high-speed RAM (01 yes, 00 no, FF unknown), loop count per
+    ; VRTC period, and the calendar clock as yy-mm-dd hh:mm:ss.
+    ld a,(snapshot+11)
+    ld de,info_fast
+    call hex_byte
+    ld a,(snapshot+13)
+    ld de,info_loop
+    call hex_byte
+    ld a,(snapshot+12)
+    call hex_byte
+    ld hl,snapshot+14
+    ld de,info_clock
+    ld b,6
+clock_next:
+    ld a,(hl)
+    call dec_byte
+    inc de
+    inc hl
+    djnz clock_next
+    ld de,info_msg
+    ld c,9
     jp 5
+hex_byte:
+    push af
+    rrca
+    rrca
+    rrca
+    rrca
+    call digit
+    pop af
+    jp digit
+; Two decimal digits of A at DE; ** above 99.
+dec_byte:
+    cp 100
+    jr c,dec_tens_start
+    ld a,'*'
+    ld (de),a
+    inc de
+    ld (de),a
+    inc de
+    ret
+dec_tens_start:
+    ld c,'0'
+dec_tens:
+    cp 10
+    jr c,dec_ones
+    sub 10
+    inc c
+    jr dec_tens
+dec_ones:
+    add a,'0'
+    ex de,hl
+    ld (hl),c
+    inc hl
+    ld (hl),a
+    inc hl
+    ex de,hl
+    ret
 
 digit:
     and 0fh
@@ -175,3 +302,7 @@ rom_eol: db 13,10,'$'
 va: db 'uPD9002 family? [TO VERIFY]',13,10,'$'
 z80: db 'Z80 family? [TO VERIFY]',13,10,'$'
 unknown: db 'CPU unknown',13,10,'$'
+info_msg: db 'HS RAM '
+info_fast: db '00  LOOP '
+info_loop: db '0000  CLOCK '
+info_clock: db '00-00-00 00:00:00',13,10,'$'

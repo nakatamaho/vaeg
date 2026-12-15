@@ -31,7 +31,7 @@ log_size: equ 2400h
 log_limit: equ log+log_size-2
 limit_hi: equ log_limit/256
 limit_lo: equ log_limit&255
-text_start: equ log+21
+text_start: equ log+30
 text_prefix_size: equ text_start-log-8
 stack: equ 0af00h
     ld sp,stack
@@ -569,7 +569,7 @@ os: jp 0
 old_warm: jp 0
     include "files.asm"
     include "snapshot.asm"
-header: db 'ZD80',6,2,0,0
+header: db 'ZD80',7,2,0,0
 marker: db 'Tests complete',13,10
 marker_end:
 done: db 0

@@ -640,14 +640,21 @@ def decode_record(data):
     stored, = struct.unpack_from('<H', data, end)
     if binascii.crc_hqx(data[:end], 0xffff) != stored:
         raise FormatError('Z80DIAG_BAD_CRC', 'record CRC mismatch')
-    if kind == 2 and version in (5, 6):
-        prefix_size = 13 if version == 6 else 9
+    if kind == 2 and version in (5, 6, 7):
+        prefix_size = {5: 9, 6: 13, 7: 22}[version]
         if not prefix_size <= length <= LOG_TRACKS * PAYLOAD_SIZE - 10 or end + 2 != len(data):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid numbered record length')
         program, state, entry, flags, p30, p31, p32, p40, p6e = data[8:17]
         if program not in (1, 2) or state not in (1, 2) or entry != 2:
             raise FormatError('Z80DIAG_SCHEMA', 'unknown numbered record program, status or entry')
-        rom = data[17:21] if version == 6 else None
+        rom = data[17:21] if version >= 6 else None
+        extra = {}
+        if version == 7:
+            # M203: high-speed RAM as INIT found it, loop count per VRTC
+            # period, calendar clock (meaningless on the VA/VA2: no battery).
+            fast, loop = data[21], struct.unpack_from('<H', data, 22)[0]
+            extra = dict(fast_ram={1: True, 0: False}.get(fast), loop=None if loop == 0xffff else loop,
+                         clock=tuple(data[24:30]))
         text = data[8 + prefix_size:end]
         marker = b'Tests complete\r\n'
         if state == 1 and text != marker and not text.endswith(b'\n' + marker):
@@ -656,7 +663,7 @@ def decode_record(data):
                     state=('complete', 'aborted')[state - 1], entry='LSX', flags=flags,
                     port_30=p30, port_31=p31, port_32=p32, port_40=p40, port_6e=p6e,
                     length=length - prefix_size, text=text.decode('latin-1'),
-                    **({'rom': rom_text(rom)} if rom is not None else {}))
+                    **({'rom': rom_text(rom)} if rom is not None else {}), **extra)
     if (version, kind) == (VERSION, 2):
         if length < 2 or len(data) != LOG_TRACKS * PAYLOAD_SIZE or any(data[end + 2:]):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid LOG size or padding')
@@ -722,7 +729,7 @@ def numbered_records(files, *, salvage=False):
                 if isinstance(pair[ext], FatError):
                     raise pair[ext]
             result = decode_record(pair['REC'])
-            if result['version'] not in (5, 6) or result['type'] != 'LOG':
+            if result['version'] not in (5, 6, 7) or result['type'] != 'LOG':
                 raise FormatError('Z80DIAG_SCHEMA', f'ZD{number:02d} is not an LSX result')
             if result['text'].encode('latin-1') != pair['LOG']:
                 raise FormatError('Z80DIAG_TEXT_MISMATCH', f'ZD{number:02d}.LOG differs from its record')
@@ -745,10 +752,11 @@ def rom_text(rom):
 
 def result_table(results):
     lines = ['| No. | Program | Status | CPU family | Mode | Speed | MHz | F | 30h | 31h | '
-             '32h | 40h | 6Eh | ROM | OK / tests | Not OK |', '| ' + '--- | ' * 15 + '--- |']
+             '32h | 40h | 6Eh | ROM | HS RAM | Loop | Clock | OK / tests | Not OK |',
+             '| ' + '--- | ' * 18 + '--- |']
     for result in results:
         if 'error' in result:
-            lines.append(f"| {result['number']:02d} | - | {result['error']} |" + ' - |' * 13)
+            lines.append(f"| {result['number']:02d} | - | {result['error']} |" + ' - |' * 16)
             continue
         family = {0: 'uPD9002 family? [TO VERIFY]', 0x28: 'Z80 family? [TO VERIFY]'}.get(
             result['flags'] & 0x28, 'CPU unknown')
@@ -763,8 +771,12 @@ def result_table(results):
         values = ' | '.join(f'{result[field]:02X}' for field in
                             ('flags', 'port_30', 'port_31', 'port_32', 'port_40', 'port_6e'))
         rom = re.sub(r'[^A-Za-z0-9.]', lambda m: f'&#{ord(m[0])};', result['rom']) if 'rom' in result else '-'
+        fast = {True: 'yes', False: 'no'}.get(result.get('fast_ram'), '-' if 'clock' not in result else '?')
+        loop = str(result['loop']) if result.get('loop') is not None else '-'
+        clock = ('{:02d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}'.format(*result['clock'])
+                 if 'clock' in result else '-')
         lines.append(f"| {result['number']:02d} | {result['program']} | {result['state']} | "
-                     f"{family} | {mode} | {speed} | {mhz} | {values} | {rom} | "
+                     f"{family} | {mode} | {speed} | {mhz} | {values} | {rom} | {fast} | {loop} | {clock} | "
                      f"{len(tests) - len(failed)} / {len(tests)} | {', '.join(failed) or '-'} |")
     return '\n'.join(lines)
 

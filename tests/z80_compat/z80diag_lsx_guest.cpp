@@ -222,6 +222,9 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 break;
             }
             case 0x0d: ++resets; break;
+            // M203: LSX calendar clock, fixed at 2026-12-15 14:22:05.
+            case 0x2a: r.hl = 2026; r.de = 12 << 8 | 15; a = 2; break;
+            case 0x2c: r.hl = 14 << 8 | 22; r.de = 5 << 8; break;
             default: check(false, "LSX_GUEST_UNEXPECTED_BDOS");
             }
             if (breaking && ((r.bc & 255) == 2 || (r.bc & 255) == 9)) {
@@ -274,7 +277,7 @@ int main(int argc, char **argv) try {
     if (mode.compare(0, 6, "limit-") == 0) {
         const bool over2 = mode.find("over2") != std::string::npos;
         const bool over9 = mode.find("over9") != std::string::npos;
-        const unsigned prefix = 9177 + over9;
+        const unsigned prefix = 9168 + over9;
         const unsigned marker_at = 0x180 + prefix + 1;
         child.assign({0xdd,0x2e,static_cast<uint8_t>(mode.back() == '0' ? 0 : 255),
                       0x11,0x80,1,0x0e,9,0xcd,5,0});
