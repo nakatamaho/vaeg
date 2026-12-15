@@ -1757,8 +1757,9 @@ static BOOL selftest_fdc_wait_rqm(void) {
 		if (fdc.rqminterval <= 0) {
 			return (FAILURE);
 		}
-		/* Skip the rotation: the byte, or a deferred result, is due now. */
-		fdc.rqmlastclock = CPU_CLOCK - fdc.rqminterval;
+		/* Skip the rotation: the byte, the end of a sector after its two
+		 * data CRC bytes (M203), or a deferred result, is due now. */
+		fdc.rqmlastclock = CPU_CLOCK - fdc.rqminterval * 2;
 		fdc.mech.v.busyuntil = CPU_CLOCK;
 		fdc_statewatch(NULL);
 	}
@@ -1942,6 +1943,55 @@ static BOOL selftest_fdc_read_above_eot(const SELFTESTFDDPROFILE *profile) {
 	}
 	fdcsubsys_o_tc();
 	return (selftest_fdc_take_result(0x00, 0));
+}
+
+/* M203: a sector ends after its two data CRC bytes. TC one byte after the
+ * last data byte still ends a multi-sector read normally; without TC the
+ * FDC then looks for the next sector, here a missing one (No Data). */
+static BOOL selftest_fdc_read_tc_after_sector(const SELFTESTFDDPROFILE *profile, BOOL tc) {
+	BYTE command[9];
+	UINT index;
+
+	selftest_fdc_prepare(profile, 0, 0, 0, profile->density_96);
+	command[0] = 0x46;
+	command[1] = 0x00;
+	command[2] = 0x00;
+	command[3] = 0x00;
+	command[4] = profile->sectors; /* R: the last sector */
+	command[5] = profile->sector_n;
+	command[6] = (BYTE)(profile->sectors + 1); /* EOT: R+1 is missing */
+	command[7] = 0x2a;
+	command[8] = 0xff;
+	selftest_fdc_send_command(command, NELEMENTS(command));
+	for (index = 0; index < profile->sector_size; index++) {
+		if (selftest_fdc_wait_rqm() != SUCCESS) {
+			return (FAILURE);
+		}
+		(void)fdc_dataread();
+	}
+	/* One byte after the last data byte: inside the data CRC. */
+	fdc.rqmlastclock = CPU_CLOCK - fdc.rqminterval;
+	fdc_statewatch(NULL);
+	if (fdc.event != FDCEVENT_STARTBUFSEND2) {
+		fprintf(stderr, "selftest: %s sector ended before its CRC event=%d\n", profile->name,
+		        fdc.event);
+		return (FAILURE);
+	}
+	if (tc) {
+		fdcsubsys_o_tc();
+		return (selftest_fdc_take_result(0x00, 0));
+	}
+	fdc.rqmlastclock = CPU_CLOCK - fdc.rqminterval * 2;
+	fdc_statewatch(NULL);
+	if (fdc.event != FDCEVENT_BUSY) {
+		fprintf(stderr, "selftest: %s no next-sector search after the CRC event=%d\n",
+		        profile->name, fdc.event);
+		return (FAILURE);
+	}
+	if (selftest_fdc_wait_rqm() != SUCCESS) {
+		return (FAILURE);
+	}
+	return (selftest_fdc_take_result(0x00, (BYTE)(FDCRLT_ND >> 8)));
 }
 
 static BOOL selftest_fdc_write_profile(const SELFTESTFDDPROFILE *profile, UINT drive, UINT cylinder,
@@ -2312,6 +2362,11 @@ static int test_fdd_d88_production_path(void) {
 		}
 		if ((profile->sectors >= 3) && (selftest_fdc_read_above_eot(profile) != SUCCESS)) {
 			result = fail("fdd-media", "a read starting above EOT ended after one sector");
+			goto fdd_2d_cleanup;
+		}
+		if ((selftest_fdc_read_tc_after_sector(profile, TRUE) != SUCCESS) ||
+		    (selftest_fdc_read_tc_after_sector(profile, FALSE) != SUCCESS)) {
+			result = fail("fdd-media", "TC within a sector's CRC did not end the read normally");
 			goto fdd_2d_cleanup;
 		}
 		/* The write checks below read the pacing left by the previous command. */
