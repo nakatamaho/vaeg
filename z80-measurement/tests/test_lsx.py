@@ -125,8 +125,8 @@ class FatTest(unittest.TestCase):
         # M203: LD88.BIN differs only where the system patch places code,
         # hooks and relocated console-code addresses.
         allowed = set(range(build.LSX_PATCH_START, build.LSX_PATCH_END))
-        for address, size in ((0xd11b, 6), (0xd121, 3), (0xd13f, 3), (0xd14e, 1), (0xd17b, 3),
-                              (0xd267, 3)):
+        for address, size in ((0xd11b, 6), (0xd121, 3), (0xd124, 3), (0xd13f, 3), (0xd14d, 4),
+                              (0xd17b, 3), (0xd1a9, 4), (0xd267, 3)):
             allowed.update(range(address, address + size))
         for address in build.LSX_VRAM_WORDS:
             allowed.update((address, address + 1))

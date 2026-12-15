@@ -49,7 +49,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     unsigned dma = 0x80, prints = 0, polls = 0, clocks = 0;
     int budget = 0;
     unsigned retrace_reads = 0, free_clusters = 250, slots = 112, writes = 0;
-    unsigned menu_key = 0, colour_writes = 0, irq_writes = 0;
+    unsigned menu_key = 0, irq_writes = 0;
     int break_at = -1, key_at = -1;
     unsigned breaks = 0, doc_opens = 0, rom_reads = 0;
     unsigned p31 = 0x26, p71 = 0xfe;
@@ -87,8 +87,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         return (port & 255) ^ 0x55;
     }
     void IFCALL Out(uint32_t port, uint32_t value) override {
-        if ((port & 255) == 0x30 && value == 1) ++colour_writes;
-        else if ((port & 255) == 0xe6 && value == 2 && colour_writes == irq_writes + 1) ++irq_writes;
+        // M203: AUTOEXEC leaves port 30h to the patched system.
+        if ((port & 255) == 0xe6 && value == 2) ++irq_writes;
         else if ((port & 255) == 0x31) p31 = value;
         else if ((port & 255) == 0x71) p71 = value;
         else check(false, "LSX_GUEST_UNEXPECTED_OUT");
@@ -345,9 +345,7 @@ int main(int argc, char **argv) try {
         guest.run(argv[1], child, 0xd905);
     }
     if (mode.compare(0, 5, "auto-") == 0) {
-        check(guest.colour_writes == (mode == "auto-repeat" ? 2u : 1u) && guest.ram[0xeebe] == 1,
-              "LSX_GUEST_COLOUR");
-        check(guest.irq_writes == guest.colour_writes && guest.ram[0xeeb8] == 2,
+        check(guest.irq_writes == (mode == "auto-repeat" ? 2u : 1u) && guest.ram[0xeeb8] == 2,
               "LSX_GUEST_VRTC_IRQ");
     }
     for (const auto &pair : guest.files) {
