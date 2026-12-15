@@ -63,6 +63,26 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M206 — Colour graphics appeared twice vertically in the VA's V1/V2 mode
+
+- **Symptom and scope:** On the PC-88VA and PC-88VA2 in V1/V2 mode, a
+  program writing port 31h with HCOLOR set and 200LINE clear (`1Ch` or
+  `1Ah`, for example) saw two copies of the same 200-line colour picture
+  stacked vertically, as PC-8801 profiles did before M204.
+- **Root cause:** M204 made HCOLOR select 200 lines in `memctrlva_o031()`
+  only when `memoryva_pc8801` was true, so the VA/VA2 V1/V2 mode still
+  drew colour graphics as 400 lines.
+- **Correction:** By maintainer decision, colour graphics are always 200
+  lines in the VA's V1/V2 mode as on the PC-8801; only monochrome has 400
+  lines. The guard was removed; the stored port byte, `grres` and the
+  monochrome 200/400-line selection are unchanged.
+- **Verification:** The synthetic `test_v1v2_graphics()` cases pass for VA
+  and VA2 colour (`1Ch`, `1Ah`), VA and VA2 monochrome (`08h`) and the
+  return to 400-line monochrome after `1Ch`; the test fails without the
+  correction.
+- **Milestone/commit:** [M206](../agents/tasks/M206_va_color_200line.md),
+  [69393451](https://github.com/nakatamaho/vaeg/commit/6939345169e38304329e4940a4730a037bbb46e6).
+
 ### M205 — A multi-sector read missed a TC given right after a sector
 
 - **Symptom/scope:** a READ DATA up to EOT whose terminal count is given
