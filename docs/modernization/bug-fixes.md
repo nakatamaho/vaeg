@@ -76,7 +76,7 @@ land.
 - **Verification:** The synthetic `test_v1v2_graphics()` cases passed for
   the stored byte, `grmode`, `grres` and `scrn200`, including the return to
   400-line monochrome on `1Ch` followed by `08h` and both VA controls.
-  G204 human gate pending.
+  G204 human gate passed on 2026-12-15 (build 7f790b9f).
 - **Milestone/commit:** [M204](../agents/tasks/M204_8801_color_200line.md),
   [44654840](https://github.com/nakatamaho/vaeg/commit/446548406a8a6cee61b5ef3aad9bdfe213776a7f).
 
