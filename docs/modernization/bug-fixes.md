@@ -63,6 +63,29 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M203 — A multi-sector read missed a TC given right after a sector
+
+- **Symptom/scope:** LSX-Dodgers 1.64 on a PC-8801MA, mostly at an
+  effective 4 MHz (V1S by default, V1H with `--cpumult 1`): DIR answered
+  `Error!` or the prompt stopped, and AUTOEXEC did not run; small timing
+  changes decided it. Any read whose terminal count comes by programmed
+  I/O just after the last data byte, before a next sector that is missing
+  or does not match.
+- **Demonstrated cause:** the FDC moved to the next sector one byte time
+  after the last data byte, before the sector's two CRC bytes. LSX's
+  sub-system routine reads C0H0 R1 (256 bytes) up to EOT and issues TC
+  after it; when the sub-CPU's TC came later than that byte time, the FDC
+  was already looking for 512-byte R2, ignored TC there and ended with No
+  Data (ST0 40h, ST1 04h) instead of a normal end.
+- **Correction:** the sector ends after its two data CRC bytes; TC until
+  then ends the command normally, and only then does the FDC look for the
+  next sector.
+- **Verification:** selftest `fdd-media` (TC one byte after the last data
+  byte ends normally; without TC, the missing next sector gives No Data;
+  fails without the correction); the Z80DIAG LSX carrier reaches ZEXALL on
+  the MA in V1S and V1H at `--cpumult` 1 to 4 and on the VA/VA2.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M203 — A PC-8801 in V1S had high-speed text RAM
 
 - **Symptom/scope:** LSX-Dodgers 1.64 stops in V1S on a real PC-8801MA

@@ -502,7 +502,8 @@ enum {
 	MECH_PREAMBLE = 80 + 12 + 4 + 50, /* gap 4a, sync, IAM, gap 1 */
 	MECH_IDFIELD = 12 + 4 + 4 + 2,    /* sync, IDAM, CHRN, CRC */
 	MECH_IDTODATA = MECH_IDFIELD + 22 + 12 + 4, /* + gap 2, sync, DAM */
-	MECH_SECTOROVERHEAD = MECH_IDTODATA + 2,    /* + data CRC */
+	MECH_DATACRC = 2,
+	MECH_SECTOROVERHEAD = MECH_IDTODATA + MECH_DATACRC,
 	MECH_TRACK2HD = 10416, /* 500 kbit/s MFM at 360 rpm */
 	MECH_TRACK2DD = 6250,  /* 300 kbit/s MFM at 360 rpm */
 	MECH_RECALIBRATE_STEPS = 77
@@ -1381,17 +1382,20 @@ static void update_executionphase_read(void) {
 			break;
 		case FDCEVENT_STARTBUFSEND2:
 			/*
-				if (fdc.priampcnt) {
-					fdc.priampcnt--;
-					fdc.rqmlastclock += fdc.rqminterval;
-				}
-				else {
-*/
+			 * M203: the sector ends after its two data CRC bytes; TC
+			 * until then ends the command normally. Only then does the
+			 * FDC look for the next sector (uPD765: TC is sampled at the
+			 * end of each sector). Moving on one byte after the last
+			 * data byte let a TC issued promptly by programmed I/O miss
+			 * the sector end and fail on a next sector that does not
+			 * match, as with LSX-Dodgers reading C0H0 R1 (256 bytes)
+			 * ahead of 512-byte R2 on a PC-8801.
+			 */
+			if (d < fdc.rqminterval * MECH_DATACRC) {
+				break;
+			}
 			fdc.event = FDCEVENT_NEXTDATA;
 			FDC_Ope[fdc.cmd & 0x1f]();
-			/*
-				}
-*/
 			break;
 		}
 		if ((fdc.event == FDCEVENT_BUFSEND2) &&
