@@ -7132,7 +7132,7 @@ static int test_v1v2_graphics(void) {
 		}
 	}
 
-	/* Only PC-8801 colour overrides 200LINE. */
+	/* Colour overrides 200LINE on the PC-8801 and in the VA's V1/V2 mode. */
 	if (problem == NULL) {
 		static const struct {
 			BOOL pc8801;
@@ -7144,8 +7144,14 @@ static int test_v1v2_graphics(void) {
 		    {TRUE, PCMODEL_VA1, 0x19, 0xb062, 0x0001},
 		    {TRUE, PCMODEL_VA1, 0x08, 0xb060, 0x0000},
 		    {TRUE, PCMODEL_VA1, 0x09, 0xb062, 0x0000},
-		    {FALSE, PCMODEL_VA1, 0x1c, 0xb060, 0x0001},
-		    {FALSE, PCMODEL_VA2, 0x1c, 0xb060, 0x0001},
+		    {FALSE, PCMODEL_VA1, 0x1c, 0xb062, 0x0001},
+		    {FALSE, PCMODEL_VA1, 0x08, 0xb060, 0x0000},
+		    {FALSE, PCMODEL_VA2, 0x1c, 0xb062, 0x0001},
+		    {FALSE, PCMODEL_VA2, 0x08, 0xb060, 0x0000},
+		    {FALSE, PCMODEL_VA2, 0x1a, 0xb062, 0x0001},
+		    {FALSE, PCMODEL_VA1, 0x09, 0xb062, 0x0000},
+		    {FALSE, PCMODEL_VA1, 0x10, 0x3062, 0x0001},
+		    {FALSE, PCMODEL_VA2, 0x18, 0xb062, 0x0001},
 		};
 		const BOOL saved_pc8801 = memoryva_pc8801, saved_pc8001 = memoryva_pc8001;
 		const UINT8 saved_model = pccore.model_va, saved_port31 = memoryva_88_port31;
@@ -7167,7 +7173,7 @@ static int test_v1v2_graphics(void) {
 				problem = "M204_PORT31_DISPLAY_MODE";
 				break;
 			}
-			if (cases[i].pc8801 && cases[i].dat == 0x1c) {
+			if (cases[i].dat == 0x1c) {
 				iocore_out8(0x031, 0x08);
 				makegrphva_begin(&scrn200);
 				if (memoryva_88_port31 != 0x08 || videova.grmode != 0xb060 || videova.grres ||
