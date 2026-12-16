@@ -285,7 +285,7 @@ int main(int argc, char **argv) try {
     if (mode.compare(0, 6, "limit-") == 0) {
         const bool over2 = mode.find("over2") != std::string::npos;
         const bool over9 = mode.find("over9") != std::string::npos;
-        const unsigned prefix = 8996 + over9; // M203: 171-byte identification header
+        const unsigned prefix = 8990 + over9; // M203: 171-byte identification header, 6-byte stop reason
         const unsigned marker_at = 0x180 + prefix + 1;
         child.assign({0xdd,0x2e,static_cast<uint8_t>(mode.back() == '0' ? 0 : 255),
                       0x11,0x80,1,0x0e,9,0xcd,5,0});

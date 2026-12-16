@@ -645,8 +645,8 @@ def decode_record(data):
     stored, = struct.unpack_from('<H', data, end)
     if binascii.crc_hqx(data[:end], 0xffff) != stored:
         raise FormatError('Z80DIAG_BAD_CRC', 'record CRC mismatch')
-    if kind == 2 and version in (5, 6, 7):
-        prefix_size = {5: 9, 6: 13, 7: 23}[version]
+    if kind == 2 and version in (5, 6, 7, 8):
+        prefix_size = {5: 9, 6: 13, 7: 23, 8: 29}[version]
         if not prefix_size <= length <= LOG_TRACKS * PAYLOAD_SIZE - 10 or end + 2 != len(data):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid numbered record length')
         program, state, entry, flags, p30, p31, p32, p40, p6e = data[8:17]
@@ -654,13 +654,23 @@ def decode_record(data):
             raise FormatError('Z80DIAG_SCHEMA', 'unknown numbered record program, status or entry')
         rom = data[17:21] if version >= 6 else None
         extra = {}
-        if version == 7:
+        if version >= 7:
             # M203: high-speed RAM as INIT found it, loop count per VRTC
             # period, calendar clock (meaningless on the VA/VA2: no battery).
             fast, loop = data[21], struct.unpack_from('<H', data, 22)[0]
             ext = data[30]
             extra = dict(fast_ram={1: True, 0: False}.get(fast), loop=None if loop == 0xffff else loop,
                          clock=tuple(data[24:30]), ext_7377=ext)
+        if version == 8:
+            # M203: why an aborted run stopped: K key (code), B another
+            # BDOS call (function), T the child ended early (0 JP 0, 1 BDOS 0,
+            # 2 RET), F transcript full; with SP and the word there for B/T.
+            kind_byte, code = data[31:33]
+            sp, top = struct.unpack_from('<HH', data, 33)
+            if kind_byte not in (0, *b'KBTF') or (kind_byte == 0) != (state == 1):
+                raise FormatError('Z80DIAG_SCHEMA', 'invalid numbered record stop reason')
+            extra['stop'] = (None if kind_byte == 0 else
+                             dict(kind=chr(kind_byte), code=code, sp=sp, top=top))
         text = data[8 + prefix_size:end]
         marker = b'Tests complete\r\n'
         if state == 1 and text != marker and not text.endswith(b'\n' + marker):
@@ -743,7 +753,7 @@ def numbered_records(files, *, salvage=False):
                 if isinstance(pair[ext], FatError):
                     raise pair[ext]
             result = decode_record(pair['REC'])
-            if result['version'] not in (5, 6, 7) or result['type'] != 'LOG':
+            if result['version'] not in (5, 6, 7, 8) or result['type'] != 'LOG':
                 raise FormatError('Z80DIAG_SCHEMA', f'ZD{number:02d} is not an LSX result')
             if result['text'].encode('latin-1') != pair['LOG']:
                 raise FormatError('Z80DIAG_TEXT_MISMATCH', f'ZD{number:02d}.LOG differs from its record')
@@ -764,13 +774,21 @@ def rom_text(rom):
     return '0x' + rom.hex().upper()
 
 
+def stop_text(stop):
+    if stop is None:
+        return '-'
+    if stop['kind'] in 'BT':
+        return f"{stop['kind']} {stop['code']:02X} SP {stop['sp']:04X} ({stop['top']:04X})"
+    return f"{stop['kind']} {stop['code']:02X}" if stop['kind'] == 'K' else stop['kind']
+
+
 def result_table(results):
     lines = ['| No. | Program | Status | CPU family | Mode | Speed | MHz | F | 30h | 31h | '
-             '32h | 40h | 6Eh | ROM | HS RAM | Loop | Clock | OK / tests | Not OK |',
-             '| ' + '--- | ' * 18 + '--- |']
+             '32h | 40h | 6Eh | ROM | HS RAM | Loop | Clock | OK / tests | Not OK | Stop |',
+             '| ' + '--- | ' * 19 + '--- |']
     for result in results:
         if 'error' in result:
-            lines.append(f"| {result['number']:02d} | - | {result['error']} |" + ' - |' * 16)
+            lines.append(f"| {result['number']:02d} | - | {result['error']} |" + ' - |' * 17)
             continue
         family = {0: 'uPD9002 family? [TO VERIFY]', 0x28: 'Z80 family? [TO VERIFY]'}.get(
             result['flags'] & 0x28, 'CPU unknown')
@@ -799,7 +817,8 @@ def result_table(results):
                  if 'clock' in result else '-')
         lines.append(f"| {result['number']:02d} | {result['program']} | {result['state']} | "
                      f"{family} | {mode} | {speed} | {mhz} | {values} | {rom} | {fast} | {loop} | {clock} | "
-                     f"{len(tests) - len(failed)} / {len(tests)} | {', '.join(failed) or '-'} |")
+                     f"{len(tests) - len(failed)} / {len(tests)} | {', '.join(failed) or '-'} | "
+                     f"{stop_text(result.get('stop'))} |")
     return '\n'.join(lines)
 
 

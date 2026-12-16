@@ -196,6 +196,15 @@ as `yy-mm-dd hh:mm:ss`; the PC-88VA and PC-88VA2 have no backup battery
 for their clock, so their value is not the real date, and the year of a
 uPD1990AC clock is not meaningful.
 
+Record version 8 (M203) adds six bytes after them saying why an aborted
+run stopped: kind, code, SP and the 16-bit word at SP. The kind is `K`
+for a key seen while the child ran (code: the key), `B` for a BDOS call
+other than 2 and 9 (code: the function), `T` when the child ended before
+its completion line (code 0 for JP 0, 1 for BDOS 0, 2 for a plain RET) and
+`F` when the transcript is full; kind 0 marks a complete run. SP and the
+word there are kept for `B` and `T` only. The Stop column shows it, and
+after `Saved:` the screen shows a line such as `Stop: K 1B  SP 0000  (SP) 0000`.
+
 For a partially written LSX image, `extract returned.d88 --salvage`
 prints a table of all numbers found, retaining their original numbers
 across gaps. An incomplete pair, empty file, broken chain or invalid
@@ -317,7 +326,7 @@ Verify the destination and compare the initial readback before testing.
 Records begin with `ZD80`, version, kind, and 16-bit little-endian payload
 length, followed by the payload, a little-endian CRC-16/CCITT (1021h,
 initial FFFFh, no reflection or final XOR). The CRC covers the header and
-payload. LSX numbered records are v6, kind 2, with no padding. The payload
+payload. LSX numbered records are v6 to v8, kind 2, with no padding. The payload
 is program ID (1 ZEXALL, 2 ZEXDOC), state (1 complete, 2 aborted), entry
 tag 2, raw F, raw ports 30h, 31h, 32h, 40h, 6Eh, four raw ROM version bytes,
 then exact console bytes. The paired LOG contains the console bytes without
