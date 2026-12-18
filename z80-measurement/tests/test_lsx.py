@@ -267,7 +267,7 @@ class NumberedTest(unittest.TestCase):
         self.assertEqual(build.result_table(rows).splitlines()[2:], [
             '| 00 | ZEXALL | aborted | Z80 family? [TO VERIFY] | V2 | S | 8 | '
             'FF | 30 | 31 | 32 | 40 | 6E | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b | - |',
-            '| 01 | ZEXALL | aborted | uPD9002 family? [TO VERIFY] | V1 | S | 4 | '
+            '| 01 | ZEXALL | aborted | uPD9002 family? [TO VERIFY] | V1 | standard | - | '
             '00 | 30 | C0 | 32 | 40 | 80 | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b | - |',
             '| 02 | ZEXALL | aborted | CPU unknown | V2 | H | 4 | '
             '08 | 30 | 40 | 32 | 40 | 80 | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b | - |'])
@@ -308,10 +308,11 @@ class NumberedTest(unittest.TestCase):
         self.assertEqual(entry['text'].encode('ascii'), MARKER)
         self.assertIn('| 1.9 | yes | 4660 | 26-12-15 14:22:05 | 0 / 0 |',
                       build.result_table([dict(entry, number=0)]))
-        # VA family: 6Eh bit 7 clear is H, set is S, whatever 31h bit 6 says.
-        for flags, p6e, ext, shown in ((0, 0x7f, 0x19, 'PC-88VA2 | V1 | H | 8 |'),
-                                       (0, 0xff, 0x29, 'PC-88VA | V1 | S | 4 |'),
-                                       (0, 0xff, 0x00, 'VA model unknown | V1 | S | 4 |'),
+        # VA family: 6Eh bit 7 clear is high speed, set is standard, whatever
+        # 31h bit 6 says; no MHz.
+        for flags, p6e, ext, shown in ((0, 0x7f, 0x19, 'PC-88VA2 | V1 | high | - |'),
+                                       (0, 0xff, 0x29, 'PC-88VA | V1 | standard | - |'),
+                                       (0, 0xff, 0x00, 'VA model unknown | V1 | standard | - |'),
                                        (0x28, 0xff, 0x19, 'Z80 family? [TO VERIFY] | V1 | H | 4 |')):
             row = dict(entry, number=0, flags=flags, port_31=0xf9, port_6e=p6e, ext_7377=ext)
             self.assertIn(shown, build.result_table([row]))

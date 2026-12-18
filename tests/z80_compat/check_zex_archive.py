@@ -97,13 +97,13 @@ SOURCE_ARCHIVE_PATCHES = {
 DIAG_DIR = "z80-measurement/images/"
 # Pin the published images and manifests independently of the archive.
 DIAG_IMAGES = {
-    "z80diag-lsx.d88": "02935cff84a7f50875a40305a35fc7138875d414bd2b33d9b3ed369bf667949b",
+    "z80diag-lsx.d88": "a4a6a4b1e6ec259afcc3affd65d8695c0e264b71f40ad49b5e27cbf3cc44290f",
     "z80diag-msdos4.d88": "9ddb25b25acf8a472e8719fefcf407682f91192ca121bc40e412b27d3a2a229d",
 }
 DIAG_MANIFESTS = {
     "ALLOWED": "5681e5f216b7f1cf0df3d3cddb4ea758d5814dce2175d3498da509a77be270a2",
-    "SHA256SUMS": "ba6f1b23778248f2598354ff14f3f33b0388cd144d24eeb8ad452b98e1f06d06",
-    "LISTING.md": "3f3d4f7e8de8ed17e667889ae11783352d773b4b2a0522c16c3ce47dde4a20e0",
+    "SHA256SUMS": "a6de67cac9420eda3ff3736bc4f828d79b090d7d0fb04a8a4597b46b9dfedef0",
+    "LISTING.md": "d6946fde2b39e5236b8c40c9e6cbbe562d2aa4d6c284659aaae1c2893a47311c",
 }
 DIAG_MANIFEST_CODES = {
     "ALLOWED": "DIAG_ALLOWLIST",

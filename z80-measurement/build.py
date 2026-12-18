@@ -798,11 +798,14 @@ def result_table(results):
         mode = 'V1' if result['port_31'] & 0x80 else 'V2'
         # S/H: IN 31h bit 6 on the PC-8801 (Z80); on the VA and VA2 IN 31h
         # does not show it and IN 6Eh bit 7 follows the setup's H/S instead.
+        # M203: the VA setup names the speed standard or high speed and
+        # gives no clock, so the VA family shows that and no MHz.
         if result['flags'] & 0x28 == 0:
-            speed = 'S' if result['port_6e'] & 0x80 else 'H'
+            speed = 'standard' if result['port_6e'] & 0x80 else 'high'
+            mhz = '-'
         else:
             speed = 'H' if result['port_31'] & 0x40 else 'S'
-        mhz = 4 if result['port_6e'] & 0x80 else 8
+            mhz = 4 if result['port_6e'] & 0x80 else 8
         # Stock ZEX prints a padded label followed by dots before starting
         # each test. Include a partial last test when the run was aborted.
         tests = re.findall(r'^([^\r\n]+?) *\.{2,}([^\r\n]*)', result['text'], re.MULTILINE)

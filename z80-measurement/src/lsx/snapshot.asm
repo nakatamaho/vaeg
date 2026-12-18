@@ -256,25 +256,34 @@ clock_next:
     djnz clock_next
     ld de,info_msg
     call emit
-    ; M203: the mode in words. V1/V2 from 31h bit 7. S/H: on a Z80 (PC-8801)
-    ; from 31h bit 6; on the uPD9002 (VA, VA2) from 6Eh bit 7, which the VA
-    ; ROM derives from the setup's H/S (VA2 ROM analysis). MHz: 6Eh bit 7.
+    ; M203: the mode in words. V1/V2 from 31h bit 7. On the uPD9002 (VA,
+    ; VA2) as the VA setup names it: V1/V2 and speed STANDARD or HIGH SPEED
+    ; from 6Eh bit 7 (clear is high speed), no MHz. On a Z80 (PC-8801):
+    ; S/H from 31h bit 6, MHz from 6Eh bit 7.
+    ld a,(snapshot+1)
+    and 28h
+    cp 28h
+    jr z,mode_z80
+    ld de,mode_v2
+    ld a,(snapshot+3)
+    rlca
+    jr nc,mode_va_print
+    ld de,mode_v1
+mode_va_print:
+    call emit
+    ld de,speed_high
+    ld a,(snapshot+6)
+    rlca
+    jr nc,mhz_print
+    ld de,speed_standard
+    jr mhz_print
+mode_z80:
     ld de,mode_v2
     ld a,(snapshot+3)
     rlca
     jr nc,mode_print
-    ld a,(snapshot+1)
-    and 28h
-    cp 28h
-    jr nz,mode_va
     ld a,(snapshot+3)
     and 40h
-    jr mode_hs
-mode_va:
-    ld a,(snapshot+6)
-    cpl
-    and 80h
-mode_hs:
     ld de,mode_v1h
     jr nz,mode_print
     ld de,mode_v1s
@@ -406,6 +415,9 @@ info_clock: db '00-00-00 00:00:00',13,10,'$'
 mode_v2: db 'MODE V2$'
 mode_v1h: db 'MODE V1H$'
 mode_v1s: db 'MODE V1S$'
+mode_v1: db 'MODE V1$'
+speed_standard: db ' STANDARD',13,10,'$'
+speed_high: db ' HIGH SPEED',13,10,'$'
 mhz8: db ' 8MHz',13,10,'$'
 mhz4: db ' 4MHz',13,10,'$'
 ext_msg: db 'EXT0 7377h='

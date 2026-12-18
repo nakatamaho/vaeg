@@ -178,12 +178,15 @@ the identification screen as `HS RAM`, `LOOP` and `CLOCK`. `HS RAM` is
 V1S; anything else is `?`. `Loop` is the number of passes of a fixed
 58-state loop over one VRTC period with interrupts off, which reflects
 the effective CPU speed including the cycles the text DMA takes; it is
-`-` when port `40h` bit 5 does not change. On the VA and VA2, IN `31h`
-does not distinguish H and S; for the uPD9002 family the Speed column and
-the screen's `MODE` line take S/H from IN `6Eh` bit 7 instead (clear is H),
-which the VA ROM sets from the setup's H/S (VA2 ROM analysis, to be
-confirmed on the original VA). The identification screen shows the mode as
-`MODE V1S 4MHz`, `MODE V1H 8MHz` or `MODE V2 8MHz` (MHz from IN `6Eh`). The
+`-` when port `40h` bit 5 does not change. On a PC-8801 the
+identification screen shows the mode as `MODE V1S 4MHz`, `MODE V1H 8MHz` or
+`MODE V2 8MHz` (S/H from IN `31h` bit 6, MHz from IN `6Eh`). The VA and
+VA2 setup has a V1/V2 mode and a speed, standard or high speed, and gives
+no clock; IN `31h` does not show the speed, IN `6Eh` bit 7 follows it
+(clear is high speed; seen on both machines). For the uPD9002 family the
+screen shows `MODE V1 STANDARD`, `MODE V1 HIGH SPEED`, `MODE V2 STANDARD`
+or `MODE V2 HIGH SPEED`, and the table shows `standard` or `high` in the
+Speed column and `-` for MHz. The
 last field is the byte at `7377h` of N88 extension ROM bank 0 (port `71h`
 bit 0 low and port `32h` bits 0-1 clear for that one read, interrupts off,
 then restored), shown as `EXT0 7377h=..`. Comparing the PC-88VA and PC-88VA2
