@@ -63,6 +63,32 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M203 — PC-8801 port reads differed from the machines
+
+- **Symptom/scope:** the Z80DIAG identification on the PC-8801MA, PC-8801mkII,
+  PC-88VA and PC-88VA2 read ports that vaeg answered differently:
+  - IN 6Eh on the PC-8801MA: 90h at 4 MHz and 10h at 8 MHz; vaeg gave the
+    VA's FFh and 7Fh on the FH and later models;
+  - IN 31h on the PC-8801mkII: F9h; vaeg cleared bit 6 (S). IN 32h: D3h,
+    the value of IN 30h; vaeg gave its port 32h latch;
+  - IN 40h bit 0 (printer BUSY) with no printer: 1 on all four machines;
+    vaeg gave 0.
+- **Demonstrated cause:** on the VA the VA ROM traps 6Eh (V1/V2 trap
+  ranges 50h–5Bh and 60h–6Fh) and answers from the backup memory; the
+  PC-8801 and mkII have neither H/S nor port 32h; vaeg reported the
+  printer ready when none was attached.
+- **Correction:** the FH and later models (with the clock switch) answer
+  IN 6Eh directly: bit 7 the clock, bit 4 set. On the PC-8801 and mkII
+  IN 31h keeps bit 6 and IN 32h reads as IN 30h. With neither a printer
+  file nor a PDF job, IN 40h bit 0 reads 1.
+- **Verification:** the carrier's identification line in vaeg now matches
+  the machines for these ports (MA 6Eh 90h/10h, mkII 31h F9h and 32h equal
+  to 30h, 40h bit 0 set on the MA, mkII and VA2); selftests cover each.
+- **Open:** IN 30h reads the stored memory switch (DBh by default, D3h on
+  the maintainer's machines); IN 40h bit 2 reads 1 on the MA only; the
+  ZEX loop counts differ from the machines by up to a tenth (waits).
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M203 — VA and VA2 V1/V2 text ignored the port 30h monochrome bit
 
 - **Symptom/scope:** on the PC-88VA and PC-88VA2 models in V1/V2 mode,

@@ -8273,8 +8273,10 @@ static int test_port040_sound(void) {
 	commng_initialize();
 	pccore_init();
 	pccore_reset();
-	if (iocore_inp8(0x040) & 0x05) {
-		problem = "40h default PBSY and cassette carrier must be clear";
+	/* M203: with no printer PBSY reads 1 (PC-8801MA, PC-88VA and PC-88VA2
+	 * hardware: IN 40h bit 0 set). */
+	if ((iocore_inp8(0x040) & 0x05) != 0x01) {
+		problem = "40h default: PBSY set without a printer, cassette carrier clear";
 	} else if (sysportva.port040 != 0) {
 		problem = "40h default output latch must reset to zero";
 	}
@@ -14640,6 +14642,39 @@ static int test_88_clock_switch(void) {
 		} else if ((pccore_compat_cpu_clock() * (cases[i].expect_clock4 ? 2u : 1u)) !=
 		           pccore_cpu_clock()) {
 			problem = "M203_CLOCK_COMPAT";
+		}
+	}
+	/* IN 6Eh on a machine with the switch (PC-8801MA: 90h, 10h); none on
+	 * the others. */
+	if (problem == NULL) {
+		np2cfg.n88_clock = PCCORE_88_CLOCK_4MHZ;
+		pccore_set_88_clock(TRUE);
+		if (iocore_inp8(0x6e) != 0x90) {
+			problem = "M203_CLOCK_6E_4MHZ";
+		}
+		np2cfg.n88_clock = PCCORE_88_CLOCK_8MHZ;
+		pccore_set_88_clock(TRUE);
+		if ((problem == NULL) && (iocore_inp8(0x6e) != 0x10)) {
+			problem = "M203_CLOCK_6E_8MHZ";
+		}
+		pccore_set_88_clock(FALSE);
+		if ((problem == NULL) && (iocore_inp8(0x6e) != 0xff)) {
+			problem = "M203_CLOCK_6E_NONE";
+		}
+	}
+	/* The PC-8801/mkII (V1 only): IN 31h bit 6 set at S, IN 32h as IN 30h
+	 * (PC-8801mkII hardware: F9h, D3h). */
+	if (problem == NULL) {
+		np2cfg.v1v2_standard = 1;
+		np2cfg.n88_clock = PCCORE_88_CLOCK_FOLLOW_HS;
+		pccore_set_88_clock(FALSE);
+		pccore_set_88_v1_only(TRUE);
+		if (!(iocore_inp8(0x31) & 0x40) || (iocore_inp8(0x32) != iocore_inp8(0x30))) {
+			problem = "M203_V1_ONLY_PORTS";
+		}
+		pccore_set_88_v1_only(FALSE);
+		if ((problem == NULL) && (iocore_inp8(0x31) & 0x40)) {
+			problem = "M203_V1S_PORT31";
 		}
 	}
 	np2cfg.v1v2_standard = saved_standard;

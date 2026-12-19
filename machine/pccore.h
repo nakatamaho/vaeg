@@ -233,6 +233,14 @@ enum {
 	PCCORE_88_CLOCK_8MHZ = 2
 };
 void pccore_set_88_clock(BOOL applicable);
+/* M203: a machine with the clock switch (FH and later), latched at reset;
+ * it answers IN 6Eh itself. */
+BOOL pccore_88_clock_switch(void);
+/* M203: the PC-8801 and mkII (V1 only): no H/S, IN 31h bit 6 reads 1 and
+ * IN 32h reads as IN 30h (PC-8801mkII hardware: F9h, D3h). Latched at
+ * reset by the machine hook. */
+void pccore_set_88_v1_only(BOOL v1_only);
+BOOL pccore_88_v1_only(void);
 BOOL pccore_88_speed_input_standard(void);
 BOOL pccore_88_clock4(void);
 BOOL pccore_88_clock4_setting(void);

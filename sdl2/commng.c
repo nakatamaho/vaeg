@@ -149,7 +149,12 @@ BOOL commng_printer_attached(void) {
 	return printer_out != NULL;
 }
 
+/* M203: with no printer the BUSY line reads 1, as on the PC-8801MA, the
+ * PC-88VA and the PC-88VA2 (IN 40h bit 0). */
 BOOL commng_printer_busy(void) {
+	if ((printer_out == NULL) && !printer_pdf_attached()) {
+		return TRUE;
+	}
 	return printer_busy_frames != 0;
 }
 

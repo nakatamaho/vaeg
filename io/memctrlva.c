@@ -295,7 +295,7 @@ static REG8 IOINPCALL memctrlva_i030(UINT port) {
 static REG8 IOINPCALL memctrlva_i031(UINT port) {
 	REG8 value = backupmem[0x1fc6];
 
-	if (memoryva_pc8801 && !memoryva_pc8001 && pccore_88_standard()) {
+	if (memoryva_pc8801 && !memoryva_pc8001 && pccore_88_standard() && !pccore_88_v1_only()) {
 		value &= (REG8)~0x40;
 	}
 	return value;

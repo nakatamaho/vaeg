@@ -239,6 +239,8 @@ UINT32 pccore_cpu_clock(void) {
 /* Use the restored/live input, rather than a pending reset preference. */
 static UINT8 pccore_88_clock = PCCORE_88_CLOCK_FOLLOW_HS;
 static BOOL pccore_88_mode_standard = FALSE;
+static BOOL pccore_88_has_clock_switch = FALSE;
+static BOOL pccore_88_v1_only_machine = FALSE;
 
 /* H/S: the VA's speed input (port 1C9h bit 5), which the VA ROM also
  * reports as the clock in IN 6Eh. M203: on the FH and later that input
@@ -274,11 +276,24 @@ BOOL pccore_main_cpu_is_upd780(void) {
  * memory wait is; the FH and later read their clock switch then. The VA's
  * speed input then carries the clock (IN 6Eh), and H/S is kept apart. */
 void pccore_set_88_clock(BOOL applicable) {
+	pccore_88_has_clock_switch = applicable ? TRUE : FALSE;
 	pccore_88_clock = (applicable && (np2cfg.n88_clock <= PCCORE_88_CLOCK_8MHZ))
 	                      ? np2cfg.n88_clock
 	                      : (UINT8)PCCORE_88_CLOCK_FOLLOW_HS;
 	pccore_88_mode_standard = np2cfg.v1v2_standard ? TRUE : FALSE;
 	sysportva.a = (sysportva.a & ~0x20) | (pccore_88_speed_input_standard() ? 0 : 0x20);
+}
+
+BOOL pccore_88_clock_switch(void) {
+	return pccore_88_has_clock_switch;
+}
+
+void pccore_set_88_v1_only(BOOL v1_only) {
+	pccore_88_v1_only_machine = v1_only ? TRUE : FALSE;
+}
+
+BOOL pccore_88_v1_only(void) {
+	return pccore_88_v1_only_machine;
 }
 
 /* The VA's speed input at reset: the FH's clock switch (4 MHz is S), else
