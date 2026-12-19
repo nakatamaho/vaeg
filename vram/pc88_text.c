@@ -38,6 +38,12 @@ unsigned pc88_text_row_pitch(const UPD3301 *c) {
 
 int pc88_text_decode_row(const UPD3301 *c, const PC88_TEXT_DMA *dma, const PC88_TEXT_MEMORY *memory,
                          unsigned row, uint8_t carry, PC88_TEXT_ROW *output) {
+	return pc88_text_decode_row_mono(c, dma, memory, row, carry, 0, output);
+}
+
+int pc88_text_decode_row_mono(const UPD3301 *c, const PC88_TEXT_DMA *dma,
+                              const PC88_TEXT_MEMORY *memory, unsigned row, uint8_t carry, int mono,
+                              PC88_TEXT_ROW *output) {
 	uint8_t bytes[144];
 	PC88_TEXT_ROW decoded;
 	unsigned mode, pitch, pairs, i, next = 0;
@@ -76,9 +82,22 @@ int pc88_text_decode_row(const UPD3301 *c, const PC88_TEXT_DMA *dma, const PC88_
 			if (x >= trigger) {
 				const uint8_t attr = bytes[81 + next * 2];
 				next++;
-				/* The validated VA-route semantics: bit 3 selects the colour
-				 * attribute in every attribute mode; bit 4 adds semigraphics. */
-				if (attr & 8) {
+				/* M203: port 30h bit 1 (monochrome) with the transparent
+				 * monochrome attribute mode, N88-BASIC's setting on the
+				 * PC-8801 family: every attribute is a decoration, bit 7
+				 * semigraphics (memory shown as text while LSX-Dodgers
+				 * loads, issue #97). The MA shows LSX's colour attributes
+				 * (mode 2) as text with bit 1 set. Otherwise the validated
+				 * VA-route semantics: bit 3 selects the colour attribute in
+				 * every attribute mode; bit 4 adds semigraphics. */
+				if (mono && mode == 0) {
+					graphic = attr & 0x80;
+					secret = attr & 1;
+					blink = attr & 2;
+					reverse = attr & 4;
+					overline = attr & 16;
+					underline = attr & 32;
+				} else if (attr & 8) {
 					color = attr >> 5;
 					graphic = attr & 16;
 				} else {

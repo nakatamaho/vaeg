@@ -63,6 +63,34 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M203 — PC-8801 monochrome text was drawn in colour
+
+- **Symptom/scope:** on the PC-8801mkII and on the PC-8801MA in V1S, the
+  LSX-Dodgers 1.64 boot loader reads its FAT to F800h and code to FD00h,
+  which lie in N88-BASIC's text screen (main RAM there). The machines show
+  that memory for a few seconds as white garbled text, semigraphics and
+  bars, with the function-key row kept (issue #97). vaeg showed most of it
+  black or in colours, and not at all with 20 rows.
+- **Demonstrated cause:** N88-BASIC leaves port 30h bit 1 set (monochrome)
+  and the CRTC in the transparent monochrome attribute mode (13h). The
+  8801 text route read every attribute with the colour rule (bit 3 a
+  colour), so bytes with bit 3 set became coloured or black text.
+- **Correction:** with port 30h bit 1 set and the monochrome attribute
+  mode, the 8801 route reads each attribute as a decoration: bit 7
+  semigraphics, bits 0–2 secret, blink and reverse, bits 4–5 upper and
+  under line, colour unchanged. The colour attribute mode keeps the colour
+  rule (the MA shows LSX-Dodgers' `OUT 30h,03h` screen with CRTC 53h as
+  text in V1H and V2).
+- **Verification:** with the memory switch at D3h (25 rows, as on the
+  maintainer's mkII) the mkII model's boot shows the bars, the garbled row
+  and the code text of the photograph, the function keys kept; a unit test
+  (`vaeg_pc88_text`) fails without either condition.
+- **Open:** vaeg's default memory switch (DBh) gives 20 rows, where the
+  loaded code overwrites the function-key row; the colour output with port
+  30h bit 1 clear and the monochrome mode (seen in colour on the MA) is not
+  modelled.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M203 — PC-8801 port reads differed from the machines
 
 - **Symptom/scope:** the Z80DIAG identification on the PC-8801MA, PC-8801mkII,

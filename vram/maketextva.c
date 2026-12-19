@@ -446,8 +446,9 @@ static void makeline_independent(void) {
 		ZeroMemory(linebasecolor, sizeof(linebasecolor));
 		return;
 	}
-	status = pc88_text_decode_row(&n80_crtc, &n80_crtc_dma, n80_crtc_memory(), work.texty,
-	                              independent_carry, &independent_row);
+	status = pc88_text_decode_row_mono(&n80_crtc, &n80_crtc_dma, n80_crtc_memory(), work.texty,
+	                                   independent_carry, (videova.txtmode8 & 0x02) != 0,
+	                                   &independent_row);
 	if (status != PC88_TEXT_OK) {
 		ZeroMemory(linebitmap, sizeof(linebitmap));
 		ZeroMemory(linecolor, sizeof(linecolor));
@@ -950,8 +951,8 @@ const BYTE *maketextva_3301_text(UINT row) {
 		if (row >= rows || upd3301_columns(&n80_crtc) != 80) {
 			return NULL;
 		}
-		status = pc88_text_decode_row(&n80_crtc, &n80_crtc_dma, n80_crtc_memory(), row, 0xe0,
-		                              &independent_row);
+		status = pc88_text_decode_row_mono(&n80_crtc, &n80_crtc_dma, n80_crtc_memory(), row, 0xe0,
+		                                   (videova.txtmode8 & 0x02) != 0, &independent_row);
 		if (status != PC88_TEXT_OK) {
 			return NULL;
 		}
