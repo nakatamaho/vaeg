@@ -24,9 +24,10 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 # PC-8001mkII/SR と PC-8801〜MR のディップスイッチ（メモ）
 
 保守者が提示した資料（2026-12-20）の要点を、vaeg の作業用にまとめたメモです。
-出典: kiwi-us.com「今だから使うPC-88」のディップスイッチ一覧（保守者が本文を提示。
-ページの URL は記録していない。同じサイトの
-[モードスイッチ](https://www.kiwi-us.com/~ohta/pc88/mode.htm) から辿れる）。
+出典: kiwi-us.com「今だから使うPC-88」のディップスイッチ一覧
+（保守者が本文と URL
+[https://www.kiwi-us.com/~ohta/pc88/ident.htm](https://www.kiwi-us.com/~ohta/pc88/ident.htm)
+を提示）。
 事実だけを要約しています。関連: [モードスイッチのメモ](pc8801-mode-switches.md)。
 
 FH/MH 以降（PC キーのある機種）はソフトウェアのディップスイッチで、セットアップ画面で設定する。この資料は扱っていない。
