@@ -312,6 +312,7 @@ static REG8 IOINPCALL memctrlva_i031(UINT port) {
 static BOOL nmode_entry_pending;
 static BOOL boot_search_skip_pending;
 static BOOL speed_record_pending;
+static BOOL pc_key_hidden;
 
 BOOL memctrlva_nmode_active(void) {
 	return ((np2cfg.boot_mode == BOOTMODE_N) && memoryva_n80_exist) ? TRUE : FALSE;
@@ -329,9 +330,21 @@ BOOL memctrlva_nmode_boot_search(void) {
 	return boot_search_skip_pending;
 }
 
+/*
+ * M203: TRUE from reset until the first compatible-mode entry when a
+ * PC-8801 model runs: the PC key (port 0Dh bit 2) then reads released.
+ * The VA ROM reads it once at power-on (VA2 F000:13EA) and with it held
+ * starts the VA's own setup in V3; a PC-8801 has no such setup there, so
+ * the key must reach the PC-8801 instead.
+ */
+BOOL memctrlva_pc_key_hidden(void) {
+	return pc_key_hidden;
+}
+
 /* Called after the ROMs are loaded (romva_initialize) at every reset. */
 void memctrlva_nmode_reset(void) {
 	speed_record_pending = TRUE;
+	pc_key_hidden = memoryva_pc8801;
 	nmode_entry_pending = memctrlva_nmode_active();
 	boot_search_skip_pending = nmode_entry_pending || (np2cfg.boot_mode == BOOTMODE_V1V2);
 	if (nmode_entry_pending) {
@@ -357,6 +370,7 @@ void memctrlva_nmode_compat_entry(void) {
 		speed_record_pending = FALSE;
 	}
 	boot_search_skip_pending = FALSE;
+	pc_key_hidden = FALSE;
 	if (!nmode_entry_pending) {
 		return;
 	}

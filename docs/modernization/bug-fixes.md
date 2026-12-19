@@ -63,6 +63,25 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M203 — A PC-8801 model started the VA setup with the PC key held
+
+- **Symptom/scope:** an `--extra-machine` PC-8801 model (seen with the
+  PC-8801MA2 and MH) started with the PC key held showed the PC-88VA2
+  setup screen (初期設定) and ran in V3 instead of the PC-8801.
+- **Demonstrated cause:** the VA ROM, which still starts those models,
+  reads the PC key once at power-on (VA2 F000:13EA, port 0Dh bit 2) and
+  with it held enters the VA's own setup.
+- **Correction:** with a PC-8801 model the PC key reads released until
+  the first compatible-mode entry; afterwards, and on the VA itself, it
+  reads as it is.
+- **Verification:** with `@start 0` and `@hold pc 900` the PC-8801MA2
+  boots N-88 BASIC and the PC-88VA2 still shows its setup; a selftest
+  checks the port reads on both and after the entry.
+- **Open:** the MA2 N-88 BASIC ROM read only rows 00h–0Bh while it
+  booted, and no setup screen was found in its ROMs; what a real MA2 or
+  MH shows with the PC key held is still to be confirmed.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M203 — A multi-sector read missed a TC given right after a sector
 
 - **Symptom/scope:** LSX-Dodgers 1.64 on a PC-8801MA, mostly at an

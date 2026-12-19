@@ -341,7 +341,9 @@ static REG8 IOINPCALL keyboard_i41(UINT port) {
 }
 
 static REG8 IOINPCALL keyboardva_i000(UINT port) {
-	(void)port;
+	if ((port == 0x0d) && memctrlva_pc_key_hidden()) {
+		return (REG8)(keybrd.keymap[port] | 0x04); /* M203: PC released */
+	}
 	return (keybrd.keymap[port]);
 }
 

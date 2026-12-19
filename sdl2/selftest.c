@@ -14463,6 +14463,45 @@ static int test_88_v1s_text_ram(void) {
 }
 
 /*
+ * M203: with a PC-8801 model the VA ROM's power-on read of the PC key
+ * (port 0Dh bit 2) sees it released, so a held PC key does not start the
+ * VA's own setup in V3; from the first compatible-mode entry, and on the
+ * VA itself, the key reads as it is.
+ */
+static int test_88_pc_key_hidden(void) {
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_mode = memoryva_88_mode;
+	const UINT8 saved_boot = np2cfg.boot_mode;
+	const UINT8 saved_row = keybrd.keymap[0x0d];
+	const char *problem = NULL;
+
+	np2cfg.boot_mode = BOOTMODE_V1V2;
+	memoryva_88_mode = FALSE;
+	keybrd.keymap[0x0d] = (UINT8)(saved_row & ~0x04); /* PC held */
+	memoryva_pc8801 = FALSE;
+	memctrlva_nmode_reset();
+	if ((iocore_inp8(0x0d) & 0x04) != 0) {
+		problem = "M203_PC_KEY_VA";
+	}
+	memoryva_pc8801 = TRUE;
+	memctrlva_nmode_reset();
+	if ((problem == NULL) && ((iocore_inp8(0x0d) & 0x04) == 0)) {
+		problem = "M203_PC_KEY_HIDDEN";
+	}
+	memctrlva_nmode_compat_entry();
+	if ((problem == NULL) && ((iocore_inp8(0x0d) & 0x04) != 0)) {
+		problem = "M203_PC_KEY_AFTER_ENTRY";
+	}
+	keybrd.keymap[0x0d] = saved_row;
+	memoryva_pc8801 = saved_8801;
+	memoryva_88_mode = saved_mode;
+	np2cfg.boot_mode = saved_boot;
+	memctrlva_nmode_reset();
+	memctrlva_nmode_compat_entry();
+	return problem ? fail("88-pc-key-hidden", problem) : SUCCESS;
+}
+
+/*
  * M203: the FH and later have a clock switch apart from H/S. Latched at
  * reset for a machine that has it: H/S (IN 31h bit 6, high-speed text RAM)
  * and the clock (IN 6Eh through the VA's speed input, the compatible clock)
@@ -15086,6 +15125,9 @@ int vaeg_selftest_run(void) {
 			return FAILURE;
 		}
 		if (test_88_clock_switch() != SUCCESS) {
+			return FAILURE;
+		}
+		if (test_88_pc_key_hidden() != SUCCESS) {
 			return FAILURE;
 		}
 		if (test_n88_main_text_after_blank() != SUCCESS) {

@@ -11,6 +11,7 @@ void memctrlva_reset(void);
 void memctrlva_bind(void);
 BOOL memctrlva_nmode_active(void);
 BOOL memctrlva_nmode_boot_search(void);
+BOOL memctrlva_pc_key_hidden(void);
 void memctrlva_nmode_reset(void);
 void memctrlva_nmode_compat_entry(void);
 
