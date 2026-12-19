@@ -78,9 +78,11 @@ land.
 - **Correction:** with port 30h bit 1 set and the monochrome attribute
   mode, the 8801 route reads each attribute as a decoration: bit 7
   semigraphics, bits 0–2 secret, blink and reverse, bits 4–5 upper and
-  under line, colour unchanged. The colour attribute mode keeps the colour
-  rule (the MA shows LSX-Dodgers' `OUT 30h,03h` screen with CRTC 53h as
-  text in V1H and V2).
+  under line. The colour attribute mode keeps the colour rule (the MA
+  shows LSX-Dodgers' `OUT 30h,03h` screen with CRTC 53h as text in V1H
+  and V2). With port 30h bit 1 set every cell is white, in either mode:
+  the MA shows that screen in white, and its loaded code in V1S as a
+  white screen (M203 hardware notes).
 - **Verification:** with the memory switch at D3h (25 rows, as on the
   maintainer's mkII) the mkII model's boot shows the bars, the garbled row
   and the code text of the photograph, the function keys kept; a unit test

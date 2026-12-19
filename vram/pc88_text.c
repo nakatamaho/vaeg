@@ -113,7 +113,10 @@ int pc88_text_decode_row_mono(const UPD3301 *c, const PC88_TEXT_DMA *dma,
 			continue;
 		}
 		cell->character = (secret || (blink && upd3301_attribute_phase(c))) ? 0 : bytes[x];
-		cell->color = (uint8_t)color;
+		/* Port 30h bit 1 also drops the colour in the colour attribute
+		 * mode: the PC-8801MA shows stock LSX-Dodgers (30h=03h, CRTC
+		 * 53h) in white, its loaded code as a white screen in V1S. */
+		cell->color = (uint8_t)(mono ? 7 : color);
 		cell->flags =
 		    (uint8_t)((graphic ? PC88_TEXT_GRAPHIC : 0) | (overline ? PC88_TEXT_OVERLINE : 0) |
 		              (underline ? PC88_TEXT_UNDERLINE : 0));

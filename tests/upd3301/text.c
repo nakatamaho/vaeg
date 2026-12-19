@@ -220,7 +220,8 @@ int main(void) {
 	/* M203 (issue #97): port 30h bit 1 with the transparent monochrome mode
 	 * decodes attributes as decorations, bit 7 semigraphics (N88-BASIC's
 	 * screen on the PC-8801mkII and MA); the colour mode keeps the colour
-	 * rule, and so does the monochrome mode without bit 1. */
+	 * rule, in white with bit 1, and the monochrome mode without bit 1
+	 * keeps it too. */
 	upd3301_reset(&c);
 	c.cursor_enabled = 0;
 	c.width80 = 1;
@@ -237,7 +238,7 @@ int main(void) {
 			          out.cells[0].flags == (PC88_TEXT_GRAPHIC | PC88_TEXT_UNDERLINE),
 			      "PC88_TEXT_MONO_ATTRIBUTE");
 		else
-			CHECK(out.cells[0].color == 5 && !out.cells[0].flags, "PC88_TEXT_MONO_COLOUR_MODE");
+			CHECK(out.cells[0].color == 7 && !out.cells[0].flags, "PC88_TEXT_MONO_COLOUR_MODE");
 		CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 0, &saved) == PC88_TEXT_OK &&
 		          saved.cells[0].color == 5 && !saved.cells[0].flags,
 		      "PC88_TEXT_COLOUR_ATTRIBUTE");
