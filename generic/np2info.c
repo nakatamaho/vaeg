@@ -63,8 +63,8 @@ static void info_commit(char *str, int maxlen, NP2INFOEX *ex) {
 
 /* M195: set by the frontend; empty means the core's own VA labels. */
 static char info_label_model[64];
-static char info_label_running[48];
-static char info_label_next[16];
+static char info_label_running[64];
+static char info_label_next[32];
 
 static void info_copy_label(char *dst, size_t size, const char *src) {
 	dst[0] = '\0';
@@ -294,7 +294,7 @@ static void info_bios_n80(char *str, int maxlen, NP2INFOEX *ex) {
 	}
 }
 
-/* V1/V2 (Z80) mode as stored for the next reset: V1/V2 and H/S. */
+/* V1/V2 (Z80) mode as stored for the next reset: V1/V2 and the speed. */
 static void info_z80mode(char *str, int maxlen, NP2INFOEX *ex) {
 	if (np2cfg.boot_mode == BOOTMODE_N) {
 		milstr_ncpy(str, memoryva_n80_exist ? "N" : "N (no N80 ROM)", maxlen);
@@ -304,14 +304,15 @@ static void info_z80mode(char *str, int maxlen, NP2INFOEX *ex) {
 		milstr_ncpy(str, info_label_next, maxlen);
 		return;
 	}
-	milstr_ncpy(str, bkupmemva_get_88v1() ? "V1" : "V2", maxlen);
-	milstr_ncat(str, np2cfg.v1v2_standard ? "S" : "H", maxlen);
+	/* M203: as the VA/VA2 setup names it, the speed in half-width kana. */
+	milstr_ncpy(str, bkupmemva_get_88v1() ? "V1 " : "V2 ", maxlen);
+	milstr_ncat(str, np2cfg.v1v2_standard ? "標準" : "ﾊｲｽﾋﾟｰﾄﾞ", maxlen);
 }
 
 /* M195: "emulating <model> <mode> mode"; without frontend labels, the VA
  * model and V3, or the stored V1/V2 mode while in compatible mode. */
 static void info_emulating(char *str, int maxlen, NP2INFOEX *ex) {
-	char mode[48];
+	char mode[64];
 	char *note;
 
 	milstr_ncpy(str, "emulating ", maxlen);

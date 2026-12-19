@@ -3385,7 +3385,7 @@ static std::string history_boot_label(const BootRecord &boot) {
 		// M195: the model's own labels (V1; V1S/V1H and V2; or all four).
 		EXTRAROM_PROFILE profile;
 		VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
-		char label[16];
+		char label[32];
 		if (!boot.extra.empty() && extrarom_profile(boot.extra.c_str(), &profile)) {
 			family = mode_label_family(profile.v2, profile.high);
 		}
@@ -4578,7 +4578,7 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 		if (!mode.standard && !shown_hs) {
 			continue; // V1 on the PC-8801/mkII and V2 up to the MR: one entry
 		}
-		char label[16];
+		char label[32];
 		mode_label_format(label, sizeof(label), family, mode.v1, mode.standard);
 		const bool runnable = mode.standard || profile.high;
 		const bool selected = current && (np2cfg.boot_mode == BOOTMODE_V1V2) && (v1 == mode.v1) &&
@@ -4709,11 +4709,9 @@ static void nmode_unavailable_tooltip(void) {
 
 static void draw_boot_menu(void) {
 	static const struct {
-		const char *label;
 		bool v1;
 		bool standard;
-	} modes[] = {
-	    {"V2H", false, false}, {"V2S", false, true}, {"V1H", true, false}, {"V1S", true, true}};
+	} modes[] = {{false, false}, {false, true}, {true, false}, {true, true}};
 	static const struct {
 		const char *label;
 		const char *model;
@@ -4743,7 +4741,11 @@ static void draw_boot_menu(void) {
 			select_boot(machine.model, BOOTMODE_AUTO, v1, standard, nullptr);
 		}
 		for (const auto &mode : modes) {
-			if (ImGui::MenuItem(mode.label, nullptr,
+			// M203: the VA/VA2 setup's names, "V1 標準" to "V2 ﾊｲｽﾋﾟｰﾄﾞ".
+			char label[32];
+			mode_label_format(label, sizeof(label), VAEG_MODE_LABEL_FULL_HS, mode.v1,
+			                  mode.standard);
+			if (ImGui::MenuItem(label, nullptr,
 			                    current && (boot_mode == BOOTMODE_V1V2) && (v1 == mode.v1) &&
 			                        (standard == mode.standard))) {
 				select_boot(machine.model, BOOTMODE_V1V2, mode.v1, mode.standard, nullptr);
@@ -8496,6 +8498,7 @@ static ImFont *load_gui_font(ImGuiIO &io) {
 	ranges.AddRanges(io.Fonts->GetGlyphRangesJapanese());
 	ranges.AddChar(0x2192);
 	ranges.AddChar(0x25b6);
+	ranges.AddText("標準ﾊｲｽﾋﾟｰﾄﾞ"); // M203: the VA mode labels
 	ranges.BuildRanges(&font_ranges);
 	return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(vaeg_gui_font_ttf),
 	                                      static_cast<int>(vaeg_gui_font_ttf_size), kGuiFontSize,
@@ -9689,7 +9692,8 @@ static BOOL runtime_speed_layout_selftest(void) {
 	ImFont *font = load_gui_font(io);
 	BOOL result = SUCCESS;
 	if (!font || !io.Fonts->Build() || !font->IsGlyphInFont(0x2192) ||
-	    !font->IsGlyphInFont(0x25b6)) {
+	    !font->IsGlyphInFont(0x25b6) || !font->IsGlyphInFont(0xff8a) || // M203: ﾊ
+	    !font->IsGlyphInFont(0x6a19)) {                                  // M203: 標
 		std::fprintf(stderr, "selftest: M143_SPEED_GLYPHS\n");
 		result = FAILURE;
 	} else {

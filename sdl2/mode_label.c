@@ -54,6 +54,9 @@ const char *mode_label_format(char *text, size_t size, VAEG_MODE_LABEL_FAMILY fa
 	if (family == VAEG_MODE_LABEL_CLOCK) {
 		written = snprintf(text, size, "%s (%s)", v1 ? (standard ? "V1S" : "V1H") : "V2",
 		                   standard ? "4MHz" : "8MHz");
+	} else if (family == VAEG_MODE_LABEL_FULL_HS) {
+		/* M203: as the VA/VA2 setup names it, the speed in half-width kana. */
+		written = snprintf(text, size, "%s %s", v1 ? "V1" : "V2", standard ? "標準" : "ﾊｲｽﾋﾟｰﾄﾞ");
 	} else if (mode_label_has_hs(family, v1)) {
 		written = snprintf(text, size, "%s%s", v1 ? "V1" : "V2", standard ? "S" : "H");
 	} else {
