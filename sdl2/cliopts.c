@@ -717,6 +717,16 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 			} else {
 				return set_error(error, error_size, "--n88-mode accepts v2, v1h or v1s", value);
 			}
+		} else if (!strcmp(argument, "--n88-clock")) {
+			/* M203: the clock switch of the FH and later, apart from H/S. */
+			value = option_value(argc, argv, &position, argument, error, error_size);
+			if ((value != NULL) && !strcmp(value, "4")) {
+				options->n88_clock = 4;
+			} else if ((value != NULL) && !strcmp(value, "8")) {
+				options->n88_clock = 8;
+			} else {
+				return set_error(error, error_size, "--n88-clock accepts 4 or 8", value);
+			}
 		} else if (!strcmp(argument, "--roms")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);
 			if ((value == NULL) || (value[0] == '\0')) {

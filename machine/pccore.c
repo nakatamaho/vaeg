@@ -83,6 +83,7 @@ NP2CFG np2cfg = {.KEY_MODE = 0,
                  .boot_mode = BOOTMODE_AUTO,
                  .v1v2_nmode_enable = 1,
                  .n88_memory_wait = 0,
+                 .n88_clock = PCCORE_88_CLOCK_FOLLOW_HS,
                  .ITF_WORK = 1,
                  .EXTMEM = EMSIO_DEFAULT_MEGABYTES,
                  .BG_COLOR = 0x000000,
@@ -236,7 +237,16 @@ UINT32 pccore_cpu_clock(void) {
 }
 
 /* Use the restored/live input, rather than a pending reset preference. */
+static UINT8 pccore_88_clock = PCCORE_88_CLOCK_FOLLOW_HS;
+static BOOL pccore_88_mode_standard = FALSE;
+
+/* H/S: the VA's speed input (port 1C9h bit 5), which the VA ROM also
+ * reports as the clock in IN 6Eh. M203: on the FH and later that input
+ * carries the clock switch, and H/S is the mode latched at reset. */
 BOOL pccore_88_standard(void) {
+	if (pccore_88_clock != PCCORE_88_CLOCK_FOLLOW_HS) {
+		return pccore_88_mode_standard;
+	}
 	return (sysportva.a & 0x20) ? FALSE : TRUE;
 }
 
@@ -260,9 +270,41 @@ BOOL pccore_main_cpu_is_upd780(void) {
 	return memoryva_pc8801 || memoryva_pc8001;
 }
 
+/* M203: called at reset, after the machine's ROMs are applied, as the
+ * memory wait is; the FH and later read their clock switch then. The VA's
+ * speed input then carries the clock (IN 6Eh), and H/S is kept apart. */
+void pccore_set_88_clock(BOOL applicable) {
+	pccore_88_clock = (applicable && (np2cfg.n88_clock <= PCCORE_88_CLOCK_8MHZ))
+	                      ? np2cfg.n88_clock
+	                      : (UINT8)PCCORE_88_CLOCK_FOLLOW_HS;
+	pccore_88_mode_standard = np2cfg.v1v2_standard ? TRUE : FALSE;
+	sysportva.a = (sysportva.a & ~0x20) | (pccore_88_speed_input_standard() ? 0 : 0x20);
+}
+
+/* The VA's speed input at reset: the FH's clock switch (4 MHz is S), else
+ * the stored H/S. */
+BOOL pccore_88_speed_input_standard(void) {
+	if (pccore_88_clock != PCCORE_88_CLOCK_FOLLOW_HS) {
+		return (pccore_88_clock == PCCORE_88_CLOCK_4MHZ) ? TRUE : FALSE;
+	}
+	return np2cfg.v1v2_standard ? TRUE : FALSE;
+}
+
+BOOL pccore_88_clock4(void) {
+	return (sysportva.a & 0x20) ? FALSE : TRUE;
+}
+
+BOOL pccore_88_clock4_setting(void) {
+	if ((np2cfg.n88_clock == PCCORE_88_CLOCK_FOLLOW_HS) ||
+	    (np2cfg.n88_clock > PCCORE_88_CLOCK_8MHZ)) {
+		return np2cfg.v1v2_standard ? TRUE : FALSE;
+	}
+	return (np2cfg.n88_clock == PCCORE_88_CLOCK_4MHZ) ? TRUE : FALSE;
+}
+
 /* Configured compatible clock, excluding CPU speed percent and host pace. */
 UINT32 pccore_compat_cpu_clock(void) {
-	return pccore_cpu_clock() / ((memoryva_88_mode && pccore_88_standard() && !memoryva_pc8001) ? 2 : 1);
+	return pccore_cpu_clock() / ((memoryva_88_mode && pccore_88_clock4() && !memoryva_pc8001) ? 2 : 1);
 }
 
 UINT64 pccore_compat_clocks(UINT32 clocks, BOOL native_wait) {
@@ -273,7 +315,7 @@ UINT64 pccore_compat_clocks(UINT32 clocks, BOOL native_wait) {
 		return clocks;
 	}
 	elapsed = clockscale_apply(&pccore_compat_scale, clocks);
-	if (memoryva_88_mode && pccore_88_standard() && !memoryva_pc8001) {
+	if (memoryva_88_mode && pccore_88_clock4() && !memoryva_pc8001) {
 		/* The PC-8001 family has no H/S input (M147). Two applications retain fractional carry without 32-bit doubling
 		 * overflow, and leave V3's compatible instructions at their base rate. */
 		elapsed += clockscale_apply(&pccore_compat_scale, clocks);
@@ -548,7 +590,6 @@ void pccore_reset(void) {
 		TRACEOUT(("supported SCSI"));
 	}
 	bkupmemva_sync_bootdisk(pccore_fixed_disk_attached());
-	bkupmemva_sync_88speed(np2cfg.v1v2_standard ? TRUE : FALSE);
 
 	sound_changeclock();
 	beep_changeclock();
@@ -571,6 +612,9 @@ void pccore_reset(void) {
 	calendar_initialize();
 
 	romva_initialize();
+	/* M203: the clock flag IN 6Eh reports, after the machine hook latched
+	 * the clock switch (the stored H/S on the VA and older models). */
+	bkupmemva_sync_88speed(pccore_88_clock4());
 	/* M147: the CPU clock follows the machine the hook applied (the PC-8001
 	 * family at 4 MHz); pccore_set() ran before the machine was known. */
 	pccore_clockrestore();

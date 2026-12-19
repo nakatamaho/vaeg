@@ -160,8 +160,9 @@ static void IOOUTCALL sysp_o1c6(UINT port, REG8 dat) {
 	 * by firmware's mode output. In particular VA2's default S record on
 	 * the first boot must not undo an H selection. Do not seed an invalid
 	 * BIOS record; reconcile it only once firmware has made it valid. */
-	sysportva.a = (sysportva.a & ~0x20) | (np2cfg.v1v2_standard ? 0 : 0x20);
-	bkupmemva_sync_88speed(np2cfg.v1v2_standard ? TRUE : FALSE);
+	/* M203: on the FH and later the input carries the clock switch. */
+	sysportva.a = (sysportva.a & ~0x20) | (pccore_88_speed_input_standard() ? 0 : 0x20);
+	bkupmemva_sync_88speed(pccore_88_clock4());
 	if ((dat & 0xfc) != 0x04) {
 		TRACEOUT(("o1c6: unsupported bits are specified: 0x%.2x", dat));
 	}

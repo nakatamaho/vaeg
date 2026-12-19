@@ -353,7 +353,7 @@ void memctrlva_nmode_compat_entry(void) {
 	 * menu choice. If firmware has not made a record yet, keep waiting. */
 	if (speed_record_pending && memoryva_88_mode && backupmem[0x1fc8] == 0x4b &&
 	    backupmem[0x1fc9] == 0x5a && backupmem[0x1fca] == 0x4d) {
-		bkupmemva_sync_88speed(pccore_88_standard());
+		bkupmemva_sync_88speed(pccore_88_clock4());
 		speed_record_pending = FALSE;
 	}
 	boot_search_skip_pending = FALSE;

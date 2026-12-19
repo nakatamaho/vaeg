@@ -1045,5 +1045,7 @@ void extrarom_apply(void) {
 	/* M129: the PC-88VA/VA2 sets are VA ROMs on the VA and keep its display. */
 	memoryva_pc8801 = !same_name(machine.name, "PC-88VA") && !same_name(machine.name, "PC-88VA2");
 	pccore_set_88_memory_wait(extrarom_memory_wait_item(machine.name));
+	/* M203: the FH and later have a clock switch apart from H/S. */
+	pccore_set_88_clock(extrarom_profile(machine.name, &profile) && profile.high && profile.v2);
 	fprintf(stderr, "INFO: PC-8801 machine %s from %s\n", machine.name, dir);
 }

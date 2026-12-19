@@ -14463,6 +14463,66 @@ static int test_88_v1s_text_ram(void) {
 }
 
 /*
+ * M203: the FH and later have a clock switch apart from H/S. Latched at
+ * reset for a machine that has it: H/S (IN 31h bit 6, high-speed text RAM)
+ * and the clock (IN 6Eh through the VA's speed input, the compatible clock)
+ * are independent; elsewhere the clock follows H/S.
+ */
+static int test_88_clock_switch(void) {
+	static const struct {
+		BOOL applicable;
+		UINT8 standard;
+		UINT8 clock;
+		BOOL expect_standard;
+		BOOL expect_clock4;
+	} cases[] = {
+	    {TRUE, 1, PCCORE_88_CLOCK_8MHZ, TRUE, FALSE},       /* V1S 8 MHz */
+	    {TRUE, 0, PCCORE_88_CLOCK_4MHZ, FALSE, TRUE},       /* V1H 4 MHz */
+	    {TRUE, 1, PCCORE_88_CLOCK_4MHZ, TRUE, TRUE},        /* V1S 4 MHz */
+	    {TRUE, 0, PCCORE_88_CLOCK_FOLLOW_HS, FALSE, FALSE}, /* H follows: 8 MHz */
+	    {FALSE, 1, PCCORE_88_CLOCK_8MHZ, TRUE, TRUE},       /* no switch: S is 4 MHz */
+	    {FALSE, 0, PCCORE_88_CLOCK_4MHZ, FALSE, FALSE},     /* no switch: H is 8 MHz */
+	};
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_a = sysportva.a;
+	const UINT8 saved_standard = np2cfg.v1v2_standard;
+	const UINT8 saved_clock = np2cfg.n88_clock;
+	const char *problem = NULL;
+	UINT i;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	for (i = 0; (i < NELEMENTS(cases)) && (problem == NULL); i++) {
+		np2cfg.v1v2_standard = cases[i].standard;
+		np2cfg.n88_clock = cases[i].clock;
+		pccore_set_88_clock(cases[i].applicable);
+		if (pccore_88_standard() != cases[i].expect_standard) {
+			problem = "M203_CLOCK_HS";
+		} else if (pccore_88_clock4() != cases[i].expect_clock4 ||
+		           (cases[i].applicable && pccore_88_clock4_setting() != cases[i].expect_clock4) ||
+		           ((sysportva.a & 0x20) == 0) != cases[i].expect_clock4) {
+			problem = "M203_CLOCK_SPEED";
+		} else if (memoryva_n88_fast_text() == cases[i].expect_standard) {
+			problem = "M203_CLOCK_TEXT_RAM";
+		} else if ((pccore_compat_cpu_clock() * (cases[i].expect_clock4 ? 2u : 1u)) !=
+		           pccore_cpu_clock()) {
+			problem = "M203_CLOCK_COMPAT";
+		}
+	}
+	np2cfg.v1v2_standard = saved_standard;
+	np2cfg.n88_clock = saved_clock;
+	pccore_set_88_clock(FALSE);
+	sysportva.a = saved_a;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-clock-switch", problem) : SUCCESS;
+}
+
+/*
  * M198: the FH-and-later setup item メモリーウエイト. The models that have it,
  * the state latched at reset from the setting (NONE on the others), and no
  * timing effect yet: the M180 bus and GVRAM waits are the same with it ON
@@ -15023,6 +15083,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88_v1s_text_ram() != SUCCESS) {
+			return FAILURE;
+		}
+		if (test_88_clock_switch() != SUCCESS) {
 			return FAILURE;
 		}
 		if (test_n88_main_text_after_blank() != SUCCESS) {

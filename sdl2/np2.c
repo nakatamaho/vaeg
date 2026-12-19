@@ -266,6 +266,8 @@ typedef struct {
 	UINT8 saved_boot_mode;
 	UINT8 saved_standard;   /* V1V2_Standard, which those options may change */
 	UINT8 applied_standard; /* its value once the session options are applied */
+	UINT8 saved_clock;      /* M203: N88Clock, likewise */
+	UINT8 applied_clock;
 	char model[sizeof(np2cfg.model)];
 	char applied_model[sizeof(np2cfg.model)];
 	UINT16 sound;
@@ -372,6 +374,8 @@ static void usage(const char *progname) {
 	printf("\t--extra-machine NAME  start the PC-8801 model in extra/NAME (session only)\n");
 	printf("\t--n88-memory-wait on|off  FH/MH and later, PC-98DO: setup memory wait (session)\n");
 	printf("\t--n88-mode v2|v1h|v1s  V1/V2 boot of the VA or the --extra-machine model (session)\n");
+	printf("\t--n88-clock 4|8        clock of an --extra-machine FH or later model, apart from\n"
+	       "\t                       V1H/V1S (session; default: S 4 MHz, H 8 MHz)\n");
 	printf("Persistence (paths are relative to the current directory):\n");
 	printf("\t--cfg path | --no-cfg\n");
 	printf("\t--bkupmem path | --no-bkupmem\n");
@@ -1211,6 +1215,7 @@ static void save_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *s
 	            sizeof(saved->saved_extra_machine));
 	saved->saved_boot_mode = np2cfg.boot_mode;
 	saved->saved_standard = np2cfg.v1v2_standard;
+	saved->saved_clock = np2cfg.n88_clock;
 	if (saved->model_sound) {
 		file_cpyname(saved->model, np2cfg.model, sizeof(saved->model));
 		saved->sound = np2cfg.SOUND_SW;
@@ -1455,6 +1460,9 @@ static void restore_cli_config(const VAEG_CLI_OPTIONS *options, const CLI_SAVED_
 		np2cfg.boot_mode = saved->saved_boot_mode;
 		if (np2cfg.v1v2_standard == saved->applied_standard) {
 			np2cfg.v1v2_standard = saved->saved_standard;
+		}
+		if (np2cfg.n88_clock == saved->applied_clock) {
+			np2cfg.n88_clock = saved->saved_clock;
 		}
 	}
 
@@ -2460,6 +2468,24 @@ int main(int argc, char **argv) {
 				np2cfg.v1v2_standard = (options.n88_mode == VAEG_CLI_N88_MODE_V1S) ? 1 : 0;
 			}
 		}
+		/* M203: session-only clock of the FH and later, apart from H/S
+		 * (V2 then reads as H, as on the PC-8801MA); without it the clock
+		 * follows H/S. */
+		np2cfg.n88_clock = PCCORE_88_CLOCK_FOLLOW_HS;
+		if (options.n88_clock != 0) {
+			if (!profile.high || !profile.v2 || (profile.n_role != 0)) {
+				fprintf(stderr, "Error: --n88-clock: %s has no clock switch\n",
+				        options.extra_machine);
+				SDL_Quit();
+				dosio_term();
+				return (FAILURE);
+			}
+			np2cfg.n88_clock =
+			    (options.n88_clock == 4) ? PCCORE_88_CLOCK_4MHZ : PCCORE_88_CLOCK_8MHZ;
+			if (extra_machine_v1 == 0) {
+				np2cfg.v1v2_standard = 0;
+			}
+		}
 	} else if (options.n88_mode != VAEG_CLI_N88_MODE_UNSET) {
 		/* M203: the VA or VA2 boots in V1/V2 mode, V2 at H. A model from
 		 * extra/ kept in the configuration needs --extra-machine. */
@@ -2474,8 +2500,16 @@ int main(int argc, char **argv) {
 		np2cfg.boot_mode = BOOTMODE_V1V2;
 		extra_machine_v1 = (options.n88_mode == VAEG_CLI_N88_MODE_V2) ? 0 : 1;
 		np2cfg.v1v2_standard = (options.n88_mode == VAEG_CLI_N88_MODE_V1S) ? 1 : 0;
+		np2cfg.n88_clock = PCCORE_88_CLOCK_FOLLOW_HS;
+	}
+	if ((options.n88_clock != 0) && (options.extra_machine == NULL)) {
+		fprintf(stderr, "Error: --n88-clock needs --extra-machine (an FH or later model)\n");
+		SDL_Quit();
+		dosio_term();
+		return (FAILURE);
 	}
 	saved_cli.applied_standard = np2cfg.v1v2_standard;
+	saved_cli.applied_clock = np2cfg.n88_clock;
 	if (options.smoke) {
 		smoke_configure_va((cli_model != NULL) ? cli_model : str_VA2);
 		apply_cli_config(&options, &saved_cli);
@@ -2697,8 +2731,8 @@ int main(int argc, char **argv) {
 	}
 	restore_session_88v1();
 	if (saved_cli.boot_session) {
-		/* M203: the reset wrote the session's H/S into the backup memory. */
-		bkupmemva_sync_88speed(np2cfg.v1v2_standard ? TRUE : FALSE);
+		/* M203: the reset wrote the session's clock into the backup memory. */
+		bkupmemva_sync_88speed(pccore_88_clock4_setting());
 	}
 	bkupmemva_save();
 	pccore_term();

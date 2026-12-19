@@ -375,6 +375,8 @@ static const INITBL iniitem[] = {
     {"ExtraROMSelect", INITYPE_STR, np2cfg.extra_rom_select, sizeof(np2cfg.extra_rom_select)},
     {"ExtraMachine", INITYPE_STR, np2cfg.extra_machine, sizeof(np2cfg.extra_machine)},
     {"N88MemoryWait", INITYPE_BOOL, &np2cfg.n88_memory_wait, 0},
+    /* M203: 0 follows H/S, 1 = 4 MHz, 2 = 8 MHz (FH and later). */
+    {"N88Clock", INITYPE_UINT8, &np2cfg.n88_clock, 0},
     {"Monitor15kHz", INITYPE_BOOL, &np2cfg.monitor_15khz, 0},
     {"MonitorDigital", INITYPE_BOOL, &np2cfg.monitor_digital, 0},
     {"Monitor15kHzFill", INITYPE_BOOL, &np2cfg.monitor_15khz_fill, 0},
