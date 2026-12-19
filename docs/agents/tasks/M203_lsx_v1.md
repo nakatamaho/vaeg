@@ -211,3 +211,5 @@ maintainer saw the same on the MA in V1S and V1H, the mkII, the VA and the
 VA2: white text, no red semigraphics. The mkII still shows garbage while
 the boot loader runs; the loader has no source upstream and is outside the
 PR. The upstream PR waits for the maintainer's consent to its wording.
+Opened upstream as https://github.com/tablacus/LSX-Dodgers/pull/24
+(2026-12-20, branch `pc8801-v1s-va`, commit a95bdb5, ASM sources only).
