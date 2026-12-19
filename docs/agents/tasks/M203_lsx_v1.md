@@ -160,3 +160,42 @@ screen as semigraphics on the VA and VA2 models; standard gate.
   Z80DIAG carriers and compares them with the committed images (AGENTS.md);
   done for `129c7001`, both match. CMake target `z80diag_lsx` builds the
   LSX carrier into the build directory.
+
+### 2026-12-16 to 2026-12-19
+
+- Hardware, carrier with self-recording (records 7 and 8): on the
+  PC-8801MA ZEXALL/ZEXDOC completed in V1S at 4 and 8 MHz, V1H at 4 and
+  8 MHz and V2 at 8 MHz, ZEXALL 66/67 (`<daa,cpl,scf,ccf>` only) and
+  ZEXDOC 67/67; on the PC-8801mkII 67/67 and 67/67; on the PC-88VA and
+  PC-88VA2 in V1S, V1H and V2 35/67 and 55/67, the same output on both.
+  The VA's V1H run (loop count equal to the VA2's V1H) shows that its
+  earlier two runs were at S.
+- MA `<daa,cpl,scf,ccf>`: CRC c4ab71f0 at 8 MHz and, in the last 4 MHz
+  run, also at 4 MHz (earlier 4 MHz runs varied). Offline, SCF/CCF taking
+  F bits 5/3 from F (or F AND A) reproduces c4ab71f0. Out of M203; next
+  milestone (maintainer, 2026-12-19).
+- vaeg, from these runs: the FH and later clock switch is separate from
+  V1H/V1S; port reads (6Eh on the MA, 31h/32h on the mkII, 40h bit 0) match
+  the machines; a PC-8801 model started with the PC key held no longer
+  enters V3.
+- Attributes with port 30h bit 1 set, from an attribute probe (22
+  attributes) on the VA, VA2 and MA (V1H) (bug-fix ledger):
+  - VA and VA2: bit 7 semigraphics; bit 3 set, a colour from bit 5 (red)
+    and bit 4 (blue), no green; bit 3 clear, decorations. Stock
+    LSX-Dodgers' `E8h` gives the red semigraphics of issue #95.
+  - MA: bit 3 set ignored; bit 3 clear, decorations with bit 7
+    semigraphics; white; the state continues from the previous frame.
+  vaeg's probe screens match the machines row for row.
+- Issue #97: on the mkII and the MA in V1S the stock boot loader reads
+  the FAT to F800h and code to FD00h, inside N88-BASIC's text screen, and
+  the machines show it as white garbled text, bars and semigraphics for a
+  few seconds. vaeg shows the same with the memory switch at D3h (25 rows);
+  its default DBh gives 20 rows.
+- Stock LSX-Dodgers in vaeg: stops on the MA in V1S at 4 and 8 MHz (black
+  screen), boots in V1H and V2; red semigraphics in every cell on the VA
+  and VA2. Open: vaeg also shows the loader's memory in V1H on the MA
+  (written to the high-speed RAM); not observed on the machine yet.
+- Scope (maintainer, 2026-12-19): M203 also covers a pull request to
+  upstream LSX-Dodgers for V1S (no high-speed RAM) and the VA/VA2
+  (port 30h); the integration campaigns ran on `129c7001`, before the
+  text and port changes, and are to be repeated before merge.
