@@ -199,3 +199,15 @@ screen as semigraphics on the VA and VA2 models; standard gate.
   upstream LSX-Dodgers for V1S (no high-speed RAM) and the VA/VA2
   (port 30h); the integration campaigns ran on `129c7001`, before the
   text and port changes, and are to be repeated before merge.
+
+### 2026-12-20: upstream patch checked on the machines
+
+The LSX-Dodgers v1.66 source patch (fast-RAM detection; text at C158h and
+TPA end C155h without fast RAM; console code at CD10h; port 30h colour with
+fast RAM; GETL screen read-back without `OR 30H`; SP from (0006h) before
+AUTOEXEC) boots and lists `DIR` in vaeg on the mkII, the MA in V1S 4/8 MHz,
+V1H and V2, and the VA and VA2 in V1S, V1H and V2. On the machines the
+maintainer saw the same on the MA in V1S and V1H, the mkII, the VA and the
+VA2: white text, no red semigraphics. The mkII still shows garbage while
+the boot loader runs; the loader has no source upstream and is outside the
+PR. The upstream PR waits for the maintainer's consent to its wording.
