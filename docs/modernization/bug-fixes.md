@@ -75,22 +75,24 @@ land.
   and the CRTC in the transparent monochrome attribute mode (13h). The
   8801 text route read every attribute with the colour rule (bit 3 a
   colour), so bytes with bit 3 set became coloured or black text.
-- **Correction:** with port 30h bit 1 set and the monochrome attribute
-  mode, the 8801 route reads each attribute as a decoration: bit 7
-  semigraphics, bits 0–2 secret, blink and reverse, bits 4–5 upper and
-  under line. The colour attribute mode keeps the colour rule (the MA
-  shows LSX-Dodgers' `OUT 30h,03h` screen with CRTC 53h as text in V1H
-  and V2). With port 30h bit 1 set every cell is white, in either mode:
-  the MA shows that screen in white, and its loaded code in V1S as a
-  white screen (M203 hardware notes).
+- **Correction:** with port 30h bit 1 set, in either attribute mode
+  (ATTRPRB on the PC-8801MA in V1H), the 8801 route ignores an attribute
+  with bit 3 set, so the previous state continues, and reads one with
+  bit 3 clear as a decoration: bit 7 semigraphics, bits 0–2 secret, blink
+  and reverse, bits 4–5 upper and under line. Every cell is white, and the
+  attribute state continues from the end of the previous frame. Stock
+  LSX-Dodgers' `E8h` is therefore ignored and its text stays plain in V1H
+  and V2.
 - **Verification:** with the memory switch at D3h (25 rows, as on the
-  maintainer's mkII) the mkII model's boot shows the bars, the garbled row
-  and the code text of the photograph, the function keys kept; a unit test
-  (`vaeg_pc88_text`) fails without either condition.
+  maintainer's mkII) the mkII model's boot shows the bars and the code
+  text of the photograph, the function keys kept; vaeg's ATTRPRB screen on
+  the MA model in V1H matches the machine's video row for row; a unit test
+  (`vaeg_pc88_text`) fails without the change.
 - **Open:** vaeg's default memory switch (DBh) gives 20 rows, where the
   loaded code overwrites the function-key row; the colour output with port
   30h bit 1 clear and the monochrome mode (seen in colour on the MA) is not
-  modelled.
+  modelled; whether the attribute state also continues across frames in
+  colour is not measured (vaeg restarts it at E0h there).
 - **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
 
 ### M203 — PC-8801 port reads differed from the machines
@@ -132,14 +134,17 @@ land.
   emulation always read the attributes as colour. The VA ROM does not trap
   port 30h (its V1/V2 trap ranges are 50h–5Bh and 60h–6Fh), so the write
   reaches the text hardware directly.
-- **Correction:** with port 30h bit 1 set, the emulation reads each
-  attribute as monochrome: bit 7 semigraphics, bits 0–2 secret, blink and
-  reverse, bits 4–5 upper and under line; the colour stays.
-- **Verification:** LSX-Dodgers on the VA2 (V2) and VA (V1S) models shows
-  semigraphics in every cell, on the PC-8801MA plain text, and the Z80DIAG
-  carrier stays readable on the VA2; a selftest fails without the change.
-- **Open:** the machines show the cells in red, vaeg in white; whether
-  `E8h` also draws the under line is not confirmed.
+- **Correction:** with port 30h bit 1 set (measured with ATTRPRB, 22
+  attributes, on the VA and VA2 alike), bit 7 is semigraphics in every
+  attribute; an attribute with bit 3 set is a colour, red from bit 5 and
+  blue from bit 4, no green (E8h red, F8h and B8h magenta, 98h blue, 88h,
+  48h and C8h black); one with bit 3 clear sets the decorations (bits 0–2
+  secret, blink and reverse, bits 4–5 upper and under line) and keeps the
+  colour.
+- **Verification:** vaeg's ATTRPRB screen on the VA and VA2 models matches
+  the machines' videos row for row; LSX-Dodgers shows red semigraphics in
+  every cell; the Z80DIAG carrier stays readable; selftest cases for the
+  semigraphics and the colours fail without the change.
 - **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
 
 ### M203 — A PC-8801 model started the VA setup with the PC key held

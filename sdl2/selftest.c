@@ -9102,6 +9102,17 @@ static int test_va_mono_attributes(void) {
 	    {0x03, 0x68, FALSE, "M203_MONO_BIT7_CLEAR"},    /* no semigraphics */
 	    {0x01, 0xf8, TRUE, "M203_MONO_COLOUR_GRAPHIC"}, /* colour bit 4 */
 	};
+	/* ATTRPRB on the PC-88VA and PC-88VA2: E8h red, 98h blue, F8h magenta,
+	 * 88h and C8h black (bit 6 gives no green). */
+	static const struct {
+		BYTE attr;
+		int color;
+		const char *problem;
+	} colours[] = {
+	    {0xe8, 8 + 2, "M203_MONO_E8_RED"},      {0x98, 8 + 1, "M203_MONO_98_BLUE"},
+	    {0xf8, 8 + 3, "M203_MONO_F8_MAGENTA"},  {0x88, 8 + 0, "M203_MONO_88_BLACK"},
+	    {0xc8, 8 + 0, "M203_MONO_C8_NO_GREEN"},
+	};
 	const UINT8 saved_mode = memoryva_88_mode;
 	const BOOL saved_pc8801 = memoryva_pc8801;
 	const BOOL saved_pc8001 = memoryva_pc8001;
@@ -9131,6 +9142,16 @@ static int test_va_mono_attributes(void) {
 			problem = cases[i].problem;
 		}
 	}
+	for (i = 0; (problem == NULL) && (i < NELEMENTS(colours)); i++) {
+		const int dot = mono_attribute_dot(0x03, colours[i].attr);
+		if (dot != colours[i].color) {
+			fprintf(stderr, "selftest: %s dot=%d\n", colours[i].problem, dot);
+			problem = colours[i].problem;
+		}
+	}
+	/* The 3301 emulation carries the colour into the next frame: leave
+	 * white (colour attribute E8h) for the tests that follow. */
+	(void)mono_attribute_dot(0x01, 0xe8);
 	glyph[0] = saved_glyph;
 	ank[0] = saved_ank;
 	tsp.emul = 0;

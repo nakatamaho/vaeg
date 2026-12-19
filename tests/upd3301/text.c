@@ -217,32 +217,41 @@ int main(void) {
 	CHECK(pc88_text_decode_row(&c, &dma, &memory, 0, 0xff, &out) == PC88_TEXT_OK &&
 	          out.carry == 0xe0 && out.cells[0].character == 'A' && !out.cells[0].flags,
 	      "PC88_TEXT_NO_ATTRIBUTES");
-	/* M203 (issue #97): port 30h bit 1 with the transparent monochrome mode
-	 * decodes attributes as decorations, bit 7 semigraphics (N88-BASIC's
-	 * screen on the PC-8801mkII and MA); the colour mode keeps the colour
-	 * rule, in white with bit 1, and the monochrome mode without bit 1
-	 * keeps it too. */
+	/* M203 (issue #97, ATTRPRB on the PC-8801MA): with port 30h bit 1 an
+	 * attribute with bit 3 clear is a decoration, bit 7 semigraphics, one
+	 * with bit 3 set is ignored, every cell is white, in either attribute
+	 * mode; without bit 1 the colour rule stays. */
 	upd3301_reset(&c);
 	c.cursor_enabled = 0;
 	c.width80 = 1;
 	memory.main_size = sizeof(ram);
 	memset(ram, 0, sizeof(ram));
 	ram[dma.address + 80] = 0;
+	ram[dma.address + 81] = 0xa0;
+	c.reset[4] = 0;
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 1, &out) == PC88_TEXT_OK &&
+	          out.cells[0].color == 7 &&
+	          out.cells[0].flags == (PC88_TEXT_GRAPHIC | PC88_TEXT_UNDERLINE),
+	      "PC88_TEXT_MONO_ATTRIBUTE");
+	c.reset[4] = 2 * 32;
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 1, &out) == PC88_TEXT_OK &&
+	          out.cells[0].color == 7 &&
+	          out.cells[0].flags == (PC88_TEXT_GRAPHIC | PC88_TEXT_UNDERLINE),
+	      "PC88_TEXT_MONO_COLOUR_MODE");
 	ram[dma.address + 81] = 0xa8;
-	for (mode = 0; mode <= 2; mode += 2) {
-		c.reset[4] = (uint8_t)(mode * 32);
-		CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 1, &out) == PC88_TEXT_OK,
-		      "PC88_TEXT_MONO_FIXTURE");
-		if (mode == 0)
-			CHECK(out.cells[0].color == 7 &&
-			          out.cells[0].flags == (PC88_TEXT_GRAPHIC | PC88_TEXT_UNDERLINE),
-			      "PC88_TEXT_MONO_ATTRIBUTE");
-		else
-			CHECK(out.cells[0].color == 7 && !out.cells[0].flags, "PC88_TEXT_MONO_COLOUR_MODE");
-		CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 0, &saved) == PC88_TEXT_OK &&
-		          saved.cells[0].color == 5 && !saved.cells[0].flags,
-		      "PC88_TEXT_COLOUR_ATTRIBUTE");
-	}
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xa0, 1, &out) == PC88_TEXT_OK &&
+	          out.cells[0].color == 7 && !out.cells[0].flags,
+	      "PC88_TEXT_MONO_WHITE");
+	/* Bit 3 set: the colour rule without bit 1; ignored with bit 1 in the
+	 * monochrome mode (PC-8801MA, ATTRPRB), the carried state continues. */
+	c.reset[4] = 0;
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 0, &saved) == PC88_TEXT_OK &&
+	          saved.cells[0].color == 5 && !saved.cells[0].flags,
+	      "PC88_TEXT_COLOUR_ATTRIBUTE");
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xf0, 1, &out) == PC88_TEXT_OK &&
+	          out.cells[0].color == 7 && out.cells[0].flags == PC88_TEXT_GRAPHIC &&
+	          out.carry == 0xf0,
+	      "PC88_TEXT_MONO_COLOUR_IGNORED");
 	/* Compose device time, display/DMA gates, row decoding and the 40-column
 	 * cursor mask without a host frame callback or a VA cursor sprite. */
 	{

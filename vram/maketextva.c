@@ -408,8 +408,9 @@ enum {
 
 /* The independent uPD3301 route: geometry, attributes and cursor come from
  * the device and its text-DMA view, not from the TSP EMUL state. The
- * attribute carry restarts each frame at the source model's E0h. */
-static UINT8 independent_carry;
+ * attribute carry restarts each frame at the source model's E0h, except
+ * with port 30h bit 1 set (monochrome), where it continues. */
+static UINT8 independent_carry = 0xe0;
 static PC88_TEXT_ROW independent_row;
 static UINT8 independent_color[80];
 static UINT8 independent_deco[80];
@@ -432,6 +433,22 @@ static BOOL independent_text_active(void) {
 static BOOL pc8001_va_route_24k(void) {
 	return memoryva_88_mode && memoryva_pc8001 && !n80_crtc_active() && tsp.emul &&
 	       (videova_hsyncmode() == VIDEOVA_24_8KHZ);
+}
+
+/* The attribute state after every displayed row, decoded from start. */
+static UINT8 independent_frame_carry(UINT8 start) {
+	const unsigned rows = upd3301_rows(&n80_crtc);
+	PC88_TEXT_ROW row;
+	unsigned y;
+
+	for (y = 0; y < rows; y++) {
+		if (pc88_text_decode_row_mono(&n80_crtc, &n80_crtc_dma, n80_crtc_memory(), y, start, 1,
+		                              &row) != PC88_TEXT_OK) {
+			return start;
+		}
+		start = row.carry;
+	}
+	return start;
 }
 
 static void makeline_independent(void) {
@@ -559,14 +576,21 @@ static void makeline_3301(const BYTE *v, UINT16 rwchar) {
 				deco[run] = curdeco;
 			}
 			if (videova.txtmode8 & 0x02) {
-				/* M203, issue #95: port 30h bit 1 selects monochrome
-				 * attributes whatever the CRTC's attribute mode (PC-88VA and
-				 * PC-88VA2, LSX-Dodgers: OUT 30h,03h with colour CRTC
-				 * attributes E8h shows semigraphics; OUT 30h,01h, normal
-				 * text). Bit 7 semigraphics, bits 5-0 decoration; the
-				 * colour stays (the machines' red is not explained yet). */
-				curcolor = (UINT8)((curcolor & 0x07) | ((attr & 0x80) ? EMU3301_GRAPHIC : 0));
-				curdeco = (UINT8)(attr & 0x37);
+				/* M203, issue #95: with port 30h bit 1 set the PC-88VA and
+				 * PC-88VA2 read the attributes differently, whatever the
+				 * CRTC's attribute mode (ATTRPRB, 22 attributes, both
+				 * machines alike). Bit 7 is semigraphics in every
+				 * attribute. Bit 3 set: a colour, red from bit 5 and blue
+				 * from bit 4, no green (E8h is red, F8h and B8h magenta,
+				 * 98h blue, 88h, 48h and C8h black). Bit 3 clear: bits 5-0
+				 * the decorations, the colour stays. */
+				if (attr & 0x08) {
+					curcolor = (UINT8)(((attr & 0x20) ? 2 : 0) | ((attr & 0x10) ? 1 : 0) |
+					                   ((attr & 0x80) ? EMU3301_GRAPHIC : 0));
+				} else {
+					curcolor = (UINT8)((curcolor & 0x07) | ((attr & 0x80) ? EMU3301_GRAPHIC : 0));
+					curdeco = (UINT8)(attr & 0x37);
+				}
 			} else if (attr & 0x08) {
 				curcolor = (UINT8)((attr >> 5) | ((attr & 0x10) ? EMU3301_GRAPHIC : 0));
 			} else {
@@ -865,7 +889,16 @@ void maketextva_begin(BOOL *scrn200) {
 		 * sub-16-raster rows present every raster twice (the doubled
 		 * 16-of-20 text look), so their compose height doubles too;
 		 * drawscreenva composes exactly this raster count. */
-		independent_carry = 0xe0;
+		/* M203: with port 30h bit 1 set the attribute state carries over
+		 * from the previous frame (PC-8801MA, ATTRPRB: the first row's
+		 * ignored E8h continues the last row's semigraphics). Frames are
+		 * not composed every guest frame, so the state at the end of this
+		 * frame's rows, from the last start, stands for the previous one. */
+		if (videova.txtmode8 & 0x02) {
+			independent_carry = independent_frame_carry(independent_carry);
+		} else {
+			independent_carry = 0xe0;
+		}
 		work.lineheight = (int)upd3301_scanlines(&n80_crtc);
 		if (videova_hsyncmode() == VIDEOVA_24_8KHZ && upd3301_scanlines(&n80_crtc) < 16) {
 			work.lineheight *= 2;
