@@ -557,7 +557,16 @@ static void makeline_3301(const BYTE *v, UINT16 rwchar) {
 				color[run] = curcolor;
 				deco[run] = curdeco;
 			}
-			if (attr & 0x08) {
+			if (videova.txtmode8 & 0x02) {
+				/* M203, issue #95: port 30h bit 1 selects monochrome
+				 * attributes whatever the CRTC's attribute mode (PC-88VA and
+				 * PC-88VA2, LSX-Dodgers: OUT 30h,03h with colour CRTC
+				 * attributes E8h shows semigraphics; OUT 30h,01h, normal
+				 * text). Bit 7 semigraphics, bits 5-0 decoration; the
+				 * colour stays (the machines' red is not explained yet). */
+				curcolor = (UINT8)((curcolor & 0x07) | ((attr & 0x80) ? EMU3301_GRAPHIC : 0));
+				curdeco = (UINT8)(attr & 0x37);
+			} else if (attr & 0x08) {
 				curcolor = (UINT8)((attr >> 5) | ((attr & 0x10) ? EMU3301_GRAPHIC : 0));
 			} else {
 				curdeco = (UINT8)attr;

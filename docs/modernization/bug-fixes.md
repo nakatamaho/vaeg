@@ -63,6 +63,29 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M203 — VA and VA2 V1/V2 text ignored the port 30h monochrome bit
+
+- **Symptom/scope:** on the PC-88VA and PC-88VA2 models in V1/V2 mode,
+  LSX-Dodgers 1.64 showed plain white text in vaeg; the machines show every
+  cell as a semigraphic pattern (issue #95). The PC-8801 models are not
+  affected.
+- **Demonstrated cause:** the maintainer found that on the VA and VA2 the
+  text attributes follow port 30h bit 1, not the CRTC's attribute mode:
+  LSX-Dodgers writes `OUT 30h,03h` with colour CRTC attributes `E8h`, and
+  `OUT 30h,01h` from its prompt restores normal text. vaeg's uPD3301
+  emulation always read the attributes as colour. The VA ROM does not trap
+  port 30h (its V1/V2 trap ranges are 50h–5Bh and 60h–6Fh), so the write
+  reaches the text hardware directly.
+- **Correction:** with port 30h bit 1 set, the emulation reads each
+  attribute as monochrome: bit 7 semigraphics, bits 0–2 secret, blink and
+  reverse, bits 4–5 upper and under line; the colour stays.
+- **Verification:** LSX-Dodgers on the VA2 (V2) and VA (V1S) models shows
+  semigraphics in every cell, on the PC-8801MA plain text, and the Z80DIAG
+  carrier stays readable on the VA2; a selftest fails without the change.
+- **Open:** the machines show the cells in red, vaeg in white; whether
+  `E8h` also draws the under line is not confirmed.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M203 — A PC-8801 model started the VA setup with the PC key held
 
 - **Symptom/scope:** an `--extra-machine` PC-8801 model (seen with the

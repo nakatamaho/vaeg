@@ -9051,6 +9051,97 @@ static int test_tsp_sync_reverse(void) {
 	return (SUCCESS);
 }
 
+/* M203, issue #95: on the VA and VA2 port 30h bit 1 selects monochrome
+ * text attributes in V1/V2 mode whatever the CRTC's attribute mode. Code
+ * 01h in column 4 (its glyph's top row cleared) under one attribute from
+ * column 0; returns the first dot of the cell's top raster. */
+static int mono_attribute_dot(BYTE port30, BYTE attr) {
+	BOOL scrn200;
+	UINT i;
+
+	ZeroMemory(textmem, 0x8000);
+	STOREINTELWORD(textmem + 0x08, 240);
+	STOREINTELWORD(textmem + 0x0a, 0xf002);
+	STOREINTELWORD(textmem + 0x10, 0x678c);
+	STOREINTELWORD(textmem + 0x14, 400);
+	STOREINTELWORD(textmem + 0x16, 656);
+	STOREINTELWORD(textmem + 0x1a, 1008);
+	textmem[0x63c8 + 4] = 0x01;
+	for (i = 0; i < 20; i++) {
+		textmem[0x63c8 + 80 + i * 2] = (BYTE)(i ? 80 : 0);
+		textmem[0x63c8 + 81 + i * 2] = (BYTE)(i ? 0xe8 : attr);
+	}
+	tsp.dspon = TRUE;
+	tsp.texttable = 0;
+	tsp.lineheight = 16;
+	tsp.emul = 1;
+	tsp.emul_frame = 0;
+	tsp.emul_chars = 80;
+	tsp.emul_attrs = 20;
+	tsp.emul_rows = 25;
+	tsp.syncparam[1] = 0x57;
+	videova.txtmode = 0;
+	videova.txtmode8 = port30;
+	tsp_dirty = TRUE;
+	maketextva_begin(&scrn200);
+	maketextva_raster();
+	return textraster[32];
+}
+
+static int test_va_mono_attributes(void) {
+	static const struct {
+		BYTE port30;
+		BYTE attr;
+		BOOL lit;
+		const char *problem;
+	} cases[] = {
+	    {0x01, 0xe8, FALSE, "M203_MONO_COLOUR_E8"},     /* colour: white text */
+	    {0x03, 0xe8, TRUE, "M203_MONO_E8_GRAPHIC"},     /* LSX: semigraphics */
+	    {0x03, 0x68, FALSE, "M203_MONO_BIT7_CLEAR"},    /* no semigraphics */
+	    {0x01, 0xf8, TRUE, "M203_MONO_COLOUR_GRAPHIC"}, /* colour bit 4 */
+	};
+	const UINT8 saved_mode = memoryva_88_mode;
+	const BOOL saved_pc8801 = memoryva_pc8801;
+	const BOOL saved_pc8001 = memoryva_pc8001;
+	const BYTE saved_port30 = videova.txtmode8;
+	BYTE *glyph;
+	BYTE *ank;
+	BYTE saved_glyph;
+	BYTE saved_ank;
+	const char *problem = NULL;
+	UINT i;
+
+	soundmng_initialize();
+	commng_initialize();
+	pccore_init();
+	pccore_reset();
+	glyph = cgromva_font(0x01);
+	ank = cgromva_ank8(0x01);
+	saved_glyph = glyph[0];
+	saved_ank = ank[0];
+	glyph[0] = 0;
+	ank[0] = 0;
+	memoryva_88_mode = 1;
+	memoryva_pc8801 = FALSE;
+	memoryva_pc8001 = FALSE;
+	for (i = 0; (problem == NULL) && (i < NELEMENTS(cases)); i++) {
+		if ((mono_attribute_dot(cases[i].port30, cases[i].attr) != 0) != cases[i].lit) {
+			problem = cases[i].problem;
+		}
+	}
+	glyph[0] = saved_glyph;
+	ank[0] = saved_ank;
+	tsp.emul = 0;
+	videova.txtmode8 = saved_port30;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_pc8801;
+	memoryva_pc8001 = saved_pc8001;
+	ZeroMemory(textmem, 0x8000);
+	pccore_term();
+	soundmng_deinitialize();
+	return problem ? fail("VA monochrome attributes", problem) : SUCCESS;
+}
+
 /* M134: text hidden by 148h bit 7 (OUT 53h bit 0) in V1/V2 mode. Row 0 of a
  * uPD3301 frame: reverse from column 0, normal from column 8, 'A' (top row
  * of its glyph set by the caller) in column 10. Renders one raster and
@@ -15229,6 +15320,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_tsp_sync_reverse() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_va_mono_attributes() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_tsp_text_hide() != SUCCESS) {
