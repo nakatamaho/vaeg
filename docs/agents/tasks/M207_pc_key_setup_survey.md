@@ -22,7 +22,7 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 
 # M207 — DIP スイッチの設定と、PC キーのセットアップ画面・起動時のモード表示の調査
 
-Status: **DIP スイッチ実装済み（保守者確認済み）、PC キーの調査は未解決でクローズ。G207 human gate PENDING.**
+Status: **DONE.** G207 human gate passed (maintainer, 2026-12-20, build bd428c3d). DIP スイッチ実装済み、PC キーの調査は未解決でクローズ。
 Branch: `milestone/m207-dip-pc-key`; commit prefix `M207:`.
 
 ## 依頼（保守者、2026-12-20）
