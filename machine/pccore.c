@@ -84,6 +84,9 @@ NP2CFG np2cfg = {.KEY_MODE = 0,
                  .v1v2_nmode_enable = 1,
                  .n88_memory_wait = 0,
                  .n88_clock = PCCORE_88_CLOCK_FOLLOW_HS,
+                 .model_dipsw = {0xffffffffUL, 0xffffffffUL, 0xffffffffUL, 0xffffffffUL,
+                                 0xffffffffUL, 0xffffffffUL, 0xffffffffUL, 0xffffffffUL,
+                                 0xffffffffUL},
                  .ITF_WORK = 1,
                  .EXTMEM = EMSIO_DEFAULT_MEGABYTES,
                  .BG_COLOR = 0x000000,
@@ -264,6 +267,29 @@ void pccore_set_88_memory_wait(BOOL applicable) {
 
 UINT pccore_88_memory_wait(void) {
 	return pccore_88_memwait;
+}
+
+static BOOL pccore_88_dip_applicable = FALSE;
+static UINT8 pccore_88_dip_mask[2];
+static UINT8 pccore_88_dip_value[2];
+
+void pccore_set_88_dip_ports(BOOL applicable, UINT8 mask30, UINT8 value30, UINT8 mask31,
+                             UINT8 value31) {
+	pccore_88_dip_applicable = applicable ? TRUE : FALSE;
+	pccore_88_dip_mask[0] = applicable ? mask30 : 0;
+	pccore_88_dip_value[0] = (UINT8)(value30 & pccore_88_dip_mask[0]);
+	pccore_88_dip_mask[1] = applicable ? mask31 : 0;
+	pccore_88_dip_value[1] = (UINT8)(value31 & pccore_88_dip_mask[1]);
+}
+
+/* IN 30h (port 0x30) or IN 31h with the latched switch bits in place. */
+REG8 pccore_88_dip_port(UINT port, REG8 value) {
+	const UINT i = (port & 1) ? 1 : 0;
+
+	if (!pccore_88_dip_applicable) {
+		return value;
+	}
+	return (REG8)((value & ~pccore_88_dip_mask[i]) | pccore_88_dip_value[i]);
 }
 
 /* Use the machine whose ROMs were actually applied, not a pending menu name

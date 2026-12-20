@@ -41,6 +41,9 @@ enum {
 	FMBOARD_VA_OPNA = 0x0200,
 };
 
+/* M207: models with DIP switches kept in np2cfg.model_dipsw[]. */
+#define VAEG_DIPSW_SLOTS 9
+
 typedef struct {
 	UINT8 KEY_MODE;
 	UINT8 XSHIFT;
@@ -89,6 +92,9 @@ typedef struct {
 	 * (0 = follow H/S: S 4 MHz, H 8 MHz; 1 = 4 MHz; 2 = 8 MHz), read at
 	 * reset by a machine that has it. */
 	UINT8 n88_clock;
+	/* M207: DIP switches per model (sdl2/dipsw.c slot order); a set bit is ON,
+	 * 0xffffffff = factory positions. */
+	UINT32 model_dipsw[VAEG_DIPSW_SLOTS];
 	/* DIP switch SW1, monitor type, read at reset: 0 = 24.8 kHz, 1 = 15 kHz. */
 	UINT8 monitor_15khz;
 	/* Display on the digital RGB output (8 colours); a display-side policy. */
@@ -256,6 +262,11 @@ enum {
 	PCCORE_88_MEMWAIT_ON = 2
 };
 void pccore_set_88_memory_wait(BOOL applicable);
+/* M207: DIP switch bits of IN 30h and IN 31h on the PC-8801 to mkIIMR,
+ * latched at reset by the machine hook (mask: the bits the switches set). */
+void pccore_set_88_dip_ports(BOOL applicable, UINT8 mask30, UINT8 value30, UINT8 mask31,
+                             UINT8 value31);
+REG8 pccore_88_dip_port(UINT port, REG8 value);
 UINT pccore_88_memory_wait(void);
 void pccore_slice_begin(void);
 SINT32 pccore_slice_elapsed(SINT32 remclock);

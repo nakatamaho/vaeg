@@ -286,6 +286,9 @@ static REG8 IOINPCALL memctrlva_i030(UINT port) {
 		const UINT8 mode = memoryva_n80_boot_selection();
 		value = (value & 0xfc) | (mode == N80_BOOT_N ? 2 : mode == N80_BOOT_SR ? 1 : 3);
 	}
+	if (memoryva_pc8801 && !memoryva_pc8001) {
+		value = pccore_88_dip_port(0x30, value); /* M207: DIP SW1 */
+	}
 	return value;
 }
 
@@ -301,6 +304,9 @@ static REG8 IOINPCALL memctrlva_i031(UINT port) {
 
 	if (memoryva_pc8801 && !memoryva_pc8001 && pccore_88_standard() && !pccore_88_v1_only()) {
 		value &= (REG8)~0x40;
+	}
+	if (memoryva_pc8801 && !memoryva_pc8001) {
+		value = pccore_88_dip_port(0x31, value); /* M207: DIP SW2 */
 	}
 	return value;
 }

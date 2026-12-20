@@ -377,6 +377,17 @@ static const INITBL iniitem[] = {
     {"N88MemoryWait", INITYPE_BOOL, &np2cfg.n88_memory_wait, 0},
     /* M203: 0 follows H/S, 1 = 4 MHz, 2 = 8 MHz (FH and later). */
     {"N88Clock", INITYPE_UINT8, &np2cfg.n88_clock, 0},
+    /* M207: DIP switches per model (bit n-1 SW1-n, bit 16+n-1 SW2-n; set = ON;
+     * FFFFFFFF = factory). */
+    {"DipSw_PC8001mkII", INITYPE_HEX32, &np2cfg.model_dipsw[0], 0},
+    {"DipSw_PC8001mkIISR", INITYPE_HEX32, &np2cfg.model_dipsw[1], 0},
+    {"DipSw_PC8801", INITYPE_HEX32, &np2cfg.model_dipsw[2], 0},
+    {"DipSw_PC8801mkII", INITYPE_HEX32, &np2cfg.model_dipsw[3], 0},
+    {"DipSw_PC8801mkIISR", INITYPE_HEX32, &np2cfg.model_dipsw[4], 0},
+    {"DipSw_PC8801mkIITR", INITYPE_HEX32, &np2cfg.model_dipsw[5], 0},
+    {"DipSw_PC8801mkIIFR", INITYPE_HEX32, &np2cfg.model_dipsw[6], 0},
+    {"DipSw_PC8801mkIIMR", INITYPE_HEX32, &np2cfg.model_dipsw[7], 0},
+    {"DipSw_PC88VA", INITYPE_HEX32, &np2cfg.model_dipsw[8], 0},
     {"Monitor15kHz", INITYPE_BOOL, &np2cfg.monitor_15khz, 0},
     {"MonitorDigital", INITYPE_BOOL, &np2cfg.monitor_digital, 0},
     {"Monitor15kHzFill", INITYPE_BOOL, &np2cfg.monitor_15khz_fill, 0},
