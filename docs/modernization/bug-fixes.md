@@ -68,7 +68,7 @@ land.
 - **Symptom/scope:** on the PC-8801 to mkIIMR, IN 30h and IN 31h returned
   the PC-88VA memory switches (30h DBh, 20 lines at boot) instead of the
   machine's DIP switches; the M203 hardware read 30h D3h and 31h F9h on the
-  mkII and the MA's VA-style setup aside. There was no way to set them.
+  mkII. There was no way to set them.
 - **Demonstrated cause:** vaeg had no DIP switches for the PC-8801 models;
   the ports fell back to the VA backup-memory bytes 1FC2h and 1FC6h.
 - **Correction:** per-model DIP switches at the factory positions unless
