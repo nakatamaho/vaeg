@@ -58,6 +58,7 @@
 #include "maketextva.h"
 #include "bkupmemva.h"
 #include "extrarom.h"
+#include "dipsw.h"
 #include "pcg88.h"
 #include "n80rom.h"
 #include "cmt.h"
@@ -4568,9 +4569,10 @@ static void extra_rom_tooltip(const EXTRAROM_FILE &file) {
 /* M113: the start entries of a model: V2/V1 and N when it has N-BASIC.
  * M195: labelled as the model writes them: V1 alone on the PC-8801/mkII,
  * V2, V1H and V1S from the mkIISR to the MR, and V2/V1H/V1S from the FH on,
- * there each at 8 and 4 MHz (M203: the clock switch apart from H/S). vaeg
- * runs the models before the FH without H/S at S, so their V1H is shown but
- * cannot be chosen yet. */
+ * there each at 8 and 4 MHz (M203: the clock switch apart from H/S; the
+ * mkIISR to MR run V1H at 4 MHz). */
+static void draw_dipsw_menu(const char *machine);
+
 static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	EXTRAROM_PROFILE profile;
 
@@ -4657,6 +4659,87 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	if (!ready) {
 		ImGui::TextDisabled(profile.n_role ? "BASIC の ROM がありません" : "n88.rom がありません");
 	}
+	draw_dipsw_menu(machine.name); // M207
+}
+
+/* M207: the DIP switches of a model that has them, below its mode entries.
+ * Each switch is a check item (checked = ON), read at the next reset; the
+ * CRT 24/15 kHz switch is the モニタ setting. Switches vaeg does not emulate
+ * yet, reserved ones and those chosen with the mode entries are shown greyed. */
+static void draw_dipsw_menu(const char *machine) {
+	const DIPSW_MODEL *model = dipsw_model(machine);
+
+	if (model == nullptr) {
+		return;
+	}
+	ImGui::Separator();
+	if (!ImGui::BeginMenu("ディップスイッチ")) {
+		return;
+	}
+	const UINT32 bits = dipsw_get(model);
+	for (UINT i = 0; i < model->count; i++) {
+		const DIPSW_ITEM &item = model->items[i];
+		const UINT32 mask = dipsw_item_mask(&item);
+		const bool on = (bits & mask) != 0;
+		char label[160];
+		if (item.bank == 0) {
+			snprintf(label, sizeof(label), "SW%u %s", item.number, item.function);
+		} else {
+			snprintf(label, sizeof(label), "SW%u-%u %s", item.bank, item.number, item.function);
+		}
+		if (item.on != nullptr) {
+			const size_t used = strlen(label);
+			snprintf(label + used, sizeof(label) - used, " (ON: %s)", item.on);
+		}
+		const char *factory = item.factory == DIPSW_FACTORY_ON    ? "出荷時 ON"
+		                      : item.factory == DIPSW_FACTORY_OFF ? "出荷時 OFF"
+		                                                          : "出荷時不明";
+		const bool enabled = item.kind == DIPSW_LIVE || item.kind == DIPSW_MONITOR;
+		const bool shown_on = (item.kind == DIPSW_MODE || item.kind == DIPSW_RESERVED) ? false : on;
+		if (ImGui::MenuItem(label, factory, shown_on, enabled)) {
+			if (item.kind == DIPSW_MONITOR) {
+				select_monitor(on); // ON is 24 kHz; turning it OFF selects 15 kHz
+			} else {
+				dipsw_set(model, bits ^ mask);
+				sysmng_update(SYS_UPDATECFG);
+			}
+		}
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			const char *hint = nullptr;
+			switch (item.kind) {
+			case DIPSW_MODE:
+				hint = "起動のモード項目で選びます";
+				break;
+			case DIPSW_UNSUPPORTED:
+				hint = "未対応（vaeg ではまだ動きを再現していません）";
+				break;
+			case DIPSW_RESERVED:
+				hint = "予約・未使用";
+				break;
+			case DIPSW_MONITOR:
+				hint = "表示メニューのモニタ設定と同じ（リセット）";
+				break;
+			default:
+				if (item.bank == 1 && item.number == 1 && item.on != nullptr &&
+				    strcmp(item.on, "N-BASIC") == 0) {
+					hint = "起動のモード項目で N を選ぶと ON になります";
+				}
+				break;
+			}
+			if (item.on != nullptr || hint != nullptr) {
+				ImGui::SetTooltip("%s%s%s%s%s", item.on ? "ON: " : "", item.on ? item.on : "",
+				                  item.off ? " / OFF: " : "", item.off ? item.off : "",
+				                  hint ? (std::string("\n") + hint).c_str() : "");
+			}
+		}
+	}
+	ImGui::Separator();
+	ImGui::TextDisabled("変更は次のリセットから");
+	if (ImGui::MenuItem("出荷時の設定に戻す")) {
+		dipsw_set(model, DIPSW_UNSET);
+		sysmng_update(SYS_UPDATECFG);
+	}
+	ImGui::EndMenu();
 }
 
 /* The ROMs of a model, one line per role; a role with several files is a
@@ -4816,6 +4899,9 @@ static void draw_boot_menu(void) {
 		if (!nmode && !any_n80) {
 			ImGui::MenuItem("N", nullptr, false, false);
 			nmode_unavailable_tooltip();
+		}
+		if (milstr_cmp(machine.model, str_VA1) == 0) {
+			draw_dipsw_menu("PC-88VA"); // M207: the VA2/VA3 have none
 		}
 		ImGui::EndMenu();
 	}
