@@ -271,6 +271,62 @@ land.
   its V1/V2 and H/S bits after such a session.
 - **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
 
+### M206 — Colour graphics appeared twice vertically in the VA's V1/V2 mode
+
+- **Symptom and scope:** On the PC-88VA and PC-88VA2 in V1/V2 mode, a
+  program writing port 31h with HCOLOR set and 200LINE clear (`1Ch` or
+  `1Ah`, for example) saw two copies of the same 200-line colour picture
+  stacked vertically, as PC-8801 profiles did before M204.
+- **Root cause:** M204 made HCOLOR select 200 lines in `memctrlva_o031()`
+  only when `memoryva_pc8801` was true, so the VA/VA2 V1/V2 mode still
+  drew colour graphics as 400 lines.
+- **Correction:** By maintainer decision, colour graphics are always 200
+  lines in the VA's V1/V2 mode as on the PC-8801; only monochrome has 400
+  lines. The guard was removed; the stored port byte, `grres` and the
+  monochrome 200/400-line selection are unchanged.
+- **Verification:** The synthetic `test_v1v2_graphics()` cases pass for VA
+  and VA2 colour (`1Ch`, `1Ah`), VA and VA2 monochrome (`08h`) and the
+  return to 400-line monochrome after `1Ch`; the test fails without the
+  correction. G206 human gate passed on 2026-12-16 (build 66eeb449).
+- **Milestone/commit:** [M206](../agents/tasks/M206_va_color_200line.md),
+  [69393451](https://github.com/nakatamaho/vaeg/commit/6939345169e38304329e4940a4730a037bbb46e6).
+
+### M205 — A multi-sector read missed a TC given right after a sector
+
+- **Symptom/scope:** a READ DATA up to EOT whose terminal count is given
+  by programmed I/O just after the last data byte, followed by a next
+  sector that is missing or does not match (for example 256-byte C0H0 R1
+  read ahead of a 512-byte R2), ended with No Data (ST0 40h, ST1 04h)
+  instead of a normal end, depending on timing.
+- **Root cause:** the FDC moved to the next sector one byte time after
+  the last data byte, before the sector's two CRC bytes, so a TC arriving
+  after that was ignored.
+- **Correction:** the sector ends after its two data CRC bytes; a TC
+  until then ends the command normally.
+- **Verification:** selftest `selftest_fdc_read_tc_after_sector` (TC one
+  byte after the last data byte ends normally; without TC the missing
+  next sector gives No Data); fails without the correction. G205 human
+  gate passed on 2026-12-15 (build a8a72f29).
+- **Milestone/commit:** [M205 task](../agents/tasks/M205_fdc_tc_after_sector.md),
+  [e37546de](https://github.com/nakatamaho/vaeg/commit/e37546de62b274622fddf0aa5de656c26ebb2c7e).
+
+### M204 — PC-8801 colour graphics appeared twice vertically
+
+- **Symptom and scope:** On PC-8801 profiles, a program writing port 31h
+  with HCOLOR set and 200LINE clear (`1Ch` or `1Ah`, for example) saw two
+  copies of the same 200-line colour picture stacked vertically.
+- **Root cause:** `memctrlva_o031()` derived `grmode` bit 1 solely from
+  port 31h bit 0, allowing 400-line colour even though only monochrome
+  supports 400 lines on the PC-8801.
+- **Correction:** In 88 mode, HCOLOR also selects 200 lines on PC-8801
+  profiles only. The stored port byte and VA/VA2 V1/V2 behaviour are unchanged.
+- **Verification:** The synthetic `test_v1v2_graphics()` cases passed for
+  the stored byte, `grmode`, `grres` and `scrn200`, including the return to
+  400-line monochrome on `1Ch` followed by `08h` and both VA controls.
+  G204 human gate passed on 2026-12-15 (build 7f790b9f).
+- **Milestone/commit:** [M204](../agents/tasks/M204_8801_color_200line.md),
+  [44654840](https://github.com/nakatamaho/vaeg/commit/446548406a8a6cee61b5ef3aad9bdfe213776a7f).
+
 ### M202a — Cassette reception could hang after a machine reset
 
 - **Symptom/scope:** An 88-mode cassette loader that writes `0Eh 40h 4Eh 14h`

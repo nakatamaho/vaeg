@@ -197,8 +197,12 @@ static void IOOUTCALL memctrlva_o031(UINT port, REG8 dat) {
 		 * GrRes (102h) bit 0 and GrMode (100h) bits 15 and 1, and BASIC
 		 * writes them directly; treat them as aliases of those VA bits.
 		 */
+		/*
+		 * Colour is always 200 lines on the PC-8801 and in the VA's V1/V2
+		 * mode (maintainer decision, M206); only monochrome supports 400.
+		 */
 		videova.grmode = (WORD)((videova.grmode & ~0x8002) | ((dat & 0x08) ? 0x8000 : 0) |
-		                        ((dat & 0x01) ? 0x0002 : 0));
+		                        (((dat & 0x01) || (dat & 0x10)) ? 0x0002 : 0));
 		videova.grres = (WORD)((videova.grres & ~0x0001) | ((dat & 0x10) ? 0x0001 : 0));
 	}
 	(void)port;
