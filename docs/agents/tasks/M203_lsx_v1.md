@@ -213,3 +213,14 @@ the boot loader runs; the loader has no source upstream and is outside the
 PR. The upstream PR waits for the maintainer's consent to its wording.
 Opened upstream as https://github.com/tablacus/LSX-Dodgers/pull/24
 (2026-12-20, branch `pc8801-v1s-va`, commit a95bdb5, ASM sources only).
+
+### 2026-12-20: G203 hardware check of the carrier
+
+On the machines the carrier failed `DIR` with Error! in V1S on the MA and
+MH (GETL read the command line back at H OR 30h) and showed `MODE V1H` on
+the PC-8801 and mkII (IN 31h bit 6 reads 1 without a speed switch). Both
+are fixed (30fe538f, 72e3daed): `DIR` works and the mode reads V1S in
+vaeg on the mkII and the MA in V1S; V1H and V2 are unchanged. At
+72e3daed `build.py --check` exits 0 and `--carrier all build` exits 0
+(`z80diag-lsx.d88` a510d0909fab6d49…, `z80diag-msdos4.d88` unchanged);
+the nine Z80DIAG, ZEX and LSX CTest cases pass.
