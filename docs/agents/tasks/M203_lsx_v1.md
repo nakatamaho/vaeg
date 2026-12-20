@@ -247,3 +247,6 @@ vaeg_upd780_fdc_payloads (60 s limit) and vaeg_upd9002_trace_equivalence
 of about 15 on 6 cores; the FDC probe produced the same clock count on main
 and on the merge (52 and 77 s wall). vaeg_milestone_id_selftest failed on
 main's M205 row naming G203 and passes after the wording fix.
+
+After the merge the maintainer rechecked the PC-88VA V1-standard case on the
+gate build 56c590c6: the 640x200 picture appears once. The item is closed.
