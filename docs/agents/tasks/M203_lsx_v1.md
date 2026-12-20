@@ -228,3 +228,22 @@ the nine Z80DIAG, ZEX and LSX CTest cases pass.
 Hardware recheck of the rebuilt carrier (e44c1584, maintainer): `DIR` lists
 the files and `free` in V1S on the MA/MH, and the PC-8801 / mkII screen
 shows `MODE V1S 4MHz`.
+
+### 2026-12-20: G203
+
+The maintainer passed G203 on build bbd44e5d. On the mkIISR the carrier
+shows `HS RAM 01` in V2 and V1H on hardware. The maintainer also saw a
+640x200 picture shown twice (top and bottom of 640x400) on the PC-88VA in
+V1 standard and asked to carry it over. The branch did not yet have main's
+M204/M206 colour 200-line fixes; after merging main, N88-BASIC graphics
+(640x200, colour) appear once in V1S, V1H and V2 on the VA and VA2 in vaeg.
+Whether the maintainer's case is fixed is still to be checked on the merged
+build; if not, it is carried over.
+
+Verification after merging main (e26ebfe9): the automatic 195-case run gives
+the same verdicts as on bbd44e5d; the selftest passes; CTest passes except
+vaeg_upd780_fdc_payloads (60 s limit) and vaeg_upd9002_trace_equivalence
+(420 s limit), which timed out while other jobs kept the host at a load
+of about 15 on 6 cores; the FDC probe produced the same clock count on main
+and on the merge (52 and 77 s wall). vaeg_milestone_id_selftest failed on
+main's M205 row naming G203 and passes after the wording fix.
