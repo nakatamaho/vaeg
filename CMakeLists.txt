@@ -497,6 +497,7 @@ set(VAEG_SDL2_SOURCES
     sdl2/dropmedia.cpp
     sdl2/hostfat_snapshot.cpp
     sdl2/hostfat_manager.cpp
+    sdl2/dipsw.c
     sdl2/extrarom.c
     sdl2/n80rom.c
     sdl2/romcheck.c

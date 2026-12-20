@@ -63,6 +63,26 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M207 — PC-8801 DIP switch ports read the VA memory switches
+
+- **Symptom/scope:** on the PC-8801 to mkIIMR, IN 30h and IN 31h returned
+  the PC-88VA memory switches (30h DBh, 20 lines at boot) instead of the
+  machine's DIP switches; the M203 hardware read 30h D3h and 31h F9h on the
+  mkII. There was no way to set them.
+- **Demonstrated cause:** vaeg had no DIP switches for the PC-8801 models;
+  the ports fell back to the VA backup-memory bytes 1FC2h and 1FC6h.
+- **Correction:** per-model DIP switches at the factory positions unless
+  changed in 起動 → model → ディップスイッチ; on the PC-8801 to mkIIMR they
+  set IN 30h bits 0-5 (SW1; bits 1-5 from the mkIISR on) and IN 31h bits
+  0-5 (SW2), ON reading 0, latched at reset; the N entry overrides SW1-1 on
+  the PC-8801 and mkII.
+- **Verification:** selftest `test_88_dip_switches`; the Z80DIAG LSX carrier
+  reads PC-8801 F3h/D9h, mkII D3h/F9h (as the hardware), mkIISR V2 D3h/79h,
+  and a changed switch changes the port.
+- **Open:** memory wait, CMD SING, internal FDD, expansion bus, speed and
+  RS-232C switches are listed but not emulated.
+- **Milestone/task/commit:** [M207 task](../agents/tasks/M207_pc_key_setup_survey.md).
+
 ### M203 — PC-8801 monochrome text was drawn in colour
 
 - **Symptom/scope:** on the PC-8801mkII and on the PC-8801MA in V1S, the

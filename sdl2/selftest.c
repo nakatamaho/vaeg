@@ -43,6 +43,7 @@
 #include "subsystemmx.h"
 #include "io/subsystem.h"
 #include "extrarom.h"
+#include "dipsw.h"
 #include "pcg88.h"
 #include "io/n80_crtc.h"
 #include "n80rom.h"
@@ -14798,6 +14799,111 @@ static int test_88_clock_switch(void) {
 }
 
 /*
+ * M207: DIP switches. Factory positions give IN 30h/31h bits 0-5 of the
+ * PC-8801 (F3h/D9h), mkII (D3h/F9h, as the M203 hardware) and mkIISR
+ * (SW1-1 to 5 on bits 1-5, D3h/F9h); a changed switch reaches the port; the
+ * 起動 N entry overrides SW1-1 on the PC-8801; the モニタ setting is the CRT
+ * switch; models without DIP switches keep the stored memory switches.
+ */
+static int test_88_dip_switches(void) {
+	static const struct {
+		const char *machine;
+		UINT8 port30;
+		UINT8 port31;
+	} cases[] = {{"PC-8801", 0x33, 0x19},
+	             {"PC-8801mkII", 0x13, 0x39},
+	             {"PC-8801mkIISR", 0x13, 0x39},
+	             {"PC-8801mkIIMR", 0x13, 0x39}};
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_30 = backupmem[0x1fc2];
+	const UINT8 saved_31 = backupmem[0x1fc6];
+	const UINT8 saved_boot = np2cfg.boot_mode;
+	const UINT8 saved_monitor = np2cfg.monitor_15khz;
+	UINT32 saved_dip[VAEG_DIPSW_SLOTS];
+	const char *problem = NULL;
+	UINT i;
+
+	memcpy(saved_dip, np2cfg.model_dipsw, sizeof(saved_dip));
+	for (i = 0; i < VAEG_DIPSW_SLOTS; i++) {
+		np2cfg.model_dipsw[i] = DIPSW_UNSET;
+	}
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	backupmem[0x1fc2] = 0xc0; /* bits 0-5 must come from the switches */
+	backupmem[0x1fc6] = 0xc0;
+	np2cfg.boot_mode = BOOTMODE_V1V2;
+	pccore_set_88_v1_only(TRUE); /* keep IN 31h bit 6 out of the way */
+	for (i = 0; (i < NELEMENTS(cases)) && (problem == NULL); i++) {
+		const UINT8 low30 = (i >= 2) ? 0x3e : 0x3f; /* SR: bit 0 is the slide switch */
+		dipsw_apply_88(cases[i].machine);
+		if ((iocore_inp8(0x30) & low30) != (cases[i].port30 & low30)) {
+			problem = "M207_DIP_FACTORY_30";
+		} else if ((iocore_inp8(0x31) & 0x3f) != cases[i].port31) {
+			problem = "M207_DIP_FACTORY_31";
+		}
+	}
+	if (problem == NULL) {
+		const DIPSW_MODEL *mk2 = dipsw_model("PC-8801mkII");
+		dipsw_set(mk2, dipsw_factory(mk2) & ~(UINT32)0x08); /* SW1-4 OFF: 20 lines */
+		dipsw_apply_88("PC-8801mkII");
+		if ((iocore_inp8(0x30) & 0x3f) != 0x1b) {
+			problem = "M207_DIP_CHANGED";
+		}
+	}
+	if (problem == NULL) {
+		np2cfg.boot_mode = BOOTMODE_N;
+		dipsw_apply_88("PC-8801");
+		if (iocore_inp8(0x30) & 0x01) {
+			problem = "M207_DIP_N_OVERRIDE";
+		}
+		backupmem[0x1fc2] = 0xc1;
+		dipsw_apply_88("PC-8801mkIISR"); /* bit 0 is the slide switch, not SW1-1 */
+		if ((problem == NULL) && !(iocore_inp8(0x30) & 0x01)) {
+			problem = "M207_DIP_SR_BIT0";
+		}
+		backupmem[0x1fc2] = 0xc0;
+		np2cfg.boot_mode = BOOTMODE_V1V2;
+	}
+	if (problem == NULL) {
+		const DIPSW_MODEL *sr = dipsw_model("PC-8801mkIISR");
+		const DIPSW_MODEL *va = dipsw_model("PC-88VA");
+		np2cfg.monitor_15khz = 1;
+		if ((sr == NULL) || (va == NULL) || (dipsw_get(sr) & 0x80) || (dipsw_get(va) & 0x01)) {
+			problem = "M207_DIP_MONITOR_15";
+		}
+		np2cfg.monitor_15khz = 0;
+		if ((problem == NULL) && (!(dipsw_get(sr) & 0x80) || !(dipsw_get(va) & 0x01))) {
+			problem = "M207_DIP_MONITOR_24";
+		}
+		if ((problem == NULL) &&
+		    ((dipsw_model("PC-8801MA") != NULL) || (dipsw_model("PC-88VA2") != NULL))) {
+			problem = "M207_DIP_MODELS";
+		}
+	}
+	if (problem == NULL) {
+		dipsw_apply_88("PC-8801MA");
+		if ((iocore_inp8(0x30) != backupmem[0x1fc2]) ||
+		    ((iocore_inp8(0x31) & 0x3f) != (backupmem[0x1fc6] & 0x3f))) {
+			problem = "M207_DIP_NONE";
+		}
+	}
+	pccore_set_88_dip_ports(FALSE, 0, 0, 0, 0);
+	pccore_set_88_v1_only(FALSE);
+	memcpy(np2cfg.model_dipsw, saved_dip, sizeof(saved_dip));
+	np2cfg.boot_mode = saved_boot;
+	np2cfg.monitor_15khz = saved_monitor;
+	backupmem[0x1fc2] = saved_30;
+	backupmem[0x1fc6] = saved_31;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-dip-switches", problem) : SUCCESS;
+}
+
+/*
  * M198: the FH-and-later setup item メモリーウエイト. The models that have it,
  * the state latched at reset from the setting (NONE on the others), and no
  * timing effect yet: the M180 bus and GVRAM waits are the same with it ON
@@ -15361,6 +15467,9 @@ int vaeg_selftest_run(void) {
 			return FAILURE;
 		}
 		if (test_88_clock_switch() != SUCCESS) {
+			return FAILURE;
+		}
+		if (test_88_dip_switches() != SUCCESS) {
 			return FAILURE;
 		}
 		if (test_88_pc_key_hidden() != SUCCESS) {

@@ -58,6 +58,7 @@
 #include "maketextva.h"
 #include "bkupmemva.h"
 #include "extrarom.h"
+#include "dipsw.h"
 #include "pcg88.h"
 #include "n80rom.h"
 #include "cmt.h"
@@ -4568,9 +4569,10 @@ static void extra_rom_tooltip(const EXTRAROM_FILE &file) {
 /* M113: the start entries of a model: V2/V1 and N when it has N-BASIC.
  * M195: labelled as the model writes them: V1 alone on the PC-8801/mkII,
  * V2, V1H and V1S from the mkIISR to the MR, and V2/V1H/V1S from the FH on,
- * there each at 8 and 4 MHz (M203: the clock switch apart from H/S). vaeg
- * runs the models before the FH without H/S at S, so their V1H is shown but
- * cannot be chosen yet. */
+ * there each at 8 and 4 MHz (M203: the clock switch apart from H/S; the
+ * mkIISR to MR run V1H at 4 MHz). */
+static void draw_dipsw_menu(const char *machine);
+
 static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	EXTRAROM_PROFILE profile;
 
@@ -4657,6 +4659,134 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	if (!ready) {
 		ImGui::TextDisabled(profile.n_role ? "BASIC の ROM がありません" : "n88.rom がありません");
 	}
+	draw_dipsw_menu(machine.name); // M207
+}
+
+/* M207: the DIP switches of a model that has them, below its mode entries.
+ * Each switch is a check item (checked = ON) read at the next reset, with
+ * its factory position in the right-hand column; the ON/OFF meanings are in
+ * the tooltip. Jumpers are submenus of their positions. The CRT 24/15 kHz
+ * switch or jumper is the モニタ setting. Switches vaeg does not emulate yet,
+ * reserved ones and those chosen with the mode entries are shown greyed. */
+static const char *dipsw_hint(UINT8 kind) {
+	switch (kind) {
+	case DIPSW_MODE:
+		return "起動のモード項目で選びます";
+	case DIPSW_UNSUPPORTED:
+		return "未対応（vaeg ではまだ動きを再現していません）";
+	case DIPSW_RESERVED:
+		return "予約・未使用";
+	case DIPSW_MONITOR:
+		return "表示メニューのモニタ設定と同じ（リセット）";
+	default:
+		return nullptr;
+	}
+}
+
+static void dipsw_tooltip(const char *on, const char *off, const char *note, const char *hint) {
+	if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+		return;
+	}
+	std::string text;
+	if (on != nullptr) {
+		text += std::string("ON: ") + on;
+	}
+	if (off != nullptr) {
+		text += std::string(text.empty() ? "" : "\n") + "OFF: " + off;
+	}
+	for (const char *line : {note, hint}) {
+		if (line != nullptr) {
+			text += std::string(text.empty() ? "" : "\n") + line;
+		}
+	}
+	if (!text.empty()) {
+		ImGui::SetTooltip("%s", text.c_str());
+	}
+}
+
+static void draw_dipsw_menu(const char *machine) {
+	const DIPSW_MODEL *model = dipsw_model(machine);
+
+	if (model == nullptr) {
+		return;
+	}
+	ImGui::Separator();
+	if (!ImGui::BeginMenu("ディップスイッチ")) {
+		return;
+	}
+	ImGui::MenuItem("スイッチ", "出荷時", false, false);
+	ImGui::Separator();
+	const UINT32 bits = dipsw_get(model);
+	for (UINT i = 0; i < model->count; i++) {
+		const DIPSW_ITEM &item = model->items[i];
+		const UINT32 mask = dipsw_item_mask(&item);
+		const bool on = (bits & mask) != 0;
+		char label[96];
+		if (item.bank == 0) {
+			snprintf(label, sizeof(label), "SW%u %s", item.number, item.function);
+		} else {
+			snprintf(label, sizeof(label), "SW%u-%u %s", item.bank, item.number, item.function);
+		}
+		const char *factory = item.factory == DIPSW_FACTORY_ON    ? "ON"
+		                      : item.factory == DIPSW_FACTORY_OFF ? "OFF"
+		                                                          : "不明";
+		const bool enabled = item.kind == DIPSW_LIVE || item.kind == DIPSW_MONITOR;
+		const bool shown_on = (item.kind == DIPSW_MODE || item.kind == DIPSW_RESERVED) ? false : on;
+		if (ImGui::MenuItem(label, factory, shown_on, enabled)) {
+			if (item.kind == DIPSW_MONITOR) {
+				select_monitor(on); // ON is 24 kHz; turning it OFF selects 15 kHz
+			} else {
+				dipsw_set(model, bits ^ mask);
+				sysmng_update(SYS_UPDATECFG);
+			}
+		}
+		const char *hint = dipsw_hint(item.kind);
+		if (item.kind == DIPSW_LIVE && item.bank == 1 && item.number == 1 && item.on != nullptr &&
+		    strcmp(item.on, "N-BASIC") == 0) {
+			hint = "起動のモード項目で N を選ぶと ON になります";
+		}
+		dipsw_tooltip(item.on, item.off, item.note, hint);
+	}
+	if (model->jumper_count > 0) {
+		ImGui::Separator();
+		ImGui::MenuItem("ジャンパ", "出荷時", false, false);
+		ImGui::Separator();
+	}
+	for (UINT j = 0; j < model->jumper_count; j++) {
+		const DIPSW_JUMPER &jumper = model->jumpers[j];
+		const UINT position = dipsw_jumper_get(model, j);
+		const char *now = position < jumper.count ? jumper.options[position] : "不明";
+		const char *factory =
+		    jumper.factory < jumper.count ? jumper.options[jumper.factory] : "不明";
+		char label[160];
+		snprintf(label, sizeof(label), "%s: %s##jumper%u", jumper.name, now, j);
+		const bool open = ImGui::BeginMenu(label);
+		dipsw_tooltip(nullptr, nullptr, jumper.note, dipsw_hint(jumper.kind));
+		if (!open) {
+			continue;
+		}
+		ImGui::MenuItem("位置", "出荷時", false, false);
+		ImGui::Separator();
+		const bool enabled = jumper.kind == DIPSW_MONITOR;
+		for (UINT k = 0; k < jumper.count; k++) {
+			const char *mark = (k == jumper.factory) ? "○" : "";
+			if (ImGui::MenuItem(jumper.options[k], mark, k == position, enabled)) {
+				select_monitor(k == 0); // options: S (15 kHz), H (24 kHz)
+			}
+		}
+		if (!enabled) {
+			ImGui::TextDisabled("%s", dipsw_hint(jumper.kind));
+		}
+		(void)factory;
+		ImGui::EndMenu();
+	}
+	ImGui::Separator();
+	ImGui::TextDisabled("変更は次のリセットから");
+	if (ImGui::MenuItem("出荷時の設定に戻す")) {
+		dipsw_reset_factory(model);
+		sysmng_update(SYS_UPDATECFG);
+	}
+	ImGui::EndMenu();
 }
 
 /* The ROMs of a model, one line per role; a role with several files is a
@@ -4816,6 +4946,9 @@ static void draw_boot_menu(void) {
 		if (!nmode && !any_n80) {
 			ImGui::MenuItem("N", nullptr, false, false);
 			nmode_unavailable_tooltip();
+		}
+		if (milstr_cmp(machine.model, str_VA1) == 0) {
+			draw_dipsw_menu("PC-88VA"); // M207: the VA2/VA3 have none
 		}
 		ImGui::EndMenu();
 	}

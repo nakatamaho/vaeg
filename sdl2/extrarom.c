@@ -34,6 +34,7 @@
 #include "dosio.h"
 #include "machine/pccore.h"
 #include "extrarom.h"
+#include "dipsw.h"
 #include "romcheck.h"
 #include "strres.h"
 #include "memoryva.h"
@@ -1053,5 +1054,6 @@ void extrarom_apply(void) {
 	}
 	pccore_set_88_v1_only(extrarom_profile(machine.name, &profile) && !profile.v2 &&
 	                      !profile.n_role);
+	dipsw_apply_88(machine.name); /* M207 */
 	fprintf(stderr, "INFO: PC-8801 machine %s from %s\n", machine.name, dir);
 }
