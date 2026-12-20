@@ -4663,9 +4663,47 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 }
 
 /* M207: the DIP switches of a model that has them, below its mode entries.
- * Each switch is a check item (checked = ON), read at the next reset; the
- * CRT 24/15 kHz switch is the モニタ setting. Switches vaeg does not emulate
- * yet, reserved ones and those chosen with the mode entries are shown greyed. */
+ * Each switch is a check item (checked = ON) read at the next reset, with
+ * its factory position in the right-hand column; the ON/OFF meanings are in
+ * the tooltip. Jumpers are submenus of their positions. The CRT 24/15 kHz
+ * switch or jumper is the モニタ setting. Switches vaeg does not emulate yet,
+ * reserved ones and those chosen with the mode entries are shown greyed. */
+static const char *dipsw_hint(UINT8 kind) {
+	switch (kind) {
+	case DIPSW_MODE:
+		return "起動のモード項目で選びます";
+	case DIPSW_UNSUPPORTED:
+		return "未対応（vaeg ではまだ動きを再現していません）";
+	case DIPSW_RESERVED:
+		return "予約・未使用";
+	case DIPSW_MONITOR:
+		return "表示メニューのモニタ設定と同じ（リセット）";
+	default:
+		return nullptr;
+	}
+}
+
+static void dipsw_tooltip(const char *on, const char *off, const char *note, const char *hint) {
+	if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+		return;
+	}
+	std::string text;
+	if (on != nullptr) {
+		text += std::string("ON: ") + on;
+	}
+	if (off != nullptr) {
+		text += std::string(text.empty() ? "" : "\n") + "OFF: " + off;
+	}
+	for (const char *line : {note, hint}) {
+		if (line != nullptr) {
+			text += std::string(text.empty() ? "" : "\n") + line;
+		}
+	}
+	if (!text.empty()) {
+		ImGui::SetTooltip("%s", text.c_str());
+	}
+}
+
 static void draw_dipsw_menu(const char *machine) {
 	const DIPSW_MODEL *model = dipsw_model(machine);
 
@@ -4676,24 +4714,22 @@ static void draw_dipsw_menu(const char *machine) {
 	if (!ImGui::BeginMenu("ディップスイッチ")) {
 		return;
 	}
+	ImGui::MenuItem("スイッチ", "出荷時", false, false);
+	ImGui::Separator();
 	const UINT32 bits = dipsw_get(model);
 	for (UINT i = 0; i < model->count; i++) {
 		const DIPSW_ITEM &item = model->items[i];
 		const UINT32 mask = dipsw_item_mask(&item);
 		const bool on = (bits & mask) != 0;
-		char label[160];
+		char label[96];
 		if (item.bank == 0) {
 			snprintf(label, sizeof(label), "SW%u %s", item.number, item.function);
 		} else {
 			snprintf(label, sizeof(label), "SW%u-%u %s", item.bank, item.number, item.function);
 		}
-		if (item.on != nullptr) {
-			const size_t used = strlen(label);
-			snprintf(label + used, sizeof(label) - used, " (ON: %s)", item.on);
-		}
-		const char *factory = item.factory == DIPSW_FACTORY_ON    ? "出荷時 ON"
-		                      : item.factory == DIPSW_FACTORY_OFF ? "出荷時 OFF"
-		                                                          : "出荷時不明";
+		const char *factory = item.factory == DIPSW_FACTORY_ON    ? "ON"
+		                      : item.factory == DIPSW_FACTORY_OFF ? "OFF"
+		                                                          : "不明";
 		const bool enabled = item.kind == DIPSW_LIVE || item.kind == DIPSW_MONITOR;
 		const bool shown_on = (item.kind == DIPSW_MODE || item.kind == DIPSW_RESERVED) ? false : on;
 		if (ImGui::MenuItem(label, factory, shown_on, enabled)) {
@@ -4704,39 +4740,50 @@ static void draw_dipsw_menu(const char *machine) {
 				sysmng_update(SYS_UPDATECFG);
 			}
 		}
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-			const char *hint = nullptr;
-			switch (item.kind) {
-			case DIPSW_MODE:
-				hint = "起動のモード項目で選びます";
-				break;
-			case DIPSW_UNSUPPORTED:
-				hint = "未対応（vaeg ではまだ動きを再現していません）";
-				break;
-			case DIPSW_RESERVED:
-				hint = "予約・未使用";
-				break;
-			case DIPSW_MONITOR:
-				hint = "表示メニューのモニタ設定と同じ（リセット）";
-				break;
-			default:
-				if (item.bank == 1 && item.number == 1 && item.on != nullptr &&
-				    strcmp(item.on, "N-BASIC") == 0) {
-					hint = "起動のモード項目で N を選ぶと ON になります";
-				}
-				break;
-			}
-			if (item.on != nullptr || hint != nullptr) {
-				ImGui::SetTooltip("%s%s%s%s%s", item.on ? "ON: " : "", item.on ? item.on : "",
-				                  item.off ? " / OFF: " : "", item.off ? item.off : "",
-				                  hint ? (std::string("\n") + hint).c_str() : "");
+		const char *hint = dipsw_hint(item.kind);
+		if (item.kind == DIPSW_LIVE && item.bank == 1 && item.number == 1 && item.on != nullptr &&
+		    strcmp(item.on, "N-BASIC") == 0) {
+			hint = "起動のモード項目で N を選ぶと ON になります";
+		}
+		dipsw_tooltip(item.on, item.off, item.note, hint);
+	}
+	if (model->jumper_count > 0) {
+		ImGui::Separator();
+		ImGui::MenuItem("ジャンパ", "出荷時", false, false);
+		ImGui::Separator();
+	}
+	for (UINT j = 0; j < model->jumper_count; j++) {
+		const DIPSW_JUMPER &jumper = model->jumpers[j];
+		const UINT position = dipsw_jumper_get(model, j);
+		const char *now = position < jumper.count ? jumper.options[position] : "不明";
+		const char *factory =
+		    jumper.factory < jumper.count ? jumper.options[jumper.factory] : "不明";
+		char label[160];
+		snprintf(label, sizeof(label), "%s: %s##jumper%u", jumper.name, now, j);
+		const bool open = ImGui::BeginMenu(label);
+		dipsw_tooltip(nullptr, nullptr, jumper.note, dipsw_hint(jumper.kind));
+		if (!open) {
+			continue;
+		}
+		ImGui::MenuItem("位置", "出荷時", false, false);
+		ImGui::Separator();
+		const bool enabled = jumper.kind == DIPSW_MONITOR;
+		for (UINT k = 0; k < jumper.count; k++) {
+			const char *mark = (k == jumper.factory) ? "○" : "";
+			if (ImGui::MenuItem(jumper.options[k], mark, k == position, enabled)) {
+				select_monitor(k == 0); // options: S (15 kHz), H (24 kHz)
 			}
 		}
+		if (!enabled) {
+			ImGui::TextDisabled("%s", dipsw_hint(jumper.kind));
+		}
+		(void)factory;
+		ImGui::EndMenu();
 	}
 	ImGui::Separator();
 	ImGui::TextDisabled("変更は次のリセットから");
 	if (ImGui::MenuItem("出荷時の設定に戻す")) {
-		dipsw_set(model, DIPSW_UNSET);
+		dipsw_reset_factory(model);
 		sysmng_update(SYS_UPDATECFG);
 	}
 	ImGui::EndMenu();

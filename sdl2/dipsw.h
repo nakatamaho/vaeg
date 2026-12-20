@@ -63,12 +63,26 @@ typedef struct {
 	const char *function;
 	const char *on;
 	const char *off;
+	const char *note; /* shown with the ON/OFF meanings, or NULL */
 } DIPSW_ITEM;
+
+/* A jumper or selector with several positions (RS-232C baud rate, ...). */
+#define DIPSW_JUMPER_UNKNOWN 0xff
+typedef struct {
+	const char *name;
+	UINT8 kind;    /* DIPSW_MONITOR (options 15 kHz, 24 kHz) or DIPSW_UNSUPPORTED */
+	UINT8 factory; /* option index, or DIPSW_JUMPER_UNKNOWN */
+	UINT8 count;
+	const char *const *options;
+	const char *note;
+} DIPSW_JUMPER;
 
 typedef struct {
 	const char *machine; /* extra/ machine name, or "PC-88VA" for the VA */
 	const DIPSW_ITEM *items;
 	UINT count;
+	const DIPSW_JUMPER *jumpers;
+	UINT jumper_count;
 } DIPSW_MODEL;
 
 const DIPSW_MODEL *dipsw_model(const char *machine);
@@ -80,6 +94,12 @@ UINT32 dipsw_factory(const DIPSW_MODEL *model);
  * DIPSW_MONITOR switch. */
 UINT32 dipsw_get(const DIPSW_MODEL *model);
 void dipsw_set(const DIPSW_MODEL *model, UINT32 bits);
+/* Jumper positions, 4 bits each in np2cfg.model_jumper[] (F = factory);
+ * DIPSW_JUMPER_UNKNOWN when unset and the factory position is not known.
+ * A DIPSW_MONITOR jumper follows the モニタ setting. */
+UINT dipsw_jumper_get(const DIPSW_MODEL *model, UINT jumper);
+void dipsw_jumper_set(const DIPSW_MODEL *model, UINT jumper, UINT position);
+void dipsw_reset_factory(const DIPSW_MODEL *model);
 /* Called at reset by the PC-8801 machine hook: the guest-visible switch
  * bits of IN 30h and IN 31h (applicable FALSE for models without them). */
 void dipsw_apply_88(const char *machine);
