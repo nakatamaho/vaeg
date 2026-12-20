@@ -180,7 +180,9 @@ V1S; anything else is `?`. `Loop` is the number of passes of a fixed
 the effective CPU speed including the cycles the text DMA takes; it is
 `-` when port `40h` bit 5 does not change. On a PC-8801 the
 identification screen shows the mode as `MODE V1S 4MHz`, `MODE V1H 8MHz` or
-`MODE V2 8MHz` (S/H from IN `31h` bit 6, MHz from IN `6Eh`). The VA and
+`MODE V2 8MHz` (S/H from IN `31h` bit 6, MHz from IN `6Eh`). Without
+high-speed RAM it shows V1S: the PC-8801 and mkII have no speed switch
+and read IN `31h` bit 6 as 1 (M203 hardware). The VA and
 VA2 setup has a V1/V2 mode and a speed, standard or high speed, and gives
 no clock; IN `31h` does not show the speed, IN `6Eh` bit 7 follows it
 (clear is high speed; seen on both machines). For the uPD9002 family the

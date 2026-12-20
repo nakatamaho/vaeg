@@ -282,6 +282,12 @@ mode_z80:
     ld a,(snapshot+3)
     rlca
     jr nc,mode_print
+    ; No high-speed RAM: V1S. Models before the mkIISR have no speed
+    ; switch and read IN 31h bit 6 as 1 (M203 hardware, PC-8801 and mkII).
+    ld de,mode_v1s
+    ld a,(snapshot+11)
+    or a
+    jr z,mode_print
     ld a,(snapshot+3)
     and 40h
     ld de,mode_v1h
