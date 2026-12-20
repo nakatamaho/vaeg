@@ -224,3 +224,7 @@ vaeg on the mkII and the MA in V1S; V1H and V2 are unchanged. At
 72e3daed `build.py --check` exits 0 and `--carrier all build` exits 0
 (`z80diag-lsx.d88` a510d0909fab6d49…, `z80diag-msdos4.d88` unchanged);
 the nine Z80DIAG, ZEX and LSX CTest cases pass.
+
+Hardware recheck of the rebuilt carrier (e44c1584, maintainer): `DIR` lists
+the files and `free` in V1S on the MA/MH, and the PC-8801 / mkII screen
+shows `MODE V1S 4MHz`.
