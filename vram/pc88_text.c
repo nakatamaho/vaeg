@@ -38,6 +38,12 @@ unsigned pc88_text_row_pitch(const UPD3301 *c) {
 
 int pc88_text_decode_row(const UPD3301 *c, const PC88_TEXT_DMA *dma, const PC88_TEXT_MEMORY *memory,
                          unsigned row, uint8_t carry, PC88_TEXT_ROW *output) {
+	return pc88_text_decode_row_mono(c, dma, memory, row, carry, 0, output);
+}
+
+int pc88_text_decode_row_mono(const UPD3301 *c, const PC88_TEXT_DMA *dma,
+                              const PC88_TEXT_MEMORY *memory, unsigned row, uint8_t carry, int mono,
+                              PC88_TEXT_ROW *output) {
 	uint8_t bytes[144];
 	PC88_TEXT_ROW decoded;
 	unsigned mode, pitch, pairs, i, next = 0;
@@ -76,9 +82,25 @@ int pc88_text_decode_row(const UPD3301 *c, const PC88_TEXT_DMA *dma, const PC88_
 			if (x >= trigger) {
 				const uint8_t attr = bytes[81 + next * 2];
 				next++;
-				/* The validated VA-route semantics: bit 3 selects the colour
-				 * attribute in every attribute mode; bit 4 adds semigraphics. */
-				if (attr & 8) {
+				/* M203: with port 30h bit 1 set (monochrome; N88-BASIC's
+				 * setting on the PC-8801 family) the PC-8801MA ignores an
+				 * attribute with bit 3 set, the previous state continues,
+				 * and reads one with bit 3 clear as a decoration, bit 7
+				 * semigraphics, whatever the attribute mode (ATTRPRB in
+				 * V1H; memory shown while LSX-Dodgers loads, issue #97).
+				 * Otherwise the validated VA-route semantics: bit 3 selects
+				 * the colour attribute in every attribute mode; bit 4 adds
+				 * semigraphics. */
+				if (mono) {
+					if (!(attr & 8)) {
+						graphic = attr & 0x80;
+						secret = attr & 1;
+						blink = attr & 2;
+						reverse = attr & 4;
+						overline = attr & 16;
+						underline = attr & 32;
+					}
+				} else if (attr & 8) {
 					color = attr >> 5;
 					graphic = attr & 16;
 				} else {
@@ -94,7 +116,10 @@ int pc88_text_decode_row(const UPD3301 *c, const PC88_TEXT_DMA *dma, const PC88_
 			continue;
 		}
 		cell->character = (secret || (blink && upd3301_attribute_phase(c))) ? 0 : bytes[x];
-		cell->color = (uint8_t)color;
+		/* Port 30h bit 1 also drops the colour in the colour attribute
+		 * mode: the PC-8801MA shows stock LSX-Dodgers (30h=03h, CRTC
+		 * 53h) in white, its loaded code as a white screen in V1S. */
+		cell->color = (uint8_t)(mono ? 7 : color);
 		cell->flags =
 		    (uint8_t)((graphic ? PC88_TEXT_GRAPHIC : 0) | (overline ? PC88_TEXT_OVERLINE : 0) |
 		              (underline ? PC88_TEXT_UNDERLINE : 0));

@@ -62,6 +62,12 @@ unsigned pc88_text_row_pitch(const UPD3301 *crtc);
 int pc88_text_decode_row(const UPD3301 *crtc, const PC88_TEXT_DMA *dma,
                          const PC88_TEXT_MEMORY *memory, unsigned row, uint8_t carry,
                          PC88_TEXT_ROW *output);
+/* As pc88_text_decode_row; nonzero mono (port 30h bit 1) shows every
+ * cell in white, ignores attributes with bit 3 set and decodes the others
+ * as decorations (bit 7 semigraphics), in either attribute mode. */
+int pc88_text_decode_row_mono(const UPD3301 *crtc, const PC88_TEXT_DMA *dma,
+                              const PC88_TEXT_MEMORY *memory, unsigned row, uint8_t carry, int mono,
+                              PC88_TEXT_ROW *output);
 /* Stateless glyph-row composition. The caller supplies an eight-bit glyph
  * row from its chosen font/PCG/semigraphics source. Scanline/height are unscaled
  * glyph-row coordinates; vertical scaling and palette/priority belong to the

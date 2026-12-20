@@ -854,6 +854,10 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			if (family && (port == 0x50 || port == 0x51)) {
 				return true;
 			}
+			// M203: the FH and later answer IN 6Eh themselves (clock).
+			if (port == 0x6e && pccore_88_clock_switch()) {
+				return true;
+			}
 			if (!n80) {
 				return false;
 			}

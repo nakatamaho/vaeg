@@ -250,6 +250,8 @@ void romva_initialize(void) {
 	FillMemory(memoryn80_fourth, sizeof(memoryn80_fourth), 0xff);
 	memoryva_pc8801 = FALSE;
 	pccore_set_88_memory_wait(FALSE); /* M198: set again by the machine hook */
+	pccore_set_88_clock(FALSE);       /* M203: likewise the FH's clock switch */
+	pccore_set_88_v1_only(FALSE);     /* M203: and the V1-only PC-8801/mkII */
 	cgrom88_kanji[0] = NULL;
 	cgrom88_kanji[1] = NULL;
 	subsystemmx_set_absent(FALSE);

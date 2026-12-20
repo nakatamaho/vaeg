@@ -40,7 +40,7 @@ typedef enum {
 
 typedef struct {
 	char machine[64];
-	char mode[16];
+	char mode[32];
 	VAEG_MACHINE_MODE mode_id;
 	BOOL compatible;
 	BOOL has_sgp;

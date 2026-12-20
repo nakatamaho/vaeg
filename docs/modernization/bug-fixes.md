@@ -63,6 +63,214 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M203 — PC-8801 monochrome text was drawn in colour
+
+- **Symptom/scope:** on the PC-8801mkII and on the PC-8801MA in V1S, the
+  LSX-Dodgers 1.64 boot loader reads its FAT to F800h and code to FD00h,
+  which lie in N88-BASIC's text screen (main RAM there). The machines show
+  that memory for a few seconds as white garbled text, semigraphics and
+  bars, with the function-key row kept (issue #97). vaeg showed most of it
+  black or in colours, and not at all with 20 rows.
+- **Demonstrated cause:** N88-BASIC leaves port 30h bit 1 set (monochrome)
+  and the CRTC in the transparent monochrome attribute mode (13h). The
+  8801 text route read every attribute with the colour rule (bit 3 a
+  colour), so bytes with bit 3 set became coloured or black text.
+- **Correction:** with port 30h bit 1 set, in either attribute mode
+  (ATTRPRB on the PC-8801MA in V1H), the 8801 route ignores an attribute
+  with bit 3 set, so the previous state continues, and reads one with
+  bit 3 clear as a decoration: bit 7 semigraphics, bits 0–2 secret, blink
+  and reverse, bits 4–5 upper and under line. Every cell is white, and the
+  attribute state continues from the end of the previous frame. Stock
+  LSX-Dodgers' `E8h` is therefore ignored and its text stays plain in V1H
+  and V2.
+- **Verification:** with the memory switch at D3h (25 rows, as on the
+  maintainer's mkII) the mkII model's boot shows the bars and the code
+  text of the photograph, the function keys kept; vaeg's ATTRPRB screen on
+  the MA model in V1H matches the machine's video row for row; a unit test
+  (`vaeg_pc88_text`) fails without the change.
+- **Open:** vaeg's default memory switch (DBh) gives 20 rows, where the
+  loaded code overwrites the function-key row; the colour output with port
+  30h bit 1 clear and the monochrome mode (seen in colour on the MA) is not
+  modelled; whether the attribute state also continues across frames in
+  colour is not measured (vaeg restarts it at E0h there).
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — The mkIISR to MR had no V1H and ran V2 at S
+
+- **Symptom/scope:** vaeg refused `--n88-mode v1h` on the PC-8801mkIISR,
+  TR, FR and MR, and the 起動 menu showed V1H disabled; their V2 ran at S,
+  without high-speed text RAM (Z80DIAG LSX: `HS RAM 00` in V2). These
+  machines have V1S, V1H (V1 with the SR hardware at high speed) and V2.
+- **Demonstrated cause:** one profile flag stood for both the 8 MHz clock
+  (FH and later) and the H mode, so models without 8 MHz always ran at S.
+- **Correction:** the mkIISR to MR now run at 4 MHz in every mode, with
+  the SPEED switch (H/S) selecting only the text DMA wait and high-speed
+  RAM; V2 runs as H. `--n88-mode v1h` and the menu's V1H entry are
+  accepted on them.
+- **Verification:** a selftest covers S/H, high-speed RAM, the 4 MHz clock,
+  IN 6Eh and IN 31h bit 6 for V1S, V1H and V2. In vaeg the Z80DIAG LSX
+  carrier shows `MODE V1H 4MHz` / `MODE V2 4MHz` with `HS RAM 01` and
+  `MODE V1S 4MHz` with `HS RAM 00` on the mkIISR, FR and MR, and LSX-Dodgers
+  `DIR` works in all three modes.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — PC-8801 port reads differed from the machines
+
+- **Symptom/scope:** the Z80DIAG identification on the PC-8801MA, PC-8801mkII,
+  PC-88VA and PC-88VA2 read ports that vaeg answered differently:
+  - IN 6Eh on the PC-8801MA: 90h at 4 MHz and 10h at 8 MHz; vaeg gave the
+    VA's FFh and 7Fh on the FH and later models;
+  - IN 31h on the PC-8801mkII: F9h; vaeg cleared bit 6 (S). IN 32h: D3h,
+    the value of IN 30h; vaeg gave its port 32h latch;
+  - IN 40h bit 0 (printer BUSY) with no printer: 1 on all four machines;
+    vaeg gave 0.
+- **Demonstrated cause:** on the VA the VA ROM traps 6Eh (V1/V2 trap
+  ranges 50h–5Bh and 60h–6Fh) and answers from the backup memory; the
+  PC-8801 and mkII have neither H/S nor port 32h; vaeg reported the
+  printer ready when none was attached.
+- **Correction:** the FH and later models (with the clock switch) answer
+  IN 6Eh directly: bit 7 the clock, bit 4 set. On the PC-8801 and mkII
+  IN 31h keeps bit 6 and IN 32h reads as IN 30h. With neither a printer
+  file nor a PDF job, IN 40h bit 0 reads 1.
+- **Verification:** the carrier's identification line in vaeg now matches
+  the machines for these ports (MA 6Eh 90h/10h, mkII 31h F9h and 32h equal
+  to 30h, 40h bit 0 set on the MA, mkII and VA2); selftests cover each.
+- **Open:** IN 30h reads the stored memory switch (DBh by default, D3h on
+  the maintainer's machines); IN 40h bit 2 reads 1 on the MA only; the
+  ZEX loop counts differ from the machines by up to a tenth (waits).
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — VA and VA2 V1/V2 text ignored the port 30h monochrome bit
+
+- **Symptom/scope:** on the PC-88VA and PC-88VA2 models in V1/V2 mode,
+  LSX-Dodgers 1.64 showed plain white text in vaeg; the machines show every
+  cell as a semigraphic pattern (issue #95). The PC-8801 models are not
+  affected.
+- **Demonstrated cause:** the maintainer found that on the VA and VA2 the
+  text attributes follow port 30h bit 1, not the CRTC's attribute mode:
+  LSX-Dodgers writes `OUT 30h,03h` with colour CRTC attributes `E8h`, and
+  `OUT 30h,01h` from its prompt restores normal text. vaeg's uPD3301
+  emulation always read the attributes as colour. The VA ROM does not trap
+  port 30h (its V1/V2 trap ranges are 50h–5Bh and 60h–6Fh), so the write
+  reaches the text hardware directly.
+- **Correction:** with port 30h bit 1 set (measured with ATTRPRB, 22
+  attributes, on the VA and VA2 alike), bit 7 is semigraphics in every
+  attribute; an attribute with bit 3 set is a colour, red from bit 5 and
+  blue from bit 4, no green (E8h red, F8h and B8h magenta, 98h blue, 88h,
+  48h and C8h black); one with bit 3 clear sets the decorations (bits 0–2
+  secret, blink and reverse, bits 4–5 upper and under line) and keeps the
+  colour.
+- **Verification:** vaeg's ATTRPRB screen on the VA and VA2 models matches
+  the machines' videos row for row; LSX-Dodgers shows red semigraphics in
+  every cell; the Z80DIAG carrier stays readable; selftest cases for the
+  semigraphics and the colours fail without the change.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — A PC-8801 model started the VA setup with the PC key held
+
+- **Symptom/scope:** an `--extra-machine` PC-8801 model (seen with the
+  PC-8801MA2 and MH) started with the PC key held showed the PC-88VA2
+  setup screen (初期設定) and ran in V3 instead of the PC-8801.
+- **Demonstrated cause:** the VA ROM, which still starts those models,
+  reads the PC key once at power-on (VA2 F000:13EA, port 0Dh bit 2) and
+  with it held enters the VA's own setup.
+- **Correction:** with a PC-8801 model the PC key reads released until
+  the first compatible-mode entry; afterwards, and on the VA itself, it
+  reads as it is.
+- **Verification:** with `@start 0` and `@hold pc 900` the PC-8801MA2
+  boots N-88 BASIC and the PC-88VA2 still shows its setup; a selftest
+  checks the port reads on both and after the entry.
+- **Open:** the MA2 N-88 BASIC ROM read only rows 00h–0Bh while it
+  booted, and no setup screen was found in its ROMs; what a real MA2 or
+  MH shows with the PC key held is still to be confirmed.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — A multi-sector read missed a TC given right after a sector
+
+- **Symptom/scope:** LSX-Dodgers 1.64 on a PC-8801MA, mostly at an
+  effective 4 MHz (V1S by default, V1H with `--cpumult 1`): DIR answered
+  `Error!` or the prompt stopped, and AUTOEXEC did not run; small timing
+  changes decided it. Any read whose terminal count comes by programmed
+  I/O just after the last data byte, before a next sector that is missing
+  or does not match.
+- **Demonstrated cause:** the FDC moved to the next sector one byte time
+  after the last data byte, before the sector's two CRC bytes. LSX's
+  sub-system routine reads C0H0 R1 (256 bytes) up to EOT and issues TC
+  after it; when the sub-CPU's TC came later than that byte time, the FDC
+  was already looking for 512-byte R2, ignored TC there and ended with No
+  Data (ST0 40h, ST1 04h) instead of a normal end.
+- **Correction:** the sector ends after its two data CRC bytes; TC until
+  then ends the command normally, and only then does the FDC look for the
+  next sector.
+- **Verification:** selftest `fdd-media` (TC one byte after the last data
+  byte ends normally; without TC, the missing next sector gives No Data;
+  fails without the correction); the Z80DIAG LSX carrier reaches ZEXALL on
+  the MA in V1S and V1H at `--cpumult` 1 to 4 and on the VA/VA2.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — A PC-8801 in V1S had high-speed text RAM
+
+- **Symptom/scope:** LSX-Dodgers 1.64 stops in V1S on a real PC-8801MA
+  (G192), but booted in vaeg. Every PC-8801 model in S mode (V1S, and the
+  N/N88 S modes of the older models); the VA keeps its high-speed RAM in
+  every mode (M131).
+- **Demonstrated cause:** vaeg mapped the high-speed text RAM at
+  F000h-FFFFh with TMODE (port 32h bit 4) clear and fed the text DMA from it
+  whatever the H/S mode. The LSX release keeps its console code and screen
+  there over system code in main RAM at the same addresses; with one RAM
+  the two overwrite each other.
+- **Correction:** `memoryva_n88_fast_text()` is false for a PC-8801 at S;
+  the CPU window and `n80_crtc_text_peek` then use main RAM.
+- **Verification:** selftest `88-v1s-text-ram` (S, H and the VA; fails when
+  the window stays); stock LSX stops on the MA in V1S and boots in V1H and
+  V2. Hardware: on the PC-8801MA in V1S a write through either TMODE view
+  reaches the other, and in V1H they are separate RAMs (2026-12-15).
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — IN 31h reported H on a PC-8801 in S
+
+- **Symptom/scope:** on the PC-8801 models in S mode, IN 31h bit 6 read 1
+  (H), so N88-BASIC set port 32h to 88h instead of 98h. The VA is not
+  affected (M131: F9h in V1 and 79h in V2 for both H and S).
+- **Demonstrated cause:** port 31h returned the VA memory switch B1FC6h on
+  every model. A real PC-8801MA reads F9h in V1H and B9h in V1S.
+- **Correction:** `memctrlva_i031` clears bit 6 on the PC-8801 family at S;
+  the stored switch is unchanged.
+- **Verification:** the backup-memory selftest covers the PC-8801 and the VA
+  at H and S; vaeg TVPROBE on the MA in V1S reads `98 B9` like the
+  machine.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — 8801 text in main RAM disappeared after a blank frame
+
+- **Symptom/scope:** on a PC-8801 model, a screen whose text is in main RAM
+  below F000h stayed black after a frame with no visible text.
+- **Demonstrated cause:** `maketextva_begin` stops redrawing after an
+  all-blank frame until the VA text memory is written (`SLEEP_HACK`). The
+  independent uPD3301 route reads 8801 main RAM, whose writes do not mark
+  the text dirty.
+- **Correction:** the sleep shortcut does not apply while the independent
+  route is active.
+- **Verification:** selftest `N88 main-RAM text after a blank frame` (fails
+  without the correction); the M203 patched LSX in V1S (screen at C158h)
+  shows its banner and prompt, black before.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
+### M203 — The command line could not boot V1
+
+- **Symptom/scope:** an `--extra-machine` model whose profile selects V1
+  booted in the V1/V2 mode saved in the backup memory.
+- **Demonstrated cause:** `bkupmemva_load()` ran after the V1/V2 switch had
+  been written to the backup memory and replaced it with the saved setting.
+- **Correction:** write the switch after loading the backup memory, and put
+  the saved switch back before the backup memory is written, at exit or
+  when the menu switches the model; at exit the H/S bit that the reset
+  wrote follows the restored setting.
+- **Verification:** the Z80DIAG identification reads port 31h as F9h (V1)
+  with `--n88-mode v1s` or `v1h` and 79h with `v2`; the backup file keeps
+  its V1/V2 and H/S bits after such a session.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M206 — Colour graphics appeared twice vertically in the VA's V1/V2 mode
 
 - **Symptom and scope:** On the PC-88VA and PC-88VA2 in V1/V2 mode, a

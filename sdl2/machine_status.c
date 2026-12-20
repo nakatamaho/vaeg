@@ -78,7 +78,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	EXTRAROM_PROFILE profile;
 	const char *name;
 	const char *mode = "V3";
-	char label[16];
+	char label[32];
 	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
 
 	if (status == NULL)
@@ -103,7 +103,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	case VAEG_MODE_V1:
 	case VAEG_MODE_V2:
 		mode = mode_label_format(label, sizeof(label), family, status->mode_id == VAEG_MODE_V1,
-		                         pccore_88_standard());
+		                         pccore_88_standard(), pccore_88_clock4());
 		break;
 	case VAEG_MODE_N:
 		mode = "N";
@@ -128,7 +128,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 	status->cpu_speed = pccore_cpu_speed();
 	status->base_hz = pccore.baseclock * PCCORE_STANDARD_MULTIPLE;
 	/* The PC-8001 family has no H/S input (M147). */
-	if (status->compatible && pccore_88_standard() && !memoryva_pc8001)
+	if (status->compatible && pccore_88_clock4() && !memoryva_pc8001)
 		status->base_hz /= 2;
 	status->cpu_hz =
 	    (UINT32)((UINT64)(status->compatible ? pccore_compat_cpu_clock() : pccore_cpu_clock()) *
@@ -142,8 +142,8 @@ void machine_status_publish_info(void) {
 	EXTRAROM_PROFILE profile;
 	VAEG_MACHINE_STATUS status;
 	VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
-	char next[16];
-	char running[48];
+	char next[32];
+	char running[64];
 	char *close;
 	UINT wait;
 
@@ -169,7 +169,7 @@ void machine_status_publish_info(void) {
 		next[0] = '\0'; /* the core writes N and whether the ROM exists */
 	else
 		mode_label_format(next, sizeof(next), family, bkupmemva_get_88v1() != FALSE,
-		                  np2cfg.v1v2_standard != 0);
+		                  np2cfg.v1v2_standard != 0, pccore_88_clock4_setting());
 	np2info_set_mode_labels(status.machine, running, next);
 }
 

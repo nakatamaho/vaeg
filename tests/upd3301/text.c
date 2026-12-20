@@ -217,6 +217,41 @@ int main(void) {
 	CHECK(pc88_text_decode_row(&c, &dma, &memory, 0, 0xff, &out) == PC88_TEXT_OK &&
 	          out.carry == 0xe0 && out.cells[0].character == 'A' && !out.cells[0].flags,
 	      "PC88_TEXT_NO_ATTRIBUTES");
+	/* M203 (issue #97, ATTRPRB on the PC-8801MA): with port 30h bit 1 an
+	 * attribute with bit 3 clear is a decoration, bit 7 semigraphics, one
+	 * with bit 3 set is ignored, every cell is white, in either attribute
+	 * mode; without bit 1 the colour rule stays. */
+	upd3301_reset(&c);
+	c.cursor_enabled = 0;
+	c.width80 = 1;
+	memory.main_size = sizeof(ram);
+	memset(ram, 0, sizeof(ram));
+	ram[dma.address + 80] = 0;
+	ram[dma.address + 81] = 0xa0;
+	c.reset[4] = 0;
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 1, &out) == PC88_TEXT_OK &&
+	          out.cells[0].color == 7 &&
+	          out.cells[0].flags == (PC88_TEXT_GRAPHIC | PC88_TEXT_UNDERLINE),
+	      "PC88_TEXT_MONO_ATTRIBUTE");
+	c.reset[4] = 2 * 32;
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 1, &out) == PC88_TEXT_OK &&
+	          out.cells[0].color == 7 &&
+	          out.cells[0].flags == (PC88_TEXT_GRAPHIC | PC88_TEXT_UNDERLINE),
+	      "PC88_TEXT_MONO_COLOUR_MODE");
+	ram[dma.address + 81] = 0xa8;
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xa0, 1, &out) == PC88_TEXT_OK &&
+	          out.cells[0].color == 7 && !out.cells[0].flags,
+	      "PC88_TEXT_MONO_WHITE");
+	/* Bit 3 set: the colour rule without bit 1; ignored with bit 1 in the
+	 * monochrome mode (PC-8801MA, ATTRPRB), the carried state continues. */
+	c.reset[4] = 0;
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 0, &saved) == PC88_TEXT_OK &&
+	          saved.cells[0].color == 5 && !saved.cells[0].flags,
+	      "PC88_TEXT_COLOUR_ATTRIBUTE");
+	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xf0, 1, &out) == PC88_TEXT_OK &&
+	          out.cells[0].color == 7 && out.cells[0].flags == PC88_TEXT_GRAPHIC &&
+	          out.carry == 0xf0,
+	      "PC88_TEXT_MONO_COLOUR_IGNORED");
 	/* Compose device time, display/DMA gates, row decoding and the 40-column
 	 * cursor mask without a host frame callback or a VA cursor sprite. */
 	{
@@ -238,6 +273,6 @@ int main(void) {
 		      "PC88_TEXT_CLOCK_CURSOR");
 	}
 	puts(
-	    "pc88 text: 3200 pitched rows, 8192 cursor cases, 65536 raster cases, clock/cursor composition PASS");
+	    "pc88 text: 3200 pitched rows, 8192 cursor cases, 65536 raster cases, clock/cursor composition, monochrome attributes PASS");
 	return 0;
 }

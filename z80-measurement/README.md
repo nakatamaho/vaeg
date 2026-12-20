@@ -39,6 +39,12 @@ python3 z80-measurement/build.py extract ../z80diag-build/returned.d88
 python3 z80-measurement/build.py extract ../z80diag-build/returned.d88 --table
 ```
 
+From a CMake build directory outside the checkout configured with z80asm
+1.8, `cmake --build <dir> --target z80diag_lsx` runs the same LSX build and
+writes `<dir>/z80diag/z80diag-lsx.d88` (LSX-Dodgers 1.64 with the M203 V1
+patch, ZEXALL, ZEXDOC and the Z80DIAG autorun). The target is not part of
+the default build because the first run may download the pinned release.
+
 `lsx` is the default carrier; `both` and `all` build LSX and MS-DOS 4.0.
 `--assembler PATH` overrides the assembler search. `--check` builds and
 compares both images and all manifests offline. It also needs NASM and
@@ -52,7 +58,8 @@ The LSX builder checks the pinned public 1.64 ZIP, member image and MIT
 licence hashes. Missing items are downloaded to `lsx-dodgers/` under the
 shared utility cache (`VAEG_CACHE_DIR` overrides the cache root). The
 bootstrap, directory prefix (including deleted entries), allocated FAT
-entries and original data sectors are preserved. Additions append in
+entries and original data sectors are preserved, except those of
+`LD88.BIN`, which the M203 patch rewrites in place. Additions append in
 never-used root slots and allocate consecutive clusters above the
 release's highest occupied cluster. The original release uses the PC-88-specific DPB, not a
 standard FAT boot-sector BPB: 40 cylinders, two heads, nine 512-byte
@@ -62,14 +69,36 @@ sequence. See the generated [listing](images/LISTING.md). Generation
 requires identical FAT copies. Readback validates the primary FAT and
 its live directory entries because LSX can leave the secondary FAT stale.
 
-Boot a writable copy in drive 1 in N88-V2 mode. LSX-Dodgers 1.64 runs
-`AUTOEXEC.COM` automatically. The system selects colour CRTC attributes
-but writes `03h` to port `30h` (bit 1 selects monochrome). AUTOEXEC writes
-`01h` (colour, 80 columns) so machines whose text attribute decoding
-follows bit 1 display the colour attributes as text. It also updates the
-system's copy, WK30 at `EEBEh`, an address specific to the pinned release.
-The builder requires the matching initialization sequence exactly once in
-`LD88.BIN`, the IPL's preferred system file. AUTOEXEC also enables the
+Boot a writable copy in drive 1 in N88-V2, V1H or V1S mode. LSX-Dodgers
+1.64 runs `AUTOEXEC.COM` automatically. The released system selects
+colour CRTC attributes but writes `03h` to port `30h` (bit 1 selects
+monochrome), followed by its copy WK30 at `EEBEh`, an address specific to
+the pinned release. The builder requires the matching initialization
+sequence exactly once in `LD88.BIN`, the IPL's preferred system file.
+
+The builder then patches `LD88.BIN` (M203, `src/lsx/v1s.asm`), checking
+every byte it replaces. The released system keeps its console code
+(`F000h`) and screen (`F3C8h`) in the high-speed text RAM selected by
+port `32h` TMODE, over system code and buffers in main RAM at the same
+addresses. A PC-8801 in V1S has no high-speed text RAM, so the release
+stops there. The patched initialization moves the console code to
+`CD10h` in every mode, below the stack that INIT and the command
+processor use from `D107h` down until they start AUTOEXEC, and, when a
+write through TMODE 0 reaches main RAM, puts the screen at `C158h`. It
+selects the text colour to match: with the high-speed RAM, colour (`01h`
+to port `30h`, CRTC attribute mode `53h`, attribute `E8h`), so machines
+whose text attribute decoding follows bit 1 display the colour
+attributes as text; without it, monochrome (`03h`, `13h`, `00h`). On a
+PC-8801MA in V1S, colour text from this boot stayed black on the machine
+for a reason not found (M203); monochrome text is shown. The BDOS jump
+at `(0006h)`, the exclusive TPA limit, is then at `C155h` instead of
+`CD0Dh`; the release had it at `D906h`. The addresses to relocate come
+from the upstream listing `88.LST`, which matches the pinned binary. The
+command processor sizes its load buffer for that first program from the
+boot stack, so an `AUTOEXEC.COM` larger than about 48 KiB could
+overwrite the BDOS jump and the screen; this carrier's is about 2 KiB.
+
+AUTOEXEC also enables the
 VRTC keyboard interrupt before the first prompt would normally do so;
 the builder checks the corresponding port `E6h` and WKE6 sequence.
 
@@ -111,6 +140,11 @@ before it reports the error.
 
 Each wrapped run takes a fresh identification snapshot and saves a pair
 `ZDnn.REC` and `ZDnn.LOG`, using the first free number from `00` to `99`.
+From M203 the run first prints the identification block (the `ZDIDENT`
+screen: ports, ROM, CPU family, `HS RAM`, `LOOP`, `CLOCK`, `MODE`, `EXT0`)
+and it becomes the start of the saved transcript, so `ZDnn.LOG` alone names
+the machine and mode of the run. After boot, AUTOEXEC runs ZEXALL then
+ZEXDOC unless a key is pressed within about ten seconds; no key is needed.
 Even a half-pair occupies its number. The wrapper checks free space and
 claims two directory entries before starting, writes LOG before REC, and
 prints a summary naming the successfully written pairs. An interrupted
@@ -137,6 +171,45 @@ proof of what is mapped there. See
 [the PC-88 identification reference](https://www.kiwi-us.com/~ohta/pc88/ident.htm)
 for interpretation.
 
+Records from M203 on (record version 7) add three fields, also shown on
+the identification screen as `HS RAM`, `LOOP` and `CLOCK`. `HS RAM` is
+`yes` when the patched INIT found high-speed text RAM (its BDOS jump at
+`0006h` points to CD0Dh) and `no` without it (C155h), as on a PC-8801 in
+V1S; anything else is `?`. `Loop` is the number of passes of a fixed
+58-state loop over one VRTC period with interrupts off, which reflects
+the effective CPU speed including the cycles the text DMA takes; it is
+`-` when port `40h` bit 5 does not change. On a PC-8801 the
+identification screen shows the mode as `MODE V1S 4MHz`, `MODE V1H 8MHz` or
+`MODE V2 8MHz` (S/H from IN `31h` bit 6, MHz from IN `6Eh`). Without
+high-speed RAM it shows V1S: the PC-8801 and mkII have no speed switch
+and read IN `31h` bit 6 as 1 (M203 hardware). The VA and
+VA2 setup has a V1/V2 mode and a speed, standard or high speed, and gives
+no clock; IN `31h` does not show the speed, IN `6Eh` bit 7 follows it
+(clear is high speed; seen on both machines). For the uPD9002 family the
+screen shows `MODE V1 STANDARD`, `MODE V1 HIGH SPEED`, `MODE V2 STANDARD`
+or `MODE V2 HIGH SPEED`, and the table shows `standard` or `high` in the
+Speed column and `-` for MHz. The
+last field is the byte at `7377h` of N88 extension ROM bank 0 (port `71h`
+bit 0 low and port `32h` bits 0-1 clear for that one read, interrupts off,
+then restored), shown as `EXT0 7377h=..`. Comparing the PC-88VA and PC-88VA2
+ROM images, it is the only byte that differs in all that 88 mode can map
+(N88-BASIC, the four extension banks, the monitor): one instruction, `29h`
+(ADD HL,HL) on the PC-88VA and `19h` (ADD HL,DE) on the PC-88VA2. For the
+uPD9002 family the screen and the CPU family column name the model from
+it; other values are shown as an unknown VA model. `Clock` is the date and time from LSX BDOS 2Ah and 2Ch
+as `yy-mm-dd hh:mm:ss`; the PC-88VA and PC-88VA2 have no backup battery
+for their clock, so their value is not the real date, and the year of a
+uPD1990AC clock is not meaningful.
+
+Record version 8 (M203) adds six bytes after them saying why an aborted
+run stopped: kind, code, SP and the 16-bit word at SP. The kind is `K`
+for a key seen while the child ran (code: the key), `B` for a BDOS call
+other than 2 and 9 (code: the function), `T` when the child ended before
+its completion line (code 0 for JP 0, 1 for BDOS 0, 2 for a plain RET) and
+`F` when the transcript is full; kind 0 marks a complete run. SP and the
+word there are kept for `B` and `T` only. The Stop column shows it, and
+after `Saved:` the screen shows a line such as `Stop: K 1B  SP 0000  (SP) 0000`.
+
 For a partially written LSX image, `extract returned.d88 --salvage`
 prints a table of all numbers found, retaining their original numbers
 across gaps. An incomplete pair, empty file, broken chain or invalid
@@ -156,7 +229,8 @@ root contains only the M106 vanilla system files, `Z80DIAG.COM`,
 `ZEXALL.CIM`, `ZEXDOC.CIM`, `ZEXGPL.TXT` and `ZEXSRC.TXT`. The original release `AUTOEXEC.BAT` is
 unchanged; the diagnostic does not auto-start. `--check` verifies both carriers.
 
-From a writable copy, run `Z80DIAG`. Choose `1` IDENT, `2` ZEXALL,
+From a writable copy, run `Z80DIAG` (from M203 the disk's `AUTOEXEC.BAT`
+starts it after boot). Choose `1` IDENT, `2` ZEXALL,
 `3` ZEXDOC, or `Q` to return to DOS. The title shows the instrument
 version, the first eight SHA-256 hex digits of the complete COM with its
 hash field set to ASCII zeroes, and the native machine word and label
@@ -201,9 +275,16 @@ cannot terminate it during result saving. This does not mask NMI. Display
 and cursor consistency with DOS, V3 interrupt routing, flag preservation,
 and physical keyboard and PIC behavior are **[TO VERIFY]** on hardware.
 
-`IDENT.REC` is a 256-byte IDENT v3 record: saved F, native machine word
+`IDENT.REC` is a 256-byte IDENT record: saved F, native machine word
 (little-endian), raw native reads of `30h`, `31h`, `6Eh`, `40h`, and entry
-byte 1 (BRKEM from V3). No track or overlay fields apply. These port reads
+byte 1 (BRKEM from V3). From M203 (IDENT v5) it also holds the memory
+switch record B1FC0h-B1FCAh, read through system memory bank 9 at start-up:
+the setup values and the BIOS signature `KZM`. The start-up screen shows
+B1FC6h/B1FC5h and, with the signature, the mode of the next V1/V2 boot in
+words: B1FC5h bit 0 is V1, bit 1 is H. On the VA, H is the 8 MHz clock of
+the V1/V2 modes (`V1S 4MHz`, `V1H 8MHz`, `V2 4MHz`, `V2 8MHz`), as the
+ROM reports it in IN `6Eh` bit 7 (VA2 ROM analysis). The V3 test itself
+does not depend on these settings. No track or overlay fields apply. These port reads
 are raw values, not measured clock/mode indicators. Before starting a run,
 the program deletes its previous result files and checks that it can write.
 After RETEM, an exerciser run writes and closes `ZEX.LOG` (exact console
@@ -250,7 +331,7 @@ Verify the destination and compare the initial readback before testing.
 Records begin with `ZD80`, version, kind, and 16-bit little-endian payload
 length, followed by the payload, a little-endian CRC-16/CCITT (1021h,
 initial FFFFh, no reflection or final XOR). The CRC covers the header and
-payload. LSX numbered records are v6, kind 2, with no padding. The payload
+payload. LSX numbered records are v6 to v8, kind 2, with no padding. The payload
 is program ID (1 ZEXALL, 2 ZEXDOC), state (1 complete, 2 aborted), entry
 tag 2, raw F, raw ports 30h, 31h, 32h, 40h, 6Eh, four raw ROM version bytes,
 then exact console bytes. The paired LOG contains the console bytes without

@@ -246,7 +246,9 @@ static BOOL headless_input_script_add_hold(HEADLESS_INPUT_SCRIPT *script, const 
 		const char *name;
 		KBDMAP_ROLE role;
 	} editing_keys[] = {{"backspace", KBDROLE_BS}, {"up", KBDROLE_UP}, {"down", KBDROLE_DOWN},
-	                    {"left", KBDROLE_LEFT}, {"right", KBDROLE_RIGHT}};
+	                    {"left", KBDROLE_LEFT}, {"right", KBDROLE_RIGHT},
+	                    /* M203: the PC key held from power-on (machine setup) */
+	                    {"pc", KBDROLE_PC}};
 	const char *argument;
 	const char *separator;
 	const char *frame_text;
@@ -383,6 +385,30 @@ static BOOL headless_input_script_add_line(HEADLESS_INPUT_SCRIPT *script, const 
 	}
 	if ((length >= 6) && (memcmp(line, "@hold ", 6) == 0)) {
 		return headless_input_script_add_hold(script, line, length);
+	}
+	if ((length >= 7) && (memcmp(line, "@start ", 7) == 0)) {
+		/* M203: start the script at frame N (0 to 600) instead of 600,
+		 * e.g. to hold a key from power-on; only before any command. */
+		char buffer[16];
+		char *end;
+		unsigned long frame;
+
+		if ((script->command_count != 0) || script->start_set || (length - 7 >= sizeof(buffer)) ||
+		    (line[7] < '0') || (line[7] > '9')) {
+			fprintf(stderr, "Error: headless input @start needs a frame count first\n");
+			return FAILURE;
+		}
+		memcpy(buffer, line + 7, length - 7);
+		buffer[length - 7] = '\0';
+		frame = strtoul(buffer, &end, 10);
+		if ((*end != '\0') || (frame > HEADLESS_INPUT_INITIAL_DELAY_FRAMES)) {
+			fprintf(stderr, "Error: headless input @start frames must be from 0 to %u\n",
+			        (unsigned)HEADLESS_INPUT_INITIAL_DELAY_FRAMES);
+			return FAILURE;
+		}
+		script->start_frame = (UINT32)frame;
+		script->start_set = TRUE;
+		return SUCCESS;
 	}
 
 	if ((length == 4 && memcmp(line, "@key", 4) == 0) ||
@@ -524,10 +550,11 @@ void headless_input_script_initialize(HEADLESS_INPUT_SCRIPT *script) {
 	}
 	headless_input_release_keys(script);
 	script->command_index = 0;
-	script->next_frame = HEADLESS_INPUT_INITIAL_DELAY_FRAMES;
+	script->next_frame = script->start_set ? script->start_frame
+	                                       : (UINT32)HEADLESS_INPUT_INITIAL_DELAY_FRAMES;
 	script->completed = FALSE;
 	fprintf(stderr, "headless-input-script waiting %u frames before first input\n",
-	        HEADLESS_INPUT_INITIAL_DELAY_FRAMES);
+	        (unsigned)script->next_frame);
 }
 
 BOOL headless_input_script_after_frame(HEADLESS_INPUT_SCRIPT *script, UINT frames) {

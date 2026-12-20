@@ -950,13 +950,19 @@ static UINT32 n88_gvram_address(UINT32 address) {
  * 88-mode CPU TVRAM window (BNN manual 8.2.1): with no GVRAM selected,
  * TMODE clear, F000h-FFFFh maps V3 TVRAM A6000h in V1/V2, H and S.
  * TMODE changes CPU banking, never the text display source (M131 hardware).
+ * M203: the PC-8801 family has no high-speed text RAM at S (V1S), where
+ * F000h-FFFFh stays main RAM whatever TMODE says.
  */
+BOOL memoryva_n88_fast_text(void) {
+	return !(memoryva_pc8801 && !memoryva_pc8001 && pccore_88_standard());
+}
+
 static BOOL n88_tvram_selected(UINT32 address) {
 	/* N80 GVRAM is below C000h and cannot cover this upper text window. */
 	const BOOL gvram = !n80_memory_model() && (n88_gvam() ? (memoryva_88_alu.port035 & 0x80) != 0
 	                                                      : (memoryva_88_plane < 3));
 	return memoryva_88_mode && !gvram && !(sysportva.port032 & 0x10) && address >= 0x1f000 &&
-	       address < 0x20000;
+	       address < 0x20000 && memoryva_n88_fast_text();
 }
 
 static UINT32 n88_tvram_offset(UINT32 address) {

@@ -33,12 +33,14 @@
  * - V2 without the H/S setting (mkIISR, TR, FR, MR): V1 carries S/H
  *   ("V1S", "V1H") and V2 has none ("V2"), since V2 always runs fast;
  * - FH and later, PC-98DO: the modes are "V1S", "V1H" and "V2" (V2 has no
- *   S/H), and vaeg's one H/S setting also picks the clock, so each label
- *   names that clock: "V1S (4MHz)", "V1H (8MHz)", "V2 (4MHz)", "V2 (8MHz)"
- *   (maintainer, 2026-12-07);
- * - PC-88VA/VA2, whose own S/H switch covers V2 too: "V1S", "V1H", "V2S",
- *   "V2H".
- * Every place writes the label without a space ("V1S"; maintainer,
+ *   S/H), each at the clock switch's 4 or 8 MHz, so each label names that
+ *   clock: "V1S (4MHz)", "V1S (8MHz)", "V1H (4MHz)", "V1H (8MHz)",
+ *   "V2 (4MHz)", "V2 (8MHz)" (maintainer, 2026-12-07; the clock apart from
+ *   H/S, M203 2026-12-19);
+ * - PC-88VA/VA2, whose own speed switch covers V2 too: named as the VA/VA2
+ *   setup does, "V1 標準", "V1 ﾊｲｽﾋﾟｰﾄﾞ", "V2 標準", "V2 ﾊｲｽﾋﾟｰﾄﾞ", the speed in
+ *   half-width kana (UTF-8, at most 27 bytes; maintainer, 2026-12-19).
+ * The PC-8801 labels are written without a space ("V1S"; maintainer,
  * 2026-12-07).
  * The label only describes the mode; it does not change how vaeg runs it. */
 
@@ -49,7 +51,7 @@ extern "C" {
 typedef enum {
 	VAEG_MODE_LABEL_V1_ONLY = 0, /* no V2, no S/H */
 	VAEG_MODE_LABEL_V1_HS = 1,   /* S/H on V1 only */
-	VAEG_MODE_LABEL_FULL_HS = 2, /* S/H on V1 and V2 (PC-88VA/VA2) */
+	VAEG_MODE_LABEL_FULL_HS = 2, /* standard/high speed on V1 and V2 (PC-88VA/VA2) */
 	VAEG_MODE_LABEL_CLOCK = 3    /* V1S/V1H/V2 with the clock (FH and later) */
 } VAEG_MODE_LABEL_FAMILY;
 
@@ -59,10 +61,11 @@ VAEG_MODE_LABEL_FAMILY mode_label_family(int has_v2, int has_high);
 /* Whether `family` has an S entry and an H entry for the given mode. */
 int mode_label_has_hs(VAEG_MODE_LABEL_FAMILY family, int v1);
 
-/* Writes the label of V1 (v1 != 0) or V2 at `standard` (S) or H into
- * text and returns text; an empty string when size is too small. */
+/* Writes the label of V1 (v1 != 0) or V2 at `standard` (S) or H and, for
+ * the FH and later, at 4 MHz (clock4) or 8 MHz into text and returns text;
+ * an empty string when size is too small. */
 const char *mode_label_format(char *text, size_t size, VAEG_MODE_LABEL_FAMILY family, int v1,
-                              int standard);
+                              int standard, int clock4);
 
 #ifdef __cplusplus
 }

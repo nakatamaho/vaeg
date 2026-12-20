@@ -25,6 +25,7 @@
 
 import argparse
 import binascii
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -120,7 +121,20 @@ class FatTest(unittest.TestCase):
                 raise
             self.skipTest('pinned release cache missing')
         old = base.files()
+        system = old.pop('LD88.BIN')
         self.assertEqual({name: self.files[name] for name in old}, old)
+        # M203: LD88.BIN differs only where the system patch places code,
+        # hooks and relocated console-code addresses.
+        allowed = set(range(build.LSX_PATCH_START, build.LSX_PATCH_END))
+        for address, size in ((0xd11b, 6), (0xd121, 3), (0xd124, 3), (0xd13f, 3), (0xd14d, 4),
+                              (0xd17b, 3), (0xd1a9, 4), (0xd267, 3), (0xdeda, 4)):
+            allowed.update(range(address, address + size))
+        for address in build.LSX_VRAM_WORDS:
+            allowed.update((address, address + 1))
+        changed = {build.LSX_SYSTEM_ORIGIN + i for i, (a, b) in
+                   enumerate(zip(system, self.files['LD88.BIN'])) if a != b}
+        self.assertEqual(len(system), len(self.files['LD88.BIN']))
+        self.assertTrue(changed and changed <= allowed)
         high = max(c for c in range(2, base.LIMIT) if base.fat_get(c))
         prefix = max(p for p in range(0, len(base.root), 32) if base.root[p]) + 32
         self.assertEqual(self.disk.root[:prefix], base.root[:prefix])
@@ -145,9 +159,57 @@ class FatTest(unittest.TestCase):
         self.assertEqual(self.disk.fat, base.fat)
         self.assertEqual(self.disk.mirror, self.disk.read(self.disk.FAT, 2))
         self.assertEqual(self.disk.second_bootstrap, base.second_bootstrap)
+        ld88 = set()
+        for slot in range(0, len(base.root), 32):
+            if base.root[slot:slot + 11] == b'LD88    BIN':
+                cluster = struct.unpack_from('<H', base.root, slot + 26)[0]
+                while 2 <= cluster < base.LIMIT:
+                    ld88.add(cluster)
+                    cluster = base.fat_get(cluster)
+        self.assertTrue(ld88)
         for sector in range(len(base.sectors)):
-            if sector == 0 or sector >= base.DATA and (sector - 8) // 2 not in new:
+            if sector == 0 or sector >= base.DATA and (sector - 8) // 2 not in set(new) | ld88:
                 self.assertEqual(self.disk.read(sector, 1), base.read(sector, 1), sector)
+
+    def test_system_patch(self):
+        try:
+            system = build.lsx_base(cached_only=True).files()['LD88.BIN']
+        except build.FormatError as error:
+            if error.code != 'Z80DIAG_CACHE_MISSING':
+                raise
+            self.skipTest('pinned release cache missing')
+        code = bytes(range(1, 75))
+        symbols = {'detect': 0xd87f, 'scrtop': 0xd8a4, 'bdostop': 0xd8b0, 'newscr': 0xc158,
+                   'newcode': 0xcd10, 'scrattr': 0xd8c0, 'mode30': 0xd8c9, 'crtcattr': 0xd8d5}
+        patched = build.apply_lsx_patch(system, code, symbols)
+        at = lambda data, address, n: bytes(data[address - 0xd0f9:address - 0xd0f9 + n])
+        self.assertEqual(at(patched, 0xd87f, len(code)), code)
+        self.assertEqual(at(patched, 0xd11b, 6), bytes.fromhex('cd7fd8000000'))
+        # Both the screen clear and the DMA address/TVRAMTOP take scrtop.
+        self.assertEqual(at(patched, 0xd121, 3), bytes.fromhex('cda4d8'))
+        self.assertEqual(at(patched, 0xd17b, 3), bytes.fromhex('cda4d8'))
+        self.assertEqual(at(patched, 0xd13f, 3), bytes.fromhex('1110cd'))
+        self.assertEqual(at(patched, 0xd124, 3), bytes.fromhex('cdc0d8'))
+        self.assertEqual(at(patched, 0xd14d, 4), bytes.fromhex('cdc9d800'))
+        self.assertEqual(at(patched, 0xd1a9, 4), bytes.fromhex('cdd5d800'))
+        self.assertEqual(at(patched, 0xd267, 3), bytes.fromhex('cdb0d8'))
+        # GETL reads the command line back at LD B,H, not at H OR 30h.
+        self.assertEqual(at(patched, 0xdeda, 4), bytes.fromhex('44000000'))
+        # JP Z,CTRL1E (F0C1h) at the start of the console code, CTRLTB's first entry.
+        self.assertEqual(at(patched, 0xd334, 2), (0xf0c1 - 0xf000 + 0xcd10).to_bytes(2, 'little'))
+        self.assertEqual(at(patched, 0xef80, 2), (0xf09f - 0xf000 + 0xcd10).to_bytes(2, 'little'))
+        for address, mutation in ((0xd335, 0x20), (0xd11c, 1), (0xd8c0, 1), (0xd14e, 1),
+                                  (0xd125, 1), (0xd1aa, 1), (0xdedb, 1)):
+            changed = bytearray(system)
+            changed[address - 0xd0f9] ^= mutation
+            with self.subTest(address=hex(address)), self.assertRaises(build.FormatError) as error:
+                build.apply_lsx_patch(bytes(changed), code, symbols)
+            self.assertEqual(error.exception.code, 'Z80DIAG_LSX_PATCH_SIGNATURE')
+        for bad_code, bad_symbols in ((bytes(0x88), symbols), (code, symbols | {'detect': 0xd880})):
+            with self.subTest(size=len(bad_code), detect=hex(bad_symbols['detect'])), \
+                    self.assertRaises(build.FormatError) as error:
+                build.apply_lsx_patch(system, bad_code, bad_symbols)
+            self.assertEqual(error.exception.code, 'Z80DIAG_LAYOUT')
 
     def test_colour_signature(self):
         sig = bytes.fromhex('3e 03 d3 30 32 be ee')
@@ -206,11 +268,11 @@ class NumberedTest(unittest.TestCase):
                                dict(self.results[0], number=2, flags=8, port_31=0x40, port_6e=0x80)]
         self.assertEqual(build.result_table(rows).splitlines()[2:], [
             '| 00 | ZEXALL | aborted | Z80 family? [TO VERIFY] | V2 | S | 8 | '
-            'FF | 30 | 31 | 32 | 40 | 6E | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |',
-            '| 01 | ZEXALL | aborted | uPD9002 family? [TO VERIFY] | V1 | H | 4 | '
-            '00 | 30 | C0 | 32 | 40 | 80 | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |',
+            'FF | 30 | 31 | 32 | 40 | 6E | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b | - |',
+            '| 01 | ZEXALL | aborted | uPD9002 family? [TO VERIFY] | V1 | standard | - | '
+            '00 | 30 | C0 | 32 | 40 | 80 | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b | - |',
             '| 02 | ZEXALL | aborted | CPU unknown | V2 | H | 4 | '
-            '08 | 30 | 40 | 32 | 40 | 80 | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b |'])
+            '08 | 30 | 40 | 32 | 40 | 80 | - | - | - | - | 1 / 3 | ld &lt;hl&gt;,nn, ld a,b | - |'])
 
     def test_versioned_rom_field(self):
         for rom, rendered in ((None, None), (b'9.87', '9.87'), (b'9.8\r', '9.8'),
@@ -220,7 +282,46 @@ class NumberedTest(unittest.TestCase):
                 self.assertEqual(entry['version'], 5 if rom is None else 6)
                 self.assertEqual(entry.get('rom'), rendered)
                 self.assertEqual(entry['text'].encode('ascii'), MARKER)
-                self.assertIn(f'| {rendered or "-"} | 0 / 0 |', build.result_table([dict(entry, number=0)]))
+                self.assertIn(f'| {rendered or "-"} | - | - | - | 0 / 0 |', build.result_table([dict(entry, number=0)]))
+
+    def test_version8_stop(self):
+        extra = bytes([1, 0x34, 0x12, 26, 12, 15, 14, 22, 5, 0x19])
+        for state, stop, shown in ((2, b'K\x1b\0\0\0\0', 'K 1B'),
+                                   (2, b'T\x01\xf0\x7f\x34\x12', 'T 01 SP 7FF0 (1234)'),
+                                   (2, b'F\0\0\0\0\0', 'F'), (1, bytes(6), '-')):
+            with self.subTest(stop=stop):
+                payload = bytes([1, state, 2, 0x28, 0x30, 0x31, 0x32, 0x40, 0x6e]) + b'1.9\r' + extra + stop + MARKER
+                entry = build.decode_record(record(b'ZD80' + bytes([8, 2]) + struct.pack('<H', len(payload)) +
+                                                   payload, 0))
+                self.assertEqual((entry['version'], entry['loop'], entry['text'].encode('ascii')), (8, 0x1234, MARKER))
+                self.assertTrue(build.result_table([dict(entry, number=0)]).endswith(f'| 0 / 0 | - | {shown} |'))
+        for state, stop in ((2, bytes(6)), (1, b'K\0\0\0\0\0'), (2, b'X\0\0\0\0\0')):
+            payload = bytes([1, state, 2, 0x28, 0x30, 0x31, 0x32, 0x40, 0x6e]) + b'1.9\r' + extra + stop + MARKER
+            with self.subTest(bad=stop), self.assertRaises(build.FormatError) as error:
+                build.decode_record(record(b'ZD80' + bytes([8, 2]) + struct.pack('<H', len(payload)) + payload, 0))
+            self.assertEqual(error.exception.code, 'Z80DIAG_SCHEMA')
+
+    def test_version7_fields(self):
+        extra = bytes([1, 0x34, 0x12, 26, 12, 15, 14, 22, 5, 0x19])
+        payload = bytes([1, 1, 2, 0x28, 0x30, 0x31, 0x32, 0x40, 0x6e]) + b'1.9\r' + extra + MARKER
+        entry = build.decode_record(record(b'ZD80' + bytes([7, 2]) + struct.pack('<H', len(payload)) + payload, 0))
+        self.assertEqual((entry['version'], entry['fast_ram'], entry['loop'], entry['clock'], entry['ext_7377']),
+                         (7, True, 0x1234, (26, 12, 15, 14, 22, 5), 0x19))
+        self.assertEqual(entry['text'].encode('ascii'), MARKER)
+        self.assertIn('| 1.9 | yes | 4660 | 26-12-15 14:22:05 | 0 / 0 |',
+                      build.result_table([dict(entry, number=0)]))
+        # VA family: 6Eh bit 7 clear is high speed, set is standard, whatever
+        # 31h bit 6 says; no MHz.
+        for flags, p6e, ext, shown in ((0, 0x7f, 0x19, 'PC-88VA2 | V1 | high | - |'),
+                                       (0, 0xff, 0x29, 'PC-88VA | V1 | standard | - |'),
+                                       (0, 0xff, 0x00, 'VA model unknown | V1 | standard | - |'),
+                                       (0x28, 0xff, 0x19, 'Z80 family? [TO VERIFY] | V1 | H | 4 |')):
+            row = dict(entry, number=0, flags=flags, port_31=0xf9, port_6e=p6e, ext_7377=ext)
+            self.assertIn(shown, build.result_table([row]))
+        for fast, loop, shown in ((0, 0xffff, '| no | - |'), (0xff, 7, '| ? | 7 |')):
+            changed = payload.replace(extra, bytes([fast]) + struct.pack('<H', loop) + extra[3:])
+            entry = build.decode_record(record(b'ZD80' + bytes([7, 2]) + struct.pack('<H', len(changed)) + changed, 0))
+            self.assertIn(shown, build.result_table([dict(entry, number=0)]))
 
     def expect_code(self, code, files):
         with self.assertRaises(build.FormatError) as error:
@@ -302,7 +403,7 @@ class NumberedTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 3, result.stderr)
                 self.assertEqual(result.stderr, '')
                 self.assertEqual(result.stdout.splitlines(),
-                                 [header, divider, f'| 00 | - | {code} |' + ' - |' * 13, second])
+                                 [header, divider, f'| 00 | - | {code} |' + ' - |' * 17, second])
         gap = self.cli(self.image({k: v for k, v in files.items() if k.startswith('ZD01')}), '--salvage')
         self.assertEqual(gap.returncode, 0, gap.stderr)
         self.assertEqual(gap.stdout.splitlines(), [header, divider, second])
@@ -336,13 +437,28 @@ class NumberedTest(unittest.TestCase):
                                          (1, '', 'Z80DIAG_LSX_CHAIN'))
                         salvage = self.cli(changed.image, '--salvage')
                         self.assertEqual((salvage.returncode, salvage.stderr), (3, ''))
-                        errors = [f'| {i:02} | - | Z80DIAG_LSX_CHAIN |' + ' - |' * 13 for i in (0, 1)]
+                        errors = [f'| {i:02} | - | Z80DIAG_LSX_CHAIN |' + ' - |' * 17 for i in (0, 1)]
                         self.assertEqual(salvage.stdout.splitlines(), clean[:2] + errors + clean[4:])
 
 
 def guest_contract(valid, code, case):
     if not valid:
         raise AssertionError(f'LSX_GUEST_{code}: {case}')
+
+
+# M203: each run's transcript (screen and ZDnn.LOG) starts with the
+# identification block; the guest's values give a fixed length.
+IDENT_HEADER = re.compile(r'Z80DIAG LSX  [0-9A-F]{8}\r\nF  30 31 32 40 6E ROM\r\n'
+                          r'FF 65 64 67 [02]5 3B 9\.87\r\nZ80 family\? \[TO VERIFY\]\r\n'
+                          r'HS RAM FF  LOOP [0-9A-F]{4}  CLOCK 26-12-15 14:22:05\r\n'
+                          r'MODE V2 8MHz\r\nEXT0 7377h=19\r\n')
+IDENT_HEADER_SIZE = 171
+
+
+def strip_header(text, case):
+    match = IDENT_HEADER.match(text)
+    guest_contract(match is not None and match.end() == IDENT_HEADER_SIZE, 'LOG_IDENT_HEADER', case)
+    return text[match.end():]
 
 
 def check_guest_results(records, programs, states, text, case):
@@ -406,6 +522,9 @@ def guest_tests(assembler, guest):
                 title = programs[name].split(b'Z80DIAG LSX  ', 1)[1][:8]
                 rom = {'ident-hex': b'0x012E3837', 'ident-cr': b'9.8'}.get(case, b'9.87')
                 assert title in result.stdout and b'FF 65 64 67' in result.stdout, result.stdout
+                guest_contract(b'HS RAM FF  LOOP ' in result.stdout and
+                               b'  CLOCK 26-12-15 14:22:05\r\nMODE V2 8MHz\r\nEXT0 7377h=19\r\n' in result.stdout,
+                               'M203_DISPLAY', case)
                 guest_contract(b' ' + rom + b'\r\n' in result.stdout, 'ROM_DISPLAY', case)
                 if case.startswith('auto-'):
                     assert b'A/default: both' in result.stdout
@@ -417,8 +536,14 @@ def guest_tests(assembler, guest):
                             ['ZEXALL', 'ZEXALL'] if case == 'auto-repeat' else
                             ['ZEXDOC'] if case == 'auto-two' else ['ZEXALL'])
                 assert all(entry['flags'] == 255 and entry['port_32'] == 0x67 for entry in records)
-                guest_contract(all(entry['version'] == 6 and entry['rom'] == '9.87' for entry in records),
+                guest_contract(all(entry['version'] == 8 and entry['rom'] == '9.87' for entry in records),
                                'ROM_RECORD', case)
+                # The guest's TPA vector (D905h) is neither patched value;
+                # its VRTC toggles every three reads unless flat.
+                guest_contract(all(entry['fast_ram'] is None and entry['clock'] == (26, 12, 15, 14, 22, 5) and
+                                   entry['ext_7377'] == 0x19 and
+                                   ((entry['loop'] is None) == (case == 'auto-flat')) for entry in records),
+                               'M203_FIELDS', case)
                 full = 'AB\r\n' + MARKER.decode('ascii')
                 aborted_text = dict.fromkeys(('abort', 'auto-abort', 'auto-abort-both', 'break-2', 'auto-break'), 'A')
                 aborted_text.update(dict.fromkeys(('ret', 'bdos0', 'jp0', 'break-9'), 'AB\r\n'))
@@ -426,22 +551,33 @@ def guest_tests(assembler, guest):
                                      'split': full, 'inline': full, 'empty': ''})
                 if case.startswith('limit-'):
                     kind = case.split('-')[1]
-                    prefix = 'P' * (9177 if kind == 'over9' else 9176) + '\n'
+                    prefix = 'P' * (8990 if kind == 'over9' else 8989) + '\n'
                     full = prefix + MARKER.decode('ascii')
                     if kind != 'exact':
                         aborted_text[case] = prefix if kind == 'over9' else full
                     visible = aborted_text.get(case, full).encode('ascii')
-                    guest_contract(result.stdout.split(b'\r\nSaved: ', 1)[0] == visible,
+                    shown = strip_header(result.stdout.decode('latin-1'), case).encode('latin-1')
+                    guest_contract(shown.split(b'\r\nSaved: ', 1)[0] == visible,
                                    'VISIBLE_TRANSCRIPT', case)
                 states = ['aborted' if case in aborted_text else 'complete'] * len(expected)
                 texts = [aborted_text.get(case, full)] * len(expected)
                 if case == 'auto-no-second-marker':
                     states[1], texts[1] = 'aborted', 'AB\r\n'
+                records = [dict(entry, text=strip_header(entry['text'], case)) for entry in records]
                 check_guest_results(records, expected, states, texts, case)
+                # M203 (record version 8): why each aborted run stopped.
+                stop = {'ret': 'T 02', 'bdos0': 'T 01', 'abort': 'K 30', 'auto-abort': 'K 30',
+                        'auto-abort-both': 'K 30', 'limit-over2-0': 'F', 'limit-over2-ff': 'F',
+                        'limit-over9-0': 'F', 'limit-over9-ff': 'F'}.get(case, 'T 00')
+                stops = [None if state == 'complete' else stop for state in states]
+                guest_contract([None if entry['stop'] is None else build.stop_text(entry['stop'])[:4].rstrip()
+                                for entry in records] == stops and
+                               (stops[-1] is None or ('\r\nStop: ' + stops[-1]).encode() in result.stdout),
+                               'STOP_REASON', case)
                 if case == 'auto-late-key':
                     guest_contract(b'key: second program not started' in result.stdout, 'LATE_KEY_SUMMARY', case)
                 if case == 'empty':
-                    guest_contract(files['ZD00.LOG'] == b'', 'EMPTY_LOG', case)
+                    guest_contract(strip_header(files['ZD00.LOG'].decode('latin-1'), case) == '', 'EMPTY_LOG', case)
                 assert b'ZD01.REC ZD01.LOG' in result.stdout if len(records) == 2 or case == 'half-pair' else (
                     b'ZD00.REC ZD00.LOG' in result.stdout)
             else:

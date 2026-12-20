@@ -8332,8 +8332,10 @@ static int test_port040_sound(void) {
 	commng_initialize();
 	pccore_init();
 	pccore_reset();
-	if (iocore_inp8(0x040) & 0x05) {
-		problem = "40h default PBSY and cassette carrier must be clear";
+	/* M203: with no printer PBSY reads 1 (PC-8801MA, PC-88VA and PC-88VA2
+	 * hardware: IN 40h bit 0 set). */
+	if ((iocore_inp8(0x040) & 0x05) != 0x01) {
+		problem = "40h default: PBSY set without a printer, cassette carrier clear";
 	} else if (sysportva.port040 != 0) {
 		problem = "40h default output latch must reset to zero";
 	}
@@ -8420,7 +8422,7 @@ static int test_machine_status(void) {
 		BOOL sgp;
 		BOOL v1;
 	} cases[] = {
-	    {"", "PC-88VA2/3", "V2S", FALSE, FALSE, TRUE, FALSE},
+	    {"", "PC-88VA2/3", "V2 標準", FALSE, FALSE, TRUE, FALSE},
 	    {"pc-8801mh", "PC-8801MH", "V2 (8MHz)", FALSE, TRUE, FALSE, FALSE},
 	    {"PC-8801MA", "PC-8801MA", "V2 (8MHz)", FALSE, TRUE, FALSE, FALSE},
 	    {"PC-8801mkIISR", "PC-8801mkIISR", "V2", FALSE, FALSE, FALSE, FALSE},
@@ -8434,7 +8436,7 @@ static int test_machine_status(void) {
 	    {"PC-8801mkIISR", "PC-8801mkIISR", "V1S", FALSE, FALSE, FALSE, TRUE},
 	    {"PC-8801mkIIMR", "PC-8801mkIIMR", "V1H", FALSE, TRUE, FALSE, TRUE},
 	    {"PC-8801FH", "PC-8801FH", "V1S (4MHz)", FALSE, FALSE, FALSE, TRUE},
-	    {"", "PC-88VA2/3", "V1H", FALSE, TRUE, TRUE, TRUE},
+	    {"", "PC-88VA2/3", "V1 ﾊｲｽﾋﾟｰﾄﾞ", FALSE, TRUE, TRUE, TRUE},
 	};
 	static const struct {
 		UINT32 hz;
@@ -8481,7 +8483,7 @@ static int test_machine_status(void) {
 			goto done;
 		}
 		if (i == 0 && (status.cpu_hz != 1996800 || status.base_hz != 3993600 ||
-		               strcmp(text, "PC-88VA2/3 | V2S | CPU 2MHz | SGP 8MHz | CRT 15kHz | 60.0FPS"))) {
+		               strcmp(text, "PC-88VA2/3 | V2 標準 | CPU 2MHz | SGP 8MHz | CRT 15kHz | 60.0FPS"))) {
 			problem = "nominal clock or short English status";
 			goto done;
 		}
@@ -8498,7 +8500,7 @@ static int test_machine_status(void) {
 		    {"PC-8801mkIISR", TRUE, "emulating PC-8801mkIISR V1S mode/V1S"},
 		    {"PC-8801", TRUE, "emulating PC-8801 V1 mode/V1"},
 		    {"PC-8801MA", TRUE, "emulating PC-8801MA V1S mode (4MHz)/V1S (4MHz)"},
-		    {"", FALSE, "emulating PC-88VA2/3 V2S mode/V2S"},
+		    {"", FALSE, "emulating PC-88VA2/3 V2 標準 mode/V2 標準"},
 		};
 		const BOOL saved_v1 = bkupmemva_get_88v1();
 		char about[128];
@@ -9108,6 +9110,118 @@ static int test_tsp_sync_reverse(void) {
 	}
 	fprintf(stderr, "selftest: TSP SYNC reverse ok\n");
 	return (SUCCESS);
+}
+
+/* M203, issue #95: on the VA and VA2 port 30h bit 1 selects monochrome
+ * text attributes in V1/V2 mode whatever the CRTC's attribute mode. Code
+ * 01h in column 4 (its glyph's top row cleared) under one attribute from
+ * column 0; returns the first dot of the cell's top raster. */
+static int mono_attribute_dot(BYTE port30, BYTE attr) {
+	BOOL scrn200;
+	UINT i;
+
+	ZeroMemory(textmem, 0x8000);
+	STOREINTELWORD(textmem + 0x08, 240);
+	STOREINTELWORD(textmem + 0x0a, 0xf002);
+	STOREINTELWORD(textmem + 0x10, 0x678c);
+	STOREINTELWORD(textmem + 0x14, 400);
+	STOREINTELWORD(textmem + 0x16, 656);
+	STOREINTELWORD(textmem + 0x1a, 1008);
+	textmem[0x63c8 + 4] = 0x01;
+	for (i = 0; i < 20; i++) {
+		textmem[0x63c8 + 80 + i * 2] = (BYTE)(i ? 80 : 0);
+		textmem[0x63c8 + 81 + i * 2] = (BYTE)(i ? 0xe8 : attr);
+	}
+	tsp.dspon = TRUE;
+	tsp.texttable = 0;
+	tsp.lineheight = 16;
+	tsp.emul = 1;
+	tsp.emul_frame = 0;
+	tsp.emul_chars = 80;
+	tsp.emul_attrs = 20;
+	tsp.emul_rows = 25;
+	tsp.syncparam[1] = 0x57;
+	videova.txtmode = 0;
+	videova.txtmode8 = port30;
+	tsp_dirty = TRUE;
+	maketextva_begin(&scrn200);
+	maketextva_raster();
+	return textraster[32];
+}
+
+static int test_va_mono_attributes(void) {
+	static const struct {
+		BYTE port30;
+		BYTE attr;
+		BOOL lit;
+		const char *problem;
+	} cases[] = {
+	    {0x01, 0xe8, FALSE, "M203_MONO_COLOUR_E8"},     /* colour: white text */
+	    {0x03, 0xe8, TRUE, "M203_MONO_E8_GRAPHIC"},     /* LSX: semigraphics */
+	    {0x03, 0x68, FALSE, "M203_MONO_BIT7_CLEAR"},    /* no semigraphics */
+	    {0x01, 0xf8, TRUE, "M203_MONO_COLOUR_GRAPHIC"}, /* colour bit 4 */
+	};
+	/* ATTRPRB on the PC-88VA and PC-88VA2: E8h red, 98h blue, F8h magenta,
+	 * 88h and C8h black (bit 6 gives no green). */
+	static const struct {
+		BYTE attr;
+		int color;
+		const char *problem;
+	} colours[] = {
+	    {0xe8, 8 + 2, "M203_MONO_E8_RED"},      {0x98, 8 + 1, "M203_MONO_98_BLUE"},
+	    {0xf8, 8 + 3, "M203_MONO_F8_MAGENTA"},  {0x88, 8 + 0, "M203_MONO_88_BLACK"},
+	    {0xc8, 8 + 0, "M203_MONO_C8_NO_GREEN"},
+	};
+	const UINT8 saved_mode = memoryva_88_mode;
+	const BOOL saved_pc8801 = memoryva_pc8801;
+	const BOOL saved_pc8001 = memoryva_pc8001;
+	const BYTE saved_port30 = videova.txtmode8;
+	BYTE *glyph;
+	BYTE *ank;
+	BYTE saved_glyph;
+	BYTE saved_ank;
+	const char *problem = NULL;
+	UINT i;
+
+	soundmng_initialize();
+	commng_initialize();
+	pccore_init();
+	pccore_reset();
+	glyph = cgromva_font(0x01);
+	ank = cgromva_ank8(0x01);
+	saved_glyph = glyph[0];
+	saved_ank = ank[0];
+	glyph[0] = 0;
+	ank[0] = 0;
+	memoryva_88_mode = 1;
+	memoryva_pc8801 = FALSE;
+	memoryva_pc8001 = FALSE;
+	for (i = 0; (problem == NULL) && (i < NELEMENTS(cases)); i++) {
+		if ((mono_attribute_dot(cases[i].port30, cases[i].attr) != 0) != cases[i].lit) {
+			problem = cases[i].problem;
+		}
+	}
+	for (i = 0; (problem == NULL) && (i < NELEMENTS(colours)); i++) {
+		const int dot = mono_attribute_dot(0x03, colours[i].attr);
+		if (dot != colours[i].color) {
+			fprintf(stderr, "selftest: %s dot=%d\n", colours[i].problem, dot);
+			problem = colours[i].problem;
+		}
+	}
+	/* The 3301 emulation carries the colour into the next frame: leave
+	 * white (colour attribute E8h) for the tests that follow. */
+	(void)mono_attribute_dot(0x01, 0xe8);
+	glyph[0] = saved_glyph;
+	ank[0] = saved_ank;
+	tsp.emul = 0;
+	videova.txtmode8 = saved_port30;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_pc8801;
+	memoryva_pc8001 = saved_pc8001;
+	ZeroMemory(textmem, 0x8000);
+	pccore_term();
+	soundmng_deinitialize();
+	return problem ? fail("VA monochrome attributes", problem) : SUCCESS;
 }
 
 /* M134: text hidden by 148h bit 7 (OUT 53h bit 0) in V1/V2 mode. Row 0 of a
@@ -11865,6 +11979,94 @@ static int test_n80_text_composition(void) {
 	return SUCCESS;
 }
 
+/* M203: a PC-8801 at S shows text from main RAM (DMA at C000h): a frame
+ * with nothing visible must not stop the drawing of the next one, although
+ * the CPU's main-RAM writes do not mark the text memory dirty. */
+static BOOL n88_main_text_lit(void) {
+	BOOL scrn200;
+	UINT i, x;
+
+	maketextva_begin(&scrn200);
+	for (i = 0; i < 20; i++) {
+		maketextva_raster();
+		for (x = 0; x < 8; x++) {
+			if (textraster[x]) {
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+static int test_n88_main_text_after_blank(void) {
+	const BOOL saved_88 = memoryva_88_mode, saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_a = sysportva.a;
+	const WORD saved_grmode = videova.grmode;
+	const UINT8 saved_txtmode = videova.txtmode;
+	const UINT8 saved_pcg = np2cfg.pcg_enable;
+	const int saved_crtmode = videova.crtmode;
+	const char *problem = NULL;
+	UINT i;
+
+	soundmng_initialize();
+	commng_initialize();
+	pccore_init();
+	pccore_reset();
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	sysportva.a = (UINT8)(sysportva.a & ~0x20); /* S */
+	np2cfg.pcg_enable = 0;
+	videova.txtmode = 0;
+	videova.crtmode = 0;
+	videova.grmode = 0x3000;
+	videova.palette[15] = 0x1111;
+	/* As the LSX-Dodgers INIT at 15 kHz: RESET with 80 columns, 25 rows,
+	 * colour attributes; DMA from C000h; START. */
+	iocore_out8(0x51, 0x00);
+	iocore_out8(0x68, 0xa0);
+	iocore_out8(0x64, 0x00);
+	iocore_out8(0x64, 0xc0);
+	iocore_out8(0x50, 0xce);
+	iocore_out8(0x50, 0x98);
+	iocore_out8(0x50, 0x6f);
+	iocore_out8(0x50, 0x58);
+	iocore_out8(0x50, 0x53);
+	iocore_out8(0x51, 0x43);
+	iocore_out8(0x68, 0xe4);
+	iocore_out8(0x51, 0x20);
+	iocore_out8(0x30, 0x01);
+	for (i = 0; i < 120; i++) {
+		upd9002_mainram_write(0x1c000 + i, i < 80 ? 0x20 : (i & 1) ? 0xe8 : 0x80);
+	}
+	upd3301_frame_boundary(&n80_crtc);
+	if (n88_main_text_lit()) {
+		problem = "M203_N88_BLANK_FIXTURE";
+	}
+	/* Semigraphics need no character ROM: FFh lights the whole cell. */
+	upd9002_mainram_write(0x1c000, 0xff);
+	upd9002_mainram_write(0x1c000 + 80, 0x00); /* from column 0: */
+	upd9002_mainram_write(0x1c000 + 81, 0xf8); /* white semigraphics */
+	upd3301_frame_boundary(&n80_crtc);
+	if (!problem && !n88_main_text_lit()) {
+		problem = "M203_N88_TEXT_AFTER_BLANK";
+	}
+	pccore_term();
+	soundmng_deinitialize();
+	memoryva_88_mode = saved_88;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	sysportva.a = saved_a;
+	videova.grmode = saved_grmode;
+	videova.txtmode = saved_txtmode;
+	videova.crtmode = saved_crtmode;
+	np2cfg.pcg_enable = saved_pcg;
+	if (problem)
+		return fail("N88 main-RAM text after a blank frame", problem);
+	return SUCCESS;
+}
+
 static int test_pcg88(void) {
 	const UINT8 saved_enable = np2cfg.pcg_enable;
 	const BOOL saved_88 = memoryva_88_mode;
@@ -12429,6 +12631,38 @@ static int test_v1v2_memory_switch(void) {
 		backupmem[0x1fc6] = 0x79;
 		np2cfg.v1v2_standard = 0;
 	}
+	/* M203 PC-8801MA hardware: IN 31h bit 6 reports H (V1H F9h, V1S B9h)
+	 * without changing the stored switch; the VA keeps it at S. */
+	if (problem == NULL) {
+		const BOOL saved_pc8801 = memoryva_pc8801;
+		const BOOL saved_pc8001 = memoryva_pc8001;
+		const UINT8 saved_a = sysportva.a;
+		UINT v1, standard, pc8801;
+
+		memoryva_pc8001 = FALSE;
+		for (pc8801 = 0; pc8801 < 2; pc8801++) {
+			memoryva_pc8801 = pc8801 ? TRUE : FALSE;
+			for (v1 = 0; v1 < 2; v1++) {
+				const BYTE stored = (BYTE)(0x79 | (v1 << 7));
+
+				backupmem[0x1fc6] = stored;
+				for (standard = 0; standard < 2; standard++) {
+					const BYTE expected = (pc8801 && standard) ? (BYTE)(stored & ~0x40) : stored;
+
+					sysportva.a = (UINT8)((saved_a & ~0x20) | (standard ? 0 : 0x20));
+					if ((problem == NULL) &&
+					    ((iocore_inp8(0x031) != expected) || (backupmem[0x1fc6] != stored))) {
+						problem = pc8801 ? "PC-8801 IN 31h bit 6 did not follow H/S"
+						                 : "S changed VA IN 31h";
+					}
+				}
+			}
+		}
+		memoryva_pc8801 = saved_pc8801;
+		memoryva_pc8001 = saved_pc8001;
+		sysportva.a = saved_a;
+		backupmem[0x1fc6] = 0x79;
+	}
 	/* N-BASIC ROM (vaeg extension): RMODE shows it at 0000h-7FFFh in 88
 	 * mode; without it RMODE keeps N-88 BASIC below 6000h. */
 	if (problem == NULL) {
@@ -12460,22 +12694,22 @@ static int test_v1v2_memory_switch(void) {
 		}
 		/* About shows whether the ROM was found and the stored Z80 mode. */
 		{
-			char info[64];
+			char info[96];
 
 			np2info_set_mode_labels(NULL, NULL, NULL);
 			bkupmemva_set_88v1(TRUE);
 			np2cfg.v1v2_standard = 1;
 			milstr_ncpy(memoryva_n80_file, "n80.1.8.rom", sizeof(memoryva_n80_file));
 			np2info(info, "%BIOSN80%/%Z80MODE%", sizeof(info), NULL);
-			if ((problem == NULL) && strcmp(info, "n80.1.8.rom/V1S")) {
-				problem = "About did not report the N-BASIC ROM and V1S";
+			if ((problem == NULL) && strcmp(info, "n80.1.8.rom/V1 標準")) {
+				problem = "About did not report the N-BASIC ROM and V1 標準";
 			}
 			memoryva_n80_exist = FALSE;
 			bkupmemva_set_88v1(FALSE);
 			np2cfg.v1v2_standard = 0;
 			np2info(info, "%BIOSN80%/%Z80MODE%", sizeof(info), NULL);
-			if ((problem == NULL) && strcmp(info, "not exist/V2H")) {
-				problem = "About did not report a missing N-BASIC ROM and V2H";
+			if ((problem == NULL) && strcmp(info, "not exist/V2 ﾊｲｽﾋﾟｰﾄﾞ")) {
+				problem = "About did not report a missing N-BASIC ROM and V2 ﾊｲｽﾋﾟｰﾄﾞ";
 			}
 			/* M195: frontend labels replace the VA's, and clear back. */
 			np2info_set_mode_labels("PC-8801mkIISR", "V2", "V1S");
@@ -12491,7 +12725,7 @@ static int test_v1v2_memory_switch(void) {
 			}
 			np2info_set_mode_labels(NULL, "", NULL);
 			np2info(info, "%Z80MODE%", sizeof(info), NULL);
-			if ((problem == NULL) && strcmp(info, "V2H")) {
+			if ((problem == NULL) && strcmp(info, "V2 ﾊｲｽﾋﾟｰﾄﾞ")) {
 				problem = "About kept a cleared frontend mode label";
 			}
 		}
@@ -14348,6 +14582,222 @@ static int test_88_bus_share(void) {
 }
 
 /*
+ * M203: a PC-8801 at S (V1S) has no high-speed text RAM: with TMODE clear,
+ * F000h-FFFFh is still main RAM and the text DMA reads main RAM. At H, and on
+ * the VA in every mode (M131), the high-speed RAM stays.
+ */
+static int test_88_v1s_text_ram(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_a = sysportva.a;
+	const UINT8 saved_032 = sysportva.port032;
+	const UINT8 saved_plane = memoryva_88_plane;
+	const BYTE saved_fast = textmem[0x63c8];
+	const REG8 saved_main = upd9002_mainram_read(0x1f3c8);
+	const PC88_TEXT_MEMORY *text = n80_crtc_memory();
+	const char *problem = NULL;
+	int pass;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8001 = FALSE;
+	memoryva_88_plane = 3; /* no GVRAM plane */
+	sysportva.port032 = (UINT8)(saved_032 & ~0x10); /* TMODE 0 */
+	for (pass = 0; pass < 3 && problem == NULL; pass++) {
+		/* pass 0: PC-8801 at S; 1: PC-8801 at H; 2: the VA at S */
+		const BOOL fast = pass != 0;
+
+		memoryva_pc8801 = pass != 2;
+		sysportva.a = (UINT8)(pass == 1 ? (saved_a | 0x20) : (saved_a & ~0x20));
+		textmem[0x63c8] = 0x11;
+		upd9002_mainram_write(0x1f3c8, 0x22);
+		if (memoryva_n88_fast_text() != fast) {
+			problem = "M203_V1S_FAST_TEXT_STATE";
+		} else if (upd9002_memoryread_va(0x1f3c8) != (fast ? 0x11 : 0x22)) {
+			problem = "M203_V1S_CPU_READ";
+		} else {
+			upd9002_memorywrite_va(0x1f3c8, 0x33);
+			if (textmem[0x63c8] != (fast ? 0x33 : 0x11) || upd9002_mainram_read(0x1f3c8) != (fast ? 0x22 : 0x33)) {
+				problem = "M203_V1S_CPU_WRITE";
+			} else if (text->peek(text->peek_opaque, 0xf3c8) != 0x33) {
+				problem = "M203_V1S_DMA_SOURCE";
+			}
+		}
+	}
+	textmem[0x63c8] = saved_fast;
+	upd9002_mainram_write(0x1f3c8, saved_main);
+	memoryva_88_plane = saved_plane;
+	sysportva.port032 = saved_032;
+	sysportva.a = saved_a;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-v1s-text-ram", problem) : SUCCESS;
+}
+
+/*
+ * M203: with a PC-8801 model the VA ROM's power-on read of the PC key
+ * (port 0Dh bit 2) sees it released, so a held PC key does not start the
+ * VA's own setup in V3; from the first compatible-mode entry, and on the
+ * VA itself, the key reads as it is.
+ */
+static int test_88_pc_key_hidden(void) {
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_mode = memoryva_88_mode;
+	const UINT8 saved_boot = np2cfg.boot_mode;
+	const UINT8 saved_row = keybrd.keymap[0x0d];
+	const char *problem = NULL;
+
+	np2cfg.boot_mode = BOOTMODE_V1V2;
+	memoryva_88_mode = FALSE;
+	keybrd.keymap[0x0d] = (UINT8)(saved_row & ~0x04); /* PC held */
+	memoryva_pc8801 = FALSE;
+	memctrlva_nmode_reset();
+	if ((iocore_inp8(0x0d) & 0x04) != 0) {
+		problem = "M203_PC_KEY_VA";
+	}
+	memoryva_pc8801 = TRUE;
+	memctrlva_nmode_reset();
+	if ((problem == NULL) && ((iocore_inp8(0x0d) & 0x04) == 0)) {
+		problem = "M203_PC_KEY_HIDDEN";
+	}
+	memctrlva_nmode_compat_entry();
+	if ((problem == NULL) && ((iocore_inp8(0x0d) & 0x04) != 0)) {
+		problem = "M203_PC_KEY_AFTER_ENTRY";
+	}
+	keybrd.keymap[0x0d] = saved_row;
+	memoryva_pc8801 = saved_8801;
+	memoryva_88_mode = saved_mode;
+	np2cfg.boot_mode = saved_boot;
+	memctrlva_nmode_reset();
+	memctrlva_nmode_compat_entry();
+	return problem ? fail("88-pc-key-hidden", problem) : SUCCESS;
+}
+
+/*
+ * M203: the FH and later have a clock switch apart from H/S. Latched at
+ * reset for a machine that has it: H/S (IN 31h bit 6, high-speed text RAM)
+ * and the clock (IN 6Eh through the VA's speed input, the compatible clock)
+ * are independent; elsewhere the clock follows H/S.
+ */
+static int test_88_clock_switch(void) {
+	static const struct {
+		BOOL applicable;
+		UINT8 standard;
+		UINT8 clock;
+		BOOL expect_standard;
+		BOOL expect_clock4;
+	} cases[] = {
+	    {TRUE, 1, PCCORE_88_CLOCK_8MHZ, TRUE, FALSE},       /* V1S 8 MHz */
+	    {TRUE, 0, PCCORE_88_CLOCK_4MHZ, FALSE, TRUE},       /* V1H 4 MHz */
+	    {TRUE, 1, PCCORE_88_CLOCK_4MHZ, TRUE, TRUE},        /* V1S 4 MHz */
+	    {TRUE, 0, PCCORE_88_CLOCK_FOLLOW_HS, FALSE, FALSE}, /* H follows: 8 MHz */
+	    {FALSE, 1, PCCORE_88_CLOCK_8MHZ, TRUE, TRUE},       /* no switch: S is 4 MHz */
+	    {FALSE, 0, PCCORE_88_CLOCK_4MHZ, FALSE, FALSE},     /* no switch: H is 8 MHz */
+	};
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	const UINT8 saved_a = sysportva.a;
+	const UINT8 saved_standard = np2cfg.v1v2_standard;
+	const UINT8 saved_clock = np2cfg.n88_clock;
+	const char *problem = NULL;
+	UINT i;
+
+	memoryva_88_mode = TRUE;
+	memoryva_pc8801 = TRUE;
+	memoryva_pc8001 = FALSE;
+	for (i = 0; (i < NELEMENTS(cases)) && (problem == NULL); i++) {
+		np2cfg.v1v2_standard = cases[i].standard;
+		np2cfg.n88_clock = cases[i].clock;
+		pccore_set_88_clock(cases[i].applicable);
+		if (pccore_88_standard() != cases[i].expect_standard) {
+			problem = "M203_CLOCK_HS";
+		} else if (pccore_88_clock4() != cases[i].expect_clock4 ||
+		           (cases[i].applicable && pccore_88_clock4_setting() != cases[i].expect_clock4) ||
+		           ((sysportva.a & 0x20) == 0) != cases[i].expect_clock4) {
+			problem = "M203_CLOCK_SPEED";
+		} else if (memoryva_n88_fast_text() == cases[i].expect_standard) {
+			problem = "M203_CLOCK_TEXT_RAM";
+		} else if ((pccore_compat_cpu_clock() * (cases[i].expect_clock4 ? 2u : 1u)) !=
+		           pccore_cpu_clock()) {
+			problem = "M203_CLOCK_COMPAT";
+		}
+	}
+	/* IN 6Eh on a machine with the switch (PC-8801MA: 90h, 10h); none on
+	 * the others. */
+	if (problem == NULL) {
+		np2cfg.n88_clock = PCCORE_88_CLOCK_4MHZ;
+		pccore_set_88_clock(TRUE);
+		if (iocore_inp8(0x6e) != 0x90) {
+			problem = "M203_CLOCK_6E_4MHZ";
+		}
+		np2cfg.n88_clock = PCCORE_88_CLOCK_8MHZ;
+		pccore_set_88_clock(TRUE);
+		if ((problem == NULL) && (iocore_inp8(0x6e) != 0x10)) {
+			problem = "M203_CLOCK_6E_8MHZ";
+		}
+		pccore_set_88_clock(FALSE);
+		if ((problem == NULL) && (iocore_inp8(0x6e) != 0xff)) {
+			problem = "M203_CLOCK_6E_NONE";
+		}
+	}
+	/* The mkIISR to MR: 4 MHz in every mode; S/H selects the text RAM only
+	 * and V2 runs as H. */
+	if (problem == NULL) {
+		const BOOL saved_v1 = bkupmemva_get_88v1();
+		static const struct {
+			UINT8 standard;
+			BOOL v1;
+			BOOL expect_standard;
+		} sr[] = {{1, TRUE, TRUE}, {0, TRUE, FALSE}, {1, FALSE, FALSE}};
+		UINT j;
+
+		np2cfg.n88_clock = PCCORE_88_CLOCK_FOLLOW_HS;
+		for (j = 0; (j < NELEMENTS(sr)) && (problem == NULL); j++) {
+			np2cfg.v1v2_standard = sr[j].standard;
+			bkupmemva_set_88v1(sr[j].v1);
+			pccore_set_88_clock(FALSE);
+			pccore_set_88_fixed_4mhz();
+			if (pccore_88_standard() != sr[j].expect_standard ||
+			    memoryva_n88_fast_text() == sr[j].expect_standard) {
+				problem = "M203_SR_HS";
+			} else if (!pccore_88_clock4() || pccore_88_clock_switch() ||
+			           iocore_inp8(0x6e) != 0xff) {
+				problem = "M203_SR_CLOCK";
+			} else if (((iocore_inp8(0x31) & 0x40) == 0) != sr[j].expect_standard) {
+				problem = "M203_SR_PORT31";
+			}
+		}
+		bkupmemva_set_88v1(saved_v1);
+		pccore_set_88_clock(FALSE);
+	}
+	/* The PC-8801/mkII (V1 only): IN 31h bit 6 set at S, IN 32h as IN 30h
+	 * (PC-8801mkII hardware: F9h, D3h). */
+	if (problem == NULL) {
+		np2cfg.v1v2_standard = 1;
+		np2cfg.n88_clock = PCCORE_88_CLOCK_FOLLOW_HS;
+		pccore_set_88_clock(FALSE);
+		pccore_set_88_v1_only(TRUE);
+		if (!(iocore_inp8(0x31) & 0x40) || (iocore_inp8(0x32) != iocore_inp8(0x30))) {
+			problem = "M203_V1_ONLY_PORTS";
+		}
+		pccore_set_88_v1_only(FALSE);
+		if ((problem == NULL) && (iocore_inp8(0x31) & 0x40)) {
+			problem = "M203_V1S_PORT31";
+		}
+	}
+	np2cfg.v1v2_standard = saved_standard;
+	np2cfg.n88_clock = saved_clock;
+	pccore_set_88_clock(FALSE);
+	sysportva.a = saved_a;
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return problem ? fail("88-clock-switch", problem) : SUCCESS;
+}
+
+/*
  * M198: the FH-and-later setup item メモリーウエイト. The models that have it,
  * the state latched at reset from the setting (NONE on the others), and no
  * timing effect yet: the M180 bus and GVRAM waits are the same with it ON
@@ -14907,6 +15357,18 @@ int vaeg_selftest_run(void) {
 		if (test_88_bus_share() != SUCCESS) {
 			return (FAILURE);
 		}
+		if (test_88_v1s_text_ram() != SUCCESS) {
+			return FAILURE;
+		}
+		if (test_88_clock_switch() != SUCCESS) {
+			return FAILURE;
+		}
+		if (test_88_pc_key_hidden() != SUCCESS) {
+			return FAILURE;
+		}
+		if (test_n88_main_text_after_blank() != SUCCESS) {
+			return FAILURE;
+		}
 		if (test_88_memory_wait() != SUCCESS) {
 			return (FAILURE);
 		}
@@ -15003,6 +15465,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_tsp_sync_reverse() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_va_mono_attributes() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_tsp_text_hide() != SUCCESS) {

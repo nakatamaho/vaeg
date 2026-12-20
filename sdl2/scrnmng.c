@@ -4325,7 +4325,7 @@ void scrnmng_framedisp_tick(UINT32 tick, UINT32 draws, UINT32 frames) {
 	machine_status_get(&status);
 	policy = (taskmng_effective_nowait(np2oscfg.NOWAIT) ? 1u : 0u) |
 	         (taskmng_effective_drawskip(np2oscfg.DRAW_SKIP) << 1) | ((UINT32)status.mode_id << 9) |
-	         (pccore_88_standard() ? 1u << 13 : 0u) | (status.compatible ? 1u << 14 : 0u) |
+	         (pccore_88_clock4() ? 1u << 13 : 0u) | (status.compatible ? 1u << 14 : 0u) |
 	         (taskmng_effective_nowait(FALSE) ? 1u << 15 : 0u);
 	if (runtime_speed.started &&
 	    (runtime_speed.clock_hz != pccore.realclock || runtime_speed.cpu_hz != status.cpu_hz ||

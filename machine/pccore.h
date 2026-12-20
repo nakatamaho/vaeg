@@ -85,6 +85,10 @@ typedef struct {
 	/* M198: the setup item メモリーウエイト of the PC-8801 FH and later
 	 * models (0 = OFF, 1 = ON), read at reset by a machine that has it. */
 	UINT8 n88_memory_wait;
+	/* M203: the clock of the PC-8801 FH and later, a switch apart from H/S
+	 * (0 = follow H/S: S 4 MHz, H 8 MHz; 1 = 4 MHz; 2 = 8 MHz), read at
+	 * reset by a machine that has it. */
+	UINT8 n88_clock;
 	/* DIP switch SW1, monitor type, read at reset: 0 = 24.8 kHz, 1 = 15 kHz. */
 	UINT8 monitor_15khz;
 	/* Display on the digital RGB output (8 colours); a display-side policy. */
@@ -219,6 +223,29 @@ UINT32 pccore_compat_cpu_clock(void);
 /* Applied PC-8801/8001 machine: independent main uPD780, not VA emulation. */
 BOOL pccore_main_cpu_is_upd780(void);
 BOOL pccore_88_standard(void);
+/* M203: the compatible CPU runs at 4 MHz (half the machine clock). On the
+ * PC-8801 FH and later the clock switch (np2cfg.n88_clock, latched at
+ * reset) decides, apart from H/S; elsewhere S is 4 MHz and H 8 MHz.
+ * pccore_88_clock4_setting() is the same for the stored settings. */
+enum {
+	PCCORE_88_CLOCK_FOLLOW_HS = 0,
+	PCCORE_88_CLOCK_4MHZ = 1,
+	PCCORE_88_CLOCK_8MHZ = 2
+};
+void pccore_set_88_clock(BOOL applicable);
+/* M203: a machine with the clock switch (FH and later), latched at reset;
+ * it answers IN 6Eh itself. */
+BOOL pccore_88_clock_switch(void);
+/* M203: the mkIISR to MR: always 4 MHz, H/S apart (V2 as H). */
+void pccore_set_88_fixed_4mhz(void);
+/* M203: the PC-8801 and mkII (V1 only): no H/S, IN 31h bit 6 reads 1 and
+ * IN 32h reads as IN 30h (PC-8801mkII hardware: F9h, D3h). Latched at
+ * reset by the machine hook. */
+void pccore_set_88_v1_only(BOOL v1_only);
+BOOL pccore_88_v1_only(void);
+BOOL pccore_88_speed_input_standard(void);
+BOOL pccore_88_clock4(void);
+BOOL pccore_88_clock4_setting(void);
 /* M198: the memory-wait setting of the running PC-8801 machine, latched at
  * reset: NONE when the machine has no such setup item (the VA, the PC-8001
  * family and the PC-8801 models before the FH). It has no timing effect

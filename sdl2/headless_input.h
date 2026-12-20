@@ -45,6 +45,8 @@ typedef struct {
 	UINT command_index;
 	UINT command_count;
 	UINT32 next_frame;
+	UINT32 start_frame; /* M203: @start N, the first input frame */
+	BOOL start_set;
 	BOOL completed;
 	UINT key_phase;
 	BYTE held_key;

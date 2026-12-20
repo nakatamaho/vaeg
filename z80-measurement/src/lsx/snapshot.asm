@@ -38,7 +38,8 @@ capture:
     ; All callers and their stacks are above the switched window.
     ; IN 31h reports switches, not the OUT latch: use LSX 1.64 WK31.
     ; 32h bits 0-1 select the extension bank only when enabled by 71h;
-    ; leave 32h untouched and disable all active-low extension selects.
+    ; disable all active-low extension selects, except for the one read of
+    ; extension bank 0 below, which also clears 32h bits 0-1 until restored.
     ; Every caller runs under the OS with interrupts enabled (its disk
     ; and keyboard services need them), so they are enabled again on
     ; return; LD A,I is not used to sample the state, because an
@@ -59,6 +60,21 @@ capture:
     ld de,rom_bytes
     ld bc,4
     ldir
+    ; M203: extension ROM bank 0 (port 71h bit 0 low, port 32h bits 0-1
+    ; clear) at 7377h: 29h on the PC-88VA, 19h on the PC-88VA2 (one
+    ; instruction changed, ROM image comparison). Restored at once.
+    in a,(32h)
+    push af
+    and 0fch
+    out (32h),a
+    ld a,0feh
+    out (71h),a
+    ld a,(7377h)
+    ld (rom_bytes+4),a
+    ld a,0ffh
+    out (71h),a
+    pop af
+    out (32h),a
     pop af
     out (31h),a
     pop af
@@ -67,9 +83,80 @@ capture:
     ld de,snapshot+7
     ld bc,4
     ldir
+    ld a,(rom_bytes+4)
+    ld (snapshot+20),a
     ei
+    ; M203: high-speed text RAM as the patched INIT found it. Its JP BDOS
+    ; at (0006h) is at CD0Dh with that RAM and at C155h without it.
+    ld a,(7)
+    ld b,1
+    cp 0cdh
+    jr z,fast_known
+    dec b
+    cp 0c1h
+    jr z,fast_known
+    dec b
+fast_known:
+    ld a,b
+    ld (snapshot+11),a
+    ; Loop count over one VRTC period with interrupts off: effective CPU
+    ; speed, including the cycles the text DMA takes. FFFFh: no VRTC.
+    di
+    ld hl,0
+    ld b,0
+    call vrtc_phase
+    jr c,vrtc_none
+    ld b,20h
+    call vrtc_phase
+    jr c,vrtc_none
+    ld hl,0
+    ld b,0
+    call vrtc_phase
+    jr c,vrtc_none
+    ld b,20h
+    call vrtc_phase
+    jr nc,vrtc_done
+vrtc_none:
+    ld hl,0ffffh
+vrtc_done:
+    ei
+    ld (snapshot+12),hl
+    ; Date and time from the system's calendar clock (LSX BDOS 2Ah, 2Ch):
+    ; year - 2000, month, day, hour, minute, second, all binary. The VA and
+    ; VA2 have no clock backup battery, so their values are not the date.
+    ld c,2ah
+    call 5
+    ld a,d
+    ld (snapshot+15),a
+    ld a,e
+    ld (snapshot+16),a
+    ld de,-2000
+    add hl,de
+    ld a,l
+    ld (snapshot+14),a
+    ld c,2ch
+    call 5
+    ld a,h
+    ld (snapshot+17),a
+    ld a,l
+    ld (snapshot+18),a
+    ld a,d
+    ld (snapshot+19),a
     ret
-rom_bytes: defs 4,0
+; Count HL until port 40h bit 5 equals B; carry on timeout (HL = 4000h).
+vrtc_phase:
+    inc hl
+    ld a,h
+    cp 40h
+    ccf
+    ret c
+    in a,(40h)
+    and 20h
+    cp b
+    jr nz,vrtc_phase
+    or a
+    ret
+rom_bytes: defs 5,0
 
 show_ident:
     ld hl,snapshot+1
@@ -88,8 +175,7 @@ show_byte:
     inc hl
     djnz show_byte
     ld de,title
-    ld c,9
-    call 5
+    call emit
     ld hl,snapshot+7
     ld b,4
 rom_check:
@@ -113,8 +199,7 @@ rom_text:
     ld e,(hl)
     push bc
     push hl
-    ld c,2
-    call 5
+    call emit_char
     pop hl
     pop bc
     inc hl
@@ -136,12 +221,10 @@ rom_byte:
     inc hl
     djnz rom_byte
     ld de,rom_hex_msg
-    ld c,9
-    call 5
+    call emit
 rom_end:
     ld de,rom_eol
-    ld c,9
-    call 5
+    call emit
     ld a,(snapshot+1)
     and 28h
     ld de,va
@@ -151,8 +234,164 @@ rom_end:
     jr z,kind
     ld de,unknown
 kind:
+    call emit
+    ; M203: high-speed RAM (01 yes, 00 no, FF unknown), loop count per
+    ; VRTC period, and the calendar clock as yy-mm-dd hh:mm:ss.
+    ld a,(snapshot+11)
+    ld de,info_fast
+    call hex_byte
+    ld a,(snapshot+13)
+    ld de,info_loop
+    call hex_byte
+    ld a,(snapshot+12)
+    call hex_byte
+    ld hl,snapshot+14
+    ld de,info_clock
+    ld b,6
+clock_next:
+    ld a,(hl)
+    call dec_byte
+    inc de
+    inc hl
+    djnz clock_next
+    ld de,info_msg
+    call emit
+    ; M203: the mode in words. V1/V2 from 31h bit 7. On the uPD9002 (VA,
+    ; VA2) as the VA setup names it: V1/V2 and speed STANDARD or HIGH SPEED
+    ; from 6Eh bit 7 (clear is high speed), no MHz. On a Z80 (PC-8801):
+    ; S/H from 31h bit 6, MHz from 6Eh bit 7.
+    ld a,(snapshot+1)
+    and 28h
+    cp 28h
+    jr z,mode_z80
+    ld de,mode_v2
+    ld a,(snapshot+3)
+    rlca
+    jr nc,mode_va_print
+    ld de,mode_v1
+mode_va_print:
+    call emit
+    ld de,speed_high
+    ld a,(snapshot+6)
+    rlca
+    jr nc,mhz_print
+    ld de,speed_standard
+    jr mhz_print
+mode_z80:
+    ld de,mode_v2
+    ld a,(snapshot+3)
+    rlca
+    jr nc,mode_print
+    ; No high-speed RAM: V1S. Models before the mkIISR have no speed
+    ; switch and read IN 31h bit 6 as 1 (M203 hardware, PC-8801 and mkII).
+    ld de,mode_v1s
+    ld a,(snapshot+11)
+    or a
+    jr z,mode_print
+    ld a,(snapshot+3)
+    and 40h
+    ld de,mode_v1h
+    jr nz,mode_print
+    ld de,mode_v1s
+mode_print:
+    call emit
+    ld de,mhz8
+    ld a,(snapshot+6)
+    rlca
+    jr nc,mhz_print
+    ld de,mhz4
+mhz_print:
+    call emit
+    ; Extension ROM byte 7377h and, for the uPD9002, the machine it names.
+    ld a,(snapshot+20)
+    ld de,ext_hex
+    call hex_byte
+    ld de,ext_msg
+    call emit
+    ld a,(snapshot+1)
+    and 28h
+    ld de,eol_msg
+    jr nz,machine_print
+    ld a,(snapshot+20)
+    ld de,name_va
+    cp 29h
+    jr z,machine_print
+    ld de,name_va2
+    cp 19h
+    jr z,machine_print
+    ld de,name_unknown
+machine_print:
+    jp emit
+; M203: console output of the identification. With emit_log set (ZDRUN,
+; at the start of each run) the text also goes to the saved transcript, so
+; ZDnn.LOG names the machine and mode. DE = $-terminated string.
+emit:
+    ld a,(emit_log)
+    or a
+    jr z,emit_print
+    push de
+emit_copy:
+    ld a,(de)
+    cp '$'
+    jr z,emit_copied
+    push de
+    call append
+    pop de
+    inc de
+    jr emit_copy
+emit_copied:
+    pop de
+emit_print:
     ld c,9
     jp 5
+; E = one character (BDOS 2).
+emit_char:
+    ld a,(emit_log)
+    or a
+    jr z,emit_char_print
+    ld a,e
+    push de
+    call append
+    pop de
+emit_char_print:
+    ld c,2
+    jp 5
+hex_byte:
+    push af
+    rrca
+    rrca
+    rrca
+    rrca
+    call digit
+    pop af
+    jp digit
+; Two decimal digits of A at DE; ** above 99.
+dec_byte:
+    cp 100
+    jr c,dec_tens_start
+    ld a,'*'
+    ld (de),a
+    inc de
+    ld (de),a
+    inc de
+    ret
+dec_tens_start:
+    ld c,'0'
+dec_tens:
+    cp 10
+    jr c,dec_ones
+    sub 10
+    inc c
+    jr dec_tens
+dec_ones:
+    add a,'0'
+    ex de,hl
+    ld (hl),c
+    inc hl
+    ld (hl),a
+    inc hl
+    ex de,hl
+    ret
 
 digit:
     and 0fh
@@ -175,3 +414,21 @@ rom_eol: db 13,10,'$'
 va: db 'uPD9002 family? [TO VERIFY]',13,10,'$'
 z80: db 'Z80 family? [TO VERIFY]',13,10,'$'
 unknown: db 'CPU unknown',13,10,'$'
+info_msg: db 'HS RAM '
+info_fast: db '00  LOOP '
+info_loop: db '0000  CLOCK '
+info_clock: db '00-00-00 00:00:00',13,10,'$'
+mode_v2: db 'MODE V2$'
+mode_v1h: db 'MODE V1H$'
+mode_v1s: db 'MODE V1S$'
+mode_v1: db 'MODE V1$'
+speed_standard: db ' STANDARD',13,10,'$'
+speed_high: db ' HIGH SPEED',13,10,'$'
+mhz8: db ' 8MHz',13,10,'$'
+mhz4: db ' 4MHz',13,10,'$'
+ext_msg: db 'EXT0 7377h='
+ext_hex: db '00$'
+name_va: db '  PC-88VA'
+eol_msg: db 13,10,'$'
+name_va2: db '  PC-88VA2',13,10,'$'
+name_unknown: db '  VA model unknown',13,10,'$'

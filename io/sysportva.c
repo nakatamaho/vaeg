@@ -70,6 +70,11 @@ static void IOOUTCALL sysp_o032(UINT port, REG8 dat) {
 
 static REG8 IOINPCALL sysp_i032(UINT port) {
 	//	TRACEOUT(("sysp_i032 - %x %.4x:%.4x", port, CPU_CS, CPU_IP));
+	/* M203: the PC-8801 and mkII have no port 32h; it reads as port 30h
+	 * (PC-8801mkII hardware: D3h at both). */
+	if (memoryva_88_mode && pccore_88_v1_only()) {
+		return iocore_inp8(0x30);
+	}
 	return (sysportva.port032 & 0x7f) | (fmboard_getintmask() & 0x80) |
 	       ((memoryva_88_mode && memoryva_88_alu.gvam) ? 0x40 : 0);
 }
@@ -133,6 +138,20 @@ static REG8 IOINPCALL sysp_i040(UINT port) {
 	return ret;
 }
 
+/*
+ * M203: IN 6Eh on the PC-8801 FH and later: bit 7 the clock (1 = 4 MHz),
+ * bit 4 one, the rest zero (PC-8801MA hardware: 90h at 4 MHz, 10h at
+ * 8 MHz). Compatible code reaches it directly on those models (the VA ROM
+ * traps 6Eh on the VA and answers FFh/7Fh); elsewhere nothing answers.
+ */
+static REG8 IOINPCALL sysp_i06e(UINT port) {
+	(void)port;
+	if (memoryva_88_mode && pccore_88_clock_switch()) {
+		return (REG8)((pccore_88_clock4() ? 0x80 : 0x00) | 0x10);
+	}
+	return 0xff;
+}
+
 static REG8 IOINPCALL sysp_i150(UINT port) {
 	return sysportva.modesw & 0x00ff;
 }
@@ -160,8 +179,9 @@ static void IOOUTCALL sysp_o1c6(UINT port, REG8 dat) {
 	 * by firmware's mode output. In particular VA2's default S record on
 	 * the first boot must not undo an H selection. Do not seed an invalid
 	 * BIOS record; reconcile it only once firmware has made it valid. */
-	sysportva.a = (sysportva.a & ~0x20) | (np2cfg.v1v2_standard ? 0 : 0x20);
-	bkupmemva_sync_88speed(np2cfg.v1v2_standard ? TRUE : FALSE);
+	/* M203: on the FH and later the input carries the clock switch. */
+	sysportva.a = (sysportva.a & ~0x20) | (pccore_88_speed_input_standard() ? 0 : 0x20);
+	bkupmemva_sync_88speed(pccore_88_clock4());
 	if ((dat & 0xfc) != 0x04) {
 		TRACEOUT(("o1c6: unsupported bits are specified: 0x%.2x", dat));
 	}
@@ -255,6 +275,7 @@ void systemportva_bind(void) {
 	iocore_attachinp(0x032, sysp_i032);
 	iocore_attachout(0x040, sysp_o040);
 	iocore_attachinp(0x040, sysp_i040);
+	iocore_attachinp(0x06e, sysp_i06e);
 
 	iocore_attachinp(0x150, sysp_i150);
 	iocore_attachinp(0x151, sysp_i151);

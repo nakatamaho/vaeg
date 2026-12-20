@@ -49,10 +49,10 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     unsigned dma = 0x80, prints = 0, polls = 0, clocks = 0;
     int budget = 0;
     unsigned retrace_reads = 0, free_clusters = 250, slots = 112, writes = 0;
-    unsigned menu_key = 0, colour_writes = 0, irq_writes = 0;
+    unsigned menu_key = 0, irq_writes = 0;
     int break_at = -1, key_at = -1;
-    unsigned breaks = 0, doc_opens = 0, rom_reads = 0;
-    unsigned p31 = 0x26, p71 = 0xfe;
+    unsigned breaks = 0, doc_opens = 0, rom_reads = 0, ext_reads = 0;
+    unsigned p31 = 0x26, p71 = 0xfe, p32 = 0x67;
     std::array<uint8_t, 4> rom{{'9', '.', '8', '7'}};
     Bytes doc_child;
     bool flat_retrace = false, irq_enabled = true;
@@ -73,6 +73,12 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             ++rom_reads;
             return rom[address - 0x79d5];
         }
+        if (address == 0x7377 && p71 == 0xfe) {
+            // M203: extension ROM bank 0 byte (19h on the PC-88VA2).
+            check((p31 & 6) == 0 && (p32 & 3) == 0 && !cpu.GetReg()->iff1, "LSX_GUEST_EXT_ROM_MAPPING");
+            ++ext_reads;
+            return 0x19;
+        }
         return ram.at(address);
     }
     void IFCALL Write8(uint32_t address, uint32_t data) override {
@@ -84,13 +90,15 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     uint32_t IFCALL In(uint32_t port) override {
         if ((port & 255) == 0x40) return 0x05 | (!flat_retrace && ++retrace_reads % 6 < 3 ? 0x20 : 0);
         if ((port & 255) == 0x71) return p71;
+        if ((port & 255) == 0x32) return p32;
         return (port & 255) ^ 0x55;
     }
     void IFCALL Out(uint32_t port, uint32_t value) override {
-        if ((port & 255) == 0x30 && value == 1) ++colour_writes;
-        else if ((port & 255) == 0xe6 && value == 2 && colour_writes == irq_writes + 1) ++irq_writes;
+        // M203: AUTOEXEC leaves port 30h to the patched system.
+        if ((port & 255) == 0xe6 && value == 2) ++irq_writes;
         else if ((port & 255) == 0x31) p31 = value;
         else if ((port & 255) == 0x71) p71 = value;
+        else if ((port & 255) == 0x32) p32 = value;
         else check(false, "LSX_GUEST_UNEXPECTED_OUT");
     }
     uint32_t IFCALL now() override { return clocks; }
@@ -123,11 +131,11 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         ram[0xeebf] = 0x26;
         word(r.sp, 0);
         cpu.SetMainReg(r);
-        for (unsigned i = 0; i < 1000000; ++i) {
+        for (unsigned i = 0; i < 3000000; ++i) { // M203: VRTC timeouts in flat cases
             r = *cpu.GetReg();
             if (r.pc == 0xff00) {
                 check(word(1) == 0xff00 && word(6) == tpa, "LSX_GUEST_VECTOR_RESTORE");
-                check(p31 == 0x26 && p71 == 0xfe && ram[0xeebf] == 0x26 &&
+                check(p31 == 0x26 && p71 == 0xfe && p32 == 0x67 && ram[0xeebf] == 0x26 &&
                       r.iff1 == irq_enabled && r.iff2 == irq_enabled, "LSX_GUEST_ROM_RESTORE");
                 return;
             }
@@ -135,7 +143,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 cpu.ExecOne();
                 continue;
             }
-            check(p31 == 0x26 && p71 == 0xfe && r.iff1 == irq_enabled && r.iff2 == irq_enabled,
+            check(p31 == 0x26 && p71 == 0xfe && p32 == 0x67 && r.iff1 == irq_enabled && r.iff2 == irq_enabled,
                   "LSX_GUEST_ROM_RESTORE");
             const unsigned de = r.de;
             unsigned a = 0;
@@ -222,6 +230,9 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 break;
             }
             case 0x0d: ++resets; break;
+            // M203: LSX calendar clock, fixed at 2026-12-15 14:22:05.
+            case 0x2a: r.hl = 2026; r.de = 12 << 8 | 15; a = 2; break;
+            case 0x2c: r.hl = 14 << 8 | 22; r.de = 5 << 8; break;
             default: check(false, "LSX_GUEST_UNEXPECTED_BDOS");
             }
             if (breaking && ((r.bc & 255) == 2 || (r.bc & 255) == 9)) {
@@ -274,7 +285,7 @@ int main(int argc, char **argv) try {
     if (mode.compare(0, 6, "limit-") == 0) {
         const bool over2 = mode.find("over2") != std::string::npos;
         const bool over9 = mode.find("over9") != std::string::npos;
-        const unsigned prefix = 9177 + over9;
+        const unsigned prefix = 8990 + over9; // M203: 171-byte identification header, 6-byte stop reason
         const unsigned marker_at = 0x180 + prefix + 1;
         child.assign({0xdd,0x2e,static_cast<uint8_t>(mode.back() == '0' ? 0 : 255),
                       0x11,0x80,1,0x0e,9,0xcd,5,0});
@@ -328,7 +339,7 @@ int main(int argc, char **argv) try {
     if (mode == "auto-late-key") check(!guest.doc_opens && guest.polls == 3, "LSX_GUEST_LATE_KEY_SEQUENCE");
     if (mode == "auto-default" || mode == "auto-no-second-marker")
         check(guest.doc_opens == 1, "LSX_GUEST_SECOND_CHILD_NOT_STARTED");
-    if (mode.compare(0, 5, "ident") == 0) check(guest.rom_reads == 4, "LSX_GUEST_ROM_MAPPING");
+    if (mode.compare(0, 5, "ident") == 0) check(guest.rom_reads == 4 && guest.ext_reads == 1, "LSX_GUEST_ROM_MAPPING");
     if (mode == "open-retry") check(guest.resets == 1 && guest.read_seen, "LSX_GUEST_OPEN_RETRY");
     else if (mode == "open-fail")
         check(guest.resets == 1 && !guest.read_seen && guest.console.find("cannot load") != std::string::npos,
@@ -345,9 +356,7 @@ int main(int argc, char **argv) try {
         guest.run(argv[1], child, 0xd905);
     }
     if (mode.compare(0, 5, "auto-") == 0) {
-        check(guest.colour_writes == (mode == "auto-repeat" ? 2u : 1u) && guest.ram[0xeebe] == 1,
-              "LSX_GUEST_COLOUR");
-        check(guest.irq_writes == guest.colour_writes && guest.ram[0xeeb8] == 2,
+        check(guest.irq_writes == (mode == "auto-repeat" ? 2u : 1u) && guest.ram[0xeeb8] == 2,
               "LSX_GUEST_VRTC_IRQ");
     }
     for (const auto &pair : guest.files) {

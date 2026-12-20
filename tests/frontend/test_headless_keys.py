@@ -61,7 +61,7 @@ typedef enum {
     KBDROLE_M, KBDROLE_N, KBDROLE_O, KBDROLE_P, KBDROLE_Q, KBDROLE_R, KBDROLE_S,
     KBDROLE_T, KBDROLE_U, KBDROLE_V, KBDROLE_W, KBDROLE_X, KBDROLE_Y,
     KBDROLE_0, KBDROLE_1, KBDROLE_2, KBDROLE_3, KBDROLE_4, KBDROLE_5, KBDROLE_6,
-    KBDROLE_7, KBDROLE_8, KBDROLE_9, KBDROLE_CAPS, KBDROLE_KANA
+    KBDROLE_7, KBDROLE_8, KBDROLE_9, KBDROLE_CAPS, KBDROLE_KANA, KBDROLE_PC
 } KBDMAP_ROLE;
 static int events[256], count, mapping_missing, paste_busy, pasted;
 static char text[64];
@@ -178,6 +178,18 @@ int main(int argc, char **argv) {
         assert(count==3 && events[2]==KBDROLE_UP && s.key_phase==4);
         headless_input_script_clear(&s);
         assert(count==4 && events[3]==-KBDROLE_UP && s.key_phase==0);
+    } else if (!strcmp(argv[1],"start")) {
+        assert(headless_input_script_add_line(&s,"@start 601",10)==FAILURE);
+        assert(headless_input_script_add_line(&s,"@start x",8)==FAILURE);
+        add(&s,"@start 0"); add(&s,"@hold pc 30");
+        assert(headless_input_script_add_line(&s,"@start 0",8)==FAILURE);
+        headless_input_script_initialize(&s);
+        frame(&s,0); assert(count==1 && events[0]==KBDROLE_PC && s.key_down);
+        frame(&s,29); assert(count==1);
+        frame(&s,30); assert(count==2 && events[1]==-KBDROLE_PC);
+        headless_input_script_clear(&s);
+        assert(headless_input_script_add_line(&s,"@hold a 1",9)==SUCCESS);
+        assert(headless_input_script_add_line(&s,"@start 0",8)==FAILURE);
     } else if (!strcmp(argv[1],"legacy")) {
         add(&s,"@wait 2"); add(&s,"DIR"); add(&s,"@enter");
         headless_input_script_initialize(&s); frame(&s,600); assert(!pasted);
@@ -221,6 +233,7 @@ class HeadlessKeyTests(unittest.TestCase):
     def test_control_and_shift_chords_are_paced(self): self.run_case('modifiers')
     def test_unknown_and_unmapped_keys_fail_without_input(self): self.run_case('reject')
     def test_repeat_probe_holds_one_native_make_until_release(self): self.run_case('hold')
+    def test_start_frame_holds_pc_from_power_on(self): self.run_case('start')
     def test_existing_text_wait_and_enter(self): self.run_case('legacy')
     def run_case(self,name):
         result=subprocess.run([str(self.binary),name],capture_output=True,text=True)

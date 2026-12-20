@@ -106,6 +106,8 @@ extern BYTE memoryn80_fourth[0x2000];
 extern BOOL memoryn80_sr_present;
 /* M129: a PC-8801 model (not the PC-88VA/VA2 sets) started from extra/. */
 extern BOOL memoryva_pc8801;
+/* M203: FALSE where F000h-FFFFh has no high-speed text RAM (PC-8801 family at S). */
+BOOL memoryva_n88_fast_text(void);
 extern char memoryva_n80_file[32]; /* file loaded, empty without a ROM */
 
 /*

@@ -2120,7 +2120,8 @@ static void select_sound_buffer(UINT delayms) {
  * its setup menu stores it; H/S and N are vaeg extensions (memctrlva_i031).
  */
 static void select_boot(const char *model, int boot_mode, bool v1, bool standard,
-                        const char *n80rom, const char *extra_machine = nullptr) {
+                        const char *n80rom, const char *extra_machine = nullptr,
+                        UINT8 clock = PCCORE_88_CLOCK_FOLLOW_HS) {
 	const UINT16 old_sound = np2cfg.SOUND_SW;
 
 	np2_select_boot_model(model);
@@ -2137,6 +2138,7 @@ static void select_boot(const char *model, int boot_mode, bool v1, bool standard
 	} else if (boot_mode == BOOTMODE_V1V2) {
 		bkupmemva_set_88v1(v1 ? TRUE : FALSE);
 		np2cfg.v1v2_standard = standard ? 1 : 0;
+		np2cfg.n88_clock = clock; /* M203: the FH's clock switch, else follow H/S */
 	}
 	sysmng_update(SYS_UPDATECFG);
 	reset_guest();
@@ -2145,14 +2147,15 @@ static void select_boot(const char *model, int boot_mode, bool v1, bool standard
 /* M113: start a PC-8801 model from extra/<name>/ in the VA's V1/V2 mode
  * (V2/V1 with H or S, or N), on the VA model its profile names. */
 static void select_extra_machine(const char *name, int boot_mode, bool v1, bool standard,
-                                 UINT8 n80_basic = N80_BOOT_AUTO) {
+                                 UINT8 n80_basic = N80_BOOT_AUTO,
+                                 UINT8 clock = PCCORE_88_CLOCK_FOLLOW_HS) {
 	EXTRAROM_PROFILE profile;
 
 	if (!extrarom_profile(name, &profile) || !profile.startable) {
 		return;
 	}
 	np2cfg.n80_basic_mode = n80_basic;
-	select_boot(profile.base_model, boot_mode, v1, standard, nullptr, name);
+	select_boot(profile.base_model, boot_mode, v1, standard, nullptr, name, clock);
 }
 
 static void select_monitor(bool khz15) {
@@ -2843,6 +2846,7 @@ struct BootRecord {
 	std::string model;
 	bool v1 = false;
 	bool standard = false;
+	UINT8 clock = PCCORE_88_CLOCK_FOLLOW_HS; /* M203: the FH's clock switch */
 	int mode = BOOTMODE_AUTO;
 	UINT8 n80_basic = N80_BOOT_AUTO;
 	std::string n80rom;
@@ -2875,14 +2879,15 @@ struct BootRecord {
 
 	bool operator==(const BootRecord &other) const {
 		return (model == other.model) && (v1 == other.v1) && (standard == other.standard) &&
-		       (mode == other.mode) && (n80_basic == other.n80_basic) && (n80rom == other.n80rom) &&
-		       (fdd[0] == other.fdd[0]) && (fdd[1] == other.fdd[1]) && (sasi[0] == other.sasi[0]) &&
-		       (sasi[1] == other.sasi[1]) && (tape == other.tape) && (extra == other.extra) &&
-		       (fdd_image[0] == other.fdd_image[0]) && (fdd_image[1] == other.fdd_image[1]) &&
-		       (fdd_member[0] == other.fdd_member[0]) && (fdd_member[1] == other.fdd_member[1]) &&
-		       (td2_recorded == other.td2_recorded) && (td2[0] == other.td2[0]) &&
-		       (td2[1] == other.td2[1]) && (td2_member[0] == other.td2_member[0]) &&
-		       (td2_member[1] == other.td2_member[1]) && (monitor_15khz == other.monitor_15khz);
+		       (clock == other.clock) && (mode == other.mode) && (n80_basic == other.n80_basic) &&
+		       (n80rom == other.n80rom) && (fdd[0] == other.fdd[0]) && (fdd[1] == other.fdd[1]) &&
+		       (sasi[0] == other.sasi[0]) && (sasi[1] == other.sasi[1]) && (tape == other.tape) &&
+		       (extra == other.extra) && (fdd_image[0] == other.fdd_image[0]) &&
+		       (fdd_image[1] == other.fdd_image[1]) && (fdd_member[0] == other.fdd_member[0]) &&
+		       (fdd_member[1] == other.fdd_member[1]) && (td2_recorded == other.td2_recorded) &&
+		       (td2[0] == other.td2[0]) && (td2[1] == other.td2[1]) &&
+		       (td2_member[0] == other.td2_member[0]) && (td2_member[1] == other.td2_member[1]) &&
+		       (monitor_15khz == other.monitor_15khz);
 	}
 };
 
@@ -2962,7 +2967,11 @@ static UINT8 history_n80_basic(const std::vector<std::string> &fields) {
 }
 
 static void history_write_boot(std::ostream &output, const BootRecord &boot) {
+	// M203: the FH's clock switch follows H/S as ",4" or ",8"
 	output << "boot\t" << boot.model << '\t' << (boot.v1 ? 1 : 0) << '\t' << (boot.standard ? 1 : 0)
+	       << (boot.clock == PCCORE_88_CLOCK_4MHZ   ? ",4"
+	           : boot.clock == PCCORE_88_CLOCK_8MHZ ? ",8"
+	                                                : "")
 	       << '\t' << boot.mode << '\t' << boot.n80rom << '\t' << boot.fdd[0] << '\t' << boot.fdd[1]
 	       << '\t' << boot.sasi[0] << '\t' << boot.sasi[1] << '\t' << boot.tape << '\t'
 	       << boot.extra << '\t' << boot.fdd_image[0] << ',' << boot.fdd_image[1] << '\t'
@@ -3046,7 +3055,12 @@ static bool history_parse_boot(const std::vector<std::string> &fields, BootRecor
 	BootRecord *boot = &parsed;
 	boot->model = fields[1];
 	boot->v1 = fields[2] == "1";
-	boot->standard = fields[3] == "1";
+	boot->standard = (fields[3] == "1") || (fields[3].rfind("1,", 0) == 0);
+	boot->clock = (fields[3].size() == 3 && fields[3][1] == ',')
+	                  ? (fields[3][2] == '4'   ? PCCORE_88_CLOCK_4MHZ
+	                     : fields[3][2] == '8' ? PCCORE_88_CLOCK_8MHZ
+	                                           : PCCORE_88_CLOCK_FOLLOW_HS)
+	                  : PCCORE_88_CLOCK_FOLLOW_HS;
 	boot->mode = std::atoi(fields[4].c_str());
 	if ((boot->mode < BOOTMODE_AUTO) || (boot->mode > BOOTMODE_N)) {
 		boot->mode = BOOTMODE_AUTO;
@@ -3287,6 +3301,8 @@ static void history_record_boot(void) {
 	boot.model = np2cfg.model;
 	boot.v1 = bkupmemva_get_88v1() != FALSE;
 	boot.standard = np2cfg.v1v2_standard != 0;
+	boot.clock = (np2cfg.n88_clock <= PCCORE_88_CLOCK_8MHZ) ? np2cfg.n88_clock
+	                                                        : (UINT8)PCCORE_88_CLOCK_FOLLOW_HS;
 	boot.mode = np2cfg.boot_mode;
 	boot.n80rom = (boot.mode == BOOTMODE_N) ? np2cfg.v1v2_n80rom : "";
 	boot.extra = np2cfg.extra_machine;
@@ -3385,11 +3401,14 @@ static std::string history_boot_label(const BootRecord &boot) {
 		// M195: the model's own labels (V1; V1S/V1H and V2; or all four).
 		EXTRAROM_PROFILE profile;
 		VAEG_MODE_LABEL_FAMILY family = VAEG_MODE_LABEL_FULL_HS;
-		char label[16];
+		char label[32];
 		if (!boot.extra.empty() && extrarom_profile(boot.extra.c_str(), &profile)) {
 			family = mode_label_family(profile.v2, profile.high);
 		}
-		mode = mode_label_format(label, sizeof(label), family, boot.v1, boot.standard);
+		const bool clock4 = (boot.clock == PCCORE_88_CLOCK_FOLLOW_HS)
+		                        ? boot.standard
+		                        : (boot.clock == PCCORE_88_CLOCK_4MHZ);
+		mode = mode_label_format(label, sizeof(label), family, boot.v1, boot.standard, clock4);
 	}
 	if (boot.mode == BOOTMODE_AUTO) {
 		mode = "自動";
@@ -4480,8 +4499,8 @@ static void draw_cpu_clock_menu(void) {
 		if (memoryva_pc8001 && (mhz == 8u))
 			continue;
 		if (!machine_status_clock_settings(
-		        mhz, status.compatible && pccore_88_standard() && !memoryva_pc8001,
-		        &preset_multiple, &preset_speed))
+		        mhz, status.compatible && pccore_88_clock4() && !memoryva_pc8001, &preset_multiple,
+		        &preset_speed))
 			continue;
 		char label[32];
 		std::snprintf(label, sizeof(label), "%u MHz", mhz);
@@ -4548,9 +4567,10 @@ static void extra_rom_tooltip(const EXTRAROM_FILE &file) {
 
 /* M113: the start entries of a model: V2/V1 and N when it has N-BASIC.
  * M195: labelled as the model writes them: V1 alone on the PC-8801/mkII,
- * V2, V1H and V1S from the mkIISR to the MR, and V2H/V2S/V1H/V1S from the
- * FH on. vaeg runs those models without H/S at S, so their V1H is shown
- * but cannot be chosen yet. */
+ * V2, V1H and V1S from the mkIISR to the MR, and V2/V1H/V1S from the FH on,
+ * there each at 8 and 4 MHz (M203: the clock switch apart from H/S). vaeg
+ * runs the models before the FH without H/S at S, so their V1H is shown but
+ * cannot be chosen yet. */
 static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	EXTRAROM_PROFILE profile;
 
@@ -4570,7 +4590,34 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 		bool standard;
 	} modes[] = {{false, false}, {false, true}, {true, false}, {true, true}};
 	const VAEG_MODE_LABEL_FAMILY family = mode_label_family(profile.v2, profile.high);
+	if (family == VAEG_MODE_LABEL_CLOCK && !profile.n_role) {
+		// M203: the FH and later: V2, V1H and V1S, each at 8 or 4 MHz (the
+		// clock switch apart from H/S). V2 reads as H (IN 31h bit 6, PC-8801MA).
+		static const struct {
+			bool v1;
+			bool standard;
+			UINT8 clock;
+		} clocked[] = {{false, false, PCCORE_88_CLOCK_8MHZ}, {false, false, PCCORE_88_CLOCK_4MHZ},
+		               {true, false, PCCORE_88_CLOCK_8MHZ},  {true, false, PCCORE_88_CLOCK_4MHZ},
+		               {true, true, PCCORE_88_CLOCK_8MHZ},   {true, true, PCCORE_88_CLOCK_4MHZ}};
+		const bool clock4 = pccore_88_clock4_setting() != FALSE;
+		for (const auto &mode : clocked) {
+			char label[32];
+			const bool mode_clock4 = mode.clock == PCCORE_88_CLOCK_4MHZ;
+			mode_label_format(label, sizeof(label), family, mode.v1, mode.standard, mode_clock4);
+			const bool selected = current && (np2cfg.boot_mode == BOOTMODE_V1V2) &&
+			                      (v1 == mode.v1) && (!mode.v1 || standard == mode.standard) &&
+			                      (clock4 == mode_clock4);
+			if (ImGui::MenuItem(label, nullptr, selected, ready)) {
+				select_extra_machine(machine.name, BOOTMODE_V1V2, mode.v1, mode.standard,
+				                     N80_BOOT_AUTO, mode.clock);
+			}
+		}
+	}
 	for (const auto &mode : modes) {
+		if (family == VAEG_MODE_LABEL_CLOCK && !profile.n_role) {
+			break;
+		}
 		if ((!mode.v1 && !profile.v2) || profile.n_role) {
 			continue;
 		}
@@ -4578,17 +4625,13 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 		if (!mode.standard && !shown_hs) {
 			continue; // V1 on the PC-8801/mkII and V2 up to the MR: one entry
 		}
-		char label[16];
-		mode_label_format(label, sizeof(label), family, mode.v1, mode.standard);
-		const bool runnable = mode.standard || profile.high;
+		char label[32];
+		mode_label_format(label, sizeof(label), family, mode.v1, mode.standard, mode.standard);
+		const bool runnable = mode.standard || profile.v2; // M203: V1H from the mkIISR on
 		const bool selected = current && (np2cfg.boot_mode == BOOTMODE_V1V2) && (v1 == mode.v1) &&
 		                      (standard == mode.standard);
 		if (ImGui::MenuItem(label, nullptr, selected, ready && runnable)) {
 			select_extra_machine(machine.name, BOOTMODE_V1V2, mode.v1, mode.standard);
-		}
-		if (!runnable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-			ImGui::SetTooltip("V1H: feature not available\n"
-			                  "この機種の V1H は、モードとクロックを分ける後の作業で扱います。");
 		}
 	}
 	if (profile.n_role == EXTRAROM_ROLE_N80_2 || profile.n_role == EXTRAROM_ROLE_N80_2SR) {
@@ -4609,7 +4652,7 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 		}
 	} else if (has_n80 &&
 	           ImGui::MenuItem("N", nullptr, current && (np2cfg.boot_mode == BOOTMODE_N), ready)) {
-		select_extra_machine(machine.name, BOOTMODE_N, v1, profile.high ? standard : true);
+		select_extra_machine(machine.name, BOOTMODE_N, v1, profile.v2 ? standard : true);
 	}
 	if (!ready) {
 		ImGui::TextDisabled(profile.n_role ? "BASIC の ROM がありません" : "n88.rom がありません");
@@ -4709,11 +4752,9 @@ static void nmode_unavailable_tooltip(void) {
 
 static void draw_boot_menu(void) {
 	static const struct {
-		const char *label;
 		bool v1;
 		bool standard;
-	} modes[] = {
-	    {"V2H", false, false}, {"V2S", false, true}, {"V1H", true, false}, {"V1S", true, true}};
+	} modes[] = {{false, false}, {false, true}, {true, false}, {true, true}};
 	static const struct {
 		const char *label;
 		const char *model;
@@ -4743,7 +4784,11 @@ static void draw_boot_menu(void) {
 			select_boot(machine.model, BOOTMODE_AUTO, v1, standard, nullptr);
 		}
 		for (const auto &mode : modes) {
-			if (ImGui::MenuItem(mode.label, nullptr,
+			// M203: the VA/VA2 setup's names, "V1 標準" to "V2 ﾊｲｽﾋﾟｰﾄﾞ".
+			char label[32];
+			mode_label_format(label, sizeof(label), VAEG_MODE_LABEL_FULL_HS, mode.v1, mode.standard,
+			                  mode.standard);
+			if (ImGui::MenuItem(label, nullptr,
 			                    current && (boot_mode == BOOTMODE_V1V2) && (v1 == mode.v1) &&
 			                        (standard == mode.standard))) {
 				select_boot(machine.model, BOOTMODE_V1V2, mode.v1, mode.standard, nullptr);
@@ -4877,7 +4922,8 @@ static void boot_from_history(const BootRecord &chosen) {
 	}
 	restore_boot_display(boot);
 	if (!boot.extra.empty()) {
-		select_extra_machine(boot.extra.c_str(), boot.mode, boot.v1, boot.standard, boot.n80_basic);
+		select_extra_machine(boot.extra.c_str(), boot.mode, boot.v1, boot.standard, boot.n80_basic,
+		                     boot.clock);
 		return;
 	}
 	select_boot(boot.model.c_str(), boot.mode, boot.v1, boot.standard,
@@ -8496,6 +8542,7 @@ static ImFont *load_gui_font(ImGuiIO &io) {
 	ranges.AddRanges(io.Fonts->GetGlyphRangesJapanese());
 	ranges.AddChar(0x2192);
 	ranges.AddChar(0x25b6);
+	ranges.AddText("標準ﾊｲｽﾋﾟｰﾄﾞ"); // M203: the VA mode labels
 	ranges.BuildRanges(&font_ranges);
 	return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(vaeg_gui_font_ttf),
 	                                      static_cast<int>(vaeg_gui_font_ttf_size), kGuiFontSize,
@@ -9689,7 +9736,8 @@ static BOOL runtime_speed_layout_selftest(void) {
 	ImFont *font = load_gui_font(io);
 	BOOL result = SUCCESS;
 	if (!font || !io.Fonts->Build() || !font->IsGlyphInFont(0x2192) ||
-	    !font->IsGlyphInFont(0x25b6)) {
+	    !font->IsGlyphInFont(0x25b6) || !font->IsGlyphInFont(0xff8a) || // M203: ﾊ
+	    !font->IsGlyphInFont(0x6a19)) {                                  // M203: 標
 		std::fprintf(stderr, "selftest: M143_SPEED_GLYPHS\n");
 		result = FAILURE;
 	} else {

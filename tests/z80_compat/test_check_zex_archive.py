@@ -199,7 +199,8 @@ class DiagnosticMediaTest(unittest.TestCase):
     def test_modified_manifest_hash(self):
         i = self.manifest_index('SHA256SUMS')
         name, data = self.fixture[i]
-        self.fixture[i] = (name, b'0' + data[1:])
+        # Flip a bit so that the first hex digit always changes.
+        self.fixture[i] = (name, bytes([data[0] ^ 1]) + data[1:])
         self.assertEqual(self.audit(self.fixture), ['DIAG_SUMS'])
 
     def test_modified_payload_name(self):

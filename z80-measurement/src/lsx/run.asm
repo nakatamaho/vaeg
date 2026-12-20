@@ -23,14 +23,17 @@
 
     ; 0100h..7FFFh child (stock ZEX uses SP from (0006h));
     ; 8000h..A3FFh record, A800h launch stack, AF00h BDOS trampoline
-    ; and stack below it, B000h resident; LSX 1.64 TPA ends at D905h.
+    ; and stack below it, B000h resident; the patched LSX 1.64 TPA ends
+    ; at C155h without high-speed text RAM (V1S), else at CD0Dh.
     org 0b000h
 log: equ 8000h
 log_size: equ 2400h
 log_limit: equ log+log_size-2
 limit_hi: equ log_limit/256
 limit_lo: equ log_limit&255
-text_start: equ log+21
+; M203: log+31 stop kind, +32 code, +33 SP, +35 word at SP (version 8).
+stop: equ log+31
+text_start: equ log+37
 text_prefix_size: equ text_start-log-8
 stack: equ 0af00h
     ld sp,stack
@@ -137,11 +140,23 @@ opened:
     ld (log+8),a
     ld a,1
     ld (log+9),a
+    ld hl,0
+    ld (stop),hl
+    ld (stop+2),hl
+    ld (stop+4),hl
+    xor a
+    ld (term_via),a
     ld a,2
     ld (snapshot),a
     call capture
     ld hl,text_start
     ld (end_text),hl
+    ; M203: the identification heads the transcript (screen and ZDnn.LOG).
+    ld a,1
+    ld (emit_log),a
+    call show_ident
+    xor a
+    ld (emit_log),a
     ld hl,(1)
     ld (old_warm+1),hl
     ld hl,(6)
@@ -158,6 +173,8 @@ opened:
     ; the stack under the BDOS trampoline and terminates via JP 0.
     ld sp,0a800h
     call 100h
+    ld a,2
+    ld (term_via),a
     jp terminated
 
 match:
@@ -177,14 +194,18 @@ match_next:
 dispatch:
     ld a,c
     or a
-    jp z,terminated
+    jr nz,dispatch_call
+    inc a
+    ld (term_via),a
+    jp terminated
+dispatch_call:
     xor a
     ld (done),a
     ld a,c
     cp 2
     jr z,one
     cp 9
-    jp nz,abort
+    jp nz,stop_bdos
     ; Preflight the entire string so a full buffer cannot leave part of
     ; an unprinted string in the saved console transcript.
     ld hl,(end_text)
@@ -195,7 +216,7 @@ string_check:
     cp '$'
     jr z,string_ready
     call text_room
-    jp nc,abort
+    jp nc,stop_full
     inc hl
     inc de
     jr string_check
@@ -261,9 +282,10 @@ poll_key:
     call os
     or a
     jr z,key_checked
+    ld (key_code),a
     ld a,(done)
     or a
-    jr z,abort
+    jr z,stop_key
     ld (late_stop),a
 key_checked:
     pop af
@@ -272,6 +294,32 @@ terminated:
     ld a,(done)
     or a
     jr nz,complete
+    ; M203: keep how the child ended, its SP and the word there.
+    ex (sp),hl
+    ld (stop+4),hl
+    ex (sp),hl
+    ld (stop+2),sp
+    ld a,(term_via)
+    ld (stop+1),a
+    ld a,'T'
+    jr stop_kind
+stop_bdos:
+    ex (sp),hl
+    ld (stop+4),hl
+    ex (sp),hl
+    ld (stop+2),sp
+    ld (stop+1),a
+    ld a,'B'
+    jr stop_kind
+stop_full:
+    ld a,'F'
+    jr stop_kind
+stop_key:
+    ld a,(key_code)
+    ld (stop+1),a
+    ld a,'K'
+stop_kind:
+    ld (stop),a
 abort:
     ld a,2
     ld (log+9),a
@@ -357,7 +405,7 @@ append:
     ld hl,(end_text)
     push af
     call text_room
-    jp nc,abort
+    jp nc,stop_full
     pop af
     ld (hl),a
     inc hl
@@ -554,6 +602,26 @@ newline:
     ld de,stopped_msg
     call print
 summary_end:
+    ld a,(stop)
+    or a
+    jr z,stop_shown
+    ld (stop_msg_kind),a
+    ld de,stop_msg_code
+    ld a,(stop+1)
+    call hex_byte
+    ld de,stop_msg_sp
+    ld a,(stop+3)
+    call hex_byte
+    ld a,(stop+2)
+    call hex_byte
+    ld de,stop_msg_top
+    ld a,(stop+5)
+    call hex_byte
+    ld a,(stop+4)
+    call hex_byte
+    ld de,stop_msg
+    call print
+stop_shown:
     ld de,eol
     call print
     jp 0
@@ -568,11 +636,14 @@ os: jp 0
 old_warm: jp 0
     include "files.asm"
     include "snapshot.asm"
-header: db 'ZD80',6,2,0,0
+header: db 'ZD80',8,2,0,0
 marker: db 'Tests complete',13,10
 marker_end:
+emit_log: db 0
 done: db 0
 late_stop: db 0
+key_code: db 0
+term_via: db 0
 program: db 0
 both: db 0
 written: db 0
@@ -607,3 +678,10 @@ pair_msg: db 'ZD'
 pair_rec: db '00.REC ZD'
 pair_log: db '00.LOG$'
 eol: db 13,10,'$'
+; M203: K key (code), B other BDOS call (function), T child ended before
+; the completion line (0 JP 0, 1 BDOS 0, 2 RET), F transcript full.
+stop_msg: db 13,10,'Stop: '
+stop_msg_kind: db 'K '
+stop_msg_code: db '00  SP '
+stop_msg_sp: db '0000  (SP) '
+stop_msg_top: db '0000$'

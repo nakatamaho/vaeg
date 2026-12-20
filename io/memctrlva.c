@@ -290,12 +290,19 @@ static REG8 IOINPCALL memctrlva_i030(UINT port) {
 }
 
 /*
- * IN 31h reads memory switch B1FC6h. On the PC-8801 bit 6 reports H, but
- * M131 VA/VA2 hardware returns F9h in V1 and 79h in V2 for both H and S.
- * Preserve the ROM's memory-switch value; H/S must not mask this readback.
+ * IN 31h reads memory switch B1FC6h. M131 VA/VA2 hardware returns F9h in V1
+ * and 79h in V2 for both H and S, so H/S must not mask it on the VA and the
+ * stored switch is never changed. The PC-8801 family reports H in bit 6
+ * (M203 PC-8801MA hardware: V1H F9h, V1S B9h); N88-BASIC sets port 32h to
+ * 98h (S) or 88h (H) from it (ROM 3BF2h).
  */
 static REG8 IOINPCALL memctrlva_i031(UINT port) {
-	return backupmem[0x1fc6];
+	REG8 value = backupmem[0x1fc6];
+
+	if (memoryva_pc8801 && !memoryva_pc8001 && pccore_88_standard() && !pccore_88_v1_only()) {
+		value &= (REG8)~0x40;
+	}
+	return value;
 }
 
 /*
@@ -309,6 +316,7 @@ static REG8 IOINPCALL memctrlva_i031(UINT port) {
 static BOOL nmode_entry_pending;
 static BOOL boot_search_skip_pending;
 static BOOL speed_record_pending;
+static BOOL pc_key_hidden;
 
 BOOL memctrlva_nmode_active(void) {
 	return ((np2cfg.boot_mode == BOOTMODE_N) && memoryva_n80_exist) ? TRUE : FALSE;
@@ -326,9 +334,21 @@ BOOL memctrlva_nmode_boot_search(void) {
 	return boot_search_skip_pending;
 }
 
+/*
+ * M203: TRUE from reset until the first compatible-mode entry when a
+ * PC-8801 model runs: the PC key (port 0Dh bit 2) then reads released.
+ * The VA ROM reads it once at power-on (VA2 F000:13EA) and with it held
+ * starts the VA's own setup in V3; a PC-8801 has no such setup there, so
+ * the key must reach the PC-8801 instead.
+ */
+BOOL memctrlva_pc_key_hidden(void) {
+	return pc_key_hidden;
+}
+
 /* Called after the ROMs are loaded (romva_initialize) at every reset. */
 void memctrlva_nmode_reset(void) {
 	speed_record_pending = TRUE;
+	pc_key_hidden = memoryva_pc8801;
 	nmode_entry_pending = memctrlva_nmode_active();
 	boot_search_skip_pending = nmode_entry_pending || (np2cfg.boot_mode == BOOTMODE_V1V2);
 	if (nmode_entry_pending) {
@@ -350,10 +370,11 @@ void memctrlva_nmode_compat_entry(void) {
 	 * menu choice. If firmware has not made a record yet, keep waiting. */
 	if (speed_record_pending && memoryva_88_mode && backupmem[0x1fc8] == 0x4b &&
 	    backupmem[0x1fc9] == 0x5a && backupmem[0x1fca] == 0x4d) {
-		bkupmemva_sync_88speed(pccore_88_standard());
+		bkupmemva_sync_88speed(pccore_88_clock4());
 		speed_record_pending = FALSE;
 	}
 	boot_search_skip_pending = FALSE;
+	pc_key_hidden = FALSE;
 	if (!nmode_entry_pending) {
 		return;
 	}

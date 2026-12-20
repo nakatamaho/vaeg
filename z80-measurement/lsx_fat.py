@@ -185,6 +185,29 @@ class Disk:
         used.update(chain)
         return bytes(data[:length])
 
+    def replace(self, name, data):
+        # Rewrite an existing file of the same length in its own clusters;
+        # bytes past its end in the last cluster are kept.
+        if self.fat != self.mirror:
+            raise FatError('FAT', 'cannot edit an image with a stale FAT mirror')
+        existing = self.files()
+        if name not in existing or len(existing[name]) != len(data):
+            raise FatError('NAME', 'replacement needs an existing file of the same length')
+        stem, ext = name.encode('ascii').split(b'.')
+        for offset in range(0, len(self.root), 32):
+            if self.root[offset:offset + 11] == stem.ljust(8) + ext.ljust(3):
+                cluster = struct.unpack_from('<H', self.root, offset + 26)[0]
+                break
+        for i in range(0, len(data), 1024):
+            old = self.read(8 + 2 * cluster, 2)
+            chunk = data[i:i + 1024]
+            self.write(8 + 2 * cluster, chunk + old[len(chunk):])
+            cluster = self.fat_get(cluster)
+        result = bytes(self.image)
+        if Disk(result).files() != {**existing, name: bytes(data)}:
+            raise FatError('VERIFY', 'replaced file failed readback')
+        return result
+
     def add(self, files):
         if self.fat != self.mirror:
             raise FatError('FAT', 'cannot edit an image with a stale FAT mirror')

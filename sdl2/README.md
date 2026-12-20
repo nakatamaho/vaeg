@@ -206,7 +206,10 @@ bare Return, `@wait N` waits N guest frames before continuing, and `@fdd1 PATH`
 or `@fdd2 PATH` performs a normal delayed floppy replacement on the selected
 drive. `@text TEXT` submits text without Return. `@hold KEY N` holds one
 unmodified repeat-eligible key for N guest frames before releasing it. It accepts
-lowercase letters, digits, Backspace, and the four cursor keys. The command
+lowercase letters, digits, Backspace, the four cursor keys, and `pc` (the PC key).
+`@start N`, given before any other command, starts the script at guest frame N
+(0 to 600) instead of 600; `@start 0` then `@hold pc 900` holds the PC key from
+power-on. The command
 injects one make and one release; it does not synthesize repeats, so the guest
 keyboard path under test remains responsible for repeating input. `@key NAME`
 sends a mapped

@@ -321,6 +321,9 @@ def dos_files(image, media=None, *, require_system=True):
         raise FormatError('Z80DIAG_MSDOS4', str(error)) from error
 
 
+DOS_AUTOEXEC = b'@ECHO OFF\r\nPATH A:\\\r\nPROMPT $P$G\r\nVER\r\nZ80DIAG\r\n'
+
+
 def build_dos(assembler=None, nasm=None, *, cached_only=False, _parts=None):
     media = dos_builder()
     if cached_only and not media.DEFAULT_SOURCE.is_file():
@@ -329,7 +332,9 @@ def build_dos(assembler=None, nasm=None, *, cached_only=False, _parts=None):
     module = helper.load_pcengine_module()
     module.fat_now = lambda: (media.FIXED_FAT_TIME, media.FIXED_FAT_DATE)
     parts = _parts or components(assembler, with_symbols=True)  # verifies stock SHA-256
-    payload = {'Z80DIAG.COM': dos_program(assembler, nasm, _parts=parts), 'ZEXGPL.TXT':
+    # M203: the system's AUTOEXEC.BAT plus a line that starts Z80DIAG.
+    payload = {'AUTOEXEC.BAT': DOS_AUTOEXEC,
+               'Z80DIAG.COM': dos_program(assembler, nasm, _parts=parts), 'ZEXGPL.TXT':
                (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(), 'ZEXSRC.TXT': NOTICE,
                **{f'{name.upper()}.CIM': data for name, data in parts[2].items()}}
     try:
@@ -351,7 +356,7 @@ def build_dos(assembler=None, nasm=None, *, cached_only=False, _parts=None):
     disk, stored = dos_files(image, media)
     if (hashlib.sha256(disk.boot_sector).hexdigest() != media.MSDOS4_BOOT_SECTOR_SHA256
             or any(name not in stored or hashlib.sha256(stored.pop(name)).hexdigest() != digest
-                   for name, digest in media.MSDOS4_FILES_SHA256.items())
+                   for name, digest in media.MSDOS4_FILES_SHA256.items() if name != 'AUTOEXEC.BAT')
             or stored != payload):
         raise FormatError('Z80DIAG_MSDOS4_CONTENT', 'unexpected boot sector or FAT files')
     return image
@@ -425,11 +430,11 @@ def lsx_programs(assembler):
     placeholder = b'Z80DIAG LSX  00000000'
     tag = hashlib.sha256(auto + ident + runner + b''.join(stock.values())).hexdigest()[:8].upper().encode('ascii')
     if (ident_resident[offset:offset + 8] != b'00000000' or
-            0xb100 + max(len(resident), len(ident_resident)) > 0xd905 or
+            0xb100 + max(len(resident), len(ident_resident)) > 0xc155 or
             not 0xb000 <= resident_symbols['title_hash'] < 0xd905 or
             any(p.count(placeholder) != 1 for p in (auto, ident, runner)) or
-            not auto.startswith(bytes.fromhex('3e 01 d3 30 32 be ee'))):
-        raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX colour step, title or resident bounds')
+            not auto.startswith(bytes.fromhex('3a b8 ee f6 02 d3 e6 32 b8 ee'))):
+        raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX VRTC step, title or resident bounds')
     title = placeholder[:-8] + tag
     return {'AUTOEXEC.COM': auto.replace(placeholder, title), **stock,
             'ZDRUN.COM': runner.replace(placeholder, title),
@@ -447,6 +452,87 @@ def check_lsx_colour(files):
         raise FormatError('Z80DIAG_LSX_KEYBOARD_SIGNATURE', 'LD88.BIN must enable VRTC in port E6h and WKE6 exactly once')
 
 
+# M203: LD88.BIN patch for PC-8801 V1S (no high-speed text RAM) and for the
+# PC-88VA/VA2 text attributes. File offsets are LD88.BIN offsets plus the load
+# origin D0F9h. The console code (AT_VRAM, D330h-D61Fh in the file) is
+# assembled for F000h in the high-speed RAM; it moves to main RAM at CD10h in
+# every mode, below the stack. The words to relocate were read from the upstream listing
+# 88.LST (tablacus/LSX-Dodgers 676336b1, release 1.64), which matches the
+# pinned binary byte for byte: absolute operands inside AT_VRAM that name its
+# own labels, operands elsewhere that name them, and the 32 CTRLTB entries.
+LSX_SYSTEM_ORIGIN = 0xd0f9
+LSX_VRAM_SOURCE = 0xd330
+LSX_VRAM_SIZE = 0x2f0
+LSX_VRAM_TARGET = 0xcd10
+LSX_VRAM_WORDS = (0xd334, 0xd339, 0xd33e, 0xd343, 0xd34c, 0xd351, 0xd356, 0xd35b, 0xd360,
+                  0xd365, 0xd39a, 0xd3d1, 0xd40c, 0xd47a, 0xd49f, 0xd4a6, 0xd4e2,
+                  0xde41, 0xde47, 0xde4a, 0xde51, 0xde7f, 0xde82, 0xdf3d, 0xdf44, 0xdf4b,
+                  0xeed7, *range(0xef80, 0xefc0, 2))
+# INIT and AUTOEXEC use the stack from D107h down to D0D3h in vaeg; keep
+# the moved code out of D000h-D106h.
+LSX_STACK_FLOOR = 0xd000
+LSX_PATCH_START = 0xd87f
+LSX_PATCH_END = 0xd906  # INIT padding up to BDOS, zero in the release
+
+
+def patch_lsx_system(system, assembler):
+    """Return LD88.BIN with the M203 patch assembled from src/lsx/v1s.asm."""
+    from zexbuild import BuildError, assemble_with_symbols
+    try:
+        code, symbols = assemble_with_symbols(
+            (HERE / 'src' / 'lsx' / 'v1s.asm').read_text(encoding='ascii'), assembler, 'v1s')
+    except BuildError as error:
+        raise FormatError(f'Z80DIAG_{error.code}', str(error)) from error
+    return apply_lsx_patch(system, code, symbols)
+
+
+def apply_lsx_patch(system, code, symbols):
+    """Place the patch code and hooks, checking every stock byte replaced."""
+    patched = bytearray(system)
+
+    def put(address, old, new):
+        offset = address - LSX_SYSTEM_ORIGIN
+        if offset < 0 or bytes(patched[offset:offset + len(old)]) != old or len(new) != len(old):
+            raise FormatError('Z80DIAG_LSX_PATCH_SIGNATURE', f'unexpected LD88.BIN bytes at {address:04X}h')
+        patched[offset:offset + len(new)] = new
+
+    def call(name):
+        return bytes([0xcd, symbols[name] & 255, symbols[name] >> 8])
+
+    if (not {'detect', 'scrtop', 'bdostop', 'newscr', 'scrattr', 'mode30', 'crtcattr'} <= set(symbols) or
+            symbols['detect'] != LSX_PATCH_START or
+            symbols.get('newcode') != LSX_VRAM_TARGET or
+            LSX_VRAM_TARGET + LSX_VRAM_SIZE > LSX_STACK_FLOOR or
+            LSX_PATCH_START + len(code) > LSX_PATCH_END or
+            symbols['newscr'] + 120 * 25 > LSX_VRAM_TARGET):
+        raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX patch layout')
+    put(LSX_PATCH_START, bytes(len(code)), code)
+    put(0xd11b, bytes.fromhex('db32e6efd332'), call('detect') + bytes(3))
+    put(0xd121, bytes.fromhex('21c8f3'), call('scrtop'))
+    put(0xd124, bytes.fromhex('11e880'), call('scrattr'))
+    put(0xd13c, bytes.fromhex('2130d3') + bytes.fromhex('1100f0') + bytes.fromhex('01f002'),
+        bytes.fromhex('2130d3') + bytes([0x11, LSX_VRAM_TARGET & 255, LSX_VRAM_TARGET >> 8]) +
+        bytes.fromhex('01f002'))
+    # Colour with high-speed RAM (VA/VA2 attributes as text, issue #95),
+    # monochrome without it (PC-8801 at S); WK30 follows. Screen clear
+    # attribute (D124h) and CRTC attribute mode (D1A9h) match.
+    put(0xd14d, bytes.fromhex('3e03d330'), call('mode30') + bytes(1))
+    put(0xd1a9, bytes.fromhex('3e53d350'), call('crtcattr') + bytes(1))
+    put(0xd17b, bytes.fromhex('21c8f3'), call('scrtop'))
+    put(0xd267, bytes.fromhex('2106d9'), call('bdostop'))
+    # GETL reads the command line back from the screen at H OR 30h, which only
+    # leaves F3C8h-FFFFh unchanged; LD B,H reads the screen at C158h too.
+    put(0xdeda, bytes.fromhex('7cf63047'), bytes.fromhex('44000000'))
+    for address in LSX_VRAM_WORDS:
+        offset = address - LSX_SYSTEM_ORIGIN
+        word = patched[offset] | patched[offset + 1] << 8
+        if not 0xf000 <= word < 0xf000 + LSX_VRAM_SIZE:
+            raise FormatError('Z80DIAG_LSX_PATCH_SIGNATURE', f'no console-code address at {address:04X}h')
+        word += LSX_VRAM_TARGET - 0xf000
+        patched[offset:offset + 2] = bytes([word & 255, word >> 8])
+    return bytes(patched)
+
+
 def lsx_base(*, cached_only):
     import io
     packed = lsx_input('ldsys_164.zip', cached_only=cached_only)
@@ -460,6 +546,8 @@ def lsx_base(*, cached_only):
 def build_lsx(assembler=None, *, cached_only=False):
     base = lsx_base(cached_only=cached_only)
     check_lsx_colour(base.files())
+    system = patch_lsx_system(base.files()['LD88.BIN'], validate_assembler(assembler))
+    base = LsxDisk(base.replace('LD88.BIN', system))
     licence = lsx_input('LICENSE.TXT', cached_only=cached_only)
     payload = {**lsx_programs(assembler),
                'ZEXGPL.TXT': (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(),
@@ -560,14 +648,32 @@ def decode_record(data):
     stored, = struct.unpack_from('<H', data, end)
     if binascii.crc_hqx(data[:end], 0xffff) != stored:
         raise FormatError('Z80DIAG_BAD_CRC', 'record CRC mismatch')
-    if kind == 2 and version in (5, 6):
-        prefix_size = 13 if version == 6 else 9
+    if kind == 2 and version in (5, 6, 7, 8):
+        prefix_size = {5: 9, 6: 13, 7: 23, 8: 29}[version]
         if not prefix_size <= length <= LOG_TRACKS * PAYLOAD_SIZE - 10 or end + 2 != len(data):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid numbered record length')
         program, state, entry, flags, p30, p31, p32, p40, p6e = data[8:17]
         if program not in (1, 2) or state not in (1, 2) or entry != 2:
             raise FormatError('Z80DIAG_SCHEMA', 'unknown numbered record program, status or entry')
-        rom = data[17:21] if version == 6 else None
+        rom = data[17:21] if version >= 6 else None
+        extra = {}
+        if version >= 7:
+            # M203: high-speed RAM as INIT found it, loop count per VRTC
+            # period, calendar clock (meaningless on the VA/VA2: no battery).
+            fast, loop = data[21], struct.unpack_from('<H', data, 22)[0]
+            ext = data[30]
+            extra = dict(fast_ram={1: True, 0: False}.get(fast), loop=None if loop == 0xffff else loop,
+                         clock=tuple(data[24:30]), ext_7377=ext)
+        if version == 8:
+            # M203: why an aborted run stopped: K key (code), B another
+            # BDOS call (function), T the child ended early (0 JP 0, 1 BDOS 0,
+            # 2 RET), F transcript full; with SP and the word there for B/T.
+            kind_byte, code = data[31:33]
+            sp, top = struct.unpack_from('<HH', data, 33)
+            if kind_byte not in (0, *b'KBTF') or (kind_byte == 0) != (state == 1):
+                raise FormatError('Z80DIAG_SCHEMA', 'invalid numbered record stop reason')
+            extra['stop'] = (None if kind_byte == 0 else
+                             dict(kind=chr(kind_byte), code=code, sp=sp, top=top))
         text = data[8 + prefix_size:end]
         marker = b'Tests complete\r\n'
         if state == 1 and text != marker and not text.endswith(b'\n' + marker):
@@ -576,7 +682,7 @@ def decode_record(data):
                     state=('complete', 'aborted')[state - 1], entry='LSX', flags=flags,
                     port_30=p30, port_31=p31, port_32=p32, port_40=p40, port_6e=p6e,
                     length=length - prefix_size, text=text.decode('latin-1'),
-                    **({'rom': rom_text(rom)} if rom is not None else {}))
+                    **({'rom': rom_text(rom)} if rom is not None else {}), **extra)
     if (version, kind) == (VERSION, 2):
         if length < 2 or len(data) != LOG_TRACKS * PAYLOAD_SIZE or any(data[end + 2:]):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid LOG size or padding')
@@ -594,12 +700,20 @@ def decode_record(data):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid TRACK location, role, part or program CRC')
         return dict(version=version, type='TRACK', cylinder=cylinder, head=head,
                     role=role, part=part, program_crc=crc)
-    if (version, kind) == (3, 1):
-        if length != 8 or len(data) != SECTOR_SIZE or data[15] != 1 or any(data[end + 2:]):
+    if kind == 1 and version in (3, 5):
+        if (length != (8 if version == 3 else 19) or len(data) != SECTOR_SIZE or data[15] != 1 or
+                any(data[end + 2:])):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid BRKEM IDENT size, entry or padding')
         flags, word, p30, p31, p6e, p40, _ = struct.unpack_from('<BH5B', data, 8)
+        extra = {}
+        if version == 5:
+            # M203: memory switch record B1FC0h-B1FC7h and its BIOS signature.
+            setup = data[16:27]
+            extra = dict(setup=setup[:8].hex().upper(), setup_signature=setup[8:] == b'KZM')
+            if extra['setup_signature']:
+                extra.update(setup_v1=bool(setup[5] & 1), setup_high=bool(setup[5] & 2))
         return dict(version=version, type='IDENT', entry='BRKEM_V3', flags=flags,
-                    machine_word=word, port_30=p30, port_31=p31, port_6e=p6e, port_40=p40)
+                    machine_word=word, port_30=p30, port_31=p31, port_6e=p6e, port_40=p40, **extra)
     if (version, kind) == (4, 1):
         if length != 7 or len(data) != SECTOR_SIZE or data[8] != 2 or any(data[end + 2:]):
             raise FormatError('Z80DIAG_SCHEMA', 'invalid LSX IDENT size, entry or padding')
@@ -642,7 +756,7 @@ def numbered_records(files, *, salvage=False):
                 if isinstance(pair[ext], FatError):
                     raise pair[ext]
             result = decode_record(pair['REC'])
-            if result['version'] not in (5, 6) or result['type'] != 'LOG':
+            if result['version'] not in (5, 6, 7, 8) or result['type'] != 'LOG':
                 raise FormatError('Z80DIAG_SCHEMA', f'ZD{number:02d} is not an LSX result')
             if result['text'].encode('latin-1') != pair['LOG']:
                 raise FormatError('Z80DIAG_TEXT_MISMATCH', f'ZD{number:02d}.LOG differs from its record')
@@ -663,18 +777,38 @@ def rom_text(rom):
     return '0x' + rom.hex().upper()
 
 
+def stop_text(stop):
+    if stop is None:
+        return '-'
+    if stop['kind'] in 'BT':
+        return f"{stop['kind']} {stop['code']:02X} SP {stop['sp']:04X} ({stop['top']:04X})"
+    return f"{stop['kind']} {stop['code']:02X}" if stop['kind'] == 'K' else stop['kind']
+
+
 def result_table(results):
     lines = ['| No. | Program | Status | CPU family | Mode | Speed | MHz | F | 30h | 31h | '
-             '32h | 40h | 6Eh | ROM | OK / tests | Not OK |', '| ' + '--- | ' * 15 + '--- |']
+             '32h | 40h | 6Eh | ROM | HS RAM | Loop | Clock | OK / tests | Not OK | Stop |',
+             '| ' + '--- | ' * 19 + '--- |']
     for result in results:
         if 'error' in result:
-            lines.append(f"| {result['number']:02d} | - | {result['error']} |" + ' - |' * 13)
+            lines.append(f"| {result['number']:02d} | - | {result['error']} |" + ' - |' * 17)
             continue
         family = {0: 'uPD9002 family? [TO VERIFY]', 0x28: 'Z80 family? [TO VERIFY]'}.get(
             result['flags'] & 0x28, 'CPU unknown')
+        # M203: extension ROM bank 0 at 7377h names the VA model.
+        if result['flags'] & 0x28 == 0 and 'ext_7377' in result:
+            family += {0x29: ' PC-88VA', 0x19: ' PC-88VA2'}.get(result['ext_7377'], ' VA model unknown')
         mode = 'V1' if result['port_31'] & 0x80 else 'V2'
-        speed = 'H' if result['port_31'] & 0x40 else 'S'
-        mhz = 4 if result['port_6e'] & 0x80 else 8
+        # S/H: IN 31h bit 6 on the PC-8801 (Z80); on the VA and VA2 IN 31h
+        # does not show it and IN 6Eh bit 7 follows the setup's H/S instead.
+        # M203: the VA setup names the speed standard or high speed and
+        # gives no clock, so the VA family shows that and no MHz.
+        if result['flags'] & 0x28 == 0:
+            speed = 'standard' if result['port_6e'] & 0x80 else 'high'
+            mhz = '-'
+        else:
+            speed = 'H' if result['port_31'] & 0x40 else 'S'
+            mhz = 4 if result['port_6e'] & 0x80 else 8
         # Stock ZEX prints a padded label followed by dots before starting
         # each test. Include a partial last test when the run was aborted.
         tests = re.findall(r'^([^\r\n]+?) *\.{2,}([^\r\n]*)', result['text'], re.MULTILINE)
@@ -683,9 +817,14 @@ def result_table(results):
         values = ' | '.join(f'{result[field]:02X}' for field in
                             ('flags', 'port_30', 'port_31', 'port_32', 'port_40', 'port_6e'))
         rom = re.sub(r'[^A-Za-z0-9.]', lambda m: f'&#{ord(m[0])};', result['rom']) if 'rom' in result else '-'
+        fast = {True: 'yes', False: 'no'}.get(result.get('fast_ram'), '-' if 'clock' not in result else '?')
+        loop = str(result['loop']) if result.get('loop') is not None else '-'
+        clock = ('{:02d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}'.format(*result['clock'])
+                 if 'clock' in result else '-')
         lines.append(f"| {result['number']:02d} | {result['program']} | {result['state']} | "
-                     f"{family} | {mode} | {speed} | {mhz} | {values} | {rom} | "
-                     f"{len(tests) - len(failed)} / {len(tests)} | {', '.join(failed) or '-'} |")
+                     f"{family} | {mode} | {speed} | {mhz} | {values} | {rom} | {fast} | {loop} | {clock} | "
+                     f"{len(tests) - len(failed)} / {len(tests)} | {', '.join(failed) or '-'} | "
+                     f"{stop_text(result.get('stop'))} |")
     return '\n'.join(lines)
 
 
@@ -698,6 +837,7 @@ def distribution(assembler, nasm, *, cached_only):
     release = '[FreeDOS-88VA msdos4-va.2](https://github.com/FreeDOS-88VA/MS-DOS/releases/tag/msdos4-va.2)'
 
     origins = {
+        'AUTOEXEC.BAT': (f'{release}, with a line added by `build.py`', f'MIT; addition {bsd}'),
         'Z80DIAG.COM': ('`src/dos/`, `src/ident/`, `src/shim/`', bsd),
         'ZEXALL.CIM': ('`external/zex/zexall.src`', gpl),
         'ZEXDOC.CIM': ('`external/zex/zexdoc.src`', gpl),
@@ -716,7 +856,8 @@ def distribution(assembler, nasm, *, cached_only):
                    'AUTOEXEC.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
                    'ZDRUN.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
                    'ZDIDENT.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
-                   'README.TXT': ('`src/lsx/readme.txt`', bsd)}
+                   'README.TXT': ('`src/lsx/readme.txt`', bsd),
+                   'LD88.BIN': (f'{upstream}, patched by `src/lsx/v1s.asm`', f'MIT; patch {bsd}')}
     lsx_fat = [('bootstrap', 'C0 H0 R1 and R10', lsx_disk.read(0, 1) + lsx_disk.second_bootstrap, upstream, 'MIT')]
     for name, data in sorted(lsx_disk.files().items()):
         source, licence = lsx_origins.get(name, (upstream, 'MIT'))

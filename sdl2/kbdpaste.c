@@ -507,7 +507,7 @@ void kbdpaste_frame(void) {
 }
 
 UINT kbdpaste_frames_per_event(void) {
-	return KBDPASTE_EVENT_FRAMES * ((memoryva_88_mode && pccore_88_standard()) ? 2 : 1);
+	return KBDPASTE_EVENT_FRAMES * ((memoryva_88_mode && pccore_88_clock4()) ? 2 : 1);
 }
 
 void kbdpaste_cancel(void) {
