@@ -520,6 +520,9 @@ def apply_lsx_patch(system, code, symbols):
     put(0xd1a9, bytes.fromhex('3e53d350'), call('crtcattr') + bytes(1))
     put(0xd17b, bytes.fromhex('21c8f3'), call('scrtop'))
     put(0xd267, bytes.fromhex('2106d9'), call('bdostop'))
+    # GETL reads the command line back from the screen at H OR 30h, which only
+    # leaves F3C8h-FFFFh unchanged; LD B,H reads the screen at C158h too.
+    put(0xdeda, bytes.fromhex('7cf63047'), bytes.fromhex('44000000'))
     for address in LSX_VRAM_WORDS:
         offset = address - LSX_SYSTEM_ORIGIN
         word = patched[offset] | patched[offset + 1] << 8

@@ -127,7 +127,7 @@ class FatTest(unittest.TestCase):
         # hooks and relocated console-code addresses.
         allowed = set(range(build.LSX_PATCH_START, build.LSX_PATCH_END))
         for address, size in ((0xd11b, 6), (0xd121, 3), (0xd124, 3), (0xd13f, 3), (0xd14d, 4),
-                              (0xd17b, 3), (0xd1a9, 4), (0xd267, 3)):
+                              (0xd17b, 3), (0xd1a9, 4), (0xd267, 3), (0xdeda, 4)):
             allowed.update(range(address, address + size))
         for address in build.LSX_VRAM_WORDS:
             allowed.update((address, address + 1))
@@ -193,11 +193,13 @@ class FatTest(unittest.TestCase):
         self.assertEqual(at(patched, 0xd14d, 4), bytes.fromhex('cdc9d800'))
         self.assertEqual(at(patched, 0xd1a9, 4), bytes.fromhex('cdd5d800'))
         self.assertEqual(at(patched, 0xd267, 3), bytes.fromhex('cdb0d8'))
+        # GETL reads the command line back at LD B,H, not at H OR 30h.
+        self.assertEqual(at(patched, 0xdeda, 4), bytes.fromhex('44000000'))
         # JP Z,CTRL1E (F0C1h) at the start of the console code, CTRLTB's first entry.
         self.assertEqual(at(patched, 0xd334, 2), (0xf0c1 - 0xf000 + 0xcd10).to_bytes(2, 'little'))
         self.assertEqual(at(patched, 0xef80, 2), (0xf09f - 0xf000 + 0xcd10).to_bytes(2, 'little'))
         for address, mutation in ((0xd335, 0x20), (0xd11c, 1), (0xd8c0, 1), (0xd14e, 1),
-                                  (0xd125, 1), (0xd1aa, 1)):
+                                  (0xd125, 1), (0xd1aa, 1), (0xdedb, 1)):
             changed = bytearray(system)
             changed[address - 0xd0f9] ^= mutation
             with self.subTest(address=hex(address)), self.assertRaises(build.FormatError) as error:
