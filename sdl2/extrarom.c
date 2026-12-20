@@ -1047,6 +1047,10 @@ void extrarom_apply(void) {
 	pccore_set_88_memory_wait(extrarom_memory_wait_item(machine.name));
 	/* M203: the FH and later have a clock switch apart from H/S. */
 	pccore_set_88_clock(extrarom_profile(machine.name, &profile) && profile.high && profile.v2);
+	if (extrarom_profile(machine.name, &profile) && profile.v2 && !profile.high &&
+	    !profile.n_role) {
+		pccore_set_88_fixed_4mhz(); /* M203: the mkIISR to MR have V1H at 4 MHz */
+	}
 	pccore_set_88_v1_only(extrarom_profile(machine.name, &profile) && !profile.v2 &&
 	                      !profile.n_role);
 	fprintf(stderr, "INFO: PC-8801 machine %s from %s\n", machine.name, dir);

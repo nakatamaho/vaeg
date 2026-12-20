@@ -284,6 +284,16 @@ void pccore_set_88_clock(BOOL applicable) {
 	sysportva.a = (sysportva.a & ~0x20) | (pccore_88_speed_input_standard() ? 0 : 0x20);
 }
 
+/* M203: the mkIISR, TR, FR and MR run at 4 MHz in V1S, V1H and V2; the
+ * SPEED switch (H/S) only selects the text DMA wait and high-speed RAM, and
+ * V2 runs as H whatever the switch says. */
+void pccore_set_88_fixed_4mhz(void) {
+	pccore_88_has_clock_switch = FALSE;
+	pccore_88_clock = PCCORE_88_CLOCK_4MHZ;
+	pccore_88_mode_standard = (np2cfg.v1v2_standard && bkupmemva_get_88v1()) ? TRUE : FALSE;
+	sysportva.a &= (UINT8)~0x20;
+}
+
 BOOL pccore_88_clock_switch(void) {
 	return pccore_88_has_clock_switch;
 }

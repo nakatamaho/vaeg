@@ -95,6 +95,25 @@ land.
   colour is not measured (vaeg restarts it at E0h there).
 - **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
 
+### M203 — The mkIISR to MR had no V1H and ran V2 at S
+
+- **Symptom/scope:** vaeg refused `--n88-mode v1h` on the PC-8801mkIISR,
+  TR, FR and MR, and the 起動 menu showed V1H disabled; their V2 ran at S,
+  without high-speed text RAM (Z80DIAG LSX: `HS RAM 00` in V2). These
+  machines have V1S, V1H (V1 with the SR hardware at high speed) and V2.
+- **Demonstrated cause:** one profile flag stood for both the 8 MHz clock
+  (FH and later) and the H mode, so models without 8 MHz always ran at S.
+- **Correction:** the mkIISR to MR now run at 4 MHz in every mode, with
+  the SPEED switch (H/S) selecting only the text DMA wait and high-speed
+  RAM; V2 runs as H. `--n88-mode v1h` and the menu's V1H entry are
+  accepted on them.
+- **Verification:** a selftest covers S/H, high-speed RAM, the 4 MHz clock,
+  IN 6Eh and IN 31h bit 6 for V1S, V1H and V2. In vaeg the Z80DIAG LSX
+  carrier shows `MODE V1H 4MHz` / `MODE V2 4MHz` with `HS RAM 01` and
+  `MODE V1S 4MHz` with `HS RAM 00` on the mkIISR, FR and MR, and LSX-Dodgers
+  `DIR` works in all three modes.
+- **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
+
 ### M203 — PC-8801 port reads differed from the machines
 
 - **Symptom/scope:** the Z80DIAG identification on the PC-8801MA, PC-8801mkII,

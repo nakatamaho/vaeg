@@ -4627,15 +4627,11 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 		}
 		char label[32];
 		mode_label_format(label, sizeof(label), family, mode.v1, mode.standard, mode.standard);
-		const bool runnable = mode.standard || profile.high;
+		const bool runnable = mode.standard || profile.v2; // M203: V1H from the mkIISR on
 		const bool selected = current && (np2cfg.boot_mode == BOOTMODE_V1V2) && (v1 == mode.v1) &&
 		                      (standard == mode.standard);
 		if (ImGui::MenuItem(label, nullptr, selected, ready && runnable)) {
 			select_extra_machine(machine.name, BOOTMODE_V1V2, mode.v1, mode.standard);
-		}
-		if (!runnable && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-			ImGui::SetTooltip("V1H: feature not available\n"
-			                  "この機種の V1H は、モードとクロックを分ける後の作業で扱います。");
 		}
 	}
 	if (profile.n_role == EXTRAROM_ROLE_N80_2 || profile.n_role == EXTRAROM_ROLE_N80_2SR) {
@@ -4656,7 +4652,7 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 		}
 	} else if (has_n80 &&
 	           ImGui::MenuItem("N", nullptr, current && (np2cfg.boot_mode == BOOTMODE_N), ready)) {
-		select_extra_machine(machine.name, BOOTMODE_N, v1, profile.high ? standard : true);
+		select_extra_machine(machine.name, BOOTMODE_N, v1, profile.v2 ? standard : true);
 	}
 	if (!ready) {
 		ImGui::TextDisabled(profile.n_role ? "BASIC の ROM がありません" : "n88.rom がありません");

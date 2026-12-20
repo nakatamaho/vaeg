@@ -2447,8 +2447,9 @@ int main(int argc, char **argv) {
 		milstr_ncpy(np2cfg.extra_machine, options.extra_machine, sizeof(np2cfg.extra_machine));
 		np2cfg.boot_mode = BOOTMODE_V1V2;
 		extra_machine_v1 = profile.v2 ? 0 : 1;
-		if (!profile.high) {
-			/* M180: as the menu does, a model without H runs at S. */
+		if (!profile.v2) {
+			/* M180: as the menu does, a model without H runs at S (M203:
+			 * the mkIISR to MR have V1H at 4 MHz). */
 			np2cfg.v1v2_standard = 1;
 		}
 		if (options.n88_mode != VAEG_CLI_N88_MODE_UNSET) {
@@ -2456,7 +2457,7 @@ int main(int argc, char **argv) {
 			 * the PC-8001 family has no N88-BASIC. */
 			if ((profile.n_role != 0) ||
 			    ((options.n88_mode == VAEG_CLI_N88_MODE_V2) && !profile.v2) ||
-			    ((options.n88_mode == VAEG_CLI_N88_MODE_V1H) && !profile.high)) {
+			    ((options.n88_mode == VAEG_CLI_N88_MODE_V1H) && !profile.v2)) {
 				fprintf(stderr, "Error: --n88-mode: %s has no such mode\n",
 				        options.extra_machine);
 				SDL_Quit();

@@ -14683,6 +14683,36 @@ static int test_88_clock_switch(void) {
 			problem = "M203_CLOCK_6E_NONE";
 		}
 	}
+	/* The mkIISR to MR: 4 MHz in every mode; S/H selects the text RAM only
+	 * and V2 runs as H. */
+	if (problem == NULL) {
+		const BOOL saved_v1 = bkupmemva_get_88v1();
+		static const struct {
+			UINT8 standard;
+			BOOL v1;
+			BOOL expect_standard;
+		} sr[] = {{1, TRUE, TRUE}, {0, TRUE, FALSE}, {1, FALSE, FALSE}};
+		UINT j;
+
+		np2cfg.n88_clock = PCCORE_88_CLOCK_FOLLOW_HS;
+		for (j = 0; (j < NELEMENTS(sr)) && (problem == NULL); j++) {
+			np2cfg.v1v2_standard = sr[j].standard;
+			bkupmemva_set_88v1(sr[j].v1);
+			pccore_set_88_clock(FALSE);
+			pccore_set_88_fixed_4mhz();
+			if (pccore_88_standard() != sr[j].expect_standard ||
+			    memoryva_n88_fast_text() == sr[j].expect_standard) {
+				problem = "M203_SR_HS";
+			} else if (!pccore_88_clock4() || pccore_88_clock_switch() ||
+			           iocore_inp8(0x6e) != 0xff) {
+				problem = "M203_SR_CLOCK";
+			} else if (((iocore_inp8(0x31) & 0x40) == 0) != sr[j].expect_standard) {
+				problem = "M203_SR_PORT31";
+			}
+		}
+		bkupmemva_set_88v1(saved_v1);
+		pccore_set_88_clock(FALSE);
+	}
 	/* The PC-8801/mkII (V1 only): IN 31h bit 6 set at S, IN 32h as IN 30h
 	 * (PC-8801mkII hardware: F9h, D3h). */
 	if (problem == NULL) {

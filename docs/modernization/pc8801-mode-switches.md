@@ -91,7 +91,7 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## vaeg での状況（2026-12-20）
 
-- `--n88-mode` で V2・V1H・V1S を選べる（M203）。FH 以降のクロックスイッチは V1H/V1S と別に扱う（M203）。
+- `--n88-mode` で V2・V1H・V1S を選べる（M203）。FH 以降のクロックスイッチは V1H/V1S と別に扱う（M203）。mkIISR〜MR はどのモードでも 4 MHz で、V1H も選べる（M203）。
 - IN 31H bit 6 は、PC-8801 系で S のとき 0 を返す（M203）。
 - クロックと BASIC モードを独立に選ぶ GUI や速度設定の分割は、M201 に残っている。
 - N-BASIC への [N][8][0] リセットや `NEW ON 1` は、このメモの時点では確かめていない。
