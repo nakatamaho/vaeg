@@ -23,7 +23,7 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 
 # M208 — SCF/CCF の後の F の bit5/bit3（Z80 命令の違い）
 
-Status: **IMPLEMENTED; G208 human gate PENDING.**
+Status: **DONE.** G208 human gate passed (maintainer, 2026-12-21, build d9c96b59).
 Branch: `milestone/m208-scf-ccf`; commit prefix `M208:`.
 
 ## きっかけ

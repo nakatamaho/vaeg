@@ -77,7 +77,8 @@ land.
   uPD9002 in Z80 mode); the VA ROM keeps reading the memory switches.
 - **Verification:** BASIC colour bars on the PC-8801 and on the mkII with
   SW1-6 off are the eight colours again; selftest `M208_DIP_VA_ROM`.
-- **Milestone/task/commit:** [M208 task](../agents/tasks/M208_z80_scf_ccf.md).
+- **Milestone/task/commit:** [M208 task](../agents/tasks/M208_z80_scf_ccf.md),
+  [d9c96b59](https://github.com/nakatamaho/vaeg/commit/d9c96b5952a4c5b86784bcc0ef041616a9de419c).
 
 ### M208 — SCF/CCF set F bits 5/3 from A on every PC-8801 main CPU
 
