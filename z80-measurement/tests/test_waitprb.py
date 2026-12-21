@@ -1,0 +1,215 @@
+# Copyright (c) 2026 Nakata Maho
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+# 1. Redistributions of source code must retain the above copyright
+#    notice, this list of conditions and the following disclaimer.
+# 2. Redistributions in binary form must reproduce the above copyright
+#    notice, this list of conditions and the following disclaimer in the
+#    documentation and/or other materials provided with the distribution.
+#
+# THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR
+# IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+# WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+# INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+# (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+# HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+# STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+# IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+
+import argparse
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import build
+import waitplan
+from analysis import waitbudget, waitprb
+
+
+ARGS = None
+
+
+class WaitTest(unittest.TestCase):
+    def setUp(self):
+        if ARGS is None and self._testMethodName != 'test_plan':
+            self.skipTest('use vaeg_waitprb_guest with z80asm 1.8 and the synthetic BDOS guest')
+
+    def test_plan(self):
+        for mk in (False, True):
+            volumes = waitplan.books(mk)
+            self.assertEqual(len(volumes), 88 if mk else 94)
+            self.assertEqual(sum(row < 128 for _, groups in volumes for row, _ in groups), 132*3)
+            self.assertTrue(all(1 <= len(groups) <= 6 for _, groups in volumes))
+        self.assertFalse({'O40', 'O5F'} & waitplan.DIRECT)
+        self.assertEqual(waitplan.placement('CN'), (0x5000, 0x6000))
+        # R, mD=4; data reads before B's 13-byte counter and poll.
+        d = waitplan.kernel('R', 3, 0x1234, 0x5678)
+        self.assertEqual(d[20:37], bytes.fromhex('7e7e7e7e137ab3ca3412db40e620ca1490'))
+
+    def test_clock(self):
+        self.assertEqual(waitbudget.budget(ARGS.assembler), (526, 348, 207))
+        asm = build.validate_assembler(ARGS.assembler)
+        from zexbuild import assemble_with_symbols
+        overlay, _ = assemble_with_symbols((waitplan.SOURCE/'waitclock.asm').read_text('ascii'), asm, 'clock')
+        wrapper = '''org 100h
+            ld sp,97f0h
+            ld hl,blob
+            ld de,9000h
+            ld bc,end-blob
+            ldir
+            ld b,0f8h
+            call 9000h
+            ld (6000h),a
+            ei
+            jp 0
+        blob:
+        ''' + waitplan.db(overlay) + '\nend:\n'
+        com, _ = assemble_with_symbols(wrapper, asm, 'clocktest')
+        with tempfile.TemporaryDirectory() as tmp:
+            test = Path(tmp)/'test.com'
+            test.write_bytes(com)
+            for case in ('clock', 'clock-sticky'):
+                subprocess.run([ARGS.guest, test, tmp, case], check=True)
+
+    def test_irq_primitives(self):
+        asm = build.validate_assembler(ARGS.assembler)
+        from zexbuild import assemble_with_symbols
+        image, sym = assemble_with_symbols((waitplan.SOURCE/'waitirq.asm').read_text('ascii'), asm, 'irq')
+        for single in (True, False):
+            for arm in range(4):
+                code = bytearray(image)
+                if single:
+                    start = sym['j8' if arm == 3 else 'j0'] - 0x9000
+                    handler = code[start:start+(11 if arm == 3 else 3)]
+                    readout = code[sym['readout']-0x9000:sym['readout_end']-0x9000]
+                    struct.pack_into('<H', code, sym['target']-0x9000+1, 0x9ffe - (0, 2046, 1, 8)[arm])
+                    action = f'''ld hl,{sym['resume']}
+                        ld (6000h),hl
+                        ld hl,44dbh
+                        ld (9ffeh),hl
+                        ld hl,readout
+                        ld de,0a000h
+                        ld bc,done-readout
+                        ldir
+                        jp 9000h
+                    readout:
+                        {waitplan.db(readout)}
+                        ei
+                        jp 0
+                    done:'''
+                else:
+                    if arm == 1:
+                        for site in ('first', 'polarity', 'next'):
+                            struct.pack_into('<H', code, sym[site]-0x9000+1, sym['pad'])
+                    handler = code[sym['handler']-0x9000:sym['extend' if arm != 3 else 'restore']-0x9000]
+                    handler += code[sym['restore']-0x9000:]
+                    action = f'''call {sym['cumulative']}
+                        ld (6000h),a
+                        ei
+                        jp 0'''
+                text = f'''org 100h
+                    di
+                    ld sp,97f0h
+                    ld hl,blob
+                    ld de,9000h
+                    ld bc,{len(code)}
+                    ldir
+                    ld de,8a00h
+                    ld bc,{len(handler)}
+                    ldir
+                    ld hl,8a00h
+                    ld ({'8802h' if single else '8804h'}),hl
+                    ld a,88h
+                    ld i,a
+                    im 2
+                    {action}
+                blob:
+                    {waitplan.db(code + handler)}
+                '''
+                com, _ = assemble_with_symbols(text, asm, 'irqtest')
+                with tempfile.TemporaryDirectory() as tmp:
+                    test = Path(tmp)/'test.com'
+                    test.write_bytes(com)
+                    case = ('single-' if single else 'cumulative-') + ('Q' if arm >= 2 else 'C')
+                    subprocess.run([ARGS.guest, test, tmp, case], check=True)
+
+    def guest(self, case):
+        fresh = build.lsx_programs(ARGS.assembler, wait=True)
+        disk = build.LsxDisk((build.HERE/'images'/build.WAIT_IMAGE_NAME).read_bytes())
+        files = disk.files()
+        for name, data in fresh.items():
+            self.assertEqual(files[name], data, name)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            for name in ('AUTOEXEC.COM', 'WAITPRB.COM', 'WPMEDIA.ID'):
+                (path/name).write_bytes(files[name])
+            result = subprocess.run([ARGS.guest, path/'AUTOEXEC.COM', path, case],
+                                    check=True, capture_output=True)
+            pairs = {p.name: p.read_bytes() for p in path.glob('WP[0-9][0-9].*')}
+        return disk, pairs, result.stdout
+
+    def test_session(self):
+        disk, files, console = self.guest('wait')
+        self.assertEqual(console.count(b'PC-8801mkII MODE V1S 4MHz MANUAL MW/SW1-7 OFF'), 19)
+        self.assertEqual(len(files), 38)
+        self.assertIn(b'INCOMPLETE - ALL GROUPS BLOCKED', console)
+        rec, rows = waitprb.session(files)
+        self.assertEqual((rec[42], len(rows)), (13, 102))
+        self.assertEqual(rows[3][4:6], ('5/5', '238/238/238 (0.000%)'))
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp)/'out.d88'
+            image.write_bytes(disk.add(files))
+            out = Path(tmp)/'extracted'
+            cli = subprocess.run([sys.executable, waitprb.__file__, image, '--extract', out],
+                                 capture_output=True, check=True)
+            self.assertIn(b'**BLOCKED**', cli.stdout)
+            self.assertEqual(files, {p.name: p.read_bytes() for p in out.iterdir()})
+        for key, code in (('WP02.REC', 'REC_CRC'), ('WP02.LOG', 'LOG_CRC')):
+            mutated = bytearray(files[key])
+            mutated[100] ^= 1
+            self.reject(files | {key: mutated}, code)
+        for pos, code in ((4, 'VERSION'), (140, 'OFFSET'), (512+14, 'TRIAL_ORDER'),
+                          (512+28, 'BOUNDARY'), (6141, 'PADDING')):
+            rec = bytearray(files['WP02.REC'])
+            rec[pos] ^= 1
+            struct.pack_into('<H', rec, 6142, waitprb.crc(rec[:-2]))
+            self.reject(files | {'WP02.REC': bytes(rec)}, code)
+        self.reject({k: v for k, v in files.items() if k != 'WP02.LOG'}, 'HALF_PAIR')
+        self.reject({k: v for k, v in files.items() if not k.startswith('WP02')}, 'GAP')
+        self.reject({k: v for k, v in files.items() if not k.startswith('WP18')}, 'TRUNCATED')
+
+    def reject(self, files, code):
+        with self.assertRaises(waitprb.Invalid) as err:
+            waitprb.session(files)
+        self.assertEqual(err.exception.code, 'WPRB_' + code)
+
+    def test_ma(self):
+        _, files, console = self.guest('wait-ma')
+        self.assertEqual(console.count(b'PC-8801MA MODE V2 8MHz MANUAL MW/SW1-7 ON'), 19)
+        rec, rows = waitprb.session(files)
+        self.assertEqual((rec[42], len(rows)), (12, 104))
+        self.assertIn('Other reason', '\n'.join(waitprb.table(files, files)))
+
+    def test_short(self):
+        _, files, console = self.guest('wait-short')
+        self.assertIn(b'SAVE_ERROR', console)
+        self.assertEqual({k: len(v) for k, v in files.items()}, {'WP00.LOG': 1024, 'WP00.REC': 6143})
+        self.reject(files, 'LENGTH')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--assembler', required=True)
+    parser.add_argument('--guest', required=True)
+    ARGS = parser.parse_args()
+    unittest.main(argv=[sys.argv[0]])

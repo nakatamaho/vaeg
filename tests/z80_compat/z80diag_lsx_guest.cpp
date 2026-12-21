@@ -58,6 +58,12 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     bool flat_retrace = false, irq_enabled = true;
     bool abort_key = false, read_seen = false, write_error = false;
     int open_failures = 0, resets = 0;
+    bool wait_probe = false, short_write = false, ma = false;
+    unsigned keys = 0, position = 0;
+    bool clock_probe = false, sticky = false, timer = false, flag = false;
+    unsigned reg = 0, samples = 0;
+    bool single = false, cumulative = false, inject = false;
+    unsigned acknowledgments = 0, rearms = 0;
 
     unsigned word(unsigned at) const { return ram[at] | ram[at + 1] << 8; }
     void word(unsigned at, unsigned value) {
@@ -66,7 +72,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     }
     uint32_t IFCALL Read8(uint32_t address) override {
         if (address >= 0x79d5 && address < 0x79d9) {
-            check((p31 & 6) == 0 && p71 == 0xff, "LSX_GUEST_ROM_MAPPING");
+            check((p31 & 6) == 0 && (wait_probe || p71 == 0xff), "LSX_GUEST_ROM_MAPPING");
             const auto *r = cpu.GetReg();
             check(!r->iff1 && !r->iff2 && r->pc >= 0x8000 && r->sp >= 0x8000,
                   "LSX_GUEST_ROM_MAPPING_CONTEXT");
@@ -88,12 +94,59 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         ram.at(address) = data;
     }
     uint32_t IFCALL In(uint32_t port) override {
+        if (single || cumulative) {
+            if ((port & 255) == 0xe8) {
+                check(inject, "WAIT_UNEXPECTED_ACK");
+                ++acknowledgments;
+                cpu.IRQ(0, 0);
+                return single ? 2 : 4;
+            }
+            if (single && (port & 255) == 0x44) return 0;
+            check((port & 255) == 0x40, "WAIT_IRQ_IN");
+            const unsigned phase = retrace_reads++ % 240;
+            if (inject && (single ? phase == 192 : phase % 24 == 12)) cpu.IRQ(0, 1);
+            return (single ? phase >= 192 : phase < 48) ? 32 : 0;
+        }
+        if (clock_probe) {
+            check(!cpu.GetReg()->iff1, "WAIT_CLOCK_IFF");
+            if ((port & 255) == 0x44) return flag;
+            check((port & 255) == 0x40, "WAIT_CLOCK_IN");
+            if (timer && ++samples % 8 == 0) flag = true;
+            return ++retrace_reads % 240 >= 192 ? 32 : 0;
+        }
+        if (wait_probe) {
+            if ((port & 255) == 0x40) return ++retrace_reads % 240 < 48 ? 0x20 : 0;
+            if ((port & 255) == 0x31) return ma ? 0x40 : 0xc0;
+            if (ma && (port & 255) == 0x32) return p32;
+            check((port & 255) == 0x30 || (port & 255) == 0x6e, "WAIT_UNSAFE_IN");
+        }
         if ((port & 255) == 0x40) return 0x05 | (!flat_retrace && ++retrace_reads % 6 < 3 ? 0x20 : 0);
         if ((port & 255) == 0x71) return p71;
         if ((port & 255) == 0x32) return p32;
         return (port & 255) ^ 0x55;
     }
     void IFCALL Out(uint32_t port, uint32_t value) override {
+        if (single || cumulative) {
+            if (single) check((port & 255) == 0x45 && value == 5, "WAIT_IRQ_START");
+            else {
+                check((port & 255) == 0xe4 && inject, "WAIT_IRQ_REARM");
+                ++rearms;
+            }
+            return;
+        }
+        if (clock_probe) {
+            check(!cpu.GetReg()->iff1, "WAIT_CLOCK_IFF");
+            if ((port & 255) == 0x44) reg = value;
+            else {
+                check((port & 255) == 0x45, "WAIT_CLOCK_OUT");
+                if (reg == 0x27) {
+                    timer = (value & 1) != 0;
+                    if ((value & 16) && (!timer || !sticky)) flag = false;
+                } else check((reg == 0x24 && value == 248) || (reg == 0x25 && !value), "WAIT_CLOCK_SETUP");
+            }
+            return;
+        }
+        if (wait_probe) check((port & 255) == 0xe6 || (port & 255) == 0x31, "WAIT_UNSAFE_OUT");
         // M203: AUTOEXEC leaves port 30h to the patched system.
         if ((port & 255) == 0xe6 && value == 2) ++irq_writes;
         else if ((port & 255) == 0x31) p31 = value;
@@ -131,7 +184,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         ram[0xeebf] = 0x26;
         word(r.sp, 0);
         cpu.SetMainReg(r);
-        for (unsigned i = 0; i < 3000000; ++i) { // M203: VRTC timeouts in flat cases
+        for (unsigned i = 0; i < (wait_probe ? 50000000u : 3000000u); ++i) { // M203: VRTC timeouts in flat cases
             r = *cpu.GetReg();
             if (r.pc == 0xff00) {
                 check(word(1) == 0xff00 && word(6) == tpa, "LSX_GUEST_VECTOR_RESTORE");
@@ -139,6 +192,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                       r.iff1 == irq_enabled && r.iff2 == irq_enabled, "LSX_GUEST_ROM_RESTORE");
                 return;
             }
+            if (short_write && console.find("SAVE_ERROR") != std::string::npos) return;
             if (r.pc != tpa) {
                 cpu.ExecOne();
                 continue;
@@ -149,6 +203,10 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             unsigned a = 0;
             const bool breaking = word(6) != tpa && break_at == static_cast<int>(polls);
             switch (r.bc & 255) {
+            case 1:
+                check(wait_probe && keys < 3, "WAIT_KEY");
+                a = (ma ? "11x" : "20x")[keys++];
+                break;
             case 2:
                 if (!breaking) console += static_cast<char>(de);
                 ++prints;
@@ -179,6 +237,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                     --open_failures;
                     a = 255;
                 } else {
+                    position = 0;
                     reading = name(de);
                     const auto size = files.at(reading).size();
                     word(de + 16, size & 65535);
@@ -213,18 +272,31 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             case 0x5f: check(pending.empty(), "LSX_GUEST_FLUSH_WITH_OPEN_FILE"); break;
             case 0x26:
             case 0x27: {
-                check(word(de + 14) == 1 && word(de + 33) == 0 && word(de + 35) == 0,
+                check(word(de + 14) == 1 && (wait_probe || word(de + 33) == 0) && word(de + 35) == 0,
                       "LSX_GUEST_BYTE_RECORD");
                 check(dma + r.hl <= ram.size(), "LSX_GUEST_DMA_BOUNDS");
                 if ((r.bc & 255) == 0x26) {
                     auto &data = pending.at(name(de));
+                    if (short_write && ++writes == 2) --r.hl;
                     if (write_error && ++writes == 1) a = 1;
                     else data.assign(ram.begin() + dma, ram.begin() + dma + r.hl);
                 } else {
                     check(reading == name(de), "LSX_GUEST_READ_WITHOUT_OPEN");
                     const auto &data = files.at(reading);
-                    check(data.size() == r.hl && dma == 0x100, "LSX_GUEST_LOAD_BOUNDS");
-                    std::copy(data.begin(), data.end(), ram.begin() + dma);
+                    if (wait_probe && dma == 0xa400) {
+                        check(position == word(de + 33), "WAIT_OFFSET");
+                        if (position == data.size()) {
+                            r.hl = 0;
+                            a = 1;
+                        }
+                        check(position + r.hl <= data.size(), "WAIT_LENGTH");
+                        std::copy_n(data.begin() + position, r.hl, ram.begin() + dma);
+                        position += r.hl;
+                        word(de + 33, position);
+                    } else {
+                        check(data.size() == r.hl && dma == 0x100, "LSX_GUEST_LOAD_BOUNDS");
+                        std::copy(data.begin(), data.end(), ram.begin() + dma);
+                    }
                     read_seen = true;
                 }
                 break;
@@ -333,7 +405,54 @@ int main(int argc, char **argv) try {
         }
     }
     guest.write_error = mode == "write-error";
-    guest.run(argv[1], child, mode == "small" ? 0xa000 : 0xd905);
+    if (mode.compare(0, 7, "single-") == 0 || mode.compare(0, 11, "cumulative-") == 0) {
+        guest.single = mode.front() == 's';
+        guest.cumulative = !guest.single;
+        guest.inject = mode.back() == 'Q';
+        guest.run(argv[1], {}, 0xc155);
+        if (guest.single) {
+            check(guest.acknowledgments == unsigned(guest.inject) && guest.ram[0x8f01] == guest.inject &&
+                  guest.ram[0x8f04] == 32 && !guest.ram[0x8f0f], "WAIT_SINGLE_COUNT");
+            if (guest.inject) check(guest.word(0x8f02) == guest.word(0x6000), "WAIT_SINGLE_PC");
+        } else {
+            const unsigned expected = guest.inject ? 2560 : 0;
+            check(guest.word(0x8f10) == 61441 && !guest.word(0x8f12), "WAIT_CUMULATIVE_POLLS");
+            check(guest.acknowledgments == expected && guest.rearms == expected &&
+                  guest.word(0x8f14) == expected && !guest.ram[0x6000], "WAIT_CUMULATIVE_COUNT");
+        }
+        return 0;
+    }
+    if (mode == "clock" || mode == "clock-sticky") {
+        guest.clock_probe = true;
+        guest.sticky = mode == "clock-sticky";
+        guest.run(argv[1], {}, 0xc155);
+        check(!guest.timer && !guest.flag, "WAIT_CLOCK_RESTORE");
+        check(guest.ram[0x6000] == (guest.sticky ? 6 : 0), "WAIT_CLOCK_STATUS");
+        if (!guest.sticky) {
+            for (unsigned i = 1; i <= 128; ++i) {
+                const auto edge = 0x6500 + 6 * i;
+                const unsigned polls = i % 2 ? 48 : 192;
+                check(guest.word(edge + 4) == polls && guest.word(edge) - guest.word(edge - 6) == polls / 8,
+                      "WAIT_CLOCK_EDGE");
+            }
+        }
+        return 0;
+    }
+    if (mode == "wait" || mode == "wait-short" || mode == "wait-ma") {
+        guest.wait_probe = true;
+        guest.ma = mode == "wait-ma";
+        guest.short_write = mode == "wait-short";
+        for (const auto &name : {"WAITPRB.COM", "WPMEDIA.ID"}) {
+            std::ifstream in(std::string(argv[2]) + '/' + name, std::ios::binary);
+            const std::string key = std::string(name).substr(0, 7) + ' ' +
+                                    (name[8] == 'C' ? "COM" : "ID ");
+            guest.files[key] = Bytes{std::istreambuf_iterator<char>(in), {}};
+        }
+        guest.run(argv[1], {}, guest.ma ? 0xcd0d : 0xc155);
+        check(guest.rom_reads == 4 && !guest.ext_reads, "WAIT_IDENT");
+    } else {
+        guest.run(argv[1], child, mode == "small" ? 0xa000 : 0xd905);
+    }
     if (guest.break_at >= 0) check(guest.breaks == 1, "LSX_GUEST_BREAK_NOT_TAKEN");
     if (mode == "auto-break") check(!guest.doc_opens, "LSX_GUEST_SECOND_CHILD_AFTER_ABORT");
     if (mode == "auto-late-key") check(!guest.doc_opens && guest.polls == 3, "LSX_GUEST_LATE_KEY_SEQUENCE");
@@ -360,7 +479,7 @@ int main(int argc, char **argv) try {
               "LSX_GUEST_VRTC_IRQ");
     }
     for (const auto &pair : guest.files) {
-        if (pair.first.compare(0, 2, "ZD") != 0) continue;
+        if (pair.first.compare(0, 2, guest.wait_probe ? "WP" : "ZD") != 0 || pair.first[2] == 'M') continue;
         const auto key = pair.first.substr(0, 4) + '.' + pair.first.substr(8);
         std::ofstream out(std::string(argv[2]) + '/' + key, std::ios::binary);
         out.write(reinterpret_cast<const char *>(pair.second.data()), pair.second.size());
