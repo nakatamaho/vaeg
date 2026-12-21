@@ -472,6 +472,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		if (main_upd780_active_) {
 			// Share the FDC's instruction configuration, not its state/bus/clock.
 			Upd780ConfigureCore(&main_upd780_);
+			ConfigureMainFlagProfile();
 		} else {
 			// Undefined ED 00-3F/74/75/77 read the native-side physical
 			// page 0 (the x86 IVT); measured on a PC-88VA2 (M102).
@@ -486,12 +487,31 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		return initialized_;
 	}
 
+	// SCF/CCF F bits 5/3 of the main CPU (M208): the PC-8801FH and later
+	// (the machines with the clock switch) have a uPD70008, which keeps F
+	// in V1H/V2 at 4 MHz and takes A AND F in V1S and at 8 MHz (measured on
+	// a PC-8801MA; clock and H/S are latched at reset); the others a uPD780C as
+	// measured on a PC-8801mkII. The FDC CPU keeps Upd780ConfigureCore's
+	// profile (the PC-88VA2 FDC measurements of M140).
+	void ConfigureMainFlagProfile() {
+		if (!main_upd780_active_) {
+			return;
+		}
+		if (pccore_88_clock_switch()) {
+			main_upd780_.SetFlagProfile(Z80CompatFlagProfile::kUpd70008);
+			main_upd780_.SetUpd70008KeepFlags(pccore_88_clock4() && !pccore_88_standard());
+		} else {
+			main_upd780_.SetFlagProfile(Z80CompatFlagProfile::kUpd780C);
+		}
+	}
+
 	void Enter() {
 		if (!initialized_) {
 			if (!InitializeCore()) {
 				return;
 			}
 		}
+		ConfigureMainFlagProfile();
 		SetMemoryBases();
 		Z80CompatReg state = *Cpu().GetReg();
 		state.af = static_cast<std::uint16_t>((static_cast<std::uint16_t>(CPU_AL) << 8) |

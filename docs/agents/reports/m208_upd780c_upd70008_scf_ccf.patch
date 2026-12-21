@@ -1,0 +1,214 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nakata Maho <maho.nakata@gmail.com>
+Date: Mon, 21 Dec 2026 12:00:00 +0900
+Subject: [PATCH] Add uPD780C and uPD70008 SCF/CCF flag profiles
+
+Record whether each instruction wrote the flags, and take F bits 5/3
+after SCF/CCF as measured on a PC-8801mkII (uPD780C-1) and a PC-8801MA
+(uPD70008) when the previous instruction did not write the flags
+(vaeg M208). Not offered upstream.
+---
+diff --git a/z80.hpp b/z80.hpp
+index ce5cd63e..6cbe8c43 100644
+--- a/z80.hpp
++++ b/z80.hpp
+@@ -122,9 +122,18 @@ class Z80
+     // Upd9002: NEC uPD9002 Z80 emulation mode (PC-88VA V1/V2 mode). Rules
+     // R1-R13 were measured on a real PC-88VA2 (ZEXDOC/ZEXALL, direct flag
+     // probes and exhaustive DAA/CPL/SCF/CCF and DDCB/FDCB probes).
++    // Upd780C and Upd70008: Zilog, except F bits 5/3 after SCF/CCF when the
++    // previous instruction did not write the flags (measured on a
++    // PC-8801mkII and a PC-8801MA, vaeg M208): the uPD780C takes bit 3 from
++    // A and bit 5 from A OR F; the uPD70008 keeps F in the MA's V1H/V2 at
++    // 4 MHz and takes A AND F in V1S and at 8 MHz (setUpd70008KeepFlags).
++    // After an instruction that wrote the flags both take bits 5/3 from A,
++    // as Zilog does.
+     enum class FlagProfile {
+         Zilog,
+-        Upd9002
++        Upd9002,
++        Upd780C,
++        Upd70008
+     };
+     void setFlagProfile(FlagProfile profile)
+     {
+@@ -132,6 +141,12 @@ class Z80
+         maskUndocumentedFlags();
+     }
+     FlagProfile getFlagProfile() const { return flagProfile; }
++    // Upd70008 only: true where SCF/CCF keep F bits 5/3 (MA V1H/V2 at 4 MHz),
++    // false where they take A AND F (V1S, 8 MHz).
++    void setUpd70008KeepFlags(bool keep) { upd70008KeepFlags = keep; }
++    // True when the last completed instruction wrote the flags (POP AF and
++    // EX AF,AF' load F but do not count; neither does an accepted interrupt).
++    bool lastInstructionWroteFlags() const { return flagsWrittenByPrevious; }
+ 
+     // Upd9002 only: reader for the first page of the CPU's native-side
+     // physical memory (the x86-style interrupt vector table of the uPD9002's
+@@ -149,6 +164,31 @@ class Z80
+   private: // Internal functions & variables
+     FlagProfile flagProfile = FlagProfile::Zilog;
+     inline bool isUpd9002() const { return flagProfile == FlagProfile::Upd9002; }
++    bool upd70008KeepFlags = false;
++    // Whether the instruction in progress, and the previous one, wrote the
++    // flags (through the flag setters below).
++    bool flagsWritten = false;
++    bool flagsWrittenByPrevious = false;
++    inline void beginInstructionFlagTracking()
++    {
++        flagsWrittenByPrevious = flagsWritten;
++        flagsWritten = false;
++    }
++    // F bits 5/3 after SCF/CCF.
++    inline void setFlagXYForCarryOperation()
++    {
++        unsigned char a = reg.pair.A;
++        unsigned char f = reg.pair.F;
++        unsigned char value = a;
++        if (!flagsWrittenByPrevious) {
++            switch (flagProfile) {
++                case FlagProfile::Upd780C: value = (a & flagX()) | ((a | f) & flagY()); break;
++                case FlagProfile::Upd70008: value = upd70008KeepFlags ? f : (a & f); break;
++                default: break;
++            }
++        }
++        setFlagXY(value);
++    }
+     // R1 (storage variant): F bits 5/3 are never held. Whether POP AF can
+     // store them on real hardware is untested (probe P7).
+     inline void maskUndocumentedFlags()
+@@ -161,28 +201,30 @@ class Z80
+     // bit table
+     const unsigned char bits[8] = {0b00000001, 0b00000010, 0b00000100, 0b00001000, 0b00010000, 0b00100000, 0b01000000, 0b10000000};
+     // flag setter
+-    inline void setFlagS() { reg.pair.F |= flagS(); }
+-    inline void setFlagZ() { reg.pair.F |= flagZ(); }
++    inline void setFlagS() { flagsWritten = true; reg.pair.F |= flagS(); }
++    inline void setFlagZ() { flagsWritten = true; reg.pair.F |= flagZ(); }
+     inline void setFlagY()
+     {
++        flagsWritten = true;
+         if (!isUpd9002()) reg.pair.F |= flagY(); // R1
+     }
+-    inline void setFlagH() { reg.pair.F |= flagH(); }
++    inline void setFlagH() { flagsWritten = true; reg.pair.F |= flagH(); }
+     inline void setFlagX()
+     {
++        flagsWritten = true;
+         if (!isUpd9002()) reg.pair.F |= flagX(); // R1
+     }
+-    inline void setFlagPV() { reg.pair.F |= flagPV(); }
+-    inline void setFlagN() { reg.pair.F |= flagN(); }
+-    inline void setFlagC() { reg.pair.F |= flagC(); }
+-    inline void resetFlagS() { reg.pair.F &= ~flagS(); }
+-    inline void resetFlagZ() { reg.pair.F &= ~flagZ(); }
+-    inline void resetFlagY() { reg.pair.F &= ~flagY(); }
+-    inline void resetFlagH() { reg.pair.F &= ~flagH(); }
+-    inline void resetFlagX() { reg.pair.F &= ~flagX(); }
+-    inline void resetFlagPV() { reg.pair.F &= ~flagPV(); }
+-    inline void resetFlagN() { reg.pair.F &= ~flagN(); }
+-    inline void resetFlagC() { reg.pair.F &= ~flagC(); }
++    inline void setFlagPV() { flagsWritten = true; reg.pair.F |= flagPV(); }
++    inline void setFlagN() { flagsWritten = true; reg.pair.F |= flagN(); }
++    inline void setFlagC() { flagsWritten = true; reg.pair.F |= flagC(); }
++    inline void resetFlagS() { flagsWritten = true; reg.pair.F &= ~flagS(); }
++    inline void resetFlagZ() { flagsWritten = true; reg.pair.F &= ~flagZ(); }
++    inline void resetFlagY() { flagsWritten = true; reg.pair.F &= ~flagY(); }
++    inline void resetFlagH() { flagsWritten = true; reg.pair.F &= ~flagH(); }
++    inline void resetFlagX() { flagsWritten = true; reg.pair.F &= ~flagX(); }
++    inline void resetFlagPV() { flagsWritten = true; reg.pair.F &= ~flagPV(); }
++    inline void resetFlagN() { flagsWritten = true; reg.pair.F &= ~flagN(); }
++    inline void resetFlagC() { flagsWritten = true; reg.pair.F &= ~flagC(); }
+     inline void setFlagS(bool on) { on ? setFlagS() : resetFlagS(); }
+     inline void setFlagZ(bool on) { on ? setFlagZ() : resetFlagZ(); }
+     inline void setFlagY(bool on) { on ? setFlagY() : resetFlagY(); }
+@@ -728,6 +770,7 @@ class Z80
+             default: reg.SP = value;
+         }
+         reg.pair.F = (hi & flagS()) | (value ? 0 : flagZ()) | (isEvenNumberBits(lo) ? flagPV() : 0);
++        flagsWritten = true;
+         consumeClock(8);
+     }
+ 
+@@ -752,6 +795,7 @@ class Z80
+             writeByte((unsigned short)(hl + 1), (unsigned char)((n2 & 0b11110000) | (n & 0b00001111)));
+         }
+         reg.pair.F = isEvenNumberBits(reg.pair.A) ? flagPV() : 0;
++        flagsWritten = true;
+         consumeClock(2);
+     }
+ 
+@@ -4540,10 +4584,10 @@ class Z80
+             ctx->setFlagC(!ctx->isFlagC()); // R10: only C changes
+             return;
+         }
++        ctx->setFlagXYForCarryOperation();
+         ctx->setFlagH(ctx->isFlagC());
+         ctx->resetFlagN();
+         ctx->setFlagC(!ctx->isFlagC());
+-        ctx->setFlagXY(ctx->reg.pair.A);
+     }
+ 
+     // Set Carry Flag
+@@ -4556,10 +4600,10 @@ class Z80
+             ctx->setFlagC(); // R9: only C changes
+             return;
+         }
++        ctx->setFlagXYForCarryOperation();
+         ctx->resetFlagH();
+         ctx->resetFlagN();
+         ctx->setFlagC();
+-        ctx->setFlagXY(ctx->reg.pair.A);
+     }
+ 
+     // Test BIT b of register r
+@@ -6254,6 +6298,7 @@ class Z80
+             }
+             reg.interrupt &= 0b01111111;
+             reg.IFF &= ~IFF_HALT();
++            flagsWritten = false;
+ #ifndef Z80_DISABLE_DEBUG
+             if (isDebug()) log("EXECUTE NMI: $%04X", reg.interruptAddrN);
+ #endif
+@@ -6276,6 +6321,7 @@ class Z80
+             unsigned char interruptVector = CB.interruptAcknowledgeEnabled ? CB.interruptAcknowledge(CB.arg) : reg.interruptVector;
+             reg.interrupt &= 0b10111111;
+             reg.IFF &= ~IFF_HALT();
++            flagsWritten = false;
+             reg.IFF |= IFF_IRQ();
+             reg.IFF &= ~(IFF1() | IFF2());
+             reg.R = ((reg.R + 1) & 0x7F) | (reg.R & 0x80);
+@@ -6739,6 +6785,7 @@ class Z80
+             // execute NOP while halt
+             if (reg.IFF & IFF_HALT()) {
+                 reg.execEI = 0;
++                beginInstructionFlagTracking();
+                 readByte(reg.PC); // NOTE: read and discard (to be consumed 4Hz)
+             } else {
+                 if (wtc.fetch) consumeClock(wtc.fetch);
+@@ -6746,6 +6793,7 @@ class Z80
+                 checkBreakPoint();
+ #endif
+                 reg.execEI = 0;
++                beginInstructionFlagTracking();
+                 int operandNumber = fetch(2);
+                 updateRefreshRegister();
+ #ifndef Z80_DISABLE_BREAKPOINT
+@@ -6781,12 +6829,14 @@ class Z80
+             // execute NOP while halt
+             if (reg.IFF & IFF_HALT()) {
+                 reg.execEI = 0;
++                beginInstructionFlagTracking();
+                 readByte(reg.PC); // NOTE: read and discard (to be consumed 4Hz)
+             } else {
+ #ifndef Z80_DISABLE_BREAKPOINT
+                 checkBreakPoint();
+ #endif
+                 reg.execEI = 0;
++                beginInstructionFlagTracking();
+                 int operandNumber = fetch(2 + wtc.fetch);
+                 updateRefreshRegister();
+ #ifndef Z80_DISABLE_BREAKPOINT
+-- 
+2.43.0
+

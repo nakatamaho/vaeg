@@ -14821,6 +14821,7 @@ static int test_88_dip_switches(void) {
 	const UINT8 saved_31 = backupmem[0x1fc6];
 	const UINT8 saved_boot = np2cfg.boot_mode;
 	const UINT8 saved_monitor = np2cfg.monitor_15khz;
+	const UINT8 saved_compat = CPU_COMPAT_MODE;
 	UINT32 saved_dip[VAEG_DIPSW_SLOTS];
 	const char *problem = NULL;
 	UINT i;
@@ -14832,6 +14833,7 @@ static int test_88_dip_switches(void) {
 	memoryva_88_mode = TRUE;
 	memoryva_pc8801 = TRUE;
 	memoryva_pc8001 = FALSE;
+	CPU_COMPAT_MODE = UPD9002_COMPAT_UPD70008; /* the PC-8801 code reads */
 	backupmem[0x1fc2] = 0xc0; /* bits 0-5 must come from the switches */
 	backupmem[0x1fc6] = 0xc0;
 	np2cfg.boot_mode = BOOTMODE_V1V2;
@@ -14884,6 +14886,15 @@ static int test_88_dip_switches(void) {
 		}
 	}
 	if (problem == NULL) {
+		/* M208: the VA ROM beneath (native mode) reads the memory switches. */
+		dipsw_apply_88("PC-8801");
+		CPU_COMPAT_MODE = UPD9002_COMPAT_NATIVE;
+		if ((iocore_inp8(0x30) != backupmem[0x1fc2]) || (iocore_inp8(0x31) != backupmem[0x1fc6])) {
+			problem = "M208_DIP_VA_ROM";
+		}
+		CPU_COMPAT_MODE = UPD9002_COMPAT_UPD70008;
+	}
+	if (problem == NULL) {
 		dipsw_apply_88("PC-8801MA");
 		if ((iocore_inp8(0x30) != backupmem[0x1fc2]) ||
 		    ((iocore_inp8(0x31) & 0x3f) != (backupmem[0x1fc6] & 0x3f))) {
@@ -14897,6 +14908,7 @@ static int test_88_dip_switches(void) {
 	np2cfg.monitor_15khz = saved_monitor;
 	backupmem[0x1fc2] = saved_30;
 	backupmem[0x1fc6] = saved_31;
+	CPU_COMPAT_MODE = saved_compat;
 	memoryva_88_mode = saved_mode;
 	memoryva_pc8801 = saved_8801;
 	memoryva_pc8001 = saved_8001;
@@ -15201,6 +15213,8 @@ int vaeg_selftest_run(void) {
 			return fail("GUI state result", "M175_STATE_SAVE_RESULT");
 		if (!gui_state_load_result_selftest())
 			return fail("GUI state result", "M142_STATE_LOAD_RESULT");
+		if (!gui_state_boot_medium_selftest())
+			return fail("GUI state boot medium", "M208_STATE_BOOT_MEDIUM");
 		if (test_statsave() != SUCCESS || test_bms_state_restore() != SUCCESS ||
 		    test_hdd_state_restore() != SUCCESS || test_fdd_multi_image_state() != SUCCESS)
 			return FAILURE;
@@ -15372,6 +15386,8 @@ int vaeg_selftest_run(void) {
 			return fail("GUI state result", "M175_STATE_SAVE_RESULT");
 		if (!gui_state_load_result_selftest())
 			return fail("GUI state result", "M142_STATE_LOAD_RESULT");
+		if (!gui_state_boot_medium_selftest())
+			return fail("GUI state boot medium", "M208_STATE_BOOT_MEDIUM");
 		if (test_statsave() != SUCCESS || test_bms_state_restore() != SUCCESS ||
 		    test_hdd_state_restore() != SUCCESS) {
 			return (FAILURE);

@@ -216,7 +216,8 @@ void DumpFailure(Machine *machine, const std::string &reason) {
 void Usage(const char *program) {
 	std::cerr << "usage: " << program
 	          << " [--max-clocks count] [--max-seconds seconds]"
-	             " [--profile zilog|upd9002 | --role upd70008|upd780] [--expect file] file.cim\n";
+	             " [--profile zilog|upd9002|upd780c|upd70008-keep|upd70008-and"
+	             " | --role upd70008|upd780] [--expect file] file.cim\n";
 }
 
 // Read "<group> OK" or "<group> ERROR <expected> <found>" lines; '#' starts a
@@ -274,6 +275,7 @@ int main(int argc, char **argv) {
 	std::string expect_path;
 	Z80CompatFlagProfile profile = Z80CompatFlagProfile::kZilog;
 	bool profile_given = false;
+	bool upd70008_keep_flags = false;
 	std::string role;
 	for (int index = 1; index < argc; ++index) {
 		const std::string argument = argv[index];
@@ -284,6 +286,11 @@ int main(int argc, char **argv) {
 				profile = Z80CompatFlagProfile::kZilog;
 			} else if (value == "upd9002") {
 				profile = Z80CompatFlagProfile::kUpd9002;
+			} else if (value == "upd780c") {
+				profile = Z80CompatFlagProfile::kUpd780C;
+			} else if (value == "upd70008-keep" || value == "upd70008-and") {
+				profile = Z80CompatFlagProfile::kUpd70008;
+				upd70008_keep_flags = value == "upd70008-keep";
 			} else {
 				Usage(argv[0]);
 				return 2;
@@ -339,6 +346,7 @@ int main(int argc, char **argv) {
 		Upd780ConfigureCore(&machine.cpu);
 	} else {
 		machine.cpu.SetFlagProfile(profile);
+		machine.cpu.SetUpd70008KeepFlags(upd70008_keep_flags);
 	}
 	if (!machine.LoadProgram(artifact)) {
 		return 1;

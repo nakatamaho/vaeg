@@ -152,8 +152,10 @@ ratio is fixed on hardware), BEEP, テープ and シーク音.
 
 状態 keeps ten slots per software in `states/<name>-<hash>/slotN.sav`, each
 with a `slotN.png` thumbnail of the guest screen. The software is the medium
-booted at the last reset: the FDD1 image, else SASI-1, else the tape, else
-`states/common/`; the name is the image's file name (Japanese kept) and the
+booted from: the first FDD, 2TD, hard disk or tape image the guest reads
+after the last reset (a medium inserted but not booted, such as a 2TD in
+8801 mode, does not count; a tape game loaded from ROM BASIC is its tape),
+else `states/common/`; the name is the image's file name (Japanese kept) and the
 hash tells equal names in different directories apart. The 保存 and 読み込み
 lists show each slot's date and its thumbnail on hover; 一覧… shows the ten
 thumbnails; 名前を付けて保存… saves `<name>.sav` in the same directory; and

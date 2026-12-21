@@ -460,6 +460,96 @@ void RunIndexedBitWz() {
 	}
 }
 
+// M208: SCF/CCF/CPL F bits 5/3 on the PC-8801mkII (uPD780C-1) and the
+// PC-8801MA (uPD70008), as photographed from the SCFPRB probe (v3 with the
+// conditions on screen: IMG_8263-8280; v2: IMG_8251-8262). Here every body follows
+// LD DE,nn, which does not write the flags, like the probe's NOP and
+// LD SP,(nn) rows. Columns: A bits 5/3 = 00, 08, 20, 28 (outer) times
+// F bits 5/3 = 00, 08, 20, 28 (inner); values are F afterwards.
+void RunScfProbeTables() {
+	struct Table {
+		const char *name;
+		Profile profile;
+		bool keep_flags;
+		std::uint8_t scf[16];
+	};
+	static const std::uint8_t kSecond[16] = {0x01, 0x01, 0x01, 0x01, 0x09, 0x09, 0x09, 0x09,
+	                                         0x21, 0x21, 0x21, 0x21, 0x29, 0x29, 0x29, 0x29};
+	static const Table kTables[] = {
+	    {"mkII",
+	     Profile::Upd780C,
+	     false,
+	     {0x01, 0x01, 0x21, 0x21, 0x09, 0x09, 0x29, 0x29, 0x21, 0x21, 0x21, 0x21, 0x29, 0x29, 0x29,
+	      0x29}},
+	    {"MA V1H/V2 4MHz",
+	     Profile::Upd70008,
+	     true,
+	     {0x01, 0x09, 0x21, 0x29, 0x01, 0x09, 0x21, 0x29, 0x01, 0x09, 0x21, 0x29, 0x01, 0x09, 0x21,
+	      0x29}},
+	    {"MA V1S or 8MHz",
+	     Profile::Upd70008,
+	     false,
+	     {0x01, 0x01, 0x01, 0x01, 0x01, 0x09, 0x01, 0x09, 0x01, 0x01, 0x21, 0x21, 0x01, 0x09, 0x21,
+	      0x29}},
+	    {"Zilog",
+	     Profile::Zilog,
+	     false,
+	     {0x01, 0x01, 0x01, 0x01, 0x09, 0x09, 0x09, 0x09, 0x21, 0x21, 0x21, 0x21, 0x29, 0x29, 0x29,
+	      0x29}},
+	};
+	static const std::uint8_t kBits[4] = {0x00, 0x08, 0x20, 0x28};
+	for (const Table &table : kTables) {
+		for (int k = 0; k < 16; ++k) {
+			const std::uint8_t a = kBits[k / 4];
+			const std::uint8_t f = kBits[k % 4];
+			const std::uint16_t af = static_cast<std::uint16_t>((a << 8) | f);
+			struct Row {
+				const char *op;
+				std::vector<std::uint8_t> body;
+				std::uint8_t expected;
+			};
+			const Row rows[] = {
+			    {"SCF", {0x37}, table.scf[k]},
+			    {"CCF", {0x3f}, table.scf[k]},
+			    {"NOP SCF", {0x00, 0x37}, table.scf[k]},
+			    {"SCF SCF", {0x37, 0x37}, kSecond[k]},
+			    {"CCF CCF", {0x3f, 0x3f}, static_cast<std::uint8_t>(kSecond[k] ^ 0x11)},
+			    {"CPL", {0x2f}, static_cast<std::uint8_t>(0x12 | ((~a) & 0x28))},
+			};
+			for (const Row &row : rows) {
+				Bus bus;
+				Z80 cpu(ReadMemory, WriteMemory, Input, Output, &bus);
+				cpu.setFlagProfile(table.profile);
+				cpu.setUpd70008KeepFlags(table.keep_flags);
+				// LD BC,af; PUSH BC; POP AF; LD DE,0
+				std::vector<std::uint8_t> code = {0x01,
+				                                  static_cast<std::uint8_t>(af),
+				                                  static_cast<std::uint8_t>(af >> 8),
+				                                  0xc5,
+				                                  0xf1,
+				                                  0x11,
+				                                  0x00,
+				                                  0x00};
+				code.insert(code.end(), row.body.begin(), row.body.end());
+				for (std::size_t i = 0; i < code.size(); ++i) {
+					bus.memory[kCode + i] = code[i];
+				}
+				cpu.reg.PC = kCode;
+				cpu.reg.SP = 0xf000;
+				const std::uint16_t end = static_cast<std::uint16_t>(kCode + code.size());
+				for (int guard = 0; guard < 100 && cpu.reg.PC != end; ++guard) {
+					cpu.execute(1);
+				}
+				if (cpu.reg.pair.F != row.expected) {
+					std::printf("FAIL M208 %s %s A=%02x F=%02x: got %02x expected %02x\n",
+					            table.name, row.op, a, f, cpu.reg.pair.F, row.expected);
+					++failures;
+				}
+			}
+		}
+	}
+}
+
 } // namespace
 
 int main() {
@@ -473,6 +563,7 @@ int main() {
 	RunRealMachineCbprb();
 #endif
 	RunAdcSbc();
+	RunScfProbeTables();
 	if (failures != 0) {
 		std::printf("flag-profile: %d failure(s)\n", failures);
 		return 1;

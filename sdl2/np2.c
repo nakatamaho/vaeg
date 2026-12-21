@@ -2693,6 +2693,8 @@ int main(int argc, char **argv) {
 				}
 				if ((tape == NULL) || (cmt_open(tape) != SUCCESS)) {
 					fprintf(stderr, "WARNING: cassette tape image not loaded: %s\n", options.tape_path);
+				} else {
+					sysmng_set_tapename(options.tape_path);
 				}
 			}
 			if (options.tape_save_path != NULL) {
