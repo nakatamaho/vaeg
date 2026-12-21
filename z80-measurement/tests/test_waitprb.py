@@ -155,6 +155,8 @@ class WaitTest(unittest.TestCase):
             with self.assertRaises(waitprb.Invalid) as err:
                 waitprb.provision(image, b'nonce002')
             self.assertEqual(err.exception.code, 'WPRB_NOT_FRESH')
+        if case.startswith('wait-r1'):
+            files = build.lsx_programs(ARGS.assembler, wait=True, r1=True)
         if case == 'wait-timer':
             files = build.lsx_programs(ARGS.assembler, wait=True, clock_qa=True)
             self.assertNotEqual(files['WAITPRB.COM'], fresh['WAITPRB.COM'])
@@ -165,7 +167,58 @@ class WaitTest(unittest.TestCase):
             result = subprocess.run([ARGS.guest, path/'AUTOEXEC.COM', path, case],
                                     check=True, capture_output=True)
             pairs = {p.name: p.read_bytes() for p in path.glob('WP[0-9][0-9].*')}
+        if case.startswith('wait-r1'):
+            pairs['WPMEDIA.ID'] = files['WPMEDIA.ID']
         return disk, pairs, result.stdout
+
+    def test_r1(self):
+        self.assertEqual(waitbudget.budget(ARGS.assembler, True), (718, 348, 399))
+        self.assertEqual(waitbudget.budget(ARGS.assembler, True, va=True), (822, 387, 497))
+        for mk in (False, True):
+            _, files, screen = self.guest('wait-r1-mk' if mk else 'wait-r1')
+            self.assertIn(b'WAITPRB1-R1 DONE', screen)
+            rec, rows = waitprb.session(files)
+            self.assertEqual(rec[112:128], waitplan.R1_ID)
+            self.assertEqual(len(rows), 42 if mk else 43)
+            self.assertEqual(sum(r[4] == '5/5' for r in rows), 36 if mk else 43)
+            self.assertEqual([r[1] for r in rows if r[0] == '5C' and r[2] == 'F'], ['GR', 'GW', 'R', 'W'])
+            self.reject({k: v for k, v in files.items() if k != 'WPMEDIA.ID'}, 'MEDIA_ID')
+            if not mk:
+                for pos, code in ((166, 'TIMER_SETUP'), (512+4, 'TRIAL_ORDER'), (512+12, 'TIMER_EDGES')):
+                    changed = bytearray(files['WP00.REC'])
+                    changed[pos] ^= 1
+                    struct.pack_into('<H', changed, 6142, waitprb.crc(changed[:-2]))
+                    self.reject(files | {'WP00.REC': bytes(changed)}, code)
+
+    def test_r1_retry(self):
+        def series(first, second=()):
+            runs = []
+            for batch, samples in enumerate((first, second), 1):
+                for attempt, count in enumerate(samples, 1):
+                    run = bytearray(96)
+                    run[:5] = bytes([2, 0, 0, batch, attempt])
+                    run[14] = len(runs)+1
+                    if count is None:
+                        run[6] = 1
+                    else:
+                        run[5] = 1
+                        run[8:14] = bytes.fromhex('1f0300002020')
+                        struct.pack_into('<IIIII', run, 16, 64, 64, 64, 1, count+1)
+                        run[48] = run[52] = 1
+                    runs.append(run)
+            return waitprb.stats(runs, 0, 0, timer=True)
+
+        edge = [100, None, 100, None, 100, 100, 105]
+        self.assertEqual(series(edge), ([100]*4+[105], False))
+        wide = edge[:-1]+[106]
+        self.assertEqual(series(wide, edge), ([100]*4+[105], False))
+        self.assertEqual(series(wide, wide), ([100]*4+[106], True))
+        with self.assertRaises(waitprb.Invalid) as err:
+            series(wide)
+        self.assertEqual(err.exception.code, 'WPRB_MISSING_REPEAT')
+        with self.assertRaises(waitprb.Invalid) as err:
+            series(edge, edge)
+        self.assertEqual(err.exception.code, 'WPRB_EXTRA_TRIAL')
 
     def test_session(self):
         disk, files, console = self.guest('wait')

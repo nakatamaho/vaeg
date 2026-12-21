@@ -62,6 +62,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     unsigned keys = 0, position = 0;
     bool clock_probe = false, sticky = false, timer = false, flag = false;
     unsigned reg = 0, samples = 0;
+    bool r1 = false, plane = false;
+    uint8_t pixel = 0xa5;
     bool single = false, cumulative = false, inject = false;
     unsigned acknowledgments = 0, rearms = 0;
 
@@ -85,12 +87,21 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             ++ext_reads;
             return 0x19;
         }
+        if (plane && address >= 0xc000) {
+            check(address == 0xc000 && !cpu.GetReg()->iff1, "WAIT_PLANE_READ");
+            return pixel;
+        }
         return ram.at(address);
     }
     void IFCALL Write8(uint32_t address, uint32_t data) override {
         // With the ROM mapped, 0000h-7FFFh is ROM and 8000h-83FFh is the
         // text window, not the RAM behind it.
         check((p31 & 2) != 0 || address >= 0x8400, "LSX_GUEST_ROM_WINDOW_WRITE");
+        if (plane && address >= 0xc000) {
+            check(address == 0xc000 && !cpu.GetReg()->iff1, "WAIT_PLANE_WRITE");
+            pixel = data;
+            return;
+        }
         ram.at(address) = data;
     }
     uint32_t IFCALL In(uint32_t port) override {
@@ -118,7 +129,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         if (wait_probe) {
             if ((port & 255) == 0x40) return ++retrace_reads % 240 < 48 ? 0x20 : 0;
             if ((port & 255) == 0x31) return ma ? 0x40 : 0xc0;
-            if (ma && (port & 255) == 0x32) return p32;
+            if (r1 && (port & 255) == 0x5c) return 0xf8 | plane;
+            if (ma && (port & 255) == 0x32) return r1 ? 0x27 : p32;
             check((port & 255) == 0x30 || (port & 255) == 0x6e, "WAIT_UNSAFE_IN");
         }
         if ((port & 255) == 0x40) return 0x05 | (!flat_retrace && ++retrace_reads % 6 < 3 ? 0x20 : 0);
@@ -146,6 +158,12 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 } else check((reg == 0x24 && (value == 248 || (wait_probe && (value == 240 || value == 224)))) ||
                              (reg == 0x25 && !value), "WAIT_CLOCK_SETUP");
             }
+            return;
+        }
+        if (r1 && ((port & 255) == 0x5c || (port & 255) == 0x5f)) {
+            check(!cpu.GetReg()->iff1 && plane == ((port & 255) == 0x5f) && pixel == 0xa5,
+                  "WAIT_PLANE_RESTORE");
+            plane = !plane;
             return;
         }
         if (wait_probe) check((port & 255) == 0xe6 || (port & 255) == 0x31, "WAIT_UNSAFE_OUT");
@@ -443,9 +461,10 @@ int main(int argc, char **argv) try {
     }
     guest.swap_ticket = mode == "wait-swap";
     guest.resend = mode == "wait-resend" || guest.swap_ticket;
-    if (mode == "wait" || mode == "wait-short" || mode == "wait-ma" || mode == "wait-timer" || guest.resend) {
+    guest.r1 = mode == "wait-r1" || mode == "wait-r1-mk";
+    if (guest.r1 || mode == "wait" || mode == "wait-short" || mode == "wait-ma" || mode == "wait-timer" || guest.resend) {
         guest.wait_probe = true;
-        guest.clock_probe = mode == "wait-timer";
+        guest.clock_probe = mode == "wait-timer" || mode == "wait-r1";
         guest.ma = mode == "wait-ma" || guest.clock_probe;
         guest.short_write = mode == "wait-short" || guest.resend;
         guest.rom = {{'1', '.', static_cast<uint8_t>(guest.ma ? '9' : '3'), 0x0d}};
@@ -457,6 +476,7 @@ int main(int argc, char **argv) try {
         }
         guest.run(argv[1], {}, guest.ma ? 0xcd0d : 0xc155);
         check(guest.rom_reads == 4 && !guest.ext_reads, "WAIT_IDENT");
+        check(!guest.plane && !guest.timer && !guest.flag, "WAIT_RESTORE");
     } else {
         guest.run(argv[1], child, mode == "small" ? 0xa000 : 0xd905);
     }
