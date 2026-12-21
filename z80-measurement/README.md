@@ -45,14 +45,43 @@ writes `<dir>/z80diag/z80diag-lsx.d88` (LSX-Dodgers 1.64 with the M203 V1
 patch, ZEXALL, ZEXDOC and the Z80DIAG autorun). The target is not part of
 the default build because the first run may download the pinned release.
 
-`lsx` is the default carrier; `both` and `all` build LSX and MS-DOS 4.0.
+`lsx` is the default carrier; `both` builds the two Z80DIAG images. `all`
+also builds the separate WAITPRB diagnostic carrier described below.
 `--assembler PATH` overrides the assembler search. `--check` builds and
-compares both images and all manifests offline. It also needs NASM and
+compares all three images and all manifests offline. It also needs NASM and
 ndisasm. Missing prerequisites give `NOT_RUN` (exit 77); a hash or version
-mismatch is an error, not a skip. `listing` generates both images and their
+mismatch is an error, not a skip. `listing` generates all images and their
 manifests outside the checkout (`--output-dir DIR`). Update the pinned hashes
 in [`check_zex_archive.py`](../tests/z80_compat/check_zex_archive.py) when the
 built distribution changes. `extract` needs no assembler.
+
+### WAITPRB 1 — incomplete diagnostic, not for hardware
+
+```sh
+python3 z80-measurement/build.py --carrier waitprb --output-dir ../probe build
+python3 z80-measurement/analysis/waitprb.py ../probe/output.d88 --extract ../probe/raw
+python3 z80-measurement/analysis/waitprb.py ../probe/output.d88 --compare ../probe/other.d88
+python3 z80-measurement/analysis/waitbudget.py
+```
+
+Use only a fresh writable scratch copy of `waitprb-lsx.d88` per synthetic
+session. At the first menu Enter or timeout loads WAITPRB; `1`, `2`, `A`
+retain their ZEX meanings. At the **second** prompt choose `1` MA, `2` mkII,
+`3` VA or `4` VA2. For MA/mkII enter `0` off or `1` on (manual MW or SW1-7,
+respectively). Never infer the switch from a loop count. VA/VA2 stop at
+the identification gate. The screen uses hex except for the decimal WP
+file number. The final prompt returns with a key. On SAVE_ERROR preserve
+the stopped RAM and both files; do not reuse the image.
+
+This build cannot produce a B1 pass. It emits an incomplete prefix with
+clock/IRQ blockers and, where permitted, raw DI counters, not calibrated
+measurements. `--compare` juxtaposes corresponding rows without awarding a
+pass. The reader expects one diagnostic session; an incomplete pair, bad CRC,
+wrong order, missing diagnostic book or inconsistent summary is an error.
+`--extract` writes the original pairs without editing. See the
+[design and implementation limits](../docs/agents/research/M209_waitprb_design.md).
+
+### LSX layout
 
 The LSX builder checks the pinned public 1.64 ZIP, member image and MIT
 licence hashes. Missing items are downloaded to `lsx-dodgers/` under the
