@@ -462,7 +462,7 @@ void RunIndexedBitWz() {
 
 // M208: SCF/CCF/CPL F bits 5/3 on the PC-8801mkII (uPD780C-1) and the
 // PC-8801MA (uPD70008), as photographed from the SCFPRB probe (v3 with the
-// conditions on screen: IMG_8263-8276; v2: IMG_8251-8262). Here every body follows
+// conditions on screen: IMG_8263-8280; v2: IMG_8251-8262). Here every body follows
 // LD DE,nn, which does not write the flags, like the probe's NOP and
 // LD SP,(nn) rows. Columns: A bits 5/3 = 00, 08, 20, 28 (outer) times
 // F bits 5/3 = 00, 08, 20, 28 (inner); values are F afterwards.
@@ -481,7 +481,7 @@ void RunScfProbeTables() {
 	     false,
 	     {0x01, 0x01, 0x21, 0x21, 0x09, 0x09, 0x29, 0x29, 0x21, 0x21, 0x21, 0x21, 0x29, 0x29, 0x29,
 	      0x29}},
-	    {"MA V1H 4MHz",
+	    {"MA V1H/V2 4MHz",
 	     Profile::Upd70008,
 	     true,
 	     {0x01, 0x09, 0x21, 0x29, 0x01, 0x09, 0x21, 0x29, 0x01, 0x09, 0x21, 0x29, 0x01, 0x09, 0x21,

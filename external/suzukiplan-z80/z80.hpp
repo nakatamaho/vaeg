@@ -141,7 +141,7 @@ class Z80
         maskUndocumentedFlags();
     }
     FlagProfile getFlagProfile() const { return flagProfile; }
-    // Upd70008 only: true where SCF/CCF keep F bits 5/3 (MA V1H at 4 MHz),
+    // Upd70008 only: true where SCF/CCF keep F bits 5/3 (MA V1H/V2 at 4 MHz),
     // false where they take A AND F (V1S, 8 MHz).
     void setUpd70008KeepFlags(bool keep) { upd70008KeepFlags = keep; }
     // True when the last completed instruction wrote the flags (POP AF and

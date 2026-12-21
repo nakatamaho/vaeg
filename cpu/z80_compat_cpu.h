@@ -44,7 +44,7 @@
 //   (measured on a PC-8801mkII, M208).
 // - kUpd70008: the NEC uPD70008 (main CPU of the PC-8801FH and later).
 //   kZilog, except that SCF/CCF after an instruction that did not write the
-//   flags keep F bits 5/3 in V1H at 4 MHz and take A AND F in V1S and at
+//   flags keep F bits 5/3 in V1H/V2 at 4 MHz and take A AND F in V1S and at
 //   8 MHz (measured on a PC-8801MA, M208); see SetUpd70008KeepFlags().
 enum class Z80CompatFlagProfile {
 	kZilog,

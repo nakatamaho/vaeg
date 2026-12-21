@@ -73,7 +73,8 @@ land.
 - **Demonstrated cause:** the core always took the bits from A. Measured:
   after an instruction that wrote the flags both CPUs take A; otherwise the
   mkII (uPD780C-1) takes bit 3 from A and bit 5 from A OR F, and the MA
-  (uPD70008) keeps F in V1H at 4 MHz and takes A AND F in V1S and at 8 MHz.
+  (uPD70008) keeps F in V1H and V2 at 4 MHz and takes A AND F in V1S and at
+  8 MHz.
 - **Correction:** the core records whether each instruction wrote the flags;
   new profiles kUpd780C (PC-8001 series, PC-8801 to MR) and kUpd70008 (FH
   and later; F kept in V1H/V2 at 4 MHz, by the clock and H/S latched at
@@ -81,8 +82,8 @@ land.
 - **Verification:** `vaeg_z80_compat_flag_profile` checks the photographed
   tables; SCFPRB in vaeg matches the MA in V1H and V1S at 4 and 8 MHz and
   the mkII; ZEXALL with kUpd70008 gives c4ab71f0, with kUpd780C passes.
-- **Open:** why only the MA's V1H at 4 MHz keeps F (V2 and the other FH-and-
-  later models unmeasured); the varying 4 MHz ZEXALL CRCs seen earlier on the
+- **Open:** why only the MA's V1H/V2 at 4 MHz keep F (the other FH-and-later
+  models unmeasured); the varying 4 MHz ZEXALL CRCs seen earlier on the
   MA; the mkII's unstable bit 5.
 - **Milestone/task/commit:** [M208 task](../agents/tasks/M208_z80_scf_ccf.md),
   [e79a920a](https://github.com/nakatamaho/vaeg/commit/e79a920ab36289c2221863ba1b5536705469f703).
