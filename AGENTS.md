@@ -57,6 +57,15 @@ probes, timing tests) is, as far as possible:
   PC-88VA, FFFEh on a PC-88VA2 or VA3, and FFFDh on a PC-88VA with the
   PC-88VA-91 board.
 
+Every probe given to the maintainer, for any machine (PC-88VA series,
+PC-8801 series, PC-8001 series), shows on its own screen the conditions it
+ran under: machine, mode (V1S/V1H/V2/V3) and clock (4/8 MHz), and any
+other setting it depends on. A photograph must identify its run without a
+separate list mapping photographs to conditions. On a PC-8801, show at
+least the N88-BASIC version string at 79D5h (it tells the models apart)
+and the raw IN 31h (bit 7 V1/V2, bit 6 H/S) and IN 6Eh (bit 7 the clock,
+1 = 4 MHz, FH and later) values.
+
 ## CPU role and file naming
 
 The hardware-facing names are deliberately distinct:

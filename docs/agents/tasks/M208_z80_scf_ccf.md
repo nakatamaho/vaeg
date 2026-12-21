@@ -1,0 +1,106 @@
+<!--
+Copyright (c) 2026 Nakata Maho
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+
+-->
+
+# M208 — SCF/CCF の後の F の bit5/bit3（Z80 命令の違い）
+
+Status: **IMPLEMENTED; G208 human gate PENDING.**
+Branch: `milestone/m208-scf-ccf`; commit prefix `M208:`.
+
+## きっかけ
+
+PC-8801MA（FH 以降のメイン CPU、uPD70008）で ZEXALL の `<daa,cpl,scf,ccf>` だけが
+失敗した（CRC c4ab71f0、M192・M203）。mkII（uPD780C-1）は 67/67。vaeg のメイン CPU は
+SCF/CCF の後の F bit5/bit3 をいつも A からとっていた（Zilog の ZEXALL が通る形）。
+
+ZEXALL は被テスト命令を DI で、`POP AF` → `LD SP,(nn)`（フラグを書かない）の直後に
+実行する。テストに入る F の bit5/bit3 はいつも 0。
+
+## 実機測定（SCFPRB、`tools/hardware/scfprb/`）
+
+A と F の bit5/bit3 を 00/08/20/28 の 16 通りに変え、SCF/CCF/CPL を直前の命令を変えて
+実行した（DI と EI、それぞれ 64 回）。v3 は 1 行目に N88-BASIC の版と IN 31h・IN 6Eh を出す。
+写真: v2 IMG_8251〜8262、v3 IMG_8263〜8276（2026-12-21）。条件は v3 の画面による。
+
+| 機種・条件（v3 の 1 行目） | 直前がフラグを書かない命令（POP AF・NOP・LD SP,(nn)）の後 | 直前が SCF/CCF の後 |
+|---|---|---|
+| PC-8801mkII（`[1.3] 31h=F9 6Eh=FF`） | bit3 = A、bit5 = A OR F | A |
+| PC-8801MA V1H 4MHz（`[1.9] 31h=F9 6Eh=90`、4 枚） | F のまま | A |
+| PC-8801MA V1S 4MHz（`31h=B9 6Eh=90`、3 枚） | A AND F | A |
+| PC-8801MA V1H 8MHz（`31h=F9 6Eh=10`、2 枚） | A AND F | A |
+| PC-8801MA V1S 8MHz（`31h=B9 6Eh=10`、2 枚） | A AND F | A |
+
+- MA で「F のまま」になるのは V1H の 4MHz だけ。ウェイトの入り方と合う（crazyunit の FH の
+  測定では、M1 ウェイトがないのは V1H/V2 の 4MHz だけで、V1S には M1 ウェイトと表示 DMA、
+  8MHz にはメモリウェイトがある）。原因は確かめていない。
+- v2 の写真では条件が画面に出ず、クロックで分かれると読んだ（8255 を V1S 4MHz と推定）が、
+  v3 の写真で誤りとわかった。
+
+- CPL はどれも vaeg と同じ。
+- DI では MA に `*`（値の揺れ）はない。EI で CCF2 に出る `*` は、2 つの CCF の間に
+  割り込みが入った場合で説明できる（割り込みから戻ると直前がフラグを書かない命令になる）。
+- mkII は A の bit5 が 0・F の bit5 が 1 で bit3 が絡む組（A=00・F=28、A=08・F=20、
+  A=08・F=28）で、bit5 が 0 になることがある（DI でも、どの直前命令でも）。vaeg ではこの揺れは
+  再現せず、多い方の値（A OR F）をとる。
+- ZEXALL では F の bit5/bit3 が 0 なので、MA はどちらのクロックでも X/Y = 0 になり、
+  CRC c4ab71f0 と合う。mkII は A と同じ値になり 67/67 と合う。
+
+## 実装
+
+- 共通コア（`external/suzukiplan-z80/z80.hpp`）: 各命令がフラグを書いたかを覚える
+  （フラグの setter で記録。POP AF・EX AF,AF'・割り込みの受け付けは数えない）。
+  プロファイル `Upd780C` と `Upd70008`（F のままか A AND F かは `setUpd70008KeepFlags`）を追加。
+- `Z80CompatFlagProfile::kUpd780C` / `kUpd70008` と `SetUpd70008KeepFlags()`。
+- メイン CPU（`cpu/upd9002_upd70008.cpp`）: クロックスイッチのある機種（FH・MH・FA・MA・
+  MA2・FE・FE2・MC）は kUpd70008。4MHz かつ S でない（V1H・V2）ときは F のまま、それ以外は
+  A AND F。クロックと H/S はリセット時に決まる値。V2 は測っていない（V1H と同じとした）。
+  それ以外（PC-8001 系、PC-8801〜MR）は kUpd780C。
+- FDC の CPU はこれまでどおり kZilog（いつも A）。M140 の PC-88VA2 の FDC の実測と合う。
+
+保守者の判断（2026-12-21）:
+- MA の規則は測定どおり（最初はクロック別としたが、v3 の撮り直しで V1H 4MHz だけが別と
+  わかり直した）。
+- MA の規則は FH 以降のすべてに入れる（測ったのは MA だけ）。
+- mkII の規則は uPD780 世代のメイン CPU に入れる。FDC は最初 mkII と同じにする指示
+  だったが、`vaeg_upd780_va2_flags`（M140 の VA2 実測）が落ちたので、VA2 の実測を
+  とった。
+- プローブは画面に機種・モード・クロックを出す（AGENTS.md に追記）。SCFPRB v3 は
+  1 行目に N88-BASIC の版と IN 31h・IN 6Eh を出す。
+
+## 確認
+
+- `vaeg_z80_compat_flag_profile` に実機の表（mkII、MA 4MHz、MA 8MHz、Zilog）を追加。
+- vaeg で SCFPRB v3: MA の V1H 4MHz・V1S 4MHz・V1H 8MHz・V1S 8MHz と mkII の表が実機の写真と
+  一致（1 行目の値も一致）。
+- ZEXALL: kUpd70008 はどちらの規則でも `<daa,cpl,scf,ccf>` だけ c4ab71f0（MA の実機と同じ）、
+  kUpd780C は 67/67。ctest `vaeg_main_upd70008_keep_zexall`・`vaeg_main_upd70008_and_zexall`
+  （期待値 `tests/z80_compat/pc8801ma_zexall_expected.txt`）と `vaeg_main_upd780c_zexall`
+  （`VAEG_ZEX_ARTIFACT_DIR` があるときだけ）。
+
+## 未解決
+
+- MA の 4MHz で、以前の ZEXALL の CRC が回によって違った（426c1eb9、06c1ed2e、ee047ed3）
+  理由。今回の測定では DI の MA に揺れはなく、ZEXALL の条件では X/Y はどちらの
+  クロックでも 0 になるので、この測定では説明できない。
+- 割り込みの受け付けを「フラグを書かない」と数えたのは推定（EI の `*` と合う）。
+- MA で V1H 4MHz だけ規則が違う理由。V2、メモリウェイトの設定、FH 以降のほかの機種は未測定。
+- mkII の bit5 の揺れ。
