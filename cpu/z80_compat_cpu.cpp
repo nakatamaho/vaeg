@@ -376,6 +376,13 @@ Z80CompatFlagProfile Z80CompatCpu::GetFlagProfile() const {
 	return flag_profile_;
 }
 
+void Z80CompatCpu::SetUpd70008KeepFlags(bool keep) {
+	upd70008_keep_flags_ = keep;
+	if (impl_ != nullptr) {
+		impl_->cpu.setUpd70008KeepFlags(keep);
+	}
+}
+
 void Z80CompatCpu::SetNativeVectorRead(NativeVectorRead reader, void *opaque) {
 	native_vector_read_ = reader;
 	native_vector_opaque_ = opaque;
@@ -396,9 +403,22 @@ void Z80CompatCpu::ApplyFlagProfile() {
 	if (impl_ == nullptr) {
 		return;
 	}
-	impl_->cpu.setFlagProfile(flag_profile_ == Z80CompatFlagProfile::kUpd9002
-	                              ? Z80::FlagProfile::Upd9002
-	                              : Z80::FlagProfile::Zilog);
+	Z80::FlagProfile profile = Z80::FlagProfile::Zilog;
+	switch (flag_profile_) {
+	case Z80CompatFlagProfile::kUpd9002:
+		profile = Z80::FlagProfile::Upd9002;
+		break;
+	case Z80CompatFlagProfile::kUpd780C:
+		profile = Z80::FlagProfile::Upd780C;
+		break;
+	case Z80CompatFlagProfile::kUpd70008:
+		profile = Z80::FlagProfile::Upd70008;
+		break;
+	case Z80CompatFlagProfile::kZilog:
+		break;
+	}
+	impl_->cpu.setFlagProfile(profile);
+	impl_->cpu.setUpd70008KeepFlags(upd70008_keep_flags_);
 }
 
 bool Z80CompatCpu::Halted() const {

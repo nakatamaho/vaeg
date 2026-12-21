@@ -32,16 +32,25 @@
 #include <cstdint>
 
 // Flag behaviour of the emulated instruction set.
-// - kZilog: documented and undocumented Zilog Z80 flags. The default; used
-//   by the FDC CPU and non-VA main uPD780. Whether NEC undocumented flags
-//   match is unverified (SCF/CCF
-//   X/Y are reported to differ on NEC NMOS parts).
+// - kZilog: documented and undocumented Zilog Z80 flags, F bits 5/3 after
+//   SCF/CCF always from A. The default; used by the FDC CPU (matches the
+//   PC-88VA2 FDC uPD780C-1 measurements of M140).
 // - kUpd9002: the Z80 emulation mode of the NEC uPD9002 (PC-88VA V1/V2
 //   mode), rules R1-R7 of docs/modernization/uPD9002-zex-results.md. F bits
 //   5 and 3 are never held.
+// - kUpd780C: the NEC uPD780C as the main CPU of the PC-8001 series and the
+//   PC-8801 to MR. kZilog, except that SCF/CCF after an instruction
+//   that did not write the flags take bit 3 from A and bit 5 from A OR F
+//   (measured on a PC-8801mkII, M208).
+// - kUpd70008: the NEC uPD70008 (main CPU of the PC-8801FH and later).
+//   kZilog, except that SCF/CCF after an instruction that did not write the
+//   flags keep F bits 5/3 in V1H at 4 MHz and take A AND F in V1S and at
+//   8 MHz (measured on a PC-8801MA, M208); see SetUpd70008KeepFlags().
 enum class Z80CompatFlagProfile {
 	kZilog,
-	kUpd9002
+	kUpd9002,
+	kUpd780C,
+	kUpd70008
 };
 
 class Z80CompatCpu {
@@ -75,6 +84,9 @@ class Z80CompatCpu {
 	void SetMemoryBases(std::uint32_t code_base, std::uint32_t data_base);
 	void SetFlagProfile(Z80CompatFlagProfile profile);
 	Z80CompatFlagProfile GetFlagProfile() const;
+	// kUpd70008 only: true where SCF/CCF keep F bits 5/3 (V1H/V2 at 4 MHz),
+	// false where they take A AND F (V1S, 8 MHz).
+	void SetUpd70008KeepFlags(bool keep);
 
 	// uPD9002 only: reader for the first page of the CPU's native-side
 	// physical memory (the x86-style IVT), used by the measured undefined
@@ -132,6 +144,7 @@ class Z80CompatCpu {
 	std::uint32_t data_base_;
 	bool code_read_ = false;
 	Z80CompatFlagProfile flag_profile_;
+	bool upd70008_keep_flags_ = false;
 	Z80CompatReg public_registers_;
 };
 

@@ -3104,6 +3104,29 @@ if(VAEG_ENABLE_TESTS)
                 LABELS "romless;compatibility;zex;role;upd780"
                 TIMEOUT 900)
         endforeach()
+        # M208: the non-VA main CPUs. PC-8801FH-and-later uPD70008 against
+        # the real PC-8801MA CRCs with both SCF/CCF rules; the uPD780C main CPU
+        # (PC-8001, PC-8801 to MR) against the stock CRCs (PC-8801mkII).
+        foreach(rule keep and)
+            add_test(NAME vaeg_main_upd70008_${rule}_zexall
+                COMMAND vaeg_z80_compat_role_zex_runner
+                    --max-seconds 1800
+                    --profile upd70008-${rule}
+                    --expect "${CMAKE_CURRENT_SOURCE_DIR}/tests/z80_compat/pc8801ma_zexall_expected.txt"
+                    "${VAEG_ZEX_ARTIFACT_DIR_ABSOLUTE}/zexall.cim")
+            set_tests_properties(vaeg_main_upd70008_${rule}_zexall PROPERTIES
+                LABELS "romless;compatibility;zex;upd70008"
+                TIMEOUT 2000)
+        endforeach()
+        add_test(NAME vaeg_main_upd780c_zexall
+            COMMAND vaeg_z80_compat_role_zex_runner
+                --max-seconds 1800
+                --profile upd780c
+                --expect "${CMAKE_CURRENT_SOURCE_DIR}/tests/z80_compat/upd780_zexall_expected.txt"
+                "${VAEG_ZEX_ARTIFACT_DIR_ABSOLUTE}/zexall.cim")
+        set_tests_properties(vaeg_main_upd780c_zexall PROPERTIES
+            LABELS "romless;compatibility;zex;upd780"
+            TIMEOUT 2000)
         set_tests_properties(vaeg_z80_compat_zexall PROPERTIES
             LABELS "romless;compatibility;zex"
             TIMEOUT 900)
