@@ -519,6 +519,14 @@ Linux/SDL の QA ビルド、`--selftest`、`vaeg_(z80diag|waitprb|n88_memory_wa
 
 ### R1 のビルド・実行契約
 
+mkII の32h非アクセス制約は WAITPRB 自身の機種判定・測定・復旧処理に適用する。
+既存 LSX の INIT および BDOS 内部の32h入出力（判定前のファイル予約、画面消去・再描画、
+結果保存に伴うものを含む）は対象外とする。測定区間内では BDOS を呼び出さない。
+
+R1 の `LD88.BIN` と M203 v8 版の `LD88.BIN` の差は、DEDAh からの GETL パッチ
+4 バイトのみ（`z80-measurement/build.py:544`、コミット `30fe538f`）。32h を入出力する
+BDOS 入口とコンソール出力の処理はバイト単位で同一である。
+
 ```sh
 python3 z80-measurement/build.py --assembler "$Z80ASM" --carrier waitprb-r1 --output-dir "$OUT" build
 python3 z80-measurement/analysis/waitprb.py "$IMAGE" --extract "$NEW_DIR"
