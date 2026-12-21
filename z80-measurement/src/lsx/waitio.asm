@@ -447,18 +447,160 @@ endif
     ld de,log+960
     jp copy_text
 show:
+if r1
+    ; At most eight lines below the fixed panel. Use actual FCB slots,
+    ; not the book index (a prior run may have occupied some slots).
+    ld hl,(rec_name+3)
+    ld (last_wp),hl
+    ld (progress_wp),hl
+    ld a,(book)
+    cp 1
+    jr nz,progress
+    ld (first_wp),hl
+progress:
+    add a,'0'
+    ld (completed),a
+    ld de,progress_text
+    jp print
+run_status:
+    ld a,(rec+42)
+    ld b,'0'
+cell_tens:
+    cp 10
+    jr c,cell_units
+    sub 10
+    inc b
+    jr cell_tens
+cell_units:
+    add a,'0'
+    ld (cell_id+1),a
+    ld a,b
+    ld (cell_id),a
+    ld a,(rec+22)
+    add a,'0'
+    ld (book_total),a
+    ld de,running
+    call print
+    jp show_switch
+panel:
+    push de
+    ld de,frame
+    call print
+    pop de
+    call print
+    ld hl,rec+16
+    ld de,build_id
+    ld b,4
+    call dump
+    ld hl,disk_name
+    ld b,4
+    call sanitize
+    ld de,details
+    call print
+    ld a,(machine)
+    or a
+    jr z,unidentified
+    ld hl,models
+    call label
+    ld a,(machine)
+    cp 3
+    jr nc,panel_va
+    ld hl,modes
+    ld a,(mode)
+    call label
+    ld de,clock_text
+    call print
+    ld hl,speeds
+    jr panel_speed
+panel_va:
+    ld hl,va_modes
+    ld a,(mode)
+    call label
+    ld de,speed_text
+    call print
+    ld hl,va_speeds
+panel_speed:
+    ld a,(speed)
+    inc a
+    call label
+    call show_switch
+    jr evidence
+unidentified:
+    ld de,no_model
+    call print
+evidence:
+    ld a,(ident)
+    ld de,f_hex
+    call hex
+    ld a,(ident+10)
+    ld de,bank_hex
+    call hex
+    ld hl,ident+6
+    ld de,basic_text
+    ld bc,3
+    ldir
+    ld hl,basic_text
+    ld b,3
+    call sanitize
+    ld hl,ident+6
+    ld de,basic_hex
+    ld b,4
+    call dump
+    ld a,(ident+1)
+    ld de,p30_hex
+    call hex
+    ld a,(ident+2)
+    ld de,p31_hex
+    call hex
+    ld a,(ident+5)
+    ld de,p6e_hex
+    call hex
+    ld de,raw_text
+    jp print
+sanitize:
+    ld a,(hl)
+    cp 20h
+    jr c,replace_char
+    cp 7fh
+    jr nc,replace_char
+    cp '$'
+    jr nz,next_char
+replace_char:
+    ld (hl),'?'
+next_char:
+    inc hl
+    djnz sanitize
+    ret
+show_switch:
+    ld hl,rec+46
+    ld de,mw_text
+    ld a,(hl)
+    or a
+    jr nz,switch_value
+    inc hl
+    ld de,dip_text
+    ld a,(hl)
+    or a
+    ret z
+switch_value:
+    push af
+    call print
+    pop af
+    ld de,off
+    cp 1
+    jr z,print_switch
+    ld de,on_text
+print_switch:
+    jp print
+else
     ld a,'$'
     ld (log+1024),a
     ld (log+128),a
     ld de,log
     call print
-if r1
-    call auto_model
-else
     ld a,(machine)
     ld hl,models
     call label
-endif
     ld hl,modes
     ld a,(machine)
     cp 3
@@ -493,31 +635,9 @@ show_va:
     ld de,unknown
 setting_ok:
     call print
-if r1
-    call show_raw
-    jr show_saved
-auto_model:
-    ld de,auto_text
-    call print
-    ld a,(machine)
-    ld hl,models
-    jp label
-show_raw:
-endif
     ld de,raw_text
     call print
     ld de,screen
-if r1
-    ld a,(ident)
-    call hex
-    call space
-    ld a,(ident+10)
-    call hex
-    call space
-    ld a,(ident+1)
-    call hex
-    call space
-endif
     ld a,(ident+2)
     call hex
     call space
@@ -551,17 +671,10 @@ display_char:
     ld (de),a
     ld de,screen
     call print
-if r1
-    ret
-show_saved:
-endif
     ld hl,(rec_name+3)
     ld (saved_digits),hl
     ld de,legend
     call print
-if r1
-    ret
-endif
     ld a,(rec+27)
     ld b,a
     ld hl,log+128
@@ -572,6 +685,7 @@ show_rows:
     djnz show_rows
     ld de,log+128
     jp print
+endif
 label:
     or a
     jr z,bad_label
@@ -671,18 +785,59 @@ mhz4: db '4MHz $'
 mhz8: db '8MHz $'
 va_speeds: dw standard,high
 standard: db 'STANDARD $'
+if r1
+high: db 'HIGH $'
+else
 high: db 'HIGH SPEED $'
 manual: db 'MANUAL MW/SW1-7 $'
+endif
 off: db 'OFF$'
 on_text: db 'ON$'
 unknown: db 'MW/MHz UNKNOWN$'
 if r1
 auto_log: db ' AUTO',0
-auto_text: db 'AUTO $'
-raw_text: db 13,10,'F BANK 30 31 6E BASIC HEX/TEXT HS: $'
+frame: db 27,'E==== WAITPRB1-R1 $'
+detect_title: db 'DIAGNOSTIC$'
+done_title: db 'DONE$'
+ident_title: db 'IDENT ERROR$'
+save_title: db 'SAVE_ERROR$'
+details: db '  build '
+build_id: db '........  DISK '
+disk_name: db '----  CELL '
+cell_id: db '-- ====',13,10,13,10,'DETECTED  AUTO $'
+no_model: db 'UNKNOWN MODE UNKNOWN$'
+clock_text: db ' CLOCK $'
+speed_text: db ' SPEED $'
+mw_text: db ' MW (manual) $'
+dip_text: db ' SW1-7 (manual) $'
+raw_text: db 13,10,'EVIDENCE  F='
+f_hex: db '.. BANK='
+bank_hex: db '.. BASIC='
+basic_text: db '... ('
+basic_hex: db '........) 30='
+p30_hex: db '.. 31='
+p31_hex: db '.. 6E='
+p6e_hex: db '..',13,10,'====================================================================',13,10,'$'
+running: db 13,10,'RUNNING  2-4 MIN  $'
+progress_text: db 13,10,'SAVED WP'
+progress_wp: db '--$'
+saved_range: db 13,10,'SAVED WP'
+first_wp: db '---WP'
+last_wp: db '--   BOOKS '
+completed: db '0/'
+book_total: db '8',13,10,'CONDITIONAL / NOT B1',13,10,'$'
+reason: dw family_reason
+family_reason: db 'STOPPED: UNKNOWN CPU FAMILY$'
+basic_reason: db 'STOPPED: UNKNOWN BASIC VERSION$'
+bank_reason: db 'STOPPED: UNKNOWN VA BANK SIGNATURE$'
+mode_reason: db 'STOPPED: BASIC OR MODE CONFLICT$'
+disk_reason: db 'STOPPED: WRONG DISK FOR MACHINE OR MODE$'
+lsx_reason: db 'STOPPED: LSX PROFILE CONFLICT$'
+changed_reason: db 'STOPPED: MODE OR CLOCK CHANGED$'
+vrtc_reason: db 'STOPPED: VRTC TIMEOUT$'
 else
 raw_text: db 13,10,'31 6E BASIC HEX/TEXT HS: $'
-endif
 legend: db 13,10,'DISPLAY AS FOUND 1=F 2=V 3=D PC HL VALID/TOTAL (HEX) SAVED WP'
 saved_digits: db '00',13,10,'$'
 screen: defs 32,0
+endif

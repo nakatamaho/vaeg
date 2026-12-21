@@ -206,11 +206,27 @@ class WaitTest(unittest.TestCase):
             _, normal, screen = self.guest(base)
             rec, _ = waitprb.session(normal)
             self.assertEqual((rec[43], rec[84]), (machine, 1))
-            self.assertIn(b'WAITPRB1-R1 DONE', screen)
+            # Check each LSX page independently: earlier progress must not
+            # supply a missing identity on the final photograph.
+            empty, running, done = screen.split(b'\x1bE')
+            self.assertEqual(empty, b'')
+            mode = [b'V2  CLOCK 8MHz', b'V1S  CLOCK 4MHz', b'V1  SPEED HIGH', b'V1  SPEED HIGH'][machine-1]
+            for page in (running, done):
+                self.assertIn(b'DETECTED  AUTO ' + name + b' MODE ' + mode, page)
+                self.assertIn(b'build ' + rec[16:20].hex().upper().encode() + b'  DISK ' + rec[80:84], page)
+                self.assertIn(b'EVIDENCE  F=', page)
+                self.assertLess(len(page.splitlines()), 20)
+                self.assertTrue(all(len(line) < 80 and all(32 <= c < 127 for c in line)
+                                    for line in page.splitlines()))
+            self.assertIn(b'WAITPRB1-R1 DONE', done)
+            self.assertIn(b'CELL %02d' % rec[42], done)
+            self.assertIn(b'SAVED WP00-WP06   BOOKS 7/7' if machine == 2 else b'SAVED WP00-WP07   BOOKS 8/8', done)
+            self.assertIn(b'CONDITIONAL / NOT B1', done)
             self.assertIn(b' AUTO', normal['WP00.LOG'][:128])
-            detected = screen.index(b'AUTO ' + name + b' ')
+            detected = running.index(b'AUTO ' + name + b' ')
             if machine <= 2:
-                self.assertLess(detected, screen.index(b'MANUAL MW'))
+                self.assertLess(detected, running.index(b'MANUAL MW'))
+                self.assertIn(b'MW (manual) ON' if machine == 1 else b'SW1-7 (manual) OFF', done)
             else:
                 self.assertNotIn(b'MANUAL MW', screen)
             self.reject(self.reseal(normal, change=(84, 0)), 'AUTO')
@@ -222,14 +238,21 @@ class WaitTest(unittest.TestCase):
             else:
                 self.reject(self.reseal(normal, change=(68, ord('9' if machine == 2 else '3'))), 'REVISION')
                 self.reject(self.reseal(normal, change=(70, 0x29)), 'EVIDENCE')
-        for case, raw in [('wait-r1:wrong-version', b'312E330D'), ('wait-r1-mk:unknown-version', b'312E370D'),
-                          ('wait-r1-va:wrong-version', b'312E330D'),
-                          ('wait-r1-va:unknown-bank', b' FF 65 '), ('wait-r1-va2:wrong-bank', b' 29 65 '),
-                          ('wait-r1-va:wrong-disk', b'AUTO PC-88VA ')]:
+        unknown = b'UNKNOWN MODE UNKNOWN'
+        for case, raw, identity, reason in [
+                ('wait-r1:wrong-version', b'312E330D', b'PC-8801mkII MODE V2', b'BASIC OR MODE CONFLICT'),
+                ('wait-r1-mk:unknown-version', b'312E370D', unknown, b'UNKNOWN BASIC VERSION'),
+                ('wait-r1-va:wrong-version', b'312E330D', unknown, b'UNKNOWN BASIC VERSION'),
+                ('wait-r1-va:unknown-bank', b'BANK=FF', unknown, b'UNKNOWN VA BANK'),
+                ('wait-r1-va2:wrong-bank', b'BANK=29', b'PC-88VA MODE V1', b'WRONG DISK'),
+                ('wait-r1-va:wrong-disk', b'DISK MA-1', b'PC-88VA MODE V1', b'WRONG DISK')]:
             _, files, screen = self.guest(case)
-            self.assertIn(b'IDENT ERROR', screen)
-            self.assertIn(b'F BANK 30 31 6E BASIC', screen)
-            self.assertIn(raw, screen)
+            error = screen.rsplit(b'\x1bE', 1)[1]
+            self.assertIn(b'IDENT ERROR', error)
+            self.assertIn(b'DETECTED  AUTO ' + identity, error)
+            self.assertIn(b'STOPPED: ' + reason, error)
+            self.assertIn(b'EVIDENCE  F=', error)
+            self.assertIn(raw, error)
             self.assertNotIn(b'MANUAL MW', screen)
             self.assertEqual(list(files), ['WPMEDIA.ID'])
 
@@ -258,7 +281,10 @@ class WaitTest(unittest.TestCase):
             self.assertNotIn(b'DONE', screen)
             self.assertEqual(len(files)-1, count)
             if fault == 'short':
-                self.assertIn(b'SAVE_ERROR', screen)
+                error = screen.rsplit(b'\x1bE', 1)[1]
+                self.assertIn(b'SAVE_ERROR', error)
+                self.assertIn(b'PC-8801MA MODE V2', error)
+                self.assertIn(b'WRITE/VERIFY FAILED', error)
                 self.assertEqual(len(files['WP00.REC']), 6143)
 
     @staticmethod

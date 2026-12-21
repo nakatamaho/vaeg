@@ -53,14 +53,10 @@ counts: equ 8f00h
 if r1
     call reserve
     jp nz,save_error
-    ld de,disk_prompt
-    call print
-endif
-    ld de,choose
-    call print
-if r1
     jr selected
 else
+    ld de,choose
+    call print
     call key
     sub '0'
     cp 1
@@ -73,6 +69,13 @@ else
 endif
 read_setting:
     ld de,setting
+if r1
+    ld a,(machine)
+    cp 2
+    jr nz,prompt
+    ld de,dip_setting
+prompt:
+endif
     call print
     call key
     sub '0'
@@ -142,6 +145,8 @@ capture_family:
     call 8400h
     ld sp,7ff0h
     ei
+    ld hl,basic_reason
+    ld (reason),hl
     ld hl,(ident+6)
     ld de,2e31h
     or a
@@ -169,6 +174,8 @@ detect_va:
     ld a,l
     cp '9'
     jp nz,ident_error
+    ld hl,bank_reason
+    ld (reason),hl
     ld a,(ident+10)
     cp 29h
     ld a,3
@@ -181,7 +188,8 @@ detected:
     ld (machine),a
     ld a,1
     ld (rec+84),a
-    call auto_model
+    ld hl,mode_reason
+    ld (reason),hl
 endif
     ld hl,37h
     ld (rec+56),hl
@@ -273,6 +281,8 @@ va_speed:
 cell:
     ld (rec+42),a
 if r1
+    ld hl,disk_reason
+    ld (reason),hl
     ld hl,disk_cells-4
     ld de,4
 cell_label:
@@ -288,6 +298,8 @@ check_label:
     inc hl
     inc de
     djnz check_label
+    ld de,detect_title
+    call panel
     ; Both switch positions share a label. Check the OFF cell first.
     ld a,(machine)
     cp 3
@@ -298,6 +310,9 @@ check_label:
     add a,b
     ld (rec+42),a
 label_ok:
+    call run_status
+    ld hl,lsx_reason
+    ld (reason),hl
 endif
     ld hl,(6)
     ld de,0c155h
@@ -400,6 +415,10 @@ check_revision:
     sbc hl,de
     jp nz,conflict
 endif
+if r1
+    ld hl,changed_reason
+    ld (reason),hl
+endif
     ; Repeat the switch and clock reads after returning from the mapper.
     ld hl,ident+2
     in a,(31h)
@@ -439,6 +458,10 @@ clock_checked:
     jr begin
 no_loop:
     ei
+if r1
+    ld hl,vrtc_reason
+    ld (reason),hl
+endif
     ld a,1
     jr stop_ident
 conflict:
@@ -674,22 +697,31 @@ endif
     inc (hl)
     jp next_book
 finish:
-    ld de,final_msg
-    call print
 if r1
+    ld de,done_title
+    call panel
+    ld de,saved_range
+    call print
     jr show_stop
 else
+    ld de,final_msg
+    call print
     call key
     jp 0
 endif
 if r1
 ident_error:
-    call show_raw
-    ld de,conflict_msg
+    ld de,ident_title
+    call panel
+    ld de,(reason)
     call print
     jp show_stop
 endif
 save_error:
+if r1
+    ld de,save_title
+    call panel
+endif
     ld de,failed
     call print
 show_stop:
@@ -1039,20 +1071,18 @@ endif
 if r1
 disk_cells:
     include "disk_cells.bin"
-disk_prompt: db 13,10,'DISK '
-disk_name: db '    $'
-choose: db 13,10,'WAITPRB1-R1 DIAGNOSTIC 2-4 MIN',13,10,'$'
-conflict_msg: db 13,10,'IDENT ERROR - STOPPED$'
+setting: db 13,10,'MANUAL MW      0 OFF  1 ON ? $'
+dip_setting: db 13,10,'MANUAL MW (mkII SW1-7)  0 OFF  1 ON ? $'
 else
 choose: db 13,10,'WAITPRB 1 DIAGNOSTIC ONLY - NOT FOR HARDWARE',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'
-endif
 setting: db 13,10,'MANUAL MW (mkII SW1-7)  0 OFF  1 ON ? $'
+endif
 retry_msg: db 13,10,'SAVE_ERROR WP'
 old_slot: db '00 - NOTE SLOT, KEEP SAME DISK. R: RESEND $'
-failed: db 13,10,'SAVE_ERROR - STOPPED; KEEP RAM AND BOTH FILES',13,10,'$'
 if r1
-final_msg: db 'WAITPRB1-R1 DONE - CONDITIONAL / NOT B1',13,10,'$'
+failed: db 13,10,'MEDIA CHECK OR WRITE/VERIFY FAILED - STOPPED; KEEP RAM AND DISK$'
 else
+failed: db 13,10,'SAVE_ERROR - STOPPED; KEEP RAM AND BOTH FILES',13,10,'$'
 final_msg: db 'INCOMPLETE - ALL GROUPS BLOCKED. Key: prompt',13,10,'$'
 endif
 plan_id: db 'WAITPRB1-DIAG-02'
