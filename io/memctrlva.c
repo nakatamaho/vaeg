@@ -277,6 +277,17 @@ static void IOOUTCALL memctrlva_o19a(UINT port, REG8 dat) {
 	(void)port;
 }
 
+/*
+ * M208: the DIP switches are what the PC-8801 code reads. The VA ROM that
+ * runs beneath it (native mode, F000:1DE3 and F000:1E1A in 88 mode) reads
+ * IN 30h/31h as the VA memory switches, so it keeps seeing them: with the
+ * PC-8801 SW1-6 (DEL code) off, IN 30h bit 5 set gave it the wrong
+ * colours (ZENON and DOOR DOOR without red).
+ */
+static BOOL dip_reader(void) {
+	return (CPU_COMPAT_MODE == UPD9002_COMPAT_UPD70008) ? TRUE : FALSE;
+}
+
 static REG8 IOINPCALL memctrlva_i030(UINT port) {
 	REG8 value = backupmem[0x1fc2];
 	(void)port;
@@ -286,7 +297,7 @@ static REG8 IOINPCALL memctrlva_i030(UINT port) {
 		const UINT8 mode = memoryva_n80_boot_selection();
 		value = (value & 0xfc) | (mode == N80_BOOT_N ? 2 : mode == N80_BOOT_SR ? 1 : 3);
 	}
-	if (memoryva_pc8801 && !memoryva_pc8001) {
+	if (memoryva_pc8801 && !memoryva_pc8001 && dip_reader()) {
 		value = pccore_88_dip_port(0x30, value); /* M207: DIP SW1 */
 	}
 	return value;
@@ -305,7 +316,7 @@ static REG8 IOINPCALL memctrlva_i031(UINT port) {
 	if (memoryva_pc8801 && !memoryva_pc8001 && pccore_88_standard() && !pccore_88_v1_only()) {
 		value &= (REG8)~0x40;
 	}
-	if (memoryva_pc8801 && !memoryva_pc8001) {
+	if (memoryva_pc8801 && !memoryva_pc8001 && dip_reader()) {
 		value = pccore_88_dip_port(0x31, value); /* M207: DIP SW2 */
 	}
 	return value;

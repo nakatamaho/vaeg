@@ -63,6 +63,22 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M208 — PC-8801 colours wrong with the factory DIP switches (M207)
+
+- **Symptom/scope:** on the PC-8801 (V1) ZENON and DOOR DOOR showed no red
+  and dim, V2-like colours; BASIC colour bars too. The PC-8801mkII was
+  right, and turned the same with its SW1-6 off. PC-8801 to mkIIMR.
+- **Demonstrated cause:** M207 applied the DIP switches to every IN 30h/31h.
+  The VA ROM beneath the PC-8801 code (native mode, F000:1DE3 and F000:1E1A,
+  in 88 mode) also reads them, as the VA memory switches; the PC-8801's
+  factory SW1-6 off (DEL code) set IN 30h bit 5 for it, and it then set up
+  the wrong colours.
+- **Correction:** the switches apply only to reads by the PC-8801 code (the
+  uPD9002 in Z80 mode); the VA ROM keeps reading the memory switches.
+- **Verification:** BASIC colour bars on the PC-8801 and on the mkII with
+  SW1-6 off are the eight colours again; selftest `M208_DIP_VA_ROM`.
+- **Milestone/task/commit:** [M208 task](../agents/tasks/M208_z80_scf_ccf.md).
+
 ### M208 — SCF/CCF set F bits 5/3 from A on every PC-8801 main CPU
 
 - **Symptom/scope:** ZEXALL `<daa,cpl,scf,ccf>` passed in vaeg on the

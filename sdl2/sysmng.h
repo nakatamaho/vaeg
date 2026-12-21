@@ -51,6 +51,11 @@ void sysmng_fddaccess(REG8 drv);
 void sysmng_hddaccess(REG8 drv);
 void sysmng_td2access(REG8 slot);
 void sysmng_cpureset(void);
+void sysmng_bootmedia_clear(void);
+void sysmng_bootmedia_note(const char *path);
+const char *sysmng_bootmedia(void);
+void sysmng_set_tapename(const char *path);
+void sysmng_cmtaccess(void);
 void sysmng_modeled(BYTE num, BYTE sw);
 
 #ifdef __cplusplus

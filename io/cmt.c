@@ -52,6 +52,7 @@
 #include "memoryva.h"
 #include "sound.h"
 #include "cmt.h"
+#include "sysmng.h"
 
 #include <string.h>
 
@@ -409,6 +410,7 @@ static void cmt_receive(BYTE data) {
 	if (cmt_powered() && cmt.rxe) {
 		cmt.data = data;
 		cmt.rxready = TRUE;
+		sysmng_cmtaccess();
 	}
 }
 

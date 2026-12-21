@@ -27,6 +27,9 @@
 #include "taskmng.h"
 #include "mousemng.h"
 #include "frontpanel.h"
+#include "fdd/fddfile.h"
+#include "fdd/sxsi.h"
+#include "io/td2va.h"
 
 UINT sys_updates;
 
@@ -34,6 +37,36 @@ void sysmng_cpureset(void) {
 	taskmng_clear_fast_forward();
 	mousemng_reset();
 	sys_updates &= (SYS_UPDATECFG | SYS_UPDATEOSCFG);
+	sysmng_bootmedia_clear();
+}
+
+/* M208: the boot medium is the first FDD, 2TD, hard disk or tape image the
+ * guest reads after a reset; the saved-state slots are named after it. */
+static char bootmedia[MAX_PATH];
+static char tapename[MAX_PATH];
+
+void sysmng_bootmedia_clear(void) {
+	bootmedia[0] = '\0';
+}
+
+void sysmng_bootmedia_note(const char *path) {
+	if ((bootmedia[0] == '\0') && (path != NULL) && (path[0] != '\0')) {
+		milstr_ncpy(bootmedia, path, NELEMENTS(bootmedia));
+	}
+}
+
+const char *sysmng_bootmedia(void) {
+	return bootmedia;
+}
+
+/* The tape as the user named it (an archive, not the image inside). */
+void sysmng_set_tapename(const char *path) {
+	milstr_ncpy(tapename, (path != NULL) ? path : "", NELEMENTS(tapename));
+}
+
+/* Each byte the cassette interface hands to the guest (io/cmt.c). */
+void sysmng_cmtaccess(void) {
+	sysmng_bootmedia_note(tapename);
 }
 
 /* Port 1CDh mode LEDs (io/sysportva.c): shown on the front panel. */
@@ -44,14 +77,21 @@ void sysmng_modeled(BYTE num, BYTE sw) {
 /* Each FDD sector access lights that drive's access lamp briefly. */
 void sysmng_fddaccess(REG8 drv) {
 	frontpanel_fdd_access(drv);
+	sysmng_bootmedia_note(fdd_diskname(drv));
 }
 
 /* M146: each SASI/SCSI block access (fdd/sxsi.c); the panel shows SASI1. */
 void sysmng_hddaccess(REG8 drv) {
+	SXSIDEV sxsi = sxsi_getptr(drv);
+
 	frontpanel_hdd_access(drv);
+	if (sxsi != NULL) {
+		sysmng_bootmedia_note(sxsi->fname);
+	}
 }
 
 /* M174: each 2TD sector access (io/td2va.c); slot 0 internal, 1 external. */
 void sysmng_td2access(REG8 slot) {
 	frontpanel_td2_access(slot);
+	sysmng_bootmedia_note(td2va_path(slot));
 }
