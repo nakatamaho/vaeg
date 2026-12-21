@@ -174,6 +174,15 @@ class WaitTest(unittest.TestCase):
                                  capture_output=True, check=True)
             self.assertIn(b'**BLOCKED**', cli.stdout)
             self.assertEqual(files, {p.name: p.read_bytes() for p in out.iterdir()})
+            case = Path(tmp)/'13'
+            case.mkdir()
+            (case/'run.d88').write_bytes(image.read_bytes())
+            (case/'exit').write_text('0')
+            inventory = list(waitprb.before(Path(tmp)))
+            self.assertEqual(sum(line.startswith('|13|') for line in inventory), 103)
+            self.assertIn('DIAG ONLY', next(line for line in inventory if line.startswith('|13|')))
+            (case/'exit').write_text('124')
+            self.assertIn('TIMEOUT', next(line for line in waitprb.before(Path(tmp)) if line.startswith('|13|')))
         for key, code in (('WP02.REC', 'REC_CRC'), ('WP02.LOG', 'LOG_CRC')):
             mutated = bytearray(files[key])
             mutated[100] ^= 1

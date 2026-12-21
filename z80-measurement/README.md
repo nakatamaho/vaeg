@@ -61,6 +61,7 @@ built distribution changes. `extract` needs no assembler.
 python3 z80-measurement/build.py --carrier waitprb --output-dir ../probe build
 python3 z80-measurement/analysis/waitprb.py ../probe/output.d88 --extract ../probe/raw
 python3 z80-measurement/analysis/waitprb.py ../probe/output.d88 --compare ../probe/other.d88
+python3 z80-measurement/analysis/waitprb.py --before ../probe/runs
 python3 z80-measurement/analysis/waitbudget.py
 ```
 
@@ -68,8 +69,10 @@ Use only a fresh writable scratch copy of `waitprb-lsx.d88` per synthetic
 session. At the first menu Enter or timeout loads WAITPRB; `1`, `2`, `A`
 retain their ZEX meanings. At the **second** prompt choose `1` MA, `2` mkII,
 `3` VA or `4` VA2. For MA/mkII enter `0` off or `1` on (manual MW or SW1-7,
-respectively). Never infer the switch from a loop count. VA/VA2 stop at
-the identification gate. The screen uses hex except for the decimal WP
+respectively). Never infer the switch from a loop count. DIAG-02 checks the
+four-byte revision, repeats the mode/clock reads and checks the extension
+signature on VA/VA2. Their MW setting remains unknown. The screen uses hex
+except for the decimal WP
 file number. The final prompt returns with a key. On SAVE_ERROR preserve
 the stopped RAM and both files; do not reuse the image.
 
@@ -78,7 +81,12 @@ clock/IRQ blockers and, where permitted, raw DI counters, not calibrated
 measurements. `--compare` juxtaposes corresponding rows without awarding a
 pass. The reader expects one diagnostic session; an incomplete pair, bad CRC,
 wrong order, missing diagnostic book or inconsistent summary is an error.
-`--extract` writes the original pairs without editing. See the
+`--extract` writes the original pairs without editing. `--before` inventories
+one build under `01/run.d88` through `22/run.d88` with the worker exit code
+in each adjacent `exit` file (decimal, 124 for timeout). 13 is the shared
+mkII baseline, not an independent switch test. A sealed contiguous prefix
+is marked PREFIX, not accepted for extraction or comparison. Never combine
+books from different sessions to fill a gap. See the
 [design and implementation limits](../docs/agents/research/M209_waitprb_design.md).
 
 ### LSX layout

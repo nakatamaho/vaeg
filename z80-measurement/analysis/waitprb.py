@@ -214,13 +214,61 @@ def table(files, other=None):
         yield '| ' + ' | '.join(row) + ' |'
 
 
+def before(directory):
+    """Inventory a single build. Report sealed prefixes, never compare them."""
+    yield '# WAITPRB before — BLOCKED (diagnostic counts only)'
+    yield ''
+    yield '|Cell|Build|Exit|Books|31/6E|LOOP|Status|'
+    yield '|---|---|---|---|---|---|---|'
+    details = []
+    build = None
+    for cell in range(1, 23):
+        path = directory / f'{cell:02}'
+        if cell == 14:
+            yield '|14|-|-|-|-|-|SW1-7 not selectable; 13 is the common baseline|'
+            continue
+        if not (path/'run.d88').exists():
+            yield f'|{cell:02}|-|-|-|-|-|NOT_RUN|'
+            continue
+        status = int((path/'exit').read_text('ascii'))
+        try:
+            files = Disk((path/'run.d88').read_bytes(), readback=True).files()
+            rec, volumes, expected = diagnostic_books(files)
+            require(rec[42] == cell, 'CELL')
+        except ValueError as exc:
+            yield f'|{cell:02}|-|{status}|-|-|-|{exc}|'
+            continue
+        tag = rec[16:20].hex()
+        require(build in (None, tag), 'MIXED_BUILD')
+        build = tag
+        state = 'IDENT STOP' if expected == 1 else 'PREFIX' if len(volumes) != expected else 'DIAG ONLY'
+        if status:
+            state = ('TIMEOUT' if status == 124 else 'WORKER ERROR') + ' / ' + state
+        loop = word(rec, 72) if rec[57] & 16 else '-'
+        yield (f'|{cell:02}|{tag}|{status}|{len(volumes)}/{expected}|{rec[62]:02X}/{rec[65]:02X}|'
+               f'{loop}|{state}|')
+        for book in sorted(volumes):
+            for row in volumes[book]:
+                details.append(f'|{cell:02}|{book}|' + '|'.join(row) + '|')
+    yield ''
+    yield '|Cell|Book|Display|Row|Phase|PC/HL|Valid/all|Raw min/median/max (S)|Reason|'
+    yield '|' + '---|' * 9
+    yield from details
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image', type=Path)
     parser.add_argument('--extract', type=Path, help='new directory outside the repository')
     parser.add_argument('--compare', type=Path, help='second image, same build and conditions')
+    parser.add_argument('--before', action='store_true', help='inventory NN/{run.d88,exit} in a directory')
     args = parser.parse_args()
     try:
+        if args.before:
+            if args.extract or args.compare:
+                parser.error('before tables cannot extract or compare incomplete sessions')
+            print('\n'.join(before(args.image)))
+            return
         files = Disk(args.image.read_bytes(), readback=True).files()
         other = Disk(args.compare.read_bytes(), readback=True).files() if args.compare else None
         report = '\n'.join(table(files, other))
