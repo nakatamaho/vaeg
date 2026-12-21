@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M209 — ウェイトの調整（メイン CPU の速さ）
 
-Status: **PLANNED; NOT_STARTED; G209 human gate PENDING.**
+Status: **IN_PROGRESS; WAITPRB1-R1 diagnostic; B1 open; G209 human gate PENDING.**
 Branch: `milestone/m209-wait-tuning`（main `c24ab0db` から）; commit prefix `M209:`.
 
 ## きっかけ
@@ -55,6 +55,19 @@ Z80DIAG が表示する `LOOP` が PC-8801MA と vaeg で最大 1 割ほど違�
 - 同じ機種・設定・行・コードとデータの配置・測定区間での実機の有効 5 回から、ばらつき `S = (最大値 − 最小値) ÷ 中央値 × 100%`
   を求める。`S > 5%` なら再測定し、なお 5% を超える行は `BLOCKED` として保守者が個別に判断する。
   VA 以外の合格基準は `max(2%, S)` のままとする。
+
+## 実機測定を 2 回に分ける（保守者決定 2026-12-21）
+
+以下の B1 全体を一度に実施しない。[第1回と第2回の設計](../research/M209_waitprb_design.md#r1)を優先する。
+
+- 第1回 `WAITPRB1-R1` は **CONDITIONAL / 診断専用**。LSX の表示のまま F/V/D を別々に測る。
+  B、NOP、主 RAM 読書き、IN 40h、テキスト読書き（mkII 除外）、5Ch の GVRAM と同選択中の
+  主 RAM 読書き、検算 H1–3。VRTC と MA・VA・VA2 の Timer A（64 tick）、mkII は VRTC のみ。
+  1 条件 1 枚。5 有効回、補充最大 2 回、S>5% の再測定と全試行保存は維持する。
+  CRTC・DMA 再設定、ALU、IACK、RTC・600 Hz 測定、共用出力や割り込み制御の試験はしない。
+- **第1回の結果では B1 を合格にも不合格にもしない。** 条件付き幅は承認済みの許容差ではない。
+  第2回は第1回の差と欠測を見て全体設計から範囲を決める。独立な時間基準、精度の実証、承認、
+  公開の要件は残る。第1回だけでエミュレーションやウェイトを変更しない。
 
 ## 今の vaeg（`c24ab0db`、[CODE]）
 

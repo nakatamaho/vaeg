@@ -508,3 +508,65 @@ Linux/SDL の QA ビルド、`--selftest`、`vaeg_(z80diag|waitprb|n88_memory_wa
 対象 CTest 10件、`check_encoding.py --expect utf8`、`check_eol.py --enforce` は PASS。全 CTest は NOT_RUN。
 `check_case.py` は `tools/hardware/scfprb/SCFPRB.BAS.txt` の大文字で FAIL（`c71120b6` から同じパス、
 当該ファイルと検査規則は変更なし）。22セルの変更前の有効計数表は未成立。合成試験で代替しない。
+
+<a id="r1"></a>
+
+## §9 第1回と第2回（2026-12-21 保守者決定）
+
+最初から全設計で測らず、**第1回は診断専用 `WAITPRB1-R1`** とする。§8 までの実機作業保留は
+全設計についてのもの。第2回の範囲は第1回で差が出た条件と欠測を見て決める。以下の数値も出力も
+`CONDITIONAL` であり、B1 の合否・ウェイトの変更・実機での安全や精度の証明には使わない。
+
+### R1 のビルド・実行契約
+
+```sh
+python3 z80-measurement/build.py --assembler "$Z80ASM" --carrier waitprb-r1 --output-dir "$OUT" build
+python3 z80-measurement/analysis/waitprb.py "$IMAGE" --extract "$NEW_DIR"
+python3 z80-measurement/analysis/waitprb.py --before "$RUNS"
+python3 z80-measurement/analysis/waitbudget.py --assembler "$Z80ASM" --r1
+```
+
+- `m209-waitprb-r1.d88` は別生成。`all`・既定版と混ぜない。新品の書込可能な複製を条件ごとに
+  1 枚使う。標準音源の電源投入直後、常駐ソフトなしが前提。起動部の従来のキー走査用 VRTC
+  許可（AUTOEXEC の WKE6 bit1）はそのまま。WAITPRB は測定時 DI、8214 設定・IACK なし。
+  LSX 日時は未信頼の識別子だけで時計に使わない。RTC・600 Hz・40h 出力なし。Timer A は
+  停止・フラグ消去まで。未知の音源レジスタの旧値を復元するものではない。別ソフトへ続行しない。
+- 表示は LSX のまま。CRTC・DMA・ALU・拡張アクセスの再設定なし。通常 7 冊は順に B/N、R/W、
+  I40/H1、H2/H3、TR/TW、GR/GW、選択中 R/W。各 2 行×F/V/D。H1–3 は検算専用。PC=9000h、
+  SP=97F0h、主 RAM=6000h、TR/TW は既存の LSX 画面先頭（MA V1S は C158h、HS は F3C8h、
+  mkII は N/A）。5Ch 選択は 32h bit6 が立っていない場合のみ（mkII は 32h なし）、IN 5Ch
+  下位 3 bit が 0 で開始、選択後 1、5Fh 解除後 0。GR/GW は C000h。試料は退避し、同じマップで
+  復元・照合してから割り込みを戻す。事前条件不成立は UNSAFE、復元異常では OS に戻らない。
+- F の値は V と D の反復数から各終端 1 回を引いて足す。V は本体 1 個、D は 4 個、B は 0 個。
+  M203 と比べるのは別の `vrtc_phase` の LOOP で、B/F ではない。相名は IN 40h bit5 による
+  仮称であり、表示相との一致未証明。mkII は VRTC のみ。他は先頭に A64 専用 1 冊を追加する。
+  64 tick（24h=F0h、25h=00h）、64 周期の始終の差を採る。装置の確認失敗・タイムアウトは
+  有効扱いしない。各群とも先着 5 有効回、最大 7 試行、`20(max−min)>median` なら 1 セットだけ
+  取り直し、再超過は RESOLUTION。完了可能な試行は無効も含め全件保存。再読出し後に進捗を表示、
+  DONE は最終冊の保存完了だけを示す。7/8 組の REC・LOG は 49/56 KiB、通常 180/215 試行、
+  起動と書込込み 1 条件約 2〜3 分の見積り。`WPM2`・CRC・LOG 再構成・順序・試行条件を検査し、
+  R1 抽出ではチケットも残す。完了フラグは全設計用のため 0 のまま。
+
+### R1 の時間基準の条件付き幅（診断用、未承認）
+
+`waitbudget.py --r1` は R1 の実際のアセンブル列で正常継続路を列挙する。クリア出力後の
+48 NOP（MA 192 T）を含む。確認 2 読で足りなければその試行は無効。MA は公称 T、VA 系は
+`CompatInstructionCost` の各値を整数に切り上げ、JP は両枝 16、表にない IN/OUT は **trap 込み
+各 40 単位以下と仮定**する別モデル。Z80 T の流用でも VA 実機クロックの断定でもない。
+最長ループ・空読み路・次の確認まで・IN 位置余裕 `(l,e,c,i)` は MA `(718,348,399,11)`、
+VA 系 `(822,387,497,40)`。全局所経路で集中停止込み `r` 単位/µs 以上なら、サービス幅は
+`(e+c+i)/r`、端対応幅 `p=(l+i)/r`。§4 の `q=144/7.9872 µs`、連続再装填、原振と独立基準の
+合計幅 0.10%、Fref ≥15 ms、サービス幅 < Qmin/2、端取りこぼしなしを仮定し、
+`0.10+100(66q+2p)/960000` % を 0.01 ポイント単位で上へ丸める。
+
+|対象（各モード、MA は MW 両位置）|仮定 r|サービス µs|p µs|CONDITIONAL A64|
+|---|---:|---:|---:|---:|
+|MA V1S/V1H/V2 4 MHz|2|379|364.5|0.30%|
+|MA V1S/V1H/V2 8 MHz|4|189.5|182.25|0.27%|
+|mkII N88 4 MHz SW1-7 両位置|—|—|—|独立時計なし、算出不可|
+|VA・VA2 V1/V2 標準|2|462|431|0.32%|
+|VA・VA2 V1/V2 高速|4|231|215.5|0.27%|
+
+実機の局所下限、trap、BUSY、分周、原振の独立性と Fref が未確定なら実時間上界は未確定のまま。
+この幅を通常行の速度差に適用しない。第2回ではこれらを再検討し、必要な表示・追加時計・IRQ・
+行の選択と安全な復旧手順を承認後に有効化する。
