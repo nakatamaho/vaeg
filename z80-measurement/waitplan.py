@@ -150,4 +150,4 @@ def probe(assembler, assemble, files, flags, *, clock_qa=False):
     if len(com) > 0x3f00 or final['plan'] != sym['plan'] or any(com.count(p) != 1 for p in (b'WP#0', b'WP#1')):
         raise ValueError('WAITPRB layout')
     tag = hashlib.sha256(com).digest()[:4]
-    return com.replace(b'WP#0', tag).replace(b'WP#1', tag), b'WPM1' + tag + struct.pack('<HH', 1, 1)
+    return com.replace(b'WP#0', tag).replace(b'WP#1', tag), b'WPM2' + tag + struct.pack('<HHQ', 1, 1, 0)

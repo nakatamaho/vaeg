@@ -331,6 +331,8 @@ begin:
 next_book:
     call reserve
     jp nz,save_error
+    ld a,(physical)
+    ld (rec+26),a
     call clear_log
     ld hl,rec+128
     ld bc,1800h-128
@@ -443,8 +445,38 @@ seal:
     ld bc,6142
     call crc
     ld (rec+6142),de
+persist_book:
     call save_pair
+    jr z,persisted
+    ld a,(resend_ok)
+    or a
+    jp z,save_error
+    ld a,(retries)
+    or a
+    jp z,save_error
+    dec a
+    ld (retries),a
+    ld bc,5fh
+    ld d,0
+    call 5
+    or a
     jp nz,save_error
+    ld hl,(rec_name+3)
+    ld (old_slot),hl
+    ld de,retry_msg
+    call print
+    call key
+    cp 'R'
+    jp nz,save_error
+    ld hl,physical
+    inc (hl)
+    call reserve
+    jp nz,save_error
+    ; Only the FCB names change. Do not reseal the log or the REC.
+    jr persist_book
+persisted:
+    ld hl,physical
+    inc (hl)
     call show
     ld a,(stop_code)
     or a
@@ -771,6 +803,8 @@ header: db 'WPRB',1,0
     db 0,1,0,0,0,0,0,0,0,0,0,0,0,1,1,1
 choose: db 13,10,'WAITPRB 1 DIAGNOSTIC ONLY - NOT FOR HARDWARE',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'
 setting: db 13,10,'MANUAL MW (mkII SW1-7)  0 OFF  1 ON ? $'
+retry_msg: db 13,10,'SAVE_ERROR WP'
+old_slot: db '00 - NOTE SLOT, KEEP SAME DISK. R: RESEND $'
 failed: db 13,10,'SAVE_ERROR - STOPPED; KEEP RAM AND BOTH FILES',13,10,'$'
 final_msg: db 'INCOMPLETE - ALL GROUPS BLOCKED. Key: prompt',13,10,'$'
 plan_id: db 'WAITPRB1-DIAG-02'

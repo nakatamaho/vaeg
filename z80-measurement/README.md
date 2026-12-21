@@ -74,7 +74,19 @@ four-byte revision, repeats the mode/clock reads and checks the extension
 signature on VA/VA2. Their MW setting remains unknown. The screen uses hex
 except for the decimal WP
 file number. The final prompt returns with a key. On SAVE_ERROR preserve
-the stopped RAM and both files; do not reuse the image.
+the RAM and both files; never overwrite or remove either one.
+
+To bind the single-volume diagnostic to a copy, use
+`analysis/waitprb.py images/waitprb-lsx.d88 --ticket HEX16 NEW_IMAGE`
+with Python 3, a distinct nonzero 16-hex-digit identifier from an external
+log and a new path outside the checkout. The ticket replaces the untrusted
+date as the session ID; a zero ticket disables resend. On a transfer failure
+with successful close and flush only, note the old WP number, do **not**
+change disks, then press uppercase `R` to resend the sealed pair under new
+names. Record the new number as well. Two retries per boot at most; a ticket
+mismatch stops the probe. The internal WP number stays unchanged. Automatic
+extraction rejects the damaged original or mismatched physical number:
+retain the mapping for separate recovery. This is not multi-volume support.
 
 This build cannot produce a B1 pass. It emits an incomplete prefix with
 clock/IRQ blockers and, where permitted, raw DI counters, not calibrated

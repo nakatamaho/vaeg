@@ -149,6 +149,12 @@ class WaitTest(unittest.TestCase):
         files = disk.files()
         for name, data in fresh.items():
             self.assertEqual(files[name], data, name)
+        if case in ('wait-resend', 'wait-swap'):
+            image = waitprb.provision(bytes(disk.image), b'nonce001')
+            files = build.LsxDisk(image).files()
+            with self.assertRaises(waitprb.Invalid) as err:
+                waitprb.provision(image, b'nonce002')
+            self.assertEqual(err.exception.code, 'WPRB_NOT_FRESH')
         if case == 'wait-timer':
             files = build.lsx_programs(ARGS.assembler, wait=True, clock_qa=True)
             self.assertNotEqual(files['WAITPRB.COM'], fresh['WAITPRB.COM'])
@@ -240,6 +246,20 @@ class WaitTest(unittest.TestCase):
                 changed[offset] ^= 1
             struct.pack_into('<H', changed, 6142, waitprb.crc(changed[:-2]))
             self.reject(files | {'WP00.REC': changed}, code)
+
+    def test_resend(self):
+        _, files, console = self.guest('wait-resend')
+        self.assertEqual(len(files), 40)
+        self.assertIn(b'SAVE_ERROR WP00', console)
+        self.assertEqual(files['WP00.LOG'], files['WP01.LOG'])
+        self.assertEqual(files['WP00.REC'], files['WP01.REC'][:-1])
+        rec = files['WP01.REC']
+        self.assertEqual(rec[8:16], b'nonce001')
+        self.assertEqual(waitprb.decode(rec, files['WP01.LOG'], 0)[0], 1)
+        self.reject(files, 'LENGTH')  # no automatic salvage
+        _, swapped, console = self.guest('wait-swap')
+        self.assertIn(b'SAVE_ERROR - STOPPED', console)
+        self.assertEqual(set(swapped), {'WP00.LOG', 'WP00.REC'})
 
     def test_short(self):
         _, files, console = self.guest('wait-short')

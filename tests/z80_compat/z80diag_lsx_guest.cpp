@@ -58,7 +58,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     bool flat_retrace = false, irq_enabled = true;
     bool abort_key = false, read_seen = false, write_error = false;
     int open_failures = 0, resets = 0;
-    bool wait_probe = false, short_write = false, ma = false;
+    bool wait_probe = false, short_write = false, ma = false, resend = false, swap_ticket = false;
     unsigned keys = 0, position = 0;
     bool clock_probe = false, sticky = false, timer = false, flag = false;
     unsigned reg = 0, samples = 0;
@@ -194,7 +194,6 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                       r.iff1 == irq_enabled && r.iff2 == irq_enabled, "LSX_GUEST_ROM_RESTORE");
                 return;
             }
-            if (short_write && console.find("SAVE_ERROR") != std::string::npos) return;
             if (r.pc != tpa) {
                 cpu.ExecOne();
                 continue;
@@ -206,8 +205,9 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             const bool breaking = word(6) != tpa && break_at == static_cast<int>(polls);
             switch (r.bc & 255) {
             case 1:
-                check(wait_probe && keys < 3, "WAIT_KEY");
-                a = (ma ? "11x" : "20x")[keys++];
+                check(wait_probe && keys < (resend ? 4u : 3u), "WAIT_KEY");
+                a = (resend ? "20Rx" : ma ? "11x" : "20x")[keys++];
+                if (swap_ticket && a == 'R') files.at("WPMEDIA ID ").at(12) ^= 1;
                 break;
             case 2:
                 if (!breaking) console += static_cast<char>(de);
@@ -218,6 +218,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 auto end = std::find(first, ram.end(), '$');
                 check(end != ram.end(), "LSX_GUEST_BAD_STRING");
                 console.append(first, breaking && end - first > 1 ? first + 1 : end);
+                if (short_write && console.find("SAVE_ERROR - STOPPED") != std::string::npos) return;
                 ++prints;
                 break;
             }
@@ -440,11 +441,13 @@ int main(int argc, char **argv) try {
         }
         return 0;
     }
-    if (mode == "wait" || mode == "wait-short" || mode == "wait-ma" || mode == "wait-timer") {
+    guest.swap_ticket = mode == "wait-swap";
+    guest.resend = mode == "wait-resend" || guest.swap_ticket;
+    if (mode == "wait" || mode == "wait-short" || mode == "wait-ma" || mode == "wait-timer" || guest.resend) {
         guest.wait_probe = true;
         guest.clock_probe = mode == "wait-timer";
         guest.ma = mode == "wait-ma" || guest.clock_probe;
-        guest.short_write = mode == "wait-short";
+        guest.short_write = mode == "wait-short" || guest.resend;
         guest.rom = {{'1', '.', static_cast<uint8_t>(guest.ma ? '9' : '3'), 0x0d}};
         for (const auto &name : {"WAITPRB.COM", "WPMEDIA.ID"}) {
             std::ifstream in(std::string(argv[2]) + '/' + name, std::ios::binary);

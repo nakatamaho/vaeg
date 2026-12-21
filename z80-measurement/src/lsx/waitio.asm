@@ -47,9 +47,23 @@ reserve:
     call 5
     or a
     ret nz
-    ld hl,12
+    ld hl,(fcb+16)
+    ld de,20
+    or a
+    sbc hl,de
+    jr nz,bad_ticket
+    ld hl,(fcb+18)
+    ld a,h
+    or l
+    jr nz,bad_ticket
+    ld hl,20
     call read_chunk
-    ret nz
+    jr z,close_ticket
+bad_ticket:
+    ld de,fcb
+    call close_file
+    jp io_error
+close_ticket:
     ld de,fcb
     call close_file
     or a
@@ -64,9 +78,46 @@ check_id:
     inc hl
     inc de
     djnz check_id
+    ; A provisioned copy uses its 64-bit ticket as the session key. Zero
+    ; keeps the untrusted date and is never sufficient to permit a resend.
+    ld a,(locked)
+    or a
+    jr nz,verify_nonce
+    ld a,1
+    ld (locked),a
+    ld de,nonce
+    ld bc,8
+    ldir
+    ld hl,nonce
+    ld b,8
     xor a
+nonce_bits:
+    or (hl)
+    inc hl
+    djnz nonce_bits
+    ld (provisioned),a
+    jr z,slot_start
+    ld hl,nonce
+    ld de,rec+8
+    ld bc,8
+    ldir
+    jr slot_start
+verify_nonce:
+    ld de,nonce
+    ld b,8
+nonce_check:
+    ld a,(de)
+    cp (hl)
+    ret nz
+    inc hl
+    inc de
+    djnz nonce_check
+slot_start:
+    ld a,(physical)
 find_slot:
-    ld (rec+26),a
+    cp 100
+    jr nc,io_error
+    ld (physical),a
     ld b,'0'
 tens:
     cp 10
@@ -87,7 +138,7 @@ ones:
     call free_name
     ret z
 occupied:
-    ld a,(rec+26)
+    ld a,(physical)
     inc a
     cp 100
     jr c,find_slot
@@ -113,6 +164,8 @@ init_fcb:
     ld de,fcb
     ret
 save_pair:
+    xor a
+    ld (resend_ok),a
     ld hl,log_name
     ld de,log
     ld bc,1024
@@ -147,8 +200,17 @@ persist:
     ld de,fcb
     call close_file
     pop bc
-    or b
+    or a
     ret nz
+    ld a,b
+    or a
+    jr z,flush
+    ; A transfer error with a successful close may be retried, never a
+    ; close/flush error or an unexplained readback mismatch.
+    ld a,(provisioned)
+    ld (resend_ok),a
+    jp io_error
+flush:
     ld bc,5fh
     ld d,0
     call 5
@@ -502,7 +564,13 @@ line_ptr: dw 0
 rec_name: db 0,'WP00    REC'
 log_name: db 0,'WP00    LOG'
 media: db 0,'WPMEDIA ID '
-ticket: db 'WPM1','WP#1',1,0,1,0
+ticket: db 'WPM2','WP#1',1,0,1,0
+nonce: defs 8,0
+locked: db 0
+provisioned: db 0
+physical: db 0
+resend_ok: db 0
+retries: db 2
 row_text: db 'ROW ',0
 reason_text: db ' REASON ',0
 stats_text: db 'MIN MED MAX ',0

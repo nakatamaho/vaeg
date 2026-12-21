@@ -202,7 +202,10 @@ def diagnostic_books(files):
     started = volumes[1][0][-1] == 'NO_INDEPENDENT_REF' or (qa and word(rec, 28) > 0)
     require(started or len(volumes) == 1, 'STOPPED')
     if 'WPMEDIA.ID' in files:
-        require(files['WPMEDIA.ID'] == b'WPM1' + rec[16:20] + b'\x01\0\x01\0', 'MEDIA_ID')
+        ticket = files['WPMEDIA.ID']
+        suffix = rec[16:20] + b'\x01\0\x01\0'
+        require(ticket == b'WPM1' + suffix or (len(ticket) == 20 and ticket[:12] == b'WPM2' + suffix
+                and ticket[12:] in (bytes(8), rec[8:16])), 'MEDIA_ID')
     if started:
         ma, va = rec[43] == 1, rec[43] >= 3
         require(rec[60] & 0x28 == (0 if va else 0x28), 'FAMILY')
@@ -252,6 +255,16 @@ def table(files, other=None):
         if other is not None:
             row += reference[i][4:]
         yield '| ' + ' | '.join(row) + ' |'
+
+
+def provision(image, nonce):
+    disk = Disk(image)
+    files = disk.files()
+    ticket = files.get('WPMEDIA.ID', b'')
+    require(len(nonce) == 8 and any(nonce), 'NONCE')
+    require(len(ticket) == 20 and ticket[:4] == b'WPM2' and ticket[8:] == struct.pack('<HHQ', 1, 1, 0)
+            and not any(re.fullmatch(r'WP\d\d\.(REC|LOG)', name) for name in files), 'NOT_FRESH')
+    return disk.replace('WPMEDIA.ID', ticket[:12] + nonce)
 
 
 def before(directory):
@@ -304,8 +317,19 @@ def main():
     parser.add_argument('--extract', type=Path, help='new directory outside the repository')
     parser.add_argument('--compare', type=Path, help='second image, same build and conditions')
     parser.add_argument('--before', action='store_true', help='inventory NN/{run.d88,exit} in a directory')
+    parser.add_argument('--ticket', nargs=2, metavar=('HEX16', 'NEW_IMAGE'), help='personalize a fresh copy')
     args = parser.parse_args()
     try:
+        if args.ticket:
+            if args.extract or args.compare or args.before:
+                parser.error('ticket provisioning is a separate operation')
+            nonce, dest = args.ticket
+            require(re.fullmatch('[0-9a-fA-F]{16}', nonce), 'NONCE')
+            require(not Path(dest).resolve().is_relative_to(Path(__file__).resolve().parents[2]), 'OUTPUT')
+            data = provision(args.image.read_bytes(), bytes.fromhex(nonce))
+            with Path(dest).open('xb') as out:
+                out.write(data)
+            return
         if args.before:
             if args.extract or args.compare:
                 parser.error('before tables cannot extract or compare incomplete sessions')

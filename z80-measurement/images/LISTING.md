@@ -158,8 +158,8 @@ image, which is pinned by hash, and are not listed as payloads.
 | `TYPE.COM` | FAT root: `TYPE.COM` | 105 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `UNZIPFIX.COM` | FAT root: `UNZIPFIX.COM` | 1,275 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
 | `VIEW.COM` | FAT root: `VIEW.COM` | 1,000 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
-| `WAITPRB.COM` | FAT root: `WAITPRB.COM` | 8,595 | `src/lsx/`, `src/ident/flags.asm`, `waitplan.py` | BSD-2-Clause |
-| `WPMEDIA.ID` | FAT root: `WPMEDIA.ID` | 12 | `src/lsx/`, `src/ident/flags.asm`, `waitplan.py` | BSD-2-Clause |
+| `WAITPRB.COM` | FAT root: `WAITPRB.COM` | 8,847 | `src/lsx/`, `src/ident/flags.asm`, `waitplan.py` | BSD-2-Clause |
+| `WPMEDIA.ID` | FAT root: `WPMEDIA.ID` | 20 | `src/lsx/`, `src/ident/flags.asm`, `waitplan.py` | BSD-2-Clause |
 | `ZDIDENT.COM` | FAT root: `ZDIDENT.COM` | 1,064 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
 | `ZDRUN.COM` | FAT root: `ZDRUN.COM` | 2,895 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
 | `ZEXALL.COM` | FAT root: `ZEXALL.COM` | 8,590 | `external/zex/zexall.src` | GPL-2.0-or-later |
