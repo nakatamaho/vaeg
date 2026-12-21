@@ -93,10 +93,58 @@ def tolerance(ticks, path_t, rate):
     return ceil(100 * percent) / 100
 
 
+def sample_table(directory, longest, empty, verify):
+    """Do not use apparent frame durations to estimate a worst-case local rate."""
+    from analysis.waitprb import Disk, require, session, word
+    yield '# Timer A — BLOCKED, not a hardware tolerance'
+    yield ''
+    yield 'A/64 in us uses the nominal oscillator hypothesis; it is not Fref.'
+    yield 'The conditional percentages require r T/us on every short path, including stalls.'
+    yield ''
+    yield '|Cell|Exit|A32/64 us|A64/64 us|A128/64 us|IF r ≥|Service us|p us|Conditional % 32/64/128|'
+    yield '|' + '---|'*9
+    tag = None
+    for cell in range(1, 23):
+        path = directory/f'{cell:02}'
+        if cell in (13, 14) or not (path/'run.d88').exists():
+            state = 'J/RTC required' if cell in (13, 14) else 'NOT_RUN'
+            yield f'|{cell:02}|-|-|-|-|-|-|-|{state}|'
+            continue
+        status = int((path/'exit').read_text('ascii'))
+        rec, _ = session(Disk((path/'run.d88').read_bytes(), readback=True).files())
+        require(rec[112:128] == b'WAITPRB1-VAQA-01' and rec[42] == cell, 'TIMER_CASE')
+        require(tag in (None, rec[16:20]), 'MIXED_BUILD')
+        tag = rec[16:20]
+        estimates = []
+        for group, ticks in enumerate((32, 64, 128)):
+            start, size = (word(rec, 128+64*group+i) for i in (12, 14))
+            samples = []
+            for offset in range(start, start+96*size, 96):
+                if not word(rec, offset+8):
+                    break
+                first = int.from_bytes(rec[offset+28:offset+32], 'little')
+                last = int.from_bytes(rec[offset+32:offset+36], 'little')
+                samples.append((last-first)*ticks*Fraction(144000000, 7987200*64))
+            estimates.append(f'{float(min(samples)):.2f}–{float(max(samples)):.2f}'
+                             if len(samples) == 5 else 'INCOMPLETE')
+        line = f'|{cell:02}|{status}|' + '|'.join(estimates)
+        if rec[43] == 1:
+            rate = (2, 4)[rec[45]]
+            pct = '/'.join(f'{tolerance(t, longest, rate):.2f}' for t in (32, 64, 128))
+            yield line + f'|{rate}|{(empty+verify+11)/rate}|{(longest+11)/rate}|{pct}|'
+        else:
+            yield line + '|-|∞|∞|compatibility and trap bounds missing|'
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assembler')
-    longest, empty, verify = budget(parser.parse_args().assembler)
+    parser.add_argument('--clock-dir', type=Path, help='NN/{run.d88,exit} from a single vaeg-clock-qa build')
+    args = parser.parse_args()
+    longest, empty, verify = budget(args.assembler)
+    if args.clock_dir:
+        print('\n'.join(sample_table(args.clock_dir, longest, empty, verify)))
+        sys.exit(0)
     print(f'poll={longest}T no-flag={empty}T clear={verify}T')
     for rate in (2, 4):
         print(f'IF >= {rate} T/us locally: service <= {(empty+verify+11)/rate} us; '

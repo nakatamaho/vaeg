@@ -281,8 +281,19 @@ class WaitTest(unittest.TestCase):
             original[index] = previous
 
     def test_timer_dispatch(self):
-        _, files, _ = self.guest('wait-timer')
+        disk, files, _ = self.guest('wait-timer')
         rec, rows = waitprb.session(files)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'12'
+            path.mkdir()
+            ticket = b'WPM2' + rec[16:20] + struct.pack('<HHQ', 1, 1, 0)
+            image = build.LsxDisk(disk.replace('WPMEDIA.ID', ticket)).add(files)
+            (path/'run.d88').write_bytes(image)
+            (path/'exit').write_text('0')
+            report = list(waitbudget.sample_table(Path(tmp), 526, 348, 207))
+            line = next(line for line in report if line.startswith('|12|'))
+            self.assertIn('17307.69–17307.69', line)
+            self.assertTrue(line.endswith('|4|141.5|134.25|0.20/0.26/0.38|'))
         self.assertEqual((rec[28], len(rows)), (15, 4))
         for row in rows[:3]:
             self.assertEqual(row[4:], ('0/5', 'A/64 frames: 1920, 1920, 1920, 1920, 1920', 'POLL_BOUND'))
