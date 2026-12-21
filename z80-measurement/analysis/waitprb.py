@@ -86,6 +86,32 @@ def stats(runs, group, interval):
     return valid, wide
 
 
+def clock_counts(g, runs, group):
+    """Check emulator fixture RUNs. Even completed samples lack a poll bound."""
+    reg = (0xf8, 0xf0, 0xe0)[group]
+    ports = bytes([0x44, 0x27, 0x45, 0x30, 0x44, 0x24, 0x45, reg,
+                   0x44, 0x25, 0x45, 0, 0x44, 0x27, 0x45, 5])
+    require(g[29:47] == b'\x01\x08' + ports and word(g, 4) == 0x9000, 'TIMER_SETUP')
+    counts = []
+    for n, run in enumerate(runs, 1):
+        require(run[:6] == bytes([2, group, 0, 1, n, 0]) and word(run, 14) == n, 'TIMER_ORDER')
+        reason = word(run, 6)
+        if not word(run, 8):
+            require(n == len(runs) and reason == g[11] and reason in (1, 5, 6)
+                    and not any(run[16:]), 'TIMER_ABORT')
+            counts.append(f'error:{REASONS[reason]}')
+            break
+        require(reason == 6 and run[8:14] == bytes.fromhex('1f0300002020') and
+                struct.unpack_from('<III', run, 16) == (64, 64, 64), 'TIMER_EDGES')
+        start, end = struct.unpack_from('<II', run, 28)
+        require(start <= end and word(run, 48) and word(run, 52) and
+                not any(run[36:48] + run[50:52] + run[54:]), 'TIMER_SAMPLE')
+        counts.append(str(end-start))
+    else:
+        require(len(runs) == 5 and g[11] == 6, 'TIMER_COUNT')
+    return 'A/64 frames: ' + ', '.join(counts)
+
+
 def decode(rec, log, number):
     require(len(rec) == 6144 and len(log) == 1024, 'LENGTH')
     require(crc(rec[:-2]) == word(rec, 6142), 'REC_CRC')
@@ -95,10 +121,11 @@ def decode(rec, log, number):
     machine = rec[43]
     require(1 <= machine <= 4 and rec[44] in (1, 2, 3) and rec[45] <= 1 and
             rec[46:48] in (b'\x01\0', b'\x02\0', b'\0\x01', b'\0\x02', b'\0\0'), 'IDENT')
-    require(rec[112:128] in (b'WAITPRB1-DIAG-01', b'WAITPRB1-DIAG-02'), 'PLAN_ID')
+    qa = rec[112:128] == b'WAITPRB1-VAQA-01'
+    require(qa or rec[112:128] in (b'WAITPRB1-DIAG-01', b'WAITPRB1-DIAG-02'), 'PLAN_ID')
     plan = books(machine == 2)
     book = word(rec, 20)
-    require(1 <= book <= 19 and word(rec, 22) == len(plan), 'PLAN')
+    require(1 <= book <= (1 if qa else 19) and word(rec, 22) == len(plan), 'PLAN')
     display, groups = plan[book-1]
     require(rec[27] == len(groups), 'GROUP_COUNT')
     lines = [f'WAITPRB 1 {rec[16:20].hex().upper()} {rec[8:16].hex().upper()}:{number:02} BOOK/MEDIA {book:02X}/01',
@@ -110,7 +137,9 @@ def decode(rec, log, number):
         require(g[0] == row and g[2] == display and sp == 0x97f0 and not g[10], 'GROUP')
         require(word(g, 12) == cursor, 'OFFSET')
         size = word(g, 14)
-        require(size <= 14 and cursor + size * 48 <= 6142, 'RUN_COUNT')
+        timer = qa and 128 <= row < 131 and size > 0
+        stride = 96 if timer else 48
+        require(size <= (5 if timer else 14) and cursor + size * stride <= 6142, 'RUN_COUNT')
         if row < 128:
             name = ROWS[row-1]
             require(g[3] == profile and g[1] == (2 if name.startswith(('C', 'H')) else 1)
@@ -119,13 +148,14 @@ def decode(rec, log, number):
                     (name not in DIRECT and not size and g[11] == 9), 'APPLICABILITY')
         else:
             name = CLOCKS[row-128] if row < 136 else ('single' if row == 136 else 'cumulative')
-            require(not size and g[63] == profile and g[11] in (1, 3, 10, 12, 14), 'CLOCK_GATE')
-        runs = [rec[k:k+48] for k in range(cursor, cursor+48*size, 48)]
-        valid, wide = stats(runs, i, profile)
-        cursor += 48*size
+            stopped = (1, 3, 5, 6, 10, 12, 14) if qa else (1, 3, 10, 12, 14)
+            require(g[63] == profile and (timer or (not size and g[11] in stopped)), 'CLOCK_GATE')
+        runs = [rec[k:k+stride] for k in range(cursor, cursor+stride*size, stride)]
+        valid, wide = ([], False) if timer else stats(runs, i, profile)
+        cursor += stride*size
         total += size
         lines.append(f'ROW {row:02X} {g[3]:02X} {pc:04X} {hl:04X} {len(valid):02X}/{size:02X} REASON {g[11]:02X}')
-        result = '-'
+        result = clock_counts(g, runs, i) if timer else '-'
         if len(valid) == 5:
             lo, _, med, _, hi = valid
             require(not wide or g[11] == 8, 'SPREAD')
@@ -135,6 +165,15 @@ def decode(rec, log, number):
             lines.append('')
         rows.append((DISPLAYS[display], name, INTERVALS[g[3]], f'{pc:04X}/{hl:04X}',
                      f'{len(valid)}/{size}', result, REASONS[g[11]]))
+    if qa and total:
+        require(machine != 2, 'TIMER_MODEL')
+        active = True
+        for i in range(3):
+            g = rec[128+64*i:192+64*i]
+            require(bool(word(g, 14)) == active, 'TIMER_SEQUENCE')
+            if active:
+                last = word(g, 12) + 96 * (word(g, 14)-1)
+                active = bool(word(rec, last+8))
     require(total == word(rec, 28) and cursor == word(rec, 6), 'END')
     require(not any(rec[cursor:6142]) and not any(rec[128+64*len(groups):512]), 'PADDING')
     lines += [''] * (14-len(lines)) + [f'BLOCKED TIME BASE / INCOMPLETE NEXT {book+1:02X}',
@@ -159,7 +198,8 @@ def diagnostic_books(files):
         identity = key
         volumes[book] = rows
     require(set(volumes) == set(range(1, max(volumes)+1)), 'GAP')
-    started = volumes[1][0][-1] == 'NO_INDEPENDENT_REF'
+    qa = rec[112:128] == b'WAITPRB1-VAQA-01'
+    started = volumes[1][0][-1] == 'NO_INDEPENDENT_REF' or (qa and word(rec, 28) > 0)
     require(started or len(volumes) == 1, 'STOPPED')
     if 'WPMEDIA.ID' in files:
         require(files['WPMEDIA.ID'] == b'WPM1' + rec[16:20] + b'\x01\0\x01\0', 'MEDIA_ID')
@@ -169,10 +209,10 @@ def diagnostic_books(files):
         mode = 3 if not rec[62] & 128 else 2 if ma and rec[62] & 64 else 1
         speed = int(rec[43] != 2 and not rec[65] & 128)
         require(rec[44] == mode and rec[45] == speed and rec[50] == rec[71] == int(va or mode > 1), 'SWITCH')
-        if rec[112:128] == b'WAITPRB1-DIAG-02':
+        if qa or rec[112:128] == b'WAITPRB1-DIAG-02':
             require(rec[66:70] == (b'1.3\r' if rec[43] == 2 else b'1.9\r'), 'REVISION')
         if va:
-            require(rec[112:128] == b'WAITPRB1-DIAG-02' and rec[70] == (0x29 if rec[43] == 3 else 0x19)
+            require((qa or rec[112:128] == b'WAITPRB1-DIAG-02') and rec[70] == (0x29 if rec[43] == 3 else 0x19)
                     and not any(rec[46:50]) and word(rec, 56) & 0x400, 'EXTENSION')
             cell = 15 + 4 * (rec[43]-3) + mode-1 + speed
         else:
@@ -180,7 +220,7 @@ def diagnostic_books(files):
             require(rec[48:50] == (b'\x01\0' if ma else b'\0\x01') and rec[46+int(not ma)] in (1, 2), 'MANUAL')
             cell = 4 * (mode-1) + 2 * speed + rec[46] if ma else 12 + rec[47]
         require(rec[42] == cell, 'CELL')
-    return rec, volumes, 19 if started else 1
+    return rec, volumes, 19 if started and not qa else 1
 
 
 def session(files):
@@ -242,6 +282,8 @@ def before(directory):
         require(build in (None, tag), 'MIXED_BUILD')
         build = tag
         state = 'IDENT STOP' if expected == 1 else 'PREFIX' if len(volumes) != expected else 'DIAG ONLY'
+        if rec[112:128] == b'WAITPRB1-VAQA-01' and word(rec, 28):
+            state = 'TIMER QA ONLY'
         if status:
             state = ('TIMEOUT' if status == 124 else 'WORKER ERROR') + ' / ' + state
         loop = word(rec, 72) if rec[57] & 16 else '-'

@@ -367,10 +367,12 @@ clock_reason:
     ld (ix+11),a
     push bc
     call group_start
+    include "clock_qa.asm"
     call group_end
     pop bc
     inc c
     djnz clock_group
+    include "qa_end.asm"
     jp seal
 irq:
     ld a,(machine)

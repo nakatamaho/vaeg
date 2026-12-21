@@ -101,7 +101,7 @@ def db(data):
     return '\n'.join('db ' + ','.join(map(str, data[i:i+24])) for i in range(0, len(data), 24))
 
 
-def probe(assembler, assemble, files, flags):
+def probe(assembler, assemble, files, flags, *, clock_qa=False):
     def source(name):
         return (SOURCE / (name + '.asm')).read_text('ascii')
 
@@ -113,6 +113,15 @@ def probe(assembler, assemble, files, flags):
     phase = source('snapshot').split('vrtc_phase:', 1)[1].split('rom_bytes:', 1)[0]
     text = text.replace('    include "phase.asm"', 'vrtc_phase:' + phase).replace(
         '    include "waitio.asm"', source('waitio'))
+    # The opt-in emulator fixture owns a fresh virtual sound device. Never
+    # link this entry point into the distributed diagnostic or the all build.
+    text = text.replace('    include "clock_qa.asm"', '    call clock_qa' if clock_qa else '')
+    text = text.replace('    include "qa_end.asm"', '    ld a,14\n    ld (stop_code),a' if clock_qa else '')
+    if clock_qa:
+        clock, _ = assemble(source('waitclock'), assembler, 'waitclock')
+        qa = source('waitclockqa') + '\nclock_code:\n' + db(clock) + '\nclock_end:\n'
+        text = text.replace('plan:\n', qa + 'plan:\n').replace('WAITPRB1-DIAG-02', 'WAITPRB1-VAQA-01')
+        text = text.replace('WAITPRB 1 DIAGNOSTIC ONLY', 'VAEG TIMER A FIXTURE ONLY')
     # Table last: the first pass fixes all branch targets independent of its size.
     slot = '    include "plan.bin"'
     _, sym = assemble(text.replace(slot, 'db 0'), assembler, 'waitlayout')

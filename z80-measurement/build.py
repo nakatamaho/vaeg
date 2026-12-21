@@ -393,7 +393,7 @@ def check_lsx_log_limit(resident, symbols):
             raise FormatError('Z80DIAG_LSX_LIMIT_COMPARE', f'{name} must use an immediate operand')
 
 
-def lsx_programs(assembler, *, wait=False):
+def lsx_programs(assembler, *, wait=False, clock_qa=False):
     assembler = validate_assembler(assembler)
     from zexbuild import BuildError, assemble_with_symbols, build_stock
     source = HERE / 'src' / 'lsx'
@@ -443,7 +443,7 @@ def lsx_programs(assembler, *, wait=False):
     if wait:
         from waitplan import probe
         try:
-            com, ticket = probe(assembler, assemble_with_symbols, files, flags)
+            com, ticket = probe(assembler, assemble_with_symbols, files, flags, clock_qa=clock_qa)
             boot = f'wp_length: equ {len(com)}\n' + (source / 'waitboot.asm').read_text('ascii')
             resident, symbols = assemble('run', files=files, snapshot=snapshot, waitboot=boot)
             check_lsx_log_limit(resident, symbols)
@@ -559,13 +559,13 @@ def lsx_base(*, cached_only):
     return LsxDisk(base)
 
 
-def build_lsx(assembler=None, *, cached_only=False, wait=False):
+def build_lsx(assembler=None, *, cached_only=False, wait=False, clock_qa=False):
     base = lsx_base(cached_only=cached_only)
     check_lsx_colour(base.files())
     system = patch_lsx_system(base.files()['LD88.BIN'], validate_assembler(assembler))
     base = LsxDisk(base.replace('LD88.BIN', system))
     licence = lsx_input('LICENSE.TXT', cached_only=cached_only)
-    payload = {**lsx_programs(assembler, wait=wait),
+    payload = {**lsx_programs(assembler, wait=wait, clock_qa=clock_qa),
                'ZEXGPL.TXT': (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(),
                'ZEXSRC.TXT': NOTICE.replace(b'Build the self-booting disk', b'Build the LSX disk')
                                   .replace(b'--carrier v1v2 build', b'--carrier lsx build'),
@@ -949,7 +949,7 @@ def main(argv=None):
     parser.add_argument('--output-dir', type=Path, default=HERE.parent.parent / 'z80diag-build')
     parser.add_argument('--assembler', help='path to z80asm 1.8 (default: search PATH)')
     parser.add_argument('--nasm', help='path to NASM (default: search PATH)')
-    parser.add_argument('--carrier', choices=('lsx', 'msdos4', 'waitprb', 'both', 'all'), default='lsx')
+    parser.add_argument('--carrier', choices=('lsx', 'msdos4', 'waitprb', 'both', 'all', 'vaeg-clock-qa'), default='lsx')
     parser.add_argument('--ndisasm', help='path to the DOS QA prerequisite ndisasm (default: PATH)')
     parser.add_argument('--check', action='store_true', help='verify both distributions, offline')
     subs = parser.add_subparsers(dest='action')
@@ -1055,11 +1055,14 @@ def main(argv=None):
                     path.write_bytes(data)
         else:
             for carrier, name in (('lsx', LSX_IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME),
-                                  ('waitprb', WAIT_IMAGE_NAME)):
+                                  ('waitprb', WAIT_IMAGE_NAME), ('vaeg-clock-qa', 'vaeg-clock-qa.d88')):
+                qa = carrier == 'vaeg-clock-qa'
+                if qa and args.carrier != carrier:
+                    continue
                 if args.carrier not in (carrier, 'all') and not (args.carrier == 'both' and carrier != 'waitprb'):
                     continue
                 disk = (build_dos(args.assembler, args.nasm) if carrier == 'msdos4' else
-                        build_lsx(args.assembler, wait=carrier == 'waitprb'))
+                        build_lsx(args.assembler, wait=qa or carrier == 'waitprb', clock_qa=qa))
                 output = args.output_dir.resolve()
                 if output.is_relative_to(HERE.parent):
                     raise FormatError('Z80DIAG_LAYOUT', 'write generated D88 files out of tree')

@@ -107,7 +107,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             if (inject && (single ? phase == 192 : phase % 24 == 12)) cpu.IRQ(0, 1);
             return (single ? phase >= 192 : phase < 48) ? 32 : 0;
         }
-        if (clock_probe) {
+        if (clock_probe && (!wait_probe || (port & 255) == 0x44 ||
+                            ((port & 255) == 0x40 && !cpu.GetReg()->iff1))) {
             check(!cpu.GetReg()->iff1, "WAIT_CLOCK_IFF");
             if ((port & 255) == 0x44) return flag;
             check((port & 255) == 0x40, "WAIT_CLOCK_IN");
@@ -134,7 +135,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             }
             return;
         }
-        if (clock_probe) {
+        if (clock_probe && (!wait_probe || (port & 255) == 0x44 || (port & 255) == 0x45)) {
             check(!cpu.GetReg()->iff1, "WAIT_CLOCK_IFF");
             if ((port & 255) == 0x44) reg = value;
             else {
@@ -142,7 +143,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 if (reg == 0x27) {
                     timer = (value & 1) != 0;
                     if ((value & 16) && (!timer || !sticky)) flag = false;
-                } else check((reg == 0x24 && value == 248) || (reg == 0x25 && !value), "WAIT_CLOCK_SETUP");
+                } else check((reg == 0x24 && (value == 248 || (wait_probe && (value == 240 || value == 224)))) ||
+                             (reg == 0x25 && !value), "WAIT_CLOCK_SETUP");
             }
             return;
         }
@@ -438,9 +440,10 @@ int main(int argc, char **argv) try {
         }
         return 0;
     }
-    if (mode == "wait" || mode == "wait-short" || mode == "wait-ma") {
+    if (mode == "wait" || mode == "wait-short" || mode == "wait-ma" || mode == "wait-timer") {
         guest.wait_probe = true;
-        guest.ma = mode == "wait-ma";
+        guest.clock_probe = mode == "wait-timer";
+        guest.ma = mode == "wait-ma" || guest.clock_probe;
         guest.short_write = mode == "wait-short";
         guest.rom = {{'1', '.', static_cast<uint8_t>(guest.ma ? '9' : '3'), 0x0d}};
         for (const auto &name : {"WAITPRB.COM", "WPMEDIA.ID"}) {

@@ -149,6 +149,9 @@ class WaitTest(unittest.TestCase):
         files = disk.files()
         for name, data in fresh.items():
             self.assertEqual(files[name], data, name)
+        if case == 'wait-timer':
+            files = build.lsx_programs(ARGS.assembler, wait=True, clock_qa=True)
+            self.assertNotEqual(files['WAITPRB.COM'], fresh['WAITPRB.COM'])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             for name in ('AUTOEXEC.COM', 'WAITPRB.COM', 'WPMEDIA.ID'):
@@ -222,6 +225,21 @@ class WaitTest(unittest.TestCase):
         rec, rows = waitprb.session(files)
         self.assertEqual((rec[42], len(rows)), (12, 104))
         self.assertIn('Other reason', '\n'.join(waitprb.table(files, files)))
+
+    def test_timer_dispatch(self):
+        _, files, _ = self.guest('wait-timer')
+        rec, rows = waitprb.session(files)
+        self.assertEqual((rec[28], len(rows)), (15, 4))
+        for row in rows[:3]:
+            self.assertEqual(row[4:], ('0/5', 'A/64 frames: 1920, 1920, 1920, 1920, 1920', 'POLL_BOUND'))
+        for offset, code in ((128+38, 'TIMER_SETUP'), (512+8, 'TIMER_EDGES'), (512+48+1, 'TIMER_SAMPLE')):
+            changed = bytearray(rec)
+            if code == 'TIMER_SAMPLE':
+                changed[512+48:512+50] = b'\0\0'
+            else:
+                changed[offset] ^= 1
+            struct.pack_into('<H', changed, 6142, waitprb.crc(changed[:-2]))
+            self.reject(files | {'WP00.REC': changed}, code)
 
     def test_short(self):
         _, files, console = self.guest('wait-short')

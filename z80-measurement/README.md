@@ -89,6 +89,17 @@ is marked PREFIX, not accepted for extraction or comparison. Never combine
 books from different sessions to fill a gap. See the
 [design and implementation limits](../docs/agents/research/M209_waitprb_design.md).
 
+`build.py --carrier vaeg-clock-qa --output-dir ../probe build` is a separate,
+**emulator-only** Timer A fixture, excluded from `all` and distributions.
+Never use it on hardware. It assumes a disposable cold boot with exclusive
+access to the virtual sound board and no previous timer state to recover.
+For MA/VA/VA2 it stops after the first book, trying five 64-frame samples
+per divider (32, 64, 128 ticks), stopping on the first device error. It
+leaves the timers stopped, not restored to an arbitrary previous state.
+`analysis/waitprb.py` reports the raw differences, not qualified clocks.
+A zero sample error does not establish an independent oscillator or a local
+worst-case poll bound. The mkII path never dispatches this fixture.
+
 ### LSX layout
 
 The LSX builder checks the pinned public 1.64 ZIP, member image and MIT
