@@ -95,7 +95,7 @@ def decode(rec, log, number):
     machine = rec[43]
     require(1 <= machine <= 4 and rec[44] in (1, 2, 3) and rec[45] <= 1 and
             rec[46:48] in (b'\x01\0', b'\x02\0', b'\0\x01', b'\0\x02', b'\0\0'), 'IDENT')
-    require(rec[112:128] == b'WAITPRB1-DIAG-01', 'PLAN_ID')
+    require(rec[112:128] in (b'WAITPRB1-DIAG-01', b'WAITPRB1-DIAG-02'), 'PLAN_ID')
     plan = books(machine == 2)
     book = word(rec, 20)
     require(1 <= book <= 19 and word(rec, 22) == len(plan), 'PLAN')
@@ -143,7 +143,7 @@ def decode(rec, log, number):
     return book, rows
 
 
-def session(files):
+def diagnostic_books(files):
     pairs = sorted({int(m[1]) for key in files if (m := re.fullmatch(r'WP(\d\d)\.(REC|LOG)', key))})
     require(pairs, 'NO_RESULTS')
     volumes = {}
@@ -159,18 +159,33 @@ def session(files):
         identity = key
         volumes[book] = rows
     require(set(volumes) == set(range(1, max(volumes)+1)), 'GAP')
-    require(len(volumes) == (19 if volumes[1][0][-1] == 'NO_INDEPENDENT_REF' else 1), 'TRUNCATED')
+    started = volumes[1][0][-1] == 'NO_INDEPENDENT_REF'
+    require(started or len(volumes) == 1, 'STOPPED')
     if 'WPMEDIA.ID' in files:
         require(files['WPMEDIA.ID'] == b'WPM1' + rec[16:20] + b'\x01\0\x01\0', 'MEDIA_ID')
-    if len(volumes) == 19:
-        ma = rec[43] == 1
-        require(rec[43] in (1, 2) and rec[60] & 0x28 == 0x28, 'FAMILY')
+    if started:
+        ma, va = rec[43] == 1, rec[43] >= 3
+        require(rec[60] & 0x28 == (0 if va else 0x28), 'FAMILY')
         mode = 3 if not rec[62] & 128 else 2 if ma and rec[62] & 64 else 1
-        speed = int(ma and not rec[65] & 128)
-        require(rec[44] == mode and rec[45] == speed and rec[50] == rec[71] == int(mode > 1), 'SWITCH')
-        require(rec[48:50] == (b'\x01\0' if ma else b'\0\x01') and rec[46+int(not ma)] in (1, 2), 'MANUAL')
-        cell = 4 * (mode-1) + 2 * speed + rec[46] if ma else 12 + rec[47]
+        speed = int(rec[43] != 2 and not rec[65] & 128)
+        require(rec[44] == mode and rec[45] == speed and rec[50] == rec[71] == int(va or mode > 1), 'SWITCH')
+        if rec[112:128] == b'WAITPRB1-DIAG-02':
+            require(rec[66:70] == (b'1.3\r' if rec[43] == 2 else b'1.9\r'), 'REVISION')
+        if va:
+            require(rec[112:128] == b'WAITPRB1-DIAG-02' and rec[70] == (0x29 if rec[43] == 3 else 0x19)
+                    and not any(rec[46:50]) and word(rec, 56) & 0x400, 'EXTENSION')
+            cell = 15 + 4 * (rec[43]-3) + mode-1 + speed
+        else:
+            require(ma or mode == 1, 'SWITCH')
+            require(rec[48:50] == (b'\x01\0' if ma else b'\0\x01') and rec[46+int(not ma)] in (1, 2), 'MANUAL')
+            cell = 4 * (mode-1) + 2 * speed + rec[46] if ma else 12 + rec[47]
         require(rec[42] == cell, 'CELL')
+    return rec, volumes, 19 if started else 1
+
+
+def session(files):
+    rec, volumes, expected = diagnostic_books(files)
+    require(len(volumes) == expected, 'TRUNCATED')
     return rec, [row for k in sorted(volumes) for row in volumes[k]]
 
 

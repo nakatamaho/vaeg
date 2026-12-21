@@ -232,9 +232,9 @@ slow:
     jp nz,conflict
     jr map
 va_gate:
-    ; No DI native trap contract and no approved MW source yet.
-    ld a,14
-    jp stop_ident
+    ; M203 snapshot sequence only. Do not infer MW from the speed bit.
+    dec b
+    jp nz,conflict
 map:
     di
     ld sp,97f0h
@@ -249,12 +249,50 @@ map:
 has32:
     set 4,l
     set 5,l
+    cp 3
+    jr c,no_extension
+    set 2,h
+no_extension:
     ld (rec+56),hl
-    ld a,(ident+6)
-    cp 20h
-    jr c,conflict
-    cp 7fh
-    jr nc,conflict
+    ld a,(machine)
+    cp 3
+    jr c,version
+    ld b,29h
+    jr z,check_ext
+    ld b,19h
+check_ext:
+    ld a,(ident+10)
+    cp b
+    jr nz,conflict
+version:
+    ; Fixed diagnostic profiles, including the trailing CR. A different
+    ; version needs a new profile, not a guess from a printable first byte.
+    ld hl,(ident+6)
+    ld de,2e31h
+    or a
+    sbc hl,de
+    jp nz,conflict
+    ld hl,(ident+8)
+    ld de,0d39h
+    ld a,(machine)
+    cp 2
+    jr nz,check_revision
+    ld e,33h
+check_revision:
+    or a
+    sbc hl,de
+    jp nz,conflict
+    ; Repeat the switch and clock reads after returning from the mapper.
+    ld hl,ident+2
+    in a,(31h)
+    xor (hl)
+    and 0c0h
+    jp nz,conflict
+    ld hl,ident+5
+    in a,(6eh)
+    xor (hl)
+    and 80h
+    jp nz,conflict
     di
     ld hl,0
     ld b,0
@@ -733,7 +771,7 @@ choose: db 13,10,'WAITPRB 1 DIAGNOSTIC ONLY - NOT FOR HARDWARE',13,10,'1 MA  2 m
 setting: db 13,10,'MANUAL MW (mkII SW1-7)  0 OFF  1 ON ? $'
 failed: db 13,10,'SAVE_ERROR - STOPPED; KEEP RAM AND BOTH FILES',13,10,'$'
 final_msg: db 'INCOMPLETE - ALL GROUPS BLOCKED. Key: prompt',13,10,'$'
-plan_id: db 'WAITPRB1-DIAG-01'
+plan_id: db 'WAITPRB1-DIAG-02'
 guard: equ 0a55ah
 entry: dw 0
 cursor: dw 0

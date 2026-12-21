@@ -442,6 +442,7 @@ int main(int argc, char **argv) try {
         guest.wait_probe = true;
         guest.ma = mode == "wait-ma";
         guest.short_write = mode == "wait-short";
+        guest.rom = {{'1', '.', static_cast<uint8_t>(guest.ma ? '9' : '3'), 0x0d}};
         for (const auto &name : {"WAITPRB.COM", "WPMEDIA.ID"}) {
             std::ifstream in(std::string(argv[2]) + '/' + name, std::ios::binary);
             const std::string key = std::string(name).substr(0, 7) + ' ' +

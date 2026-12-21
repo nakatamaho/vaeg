@@ -186,7 +186,21 @@ class WaitTest(unittest.TestCase):
             self.reject(files | {'WP02.REC': bytes(rec)}, code)
         self.reject({k: v for k, v in files.items() if k != 'WP02.LOG'}, 'HALF_PAIR')
         self.reject({k: v for k, v in files.items() if not k.startswith('WP02')}, 'GAP')
-        self.reject({k: v for k, v in files.items() if not k.startswith('WP18')}, 'TRUNCATED')
+        prefix = {k: v for k, v in files.items() if not k.startswith('WP18')}
+        self.reject(prefix, 'TRUNCATED')
+        _, volumes, expected = waitprb.diagnostic_books(prefix)
+        self.assertEqual((len(volumes), expected), (18, 19))
+        changed = dict(files)
+        for name, data in files.items():
+            if not name.endswith('.REC'):
+                continue
+            rec = bytearray(data)
+            rec[68] = ord('9')
+            log = changed[name[:-3]+'LOG'] = files[name[:-3]+'LOG'].replace(b'312E330D', b'312E390D')
+            struct.pack_into('<H', rec, 30, waitprb.crc(log))
+            struct.pack_into('<H', rec, 6142, waitprb.crc(rec[:-2]))
+            changed[name] = bytes(rec)
+        self.reject(changed, 'REVISION')
 
     def reject(self, files, code):
         with self.assertRaises(waitprb.Invalid) as err:
