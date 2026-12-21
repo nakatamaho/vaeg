@@ -63,6 +63,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     bool clock_probe = false, sticky = false, timer = false, flag = false;
     unsigned reg = 0, samples = 0;
     bool r1 = false, plane = false, stopped = false, fault_active = false;
+    bool va = false;
+    unsigned signature = 0x19;
     std::string fault;
     unsigned speed_reads = 0, deselects = 0;
     uint8_t pixel = 0xa5;
@@ -76,7 +78,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     }
     uint32_t IFCALL Read8(uint32_t address) override {
         if (address >= 0x79d5 && address < 0x79d9) {
-            check((p31 & 6) == 0 && (wait_probe || p71 == 0xff), "LSX_GUEST_ROM_MAPPING");
+            check((p31 & 6) == 0 && ((wait_probe && !va) || p71 == 0xff), "LSX_GUEST_ROM_MAPPING");
             const auto *r = cpu.GetReg();
             check(!r->iff1 && !r->iff2 && r->pc >= 0x8000 && r->sp >= 0x8000,
                   "LSX_GUEST_ROM_MAPPING_CONTEXT");
@@ -87,7 +89,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             // M203: extension ROM bank 0 byte (19h on the PC-88VA2).
             check((p31 & 6) == 0 && (p32 & 3) == 0 && !cpu.GetReg()->iff1, "LSX_GUEST_EXT_ROM_MAPPING");
             ++ext_reads;
-            return 0x19;
+            return signature;
         }
         if (plane && address >= 0xc000) {
             check(address == 0xc000 && !cpu.GetReg()->iff1, "WAIT_PLANE_READ");
@@ -149,7 +151,15 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 }
                 return 0xf8 | plane;
             }
-            if (ma && (port & 255) == 0x32) return r1 ? 0x27 : p32;
+            if (va && ((port & 255) == 0x71 || (port & 255) == 0x32)) {
+                check(!cpu.GetReg()->iff1 && cpu.GetReg()->pc >= 0x8400 && cpu.GetReg()->pc < 0x8800 &&
+                      ram[0xa83c] && !(ram[0xa83c] & 0x28), "WAIT_BANK_CONTEXT");
+                return (port & 255) == 0x71 ? p71 : p32;
+            }
+            if (ma && (port & 255) == 0x32) {
+                check(!r1 || (rom_reads == 4 && rom[2] == '9' && p31 == 0x26), "WAIT_EARLY_32");
+                return r1 ? 0x27 : p32;
+            }
             check((port & 255) == 0x30 || (port & 255) == 0x6e, "WAIT_UNSAFE_IN");
         }
         if ((port & 255) == 0x40) return 0x05 | (!flat_retrace && ++retrace_reads % 6 < 3 ? 0x20 : 0);
@@ -186,7 +196,15 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             plane = !plane;
             return;
         }
-        if (wait_probe) check((port & 255) == 0xe6 || (port & 255) == 0x31, "WAIT_UNSAFE_OUT");
+        if (r1 && (port & 255) == 0x31) {
+            const auto *r = cpu.GetReg();
+            check(!r->iff1 && !r->iff2 && r->pc >= 0x8400 && r->pc < 0x8800 && r->sp >= 0x9600 &&
+                  (ram[0xa83c] & 0x28) == (va ? 0 : 0x28) && !ram[0xa82b] &&
+                  value == (p31 == 0x26 ? 0x20u : 0x26u), "WAIT_WK31");
+        }
+        if (wait_probe) check((port & 255) == 0xe6 || (port & 255) == 0x31 ||
+                              (va && !cpu.GetReg()->iff1 && ((port & 255) == 0x71 || (port & 255) == 0x32)),
+                              "WAIT_UNSAFE_OUT");
         // M203: AUTOEXEC leaves port 30h to the patched system.
         if ((port & 255) == 0xe6 && value == 2) ++irq_writes;
         else if ((port & 255) == 0x31) p31 = value;
@@ -217,6 +235,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         check(!binary.empty() && binary.size() < 0x4000, "LSX_GUEST_BAD_BINARY");
         std::copy(binary.begin(), binary.end(), ram.begin() + 0x100);
         check(cpu.Init(this, this, this, this, 0xe8), "LSX_GUEST_CPU_INIT");
+        if (r1) cpu.SetFlagProfile(va ? Z80CompatFlagProfile::kUpd9002 :
+                                   ma ? Z80CompatFlagProfile::kUpd70008 : Z80CompatFlagProfile::kUpd780C);
         auto r = *cpu.GetReg();
         r.pc = 0x100;
         r.sp = tpa - 4;
@@ -253,6 +273,13 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             const bool breaking = word(6) != tpa && break_at == static_cast<int>(polls);
             switch (r.bc & 255) {
             case 1:
+                if (r1) {
+                    check(!va && !keys && console.find(ma ? "AUTO PC-8801MA" : "AUTO PC-8801mkII") !=
+                          std::string::npos, "WAIT_AUTO_KEY");
+                    ++keys;
+                    a = ma ? '1' : '0';
+                    break;
+                }
                 check(wait_probe && keys < (resend ? 4u : 3u), "WAIT_KEY");
                 a = (resend ? "20Rx" : ma ? "11x" : "20x")[keys++];
                 if (swap_ticket && a == 'R') files.at("WPMEDIA ID ").at(12) ^= 1;
@@ -498,25 +525,30 @@ int main(int argc, char **argv) try {
     if (guest.r1 || mode == "wait" || mode == "wait-short" || mode == "wait-ma" || mode == "wait-timer" || guest.resend) {
         guest.wait_probe = true;
         guest.clock_probe = mode == "wait-timer" || (guest.r1 && !mk);
-        guest.ma = mode == "wait-ma" || guest.clock_probe;
+        guest.va = mode.compare(0, 10, "wait-r1-va") == 0;
+        if (guest.va && mode.compare(0, 11, "wait-r1-va2") != 0) guest.signature = 0x29;
+        if (guest.fault == "unknown-bank") guest.signature = 0xff;
+        if (guest.fault == "wrong-bank") guest.signature ^= 0x30;
+        guest.ma = !guest.va && (mode == "wait-ma" || guest.clock_probe);
         guest.short_write = mode == "wait-short" || guest.resend || guest.fault == "short";
-        guest.rom = {{'1', '.', static_cast<uint8_t>(guest.ma ? '9' : '3'), 0x0d}};
+        guest.rom = {{'1', '.', static_cast<uint8_t>(guest.ma || guest.va ? '9' : '3'), 0x0d}};
+        if (guest.fault == "unknown-version") guest.rom[2] = '7';
+        if (guest.fault == "wrong-version") guest.rom[2] = '3';
         for (const auto &name : {"WAITPRB.COM", "WPMEDIA.ID"}) {
             std::ifstream in(std::string(argv[2]) + '/' + name, std::ios::binary);
             const std::string key = std::string(name).substr(0, 7) + ' ' +
                                     (name[8] == 'C' ? "COM" : "ID ");
             guest.files[key] = Bytes{std::istreambuf_iterator<char>(in), {}};
         }
-        guest.run(argv[1], {}, guest.ma ? 0xcd0d : 0xc155);
-        check(guest.rom_reads == (guest.fault == "basic" ? 0u : 4u) && !guest.ext_reads, "WAIT_IDENT");
+        guest.run(argv[1], {}, guest.ma || guest.va ? 0xcd0d : 0xc155);
+        check(guest.rom_reads == 4 && guest.ext_reads == unsigned(guest.va), "WAIT_IDENT");
         if (guest.r1) {
             const auto &fault = guest.fault;
             const bool fatal = fault == "stop" || fault == "map";
-            const bool ident = fault == "basic" || (fault == "speed" && !mk);
-            check(guest.stopped == (ident || fatal || fault == "short"), "WAIT_STOP_EXPECTED");
+            check(guest.stopped, "WAIT_STOP_EXPECTED");
             check(guest.fault_active == fatal, "WAIT_FAULT_SITE");
             if (fault == "map") check(guest.deselects == 1, "WAIT_MAP_RELEASE");
-            if (fault == "short") check(guest.writes == 2 && guest.keys == 2, "WAIT_NO_RESEND");
+            if (fault == "short") check(guest.writes == 2 && guest.keys == 1, "WAIT_NO_RESEND");
             if (fault == "speed") check(guest.speed_reads == (mk ? 1u : 2u), "WAIT_SPEED_READS");
         }
         check(!guest.plane && !guest.timer && !guest.flag, "WAIT_RESTORE");

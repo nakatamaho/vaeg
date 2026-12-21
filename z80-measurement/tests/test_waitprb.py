@@ -163,7 +163,9 @@ class WaitTest(unittest.TestCase):
             self.assertEqual(err.exception.code, 'WPRB_NOT_FRESH')
         if case.startswith('wait-r1'):
             files = programs(r1=True).copy()
-            files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + (b'MKII' if case.startswith('wait-r1-mk') else b'MA-3')
+            label = {'wait-r1-mk': b'MKII', 'wait-r1-va': b'VA  ', 'wait-r1-va2': b'VA2 '}.get(
+                case.partition(':')[0], b'MA-3')
+            files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + (b'MA-1' if case.endswith(':wrong-disk') else label)
         if case == 'wait-timer':
             files = programs(clock_qa=True)
             self.assertNotEqual(files['WAITPRB.COM'], fresh['WAITPRB.COM'])
@@ -197,6 +199,40 @@ class WaitTest(unittest.TestCase):
                     struct.pack_into('<H', changed, 6142, waitprb.crc(changed[:-2]))
                     self.reject(files | {'WP00.REC': bytes(changed)}, code)
 
+    def test_r1_auto(self):
+        for machine, suffix, name in [(1, '', b'PC-8801MA'), (2, '-mk', b'PC-8801mkII'),
+                                      (3, '-va', b'PC-88VA'), (4, '-va2', b'PC-88VA2')]:
+            base = 'wait-r1' + suffix
+            _, normal, screen = self.guest(base)
+            rec, _ = waitprb.session(normal)
+            self.assertEqual((rec[43], rec[84]), (machine, 1))
+            self.assertIn(b'WAITPRB1-R1 DONE', screen)
+            self.assertIn(b' AUTO', normal['WP00.LOG'][:128])
+            detected = screen.index(b'AUTO ' + name + b' ')
+            if machine <= 2:
+                self.assertLess(detected, screen.index(b'MANUAL MW'))
+            else:
+                self.assertNotIn(b'MANUAL MW', screen)
+            self.reject(self.reseal(normal, change=(84, 0)), 'AUTO')
+            self.reject(self.reseal(normal, change=(60, rec[60] ^ 8)), 'FAMILY')
+            self.reject(self.reseal(normal, change=(68, ord('7'))), 'REVISION')
+            if machine >= 3:
+                for bank in (0xff, rec[70] ^ 0x30):
+                    self.reject(self.reseal(normal, change=(70, bank)), 'EXTENSION')
+            else:
+                self.reject(self.reseal(normal, change=(68, ord('9' if machine == 2 else '3'))), 'REVISION')
+                self.reject(self.reseal(normal, change=(70, 0x29)), 'EVIDENCE')
+        for case, raw in [('wait-r1:wrong-version', b'312E330D'), ('wait-r1-mk:unknown-version', b'312E370D'),
+                          ('wait-r1-va:wrong-version', b'312E330D'),
+                          ('wait-r1-va:unknown-bank', b' FF 65 '), ('wait-r1-va2:wrong-bank', b' 29 65 '),
+                          ('wait-r1-va:wrong-disk', b'AUTO PC-88VA ')]:
+            _, files, screen = self.guest(case)
+            self.assertIn(b'IDENT ERROR', screen)
+            self.assertIn(b'F BANK 30 31 6E BASIC', screen)
+            self.assertIn(raw, screen)
+            self.assertNotIn(b'MANUAL MW', screen)
+            self.assertEqual(list(files), ['WPMEDIA.ID'])
+
     def test_r1_faults(self):
         for base in ('wait-r1', 'wait-r1-mk'):
             _, normal, _ = self.guest(base)
@@ -226,7 +262,7 @@ class WaitTest(unittest.TestCase):
                 self.assertEqual(len(files['WP00.REC']), 6143)
 
     @staticmethod
-    def reseal(files, *, start=0, basic=False, off=False, label=None):
+    def reseal(files, *, start=0, basic=False, off=False, label=None, change=None):
         ticket = files['WPMEDIA.ID']
         result = {'WPMEDIA.ID': ticket if label is None else ticket[:20] + label}
         for name, data in files.items():
@@ -234,6 +270,8 @@ class WaitTest(unittest.TestCase):
                 continue
             rec = bytearray(data)
             log = bytearray(files[name[:4]+'.LOG'])
+            if change:
+                rec[change[0]] = change[1]
             if basic:
                 rec[61] &= 0xfe
             if off:
