@@ -1,0 +1,224 @@
+# Copyright (c) 2026 Nakata Maho
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+# 1. Redistributions of source code must retain the above copyright
+#    notice, this list of conditions and the following disclaimer.
+# 2. Redistributions in binary form must reproduce the above copyright
+#    notice, this list of conditions and the following disclaimer in the
+#    documentation and/or other materials provided with the distribution.
+#
+# THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR
+# IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+# WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+# INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+# (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+# HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+# STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+# IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+"""Validate WAITPRB diagnostic volumes and render raw, never qualified, counts."""
+
+import argparse
+from binascii import crc_hqx
+from pathlib import Path
+import re
+import struct
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from lsx_fat import Disk
+from waitplan import CLOCKS, DIRECT, DISPLAYS, INTERVALS, REASONS, ROWS, books, placement
+
+
+class Invalid(ValueError):
+    def __init__(self, code):
+        self.code = 'WPRB_' + code
+        super().__init__(self.code)
+
+
+def require(condition, code):
+    if not condition:
+        raise Invalid(code)
+
+
+def word(buf, offset):
+    return struct.unpack_from('<H', buf, offset)[0]
+
+
+def crc(buf):
+    return crc_hqx(buf, 0xffff)
+
+
+def stats(runs, group, interval):
+    batch, attempt, valid = 1, 0, []
+    wide = False
+    for index, run in enumerate(runs, 1):
+        if len(valid) == 5:
+            require(wide and batch == 1, 'EXTRA_TRIAL')
+            batch, attempt, valid = 2, 0, []
+        attempt += 1
+        require(attempt <= 7 and run[:5] == bytes([1, group, interval, batch, attempt])
+                and word(run, 14) == index, 'TRIAL_ORDER')
+        reason = word(run, 6)
+        require(reason in (0, 1, 2, 5, 8) and run[5] == int(not reason), 'TRIAL_STATE')
+        frames, sync, v, xv, pv, d, xd, pd = struct.unpack_from('<8I', run, 16)
+        require(max(sync, v, d) <= 65535 and (pv, pd) == (v, d) and
+                (xv, xd) == (int(bool(v)), int(bool(d))), 'BOUNDARY')
+        presence = 2 * bool(sync) + 28 * bool(v) + 224 * bool(d) + int(reason not in (1, 2))
+        require(int.from_bytes(run[8:12], 'little') == presence, 'PRESENCE')
+        if not reason:
+            require(sync and (bool(v), bool(d)) == (interval != 3, interval != 2) and
+                    (frames, run[12], run[13]) == (int(interval == 1), 0 if interval == 3 else 32,
+                                                  0 if interval == 2 else 32), 'PHASE')
+            count = v - xv + d - xd
+            require(0 < count <= 65535, 'COUNT')
+            valid.append(count)
+            if len(valid) == 5:
+                valid.sort()
+                wide = 20 * (valid[4] - valid[0]) > valid[2]
+    require(not runs or len(valid) == 5 or attempt == 7 or reason in (5, 8), 'INCOMPLETE_SET')
+    require(not (len(valid) == 5 and wide and batch == 1), 'MISSING_REPEAT')
+    return valid, wide
+
+
+def decode(rec, log, number):
+    require(len(rec) == 6144 and len(log) == 1024, 'LENGTH')
+    require(crc(rec[:-2]) == word(rec, 6142), 'REC_CRC')
+    require(crc(log) == word(rec, 30), 'LOG_CRC')
+    require(rec[:6] == b'WPRB\x01\x00' and rec[53:56] == b'\x01\x01\x01', 'VERSION')
+    require(rec[26] == number and word(rec, 24) == 1, 'NUMBER')
+    machine = rec[43]
+    require(1 <= machine <= 4 and rec[44] in (1, 2, 3) and rec[45] <= 1 and
+            rec[46:48] in (b'\x01\0', b'\x02\0', b'\0\x01', b'\0\x02', b'\0\0'), 'IDENT')
+    require(rec[112:128] == b'WAITPRB1-DIAG-01', 'PLAN_ID')
+    plan = books(machine == 2)
+    book = word(rec, 20)
+    require(1 <= book <= 19 and word(rec, 22) == len(plan), 'PLAN')
+    display, groups = plan[book-1]
+    require(rec[27] == len(groups), 'GROUP_COUNT')
+    lines = [f'WAITPRB 1 {rec[16:20].hex().upper()} {rec[8:16].hex().upper()}:{number:02} BOOK/MEDIA {book:02X}/01',
+             ' '.join(data.hex().upper() for data in (rec[28:30], rec[42:51], rec[60:74]))]
+    cursor, total, rows = 512, 0, []
+    for i, (row, profile) in enumerate(groups):
+        g = rec[128+64*i:192+64*i]
+        pc, hl, sp = struct.unpack_from('<HHH', g, 4)
+        require(g[0] == row and g[2] == display and sp == 0x97f0 and not g[10], 'GROUP')
+        require(word(g, 12) == cursor, 'OFFSET')
+        size = word(g, 14)
+        require(size <= 14 and cursor + size * 48 <= 6142, 'RUN_COUNT')
+        if row < 128:
+            name = ROWS[row-1]
+            require(g[3] == profile and g[1] == (2 if name.startswith(('C', 'H')) else 1)
+                    and (pc, hl) == placement(name), 'PLACEMENT')
+            require((name in DIRECT and size and g[11] in (5, 8, 10, 14)) or
+                    (name not in DIRECT and not size and g[11] == 9), 'APPLICABILITY')
+        else:
+            name = CLOCKS[row-128] if row < 136 else ('single' if row == 136 else 'cumulative')
+            require(not size and g[63] == profile and g[11] in (1, 3, 10, 12, 14), 'CLOCK_GATE')
+        runs = [rec[k:k+48] for k in range(cursor, cursor+48*size, 48)]
+        valid, wide = stats(runs, i, profile)
+        cursor += 48*size
+        total += size
+        lines.append(f'ROW {row:02X} {g[3]:02X} {pc:04X} {hl:04X} {len(valid):02X}/{size:02X} REASON {g[11]:02X}')
+        result = '-'
+        if len(valid) == 5:
+            lo, _, med, _, hi = valid
+            require(not wide or g[11] == 8, 'SPREAD')
+            lines.append(f'MIN MED MAX {lo:04X} {med:04X} {hi:04X} S%=100*{hi-lo:04X}/{med:04X}')
+            result = f'{lo}/{med}/{hi} ({100*(hi-lo)/med:.3f}%)'
+        else:
+            lines.append('')
+        rows.append((DISPLAYS[display], name, INTERVALS[g[3]], f'{pc:04X}/{hl:04X}',
+                     f'{len(valid)}/{size}', result, REASONS[g[11]]))
+    require(total == word(rec, 28) and cursor == word(rec, 6), 'END')
+    require(not any(rec[cursor:6142]) and not any(rec[128+64*len(groups):512]), 'PADDING')
+    lines += [''] * (14-len(lines)) + [f'BLOCKED TIME BASE / INCOMPLETE NEXT {book+1:02X}',
+                                      'DIAGNOSTIC ONLY - NOT B1']
+    require(log == ''.join(line.ljust(62) + '\r\n' for line in lines).encode('ascii'), 'SUMMARY')
+    return book, rows
+
+
+def session(files):
+    pairs = sorted({int(m[1]) for key in files if (m := re.fullmatch(r'WP(\d\d)\.(REC|LOG)', key))})
+    require(pairs, 'NO_RESULTS')
+    volumes = {}
+    identity = None
+    for n in pairs:
+        stem = f'WP{n:02}'
+        require(stem+'.REC' in files and stem+'.LOG' in files, 'HALF_PAIR')
+        rec = files[stem+'.REC']
+        book, rows = decode(rec, files[stem+'.LOG'], n)
+        require(book not in volumes, 'DUPLICATE')
+        key = rec[8:20] + rec[32:128]
+        require(identity in (None, key), 'SESSION')
+        identity = key
+        volumes[book] = rows
+    require(set(volumes) == set(range(1, max(volumes)+1)), 'GAP')
+    require(len(volumes) == (19 if volumes[1][0][-1] == 'NO_INDEPENDENT_REF' else 1), 'TRUNCATED')
+    if 'WPMEDIA.ID' in files:
+        require(files['WPMEDIA.ID'] == b'WPM1' + rec[16:20] + b'\x01\0\x01\0', 'MEDIA_ID')
+    if len(volumes) == 19:
+        ma = rec[43] == 1
+        require(rec[43] in (1, 2) and rec[60] & 0x28 == 0x28, 'FAMILY')
+        mode = 3 if not rec[62] & 128 else 2 if ma and rec[62] & 64 else 1
+        speed = int(ma and not rec[65] & 128)
+        require(rec[44] == mode and rec[45] == speed and rec[50] == rec[71] == int(mode > 1), 'SWITCH')
+        require(rec[48:50] == (b'\x01\0' if ma else b'\0\x01') and rec[46+int(not ma)] in (1, 2), 'MANUAL')
+        cell = 4 * (mode-1) + 2 * speed + rec[46] if ma else 12 + rec[47]
+        require(rec[42] == cell, 'CELL')
+    return rec, [row for k in sorted(volumes) for row in volumes[k]]
+
+
+def table(files, other=None):
+    rec, rows = session(files)
+    if other is not None:
+        ref, reference = session(other)
+        require(rec[16:20] == ref[16:20] and rec[41:56] == ref[41:56]
+                and [r[:4] for r in rows] == [r[:4] for r in reference], 'COMPARISON_KEY')
+    model = ('MA', 'mkII', 'VA', 'VA2')[rec[43]-1]
+    mode = ('V1S', 'V1H', 'V2')[rec[44]-1] if rec[43] == 1 else ('V2' if rec[44] == 3 else 'V1')
+    speed = (('4MHz', '8MHz') if rec[43] < 3 else ('standard', 'high'))[rec[45]]
+    setting = ('UNKNOWN', 'manual OFF', 'manual ON')[max(rec[46:48])]
+    yield f'WAITPRB 1 `{rec[16:20].hex()}` session `{rec[8:16].hex()}` cell {rec[42]:02} {model} {mode} {speed} MW/SW {setting}'
+    yield ''
+    yield '**BLOCKED** — incomplete diagnostic; display as found, no qualified clock or comparison.'
+    yield ''
+    columns = ['Display', 'Row', 'Phase', 'PC/HL', 'Valid/all', 'Raw min/median/max (S)', 'Reason']
+    if other is not None:
+        columns.extend(['Other valid/all', 'Other raw min/median/max (S)', 'Other reason'])
+    yield '| ' + ' | '.join(columns) + ' |'
+    yield '|' + '---|' * len(columns)
+    for i, row in enumerate(rows):
+        if other is not None:
+            row += reference[i][4:]
+        yield '| ' + ' | '.join(row) + ' |'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('image', type=Path)
+    parser.add_argument('--extract', type=Path, help='new directory outside the repository')
+    parser.add_argument('--compare', type=Path, help='second image, same build and conditions')
+    args = parser.parse_args()
+    try:
+        files = Disk(args.image.read_bytes(), readback=True).files()
+        other = Disk(args.compare.read_bytes(), readback=True).files() if args.compare else None
+        report = '\n'.join(table(files, other))
+        if args.extract:
+            require(not args.extract.resolve().is_relative_to(Path(__file__).resolve().parents[2]), 'OUTPUT')
+            args.extract.mkdir(parents=True, exist_ok=False)
+            for name, data in files.items():
+                if re.fullmatch(r'WP\d\d\.(REC|LOG)', name):
+                    (args.extract / name).write_bytes(data)
+        print(report)
+    except (ValueError, OSError) as error:
+        parser.exit(1, f'{error}\n')
+
+
+if __name__ == '__main__':
+    main()
