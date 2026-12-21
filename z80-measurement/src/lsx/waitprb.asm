@@ -74,7 +74,11 @@ counts: equ 8f00h
     cp 2
     jr nz,mw
     inc hl
+if r1
+    ld a,7
+else
     ld a,88
+endif
     ld (rec+22),a
 mw:
     ld (hl),b
@@ -344,6 +348,23 @@ next_book:
     ld ix,rec+128
     xor a
     ld (rec+27),a
+if r1
+    ld a,(stop_code)
+    or a
+    jp nz,ident_error
+    ld a,(machine)
+    cp 2
+    jr z,ordinary
+    ld a,(book)
+    cp 1
+    jr nz,ordinary
+    ld (ix+0),129
+    ld (ix+63),2
+    call group_start
+    call clock_qa
+    call group_end
+    jp seal
+else
     ld a,(book)
     cp 3
     jr nc,ordinary
@@ -389,6 +410,7 @@ irq_id:
     call group_start
     call group_end
     jp seal
+endif
 ordinary:
     ld hl,(entry)
     push ix
@@ -408,6 +430,36 @@ ordinary:
     inc hl
     ld (entry),hl
     call group_start
+if r1
+    ; TR/TW have a zero placeholder. Use only the pinned LSX screen.
+    ld a,(ix+7)
+    or a
+    jr nz,not_text
+    ld a,(machine)
+    cp 2
+    ld (ix+11),15
+    jr z,skip_row
+    ld hl,0c158h
+    ld a,(rec+50)
+    or a
+    jr z,text_addr
+    ld hl,0f3c8h
+text_addr:
+    ld (ix+6),l
+    ld (ix+7),h
+not_text:
+    ld a,(ix+2)
+    or a
+    jr z,row_ready
+    ld (ix+11),9
+    ld a,(ident+3)
+    and 40h
+    jr nz,skip_row
+    in a,(5ch)
+    and 7
+    jr nz,skip_row
+row_ready:
+endif
     ld a,(length)
     or a
     jr z,skip_row
@@ -423,13 +475,21 @@ ordinary:
 skip_row:
     call group_end
     ld hl,(entry)
+if r1
+    ld de,plan+r1_size
+else
     ld de,plan+1188
+endif
     or a
     sbc hl,de
     jr z,seal
     ld a,(rec+27)
     cp 6
+if r1
+    jp c,ordinary
+else
     jr c,ordinary
+endif
 seal:
     ld hl,(cursor)
     ld de,rec
@@ -483,7 +543,13 @@ persisted:
     jr nz,finish
     ld hl,book
     ld a,(hl)
+if r1
+    ld b,a
+    ld a,(rec+22)
+    cp b
+else
     cp 19
+endif
     jr z,finish
     inc (hl)
     jp next_book
@@ -492,9 +558,16 @@ finish:
     call print
     call key
     jp 0
+if r1
+ident_error:
+    ld de,conflict_msg
+    call print
+    jp show_stop
+endif
 save_error:
     ld de,failed
     call print
+show_stop:
     ; Never fall back to the prompt with the only copy still in RAM.
     di
     halt
@@ -558,6 +631,18 @@ trial:
     ld hl,counts
     ld bc,6
     call zero
+if r1
+    ld a,(ix+2)
+    or a
+    jr z,main_map
+    xor a
+    out (5ch),a
+    in a,(5ch)
+    and 7
+    cp 1
+    jp nz,map_failed
+main_map:
+endif
     ld l,(ix+6)
     ld h,(ix+7)
     ld a,(hl)
@@ -624,6 +709,17 @@ restore_sample:
     ld hl,6001h
     cp (hl)
     jp nz,fatal
+if r1
+    ld a,(ix+2)
+    or a
+    jr z,restored
+    xor a
+    out (5fh),a
+    in a,(5ch)
+    and 7
+    jp nz,fatal
+restored:
+endif
     ld hl,(9600h)
     ld de,guard
     or a
@@ -727,6 +823,11 @@ wide:
     jr z,short_set
     inc a
     ld (batch),a
+if r1
+    ld a,(iy+0)
+    cp 2
+    jp z,qa_set
+endif
     jp retry_set
 short_set:
     ld (ix+11),8
@@ -767,6 +868,11 @@ insert_next:
     inc hl
     ld (hl),d
     ret
+if r1
+map_failed:
+    xor a
+    out (5fh),a
+endif
 fatal:
     ld sp,8ef0h
     di
@@ -798,15 +904,28 @@ header: db 'WPRB',1,0
     dw 512
     defs 8,0
     db 'WP#0'
+if r1
+    dw 1,8,1
+else
     dw 1,94,1
+endif
     defs 14,0
     db 0,1,0,0,0,0,0,0,0,0,0,0,0,1,1,1
+if r1
+choose: db 13,10,'WAITPRB1-R1 DIAGNOSTIC ~2 MIN',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'
+conflict_msg: db 13,10,'IDENT ERROR - STOPPED$'
+else
 choose: db 13,10,'WAITPRB 1 DIAGNOSTIC ONLY - NOT FOR HARDWARE',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'
+endif
 setting: db 13,10,'MANUAL MW (mkII SW1-7)  0 OFF  1 ON ? $'
 retry_msg: db 13,10,'SAVE_ERROR WP'
 old_slot: db '00 - NOTE SLOT, KEEP SAME DISK. R: RESEND $'
 failed: db 13,10,'SAVE_ERROR - STOPPED; KEEP RAM AND BOTH FILES',13,10,'$'
+if r1
+final_msg: db 'WAITPRB1-R1 DONE - CONDITIONAL / NOT B1',13,10,'$'
+else
 final_msg: db 'INCOMPLETE - ALL GROUPS BLOCKED. Key: prompt',13,10,'$'
+endif
 plan_id: db 'WAITPRB1-DIAG-02'
 guard: equ 0a55ah
 entry: dw 0

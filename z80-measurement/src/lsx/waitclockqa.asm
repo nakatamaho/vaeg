@@ -21,8 +21,9 @@
 ; IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 ; POSSIBILITY OF SUCH DAMAGE.
 
-; Emulator-only, disposable cold boot. Never dispatch on mkII, an IDENT
-; failure or a combined IRQ profile. RUNs remain invalid (no poll proof).
+; Cold boot only. No mkII, IDENT failure or combined IRQ profile.
+; Fixture RUNs remain invalid. R1 valid means local acquisition only:
+; both profiles retain POLL_BOUND because service is unqualified.
 clock_qa:
     ld a,(stop_code)
     or a
@@ -51,16 +52,37 @@ qa_setting:
     ld hl,qa_ports
     ld bc,16
     ldir
+if r1
+    ld a,1
+    ld (batch),a
+qa_set:
+    xor a
+    ld (valid),a
+    ld (attempt),a
+endif
 qa_trial:
     ld iy,(cursor)
     inc (ix+14)
     ld a,(ix+14)
+if r1
+    ld (iy+14),a
+    ld hl,attempt
+    inc (hl)
+    ld a,(hl)
+    ld (iy+4),a
+else
     ld (iy+4),a
     ld (iy+14),a
+endif
     ld (iy+0),2
     ld a,(rec+27)
     ld (iy+1),a
+if r1
+    ld a,(batch)
+    ld (iy+3),a
+else
     ld (iy+3),1
+endif
     ld hl,(rec+28)
     inc hl
     ld (rec+28),hl
@@ -87,11 +109,19 @@ qa_trial:
     or a
     jr z,qa_snapshot
     ld (iy+6),a
+if r1
+    jp qa_invalid
+else
     ld (ix+11),a
     ld (stop_code),a
     ret
+endif
 qa_snapshot:
+if r1
+    ld (iy+5),1
+else
     ld (iy+6),6
+endif
     ld (iy+8),1fh
     ld (iy+9),3
     ld (iy+12),20h
@@ -116,8 +146,36 @@ qa_snapshot:
     ld hl,(6804h)
     ld (iy+52),l
     ld (iy+53),h
+if r1
+    ld hl,(6800h)
+    ld de,(6500h)
+    or a
+    sbc hl,de
+    jr c,qa_bad
+    ld a,h
+    or l
+    jr z,qa_bad
+    ld de,(6802h)
+    ld a,d
+    or e
+    jr nz,qa_bad
+    call insert
+    ld a,(valid)
+    cp 5
+    jp z,spread
+    jr qa_invalid
+qa_bad:
+    ld (iy+5),0
+    ld (iy+6),8
+qa_invalid:
+    ld a,(attempt)
+    cp 7
+    jp c,qa_trial
+    ld (ix+11),14
+else
     ld a,(ix+14)
     cp 5
     jp c,qa_trial
+endif
     ret
 qa_ports: db 44h,27h,45h,30h,44h,24h,45h,0f8h,44h,25h,45h,0,44h,27h,45h,5

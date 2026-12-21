@@ -494,6 +494,9 @@ display_char:
     ld (saved_digits),hl
     ld de,legend
     call print
+if r1
+    ret
+endif
     ld a,(rec+27)
     ld b,a
     ld hl,log+128
@@ -575,9 +578,17 @@ row_text: db 'ROW ',0
 reason_text: db ' REASON ',0
 stats_text: db 'MIN MED MAX ',0
 spread_text: db ' S%=100*',0
+if r1
+banner: db 'WAITPRB1-R1 ',0
+else
 banner: db 'WAITPRB 1 ',0
+endif
 where: db ' BOOK/MEDIA ',0
+if r1
+blocked_text: db 'CONDITIONAL / NEXT ',0
+else
 blocked_text: db 'BLOCKED TIME BASE / INCOMPLETE NEXT ',0
+endif
 end_text: db 'DIAGNOSTIC ONLY - NOT B1',0
 models: dw ma_name,mk_name,va_name,va2_name
 ma_name: db 'PC-8801MA $'

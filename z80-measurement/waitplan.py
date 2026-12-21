@@ -101,44 +101,70 @@ def db(data):
     return '\n'.join('db ' + ','.join(map(str, data[i:i+24])) for i in range(0, len(data), 24))
 
 
-def probe(assembler, assemble, files, flags, *, clock_qa=False):
+R1_ID = b'WAITPRB1-R1     '
+R1_ROWS = 'B N R W I40 H1 H2 H3 TR TW GR GW R W'.split()
+R1_PLANE_START = R1_ROWS.index('GR')
+
+
+def r1_books(mkii):
+    plan = [] if mkii else [(0, [(129, 2)])]
+    for j in range(0, len(R1_ROWS), 2):
+        plan.append((int(j >= R1_PLANE_START), [(ROWS.index(row)+1, p) for row in R1_ROWS[j:j+2]
+                                    for p in (1, 2, 3)]))
+    return plan
+
+
+def clock_source(r1):
+    text = (SOURCE/'waitclock.asm').read_text('ascii')
+    return text.replace('; R1_BUSY_PAD', 'defs 48,0') if r1 else text
+
+
+def probe(assembler, assemble, files, flags, *, clock_qa=False, r1=False):
     def source(name):
         return (SOURCE / (name + '.asm')).read_text('ascii')
 
+    if r1 and clock_qa:
+        raise ValueError('select only one WAITPRB profile')
     capture, _ = assemble(source('waitmap'), assembler, 'waitmap')
     if len(capture) > 1024:
         raise ValueError('capture exceeds 8400-87FF')
-    text = source('waitprb').replace('    include "files.asm"', files).replace(
+    text = 'r1: equ %d\n' % int(r1) + source('waitprb').replace('    include "files.asm"', files).replace(
         '    include "flags.asm"', flags).replace('    include "waitmap.bin"', db(capture))
     phase = source('snapshot').split('vrtc_phase:', 1)[1].split('rom_bytes:', 1)[0]
     text = text.replace('    include "phase.asm"', 'vrtc_phase:' + phase).replace(
         '    include "waitio.asm"', source('waitio'))
-    # The opt-in emulator fixture owns a fresh virtual sound device. Never
-    # link this entry point into the distributed diagnostic or the all build.
+    # The fixture and R1 share an overlay, but only R1 runs A64 followed
+    # by ordinary groups. Neither is dispatched by the default diagnostic.
     text = text.replace('    include "clock_qa.asm"', '    call clock_qa' if clock_qa else '')
     text = text.replace('    include "qa_end.asm"', '    ld a,14\n    ld (stop_code),a' if clock_qa else '')
-    if clock_qa:
-        clock, _ = assemble(source('waitclock'), assembler, 'waitclock')
+    if r1:
+        text = text.replace('WAITPRB1-DIAG-02', R1_ID.decode())
+        text = f'r1_size: equ {36 * len(R1_ROWS)}\n' + text
+    if clock_qa or r1:
+        clock, _ = assemble(clock_source(r1), assembler, 'waitclock')
         qa = source('waitclockqa') + '\nclock_code:\n' + db(clock) + '\nclock_end:\n'
-        text = text.replace('plan:\n', qa + 'plan:\n').replace('WAITPRB1-DIAG-02', 'WAITPRB1-VAQA-01')
-        text = text.replace('WAITPRB 1 DIAGNOSTIC ONLY', 'VAEG TIMER A FIXTURE ONLY')
+        text = text.replace('plan:\n', qa + 'plan:\n')
+        if clock_qa:
+            text = text.replace('WAITPRB1-DIAG-02', 'WAITPRB1-VAQA-01')
+            text = text.replace('WAITPRB 1 DIAGNOSTIC ONLY', 'VAEG TIMER A FIXTURE ONLY')
     # Table last: the first pass fixes all branch targets independent of its size.
     slot = '    include "plan.bin"'
     _, sym = assemble(text.replace(slot, 'db 0'), assembler, 'waitlayout')
     table = bytearray()
     code = bytearray()
-    start = sym['plan'] + 12 * len(BASE) * 3
-    for row in BASE:
+    rows = R1_ROWS if r1 else BASE
+    start = sym['plan'] + 12 * len(rows) * 3
+    for index, row in enumerate(rows):
         pc, hl = placement(row)
         for p in (1, 2, 3):
-            k = kernel(row, p, sym['timeout'], sym['sample_end']) if row in DIRECT else b''
+            k = kernel(row, p, sym['timeout'], sym['sample_end']) if r1 or row in DIRECT else b''
             table.extend(struct.pack('<BBBBHHHBB', ROWS.index(row)+1, 2 if row.startswith(('C', 'H')) else 1,
-                                     0, p, pc, hl, start + len(code), len(k), 0 if k else 9))
+                                     int(r1 and index >= R1_PLANE_START), p, pc, hl, start + len(code), len(k), 0 if k else 9))
             code.extend(k)
     # Keep separately relocated, gated primitives in the build identity. Never
     # enter them from a diagnostic session with unknown device ownership.
     overlays = bytearray()
-    for name in ('waitclock', 'waitirq'):
+    for name in (() if r1 else ('waitclock', 'waitirq')):
         overlay, symbols = assemble(source(name), assembler, name)
         if len(overlay) > 0x600 or (name == 'waitirq' and
                 (symbols['restore'] - symbols['extend'] != 32 or

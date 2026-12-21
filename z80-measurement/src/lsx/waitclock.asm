@@ -98,6 +98,7 @@ clear:
 send:
     ld a,15h
     out (45h),a
+    ; R1_BUSY_PAD
     in a,(44h)
     and 81h
     jp z,vpoll
