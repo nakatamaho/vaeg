@@ -48,7 +48,7 @@ reserve:
     or a
     ret nz
     ld hl,(fcb+16)
-    ld de,20
+    ld de,20+4*r1
     or a
     sbc hl,de
     jr nz,bad_ticket
@@ -56,7 +56,7 @@ reserve:
     ld a,h
     or l
     jr nz,bad_ticket
-    ld hl,20
+    ld hl,20+4*r1
     call read_chunk
     jr z,close_ticket
 bad_ticket:
@@ -78,6 +78,31 @@ check_id:
     inc hl
     inc de
     djnz check_id
+if r1
+    ; Group labels are not resend credentials. Require a zero nonce.
+    ld b,8
+    xor a
+check_zero:
+    or (hl)
+    inc hl
+    djnz check_zero
+    ret nz
+    ld de,rec+80
+    ld b,4
+    ld a,(locked)
+    or a
+    jr nz,nonce_check
+    inc a
+    ld (locked),a
+    ld c,4
+    ld b,0
+    ldir
+    ld hl,rec+80
+    ld de,disk_name
+    ld bc,4
+    ldir
+    jr slot_start
+endif
     ; A provisioned copy uses its 64-bit ticket as the session key. Zero
     ; keeps the untrusted date and is never sufficient to permit a resend.
     ld a,(locked)
@@ -390,6 +415,12 @@ summary:
     call put
     ld a,(rec+24)
     call hex
+if r1
+    call space
+    ld hl,rec+80
+    ld bc,4
+    ldir
+endif
     ld hl,rec+28
     ld de,log+64
     ld b,2

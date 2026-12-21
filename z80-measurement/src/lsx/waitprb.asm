@@ -50,6 +50,12 @@ counts: equ 8f00h
     ld de,rec+112
     ld bc,16
     ldir
+if r1
+    call reserve
+    jp nz,save_error
+    ld de,disk_prompt
+    call print
+endif
     ld de,choose
     call print
     call key
@@ -137,6 +143,11 @@ mode_ok:
     ld a,(machine)
     cp 3
     jr nc,va
+if r1
+    ld a,(ident+1)
+    and 1
+    jp z,conflict
+endif
     ld a,b
     cp 28h
     jp nz,conflict
@@ -189,6 +200,23 @@ va_speed:
     add a,b
 cell:
     ld (rec+42),a
+if r1
+    ld hl,disk_cells-4
+    ld de,4
+cell_label:
+    add hl,de
+    dec a
+    jr nz,cell_label
+    ld de,rec+80
+    ld b,4
+check_label:
+    ld a,(de)
+    cp (hl)
+    jp nz,conflict
+    inc hl
+    inc de
+    djnz check_label
+endif
     ld hl,(6)
     ld de,0c155h
     or a
@@ -292,11 +320,17 @@ check_revision:
     xor (hl)
     and 0c0h
     jp nz,conflict
+if r1
+    ld a,(machine)
+    cp 2
+    jr z,clock_checked
+endif
     ld hl,ident+5
     in a,(6eh)
     xor (hl)
     and 80h
     jp nz,conflict
+clock_checked:
     di
     ld hl,0
     ld b,0
@@ -912,7 +946,11 @@ endif
     defs 14,0
     db 0,1,0,0,0,0,0,0,0,0,0,0,0,1,1,1
 if r1
-choose: db 13,10,'WAITPRB1-R1 DIAGNOSTIC ~2 MIN',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'
+disk_cells:
+    include "disk_cells.bin"
+disk_prompt: db 13,10,'DISK '
+disk_name: db '    $'
+choose: db 13,10,'WAITPRB1-R1 DIAGNOSTIC 2-4 MIN',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'
 conflict_msg: db 13,10,'IDENT ERROR - STOPPED$'
 else
 choose: db 13,10,'WAITPRB 1 DIAGNOSTIC ONLY - NOT FOR HARDWARE',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'

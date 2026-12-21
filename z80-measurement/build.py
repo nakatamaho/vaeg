@@ -424,7 +424,7 @@ def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False):
         auto, _ = assemble('autoexec', loader=loader)
         ident_resident, symbols = assemble('ident', snapshot=snapshot)
         ident, _ = assemble_with_symbols('org 100h\n' + pack(ident_resident), assembler, 'ident_loader')
-        stock = {f'{name.upper()}.COM': build_stock(name, assembler) for name in PROGRAM_CYLINDERS}
+        stock = {} if r1 else {f'{name.upper()}.COM': build_stock(name, assembler) for name in PROGRAM_CYLINDERS}
     except BuildError as error:
         raise FormatError(f'Z80DIAG_{error.code}', str(error)) from error
     offset = symbols['title_hash'] - 0xb000
@@ -444,7 +444,7 @@ def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False):
         from waitplan import probe
         try:
             com, ticket = probe(assembler, assemble_with_symbols, files, flags, clock_qa=clock_qa, r1=r1)
-            boot = f'wp_length: equ {len(com)}\n' + (source / 'waitboot.asm').read_text('ascii')
+            boot = f'r1: equ {int(r1)}\nwp_length: equ {len(com)}\n' + (source / 'waitboot.asm').read_text('ascii')
             resident, symbols = assemble('run', files=files, snapshot=snapshot, waitboot=boot)
             check_lsx_log_limit(resident, symbols)
             if len(resident) > 0xef0:
@@ -452,6 +452,9 @@ def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False):
             auto, _ = assemble('autoexec', loader=pack(resident))
         except (BuildError, ValueError) as error:
             raise FormatError('WAIT_LAYOUT', str(error)) from error
+        if r1:
+            programs = {}
+            ticket += b'MA-1'
         programs.update({'AUTOEXEC.COM': auto.replace(placeholder, title),
                          'WAITPRB.COM': com, 'WPMEDIA.ID': ticket})
     return programs
@@ -565,13 +568,34 @@ def build_lsx(assembler=None, *, cached_only=False, wait=False, clock_qa=False, 
     system = patch_lsx_system(base.files()['LD88.BIN'], validate_assembler(assembler))
     base = LsxDisk(base.replace('LD88.BIN', system))
     licence = lsx_input('LICENSE.TXT', cached_only=cached_only)
-    payload = {**lsx_programs(assembler, wait=wait, clock_qa=clock_qa, r1=r1),
-               'ZEXGPL.TXT': (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(),
-               'ZEXSRC.TXT': NOTICE.replace(b'Build the self-booting disk', b'Build the LSX disk')
-                                  .replace(b'--carrier v1v2 build', b'--carrier lsx build'),
-               'LSXLIC.TXT': licence,
-               'README.TXT': (HERE / 'src/lsx/readme.txt').read_bytes()}
-    return base.add(payload)
+    payload = lsx_programs(assembler, wait=wait, clock_qa=clock_qa, r1=r1)
+    readme = (HERE / 'src/lsx/readme.txt').read_bytes()
+    if r1:
+        readme = readme.split(b'Z80DIAG for')[0] + (
+            b'WAITPRB1-R1 diagnostic only. Boot a writable copy in drive 1.\n'
+            b'Patched LSX-Dodgers 1.64 (V1S support): see LSXLIC.TXT.\n'
+            b'Return the whole disk including WPMEDIA.ID and every WPnn pair.\n')
+    else:
+        payload['ZEXGPL.TXT'] = (HERE.parent / 'external/zex/LICENSE.txt').read_bytes()
+        payload['ZEXSRC.TXT'] = NOTICE.replace(b'Build the self-booting disk', b'Build the LSX disk').replace(
+            b'--carrier v1v2 build', b'--carrier lsx build')
+    return base.add({**payload, 'LSXLIC.TXT': licence, 'README.TXT': readme})
+
+
+def r1_images(image):
+    from waitplan import R1_DISKS, r1_books
+    disk = LsxDisk(image)
+    ticket = disk.files()['WPMEDIA.ID']
+    free = sum(not disk.fat_get(c) for c in range(2, disk.LIMIT))
+    slots = sum(b in (0, 0xe5) for b in disk.root[::32])
+    for label, cells in R1_DISKS.items():
+        pairs = len(cells) * len(r1_books(label == 'MKII'))
+        # Six ordinary groups or one timer group, two sets of 5+2 attempts.
+        if (512 + max(6 * 48, 96) * 14 > 6142 or pairs > 100 or
+                pairs * 7 > free or pairs * 2 > slots):
+            raise FormatError('WAIT_SPACE', label)
+        print(f'{label}: {pairs} pairs, clusters {pairs*7}/{free}, entries {pairs*2}/{slots}')
+        yield label, disk.replace('WPMEDIA.ID', ticket[:20] + label.encode('ascii').ljust(4))
 
 
 def is_lsx(disk):
@@ -1055,7 +1079,7 @@ def main(argv=None):
                     path.write_bytes(data)
         else:
             for carrier, name in (('lsx', LSX_IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME),
-                                  ('waitprb', WAIT_IMAGE_NAME), ('waitprb-r1', 'm209-waitprb-r1.d88'),
+                                  ('waitprb', WAIT_IMAGE_NAME), ('waitprb-r1', 'm209-waitprb-r1'),
                                   ('vaeg-clock-qa', 'vaeg-clock-qa.d88')):
                 r1 = carrier == 'waitprb-r1'
                 if r1 and args.carrier != carrier:
@@ -1071,9 +1095,11 @@ def main(argv=None):
                 if output.is_relative_to(HERE.parent):
                     raise FormatError('Z80DIAG_LAYOUT', 'write generated D88 files out of tree')
                 output.mkdir(parents=True, exist_ok=True)
-                path = output / name
-                path.write_bytes(disk)
-                print(f'{path}  {hashlib.sha256(disk).hexdigest()}')
+                images = r1_images(disk) if r1 else [(None, disk)]
+                for label, data in images:
+                    path = output / (f'{name}-{label}.d88' if label else name)
+                    path.write_bytes(data)
+                    print(f'{path}  {hashlib.sha256(data).hexdigest()}')
     except (FormatError, FatError) as error:
         if error.code == 'Z80DIAG_CACHE_MISSING':
             print(f'NOT_RUN: {error}', file=sys.stderr)

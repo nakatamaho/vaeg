@@ -102,6 +102,8 @@ def db(data):
 
 
 R1_ID = b'WAITPRB1-R1     '
+R1_DISKS = {'MA-1': range(1, 5), 'MA-2': range(5, 9), 'MA-3': range(9, 13),
+            'MKII': range(13, 15), 'VA': range(15, 19), 'VA2': range(19, 23)}
 R1_ROWS = 'B N R W I40 H1 H2 H3 TR TW GR GW R W'.split()
 R1_PLANE_START = R1_ROWS.index('GR')
 
@@ -137,6 +139,8 @@ def probe(assembler, assemble, files, flags, *, clock_qa=False, r1=False):
     # by ordinary groups. Neither is dispatched by the default diagnostic.
     text = text.replace('    include "clock_qa.asm"', '    call clock_qa' if clock_qa else '')
     text = text.replace('    include "qa_end.asm"', '    ld a,14\n    ld (stop_code),a' if clock_qa else '')
+    labels = {cell: label.encode('ascii').ljust(4) for label, cells in R1_DISKS.items() for cell in cells}
+    text = text.replace('    include "disk_cells.bin"', db(b''.join(labels[i] for i in range(1, 23))))
     if r1:
         text = text.replace('WAITPRB1-DIAG-02', R1_ID.decode())
         text = f'r1_size: equ {36 * len(R1_ROWS)}\n' + text

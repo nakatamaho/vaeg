@@ -32,7 +32,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lsx_fat import Disk
-from waitplan import R1_ID, r1_books, CLOCKS, DIRECT, DISPLAYS, INTERVALS, REASONS, ROWS, books, placement
+from waitplan import R1_DISKS, R1_ID, r1_books, CLOCKS, DIRECT, DISPLAYS, INTERVALS, REASONS, ROWS, books, placement
 
 
 class Invalid(ValueError):
@@ -148,7 +148,8 @@ def decode(rec, log, number):
     lines = [f'WAITPRB 1 {rec[16:20].hex().upper()} {rec[8:16].hex().upper()}:{number:02} BOOK/MEDIA {book:02X}/01',
              ' '.join(data.hex().upper() for data in (rec[28:30], rec[42:51], rec[60:74]))]
     if r1:
-        lines[0] = lines[0].replace('WAITPRB 1 ', 'WAITPRB1-R1 ')
+        require(rec[80:84] in {k.encode().ljust(4) for k in R1_DISKS}, 'DISK_LABEL')
+        lines[0] = lines[0].replace('WAITPRB 1 ', 'WAITPRB1-R1 ') + ' ' + rec[80:84].decode()
     cursor, total, rows = 512, 0, []
     for i, (row, profile) in enumerate(groups):
         g = rec[128+64*i:192+64*i]
@@ -222,9 +223,14 @@ def decode(rec, log, number):
     return book, rows
 
 
-def diagnostic_books(files):
+def pair_numbers(files):
     pairs = sorted({int(m[1]) for key in files if (m := re.fullmatch(r'WP(\d\d)\.(REC|LOG)', key))})
     require(pairs, 'NO_RESULTS')
+    return pairs
+
+
+def diagnostic_books(files):
+    pairs = pair_numbers(files)
     volumes = {}
     identity = None
     for n in pairs:
@@ -247,8 +253,11 @@ def diagnostic_books(files):
     if 'WPMEDIA.ID' in files:
         ticket = files['WPMEDIA.ID']
         suffix = rec[16:20] + b'\x01\0\x01\0'
-        require((not r1 and ticket == b'WPM1' + suffix) or (len(ticket) == 20 and ticket[:12] == b'WPM2' + suffix
-                and ticket[12:] in (bytes(8), rec[8:16])), 'MEDIA_ID')
+        if r1:
+            require(ticket == b'WPM2' + suffix + bytes(8) + rec[80:84], 'MEDIA_ID')
+        else:
+            require(ticket == b'WPM1' + suffix or (len(ticket) == 20 and ticket[:12] == b'WPM2' + suffix
+                    and ticket[12:] in (bytes(8), rec[8:16])), 'MEDIA_ID')
     if started:
         ma, va = rec[43] == 1, rec[43] >= 3
         require(rec[60] & 0x28 == (0 if va else 0x28), 'FAMILY')
@@ -262,12 +271,15 @@ def diagnostic_books(files):
                     and not any(rec[46:50]) and word(rec, 56) & 0x400, 'EXTENSION')
             cell = 15 + 4 * (rec[43]-3) + mode-1 + speed
         else:
+            require(not r1 or rec[61] & 1, 'BASIC_BOOT')
             require(ma or mode == 1, 'SWITCH')
             require(rec[48:50] == (b'\x01\0' if ma else b'\0\x01') and rec[46+int(not ma)] in (1, 2), 'MANUAL')
             cell = 4 * (mode-1) + 2 * speed + rec[46] if ma else 12 + rec[47]
         require(rec[42] == cell, 'CELL')
         if r1:
             require(rec[57] & 16 and word(rec, 72), 'LOOP')
+            require(cell in R1_DISKS[rec[80:84].decode().rstrip()], 'DISK_CELL')
+            require(list(volumes) == list(range(1, len(pairs)+1)), 'BOOK_ORDER')
     return rec, volumes, word(rec, 22) if r1 else 19 if started and not qa else 1
 
 
@@ -275,6 +287,34 @@ def session(files):
     rec, volumes, expected = diagnostic_books(files)
     require(len(volumes) == expected, 'TRUNCATED')
     return rec, [row for k in sorted(volumes) for row in volumes[k]]
+
+
+def split_sessions(files):
+    """Validate a whole return in physical order. Dates can repeat across boots."""
+    ticket = files.get('WPMEDIA.ID', b'')
+    if len(ticket) != 24:
+        rec, _ = session(files)
+        return {rec[42]: files}
+    pairs = pair_numbers(files)
+    require(pairs == list(range(len(pairs))), 'SLOT_GAP')
+    sessions = {}
+    for n in pairs:
+        stem = f'WP{n:02}'
+        require(stem+'.REC' in files and stem+'.LOG' in files, 'HALF_PAIR')
+        rec = files[stem+'.REC']
+        require(len(rec) == 6144, 'LENGTH')
+        require(rec[112:128] == R1_ID, 'PLAN_ID')
+        if word(rec, 20) == 1:
+            cell = rec[42]
+            require(cell not in sessions, 'DUPLICATE_CELL')
+            require(not sessions or cell > max(sessions), 'CELL_ORDER')
+            current = sessions[cell] = {'WPMEDIA.ID': ticket}
+        require(sessions, 'BOOK_ORDER')
+        for ext in ('.REC', '.LOG'):
+            current[stem+ext] = files[stem+ext]
+    for part in sessions.values():
+        session(part)
+    return sessions
 
 
 def table(files, other=None):
@@ -290,7 +330,7 @@ def table(files, other=None):
     yield f'WAITPRB 1 `{rec[16:20].hex()}` session `{rec[8:16].hex()}` cell {rec[42]:02} {model} {mode} {speed} MW/SW {setting}'
     yield ''
     if rec[112:128] == R1_ID:
-        yield '**WAITPRB1-R1 CONDITIONAL** — LSX display; A64 counts per 64 frames. Not B1.'
+        yield f'**WAITPRB1-R1 CONDITIONAL** disk {rec[80:84].decode().rstrip()} — LSX display; A64 counts per 64 frames. Not B1.'
     else:
         yield '**BLOCKED** — incomplete diagnostic; display as found, no qualified clock or comparison.'
     yield ''
@@ -334,6 +374,10 @@ def before(directory):
         status = int((path/'exit').read_text('ascii'))
         try:
             files = Disk((path/'run.d88').read_bytes(), readback=True).files()
+            if len(files.get('WPMEDIA.ID', b'')) == 24:
+                parts = split_sessions(files)
+                require(max(parts) == cell, 'CELL')
+                files = parts[cell]
             rec, volumes, expected = diagnostic_books(files)
             require(rec[42] == cell, 'CELL')
         except ValueError as exc:
@@ -396,14 +440,27 @@ def main():
             return
         files = Disk(args.image.read_bytes(), readback=True).files()
         other = Disk(args.compare.read_bytes(), readback=True).files() if args.compare else None
-        report = '\n'.join(table(files, other))
+        parts = split_sessions(files)
+        refs = split_sessions(other) if other is not None else {}
+        require(not refs or refs.keys() == parts.keys(), 'COMPARISON_KEY')
+        ticket = files.get('WPMEDIA.ID', b'')
+        if len(ticket) == 24:
+            label = ticket[20:].decode().rstrip()
+            missing = [f'{c:02}' for c in R1_DISKS[label] if c not in parts]
+            if missing:
+                print(f'{label} NOT_RUN: {", ".join(missing)}', file=sys.stderr)
+        report = '\n\n'.join('\n'.join(table(part, refs.get(cell))) for cell, part in parts.items())
         if args.extract:
             require(not args.extract.resolve().is_relative_to(Path(__file__).resolve().parents[2]), 'OUTPUT')
             args.extract.mkdir(parents=True, exist_ok=False)
-            r1 = any(data[112:128] == R1_ID for name, data in files.items() if re.fullmatch(r'WP\d\d\.REC', name))
-            for name, data in files.items():
-                if re.fullmatch(r'WP\d\d\.(REC|LOG)', name) or (r1 and name == 'WPMEDIA.ID'):
-                    (args.extract / name).write_bytes(data)
+            for cell, part in parts.items():
+                r1 = len(part.get('WPMEDIA.ID', b'')) == 24
+                dest = args.extract / f'{cell:02}' if r1 else args.extract
+                if r1:
+                    dest.mkdir()
+                for name, data in part.items():
+                    if re.fullmatch(r'WP\d\d\.(REC|LOG)', name) or (r1 and name == 'WPMEDIA.ID'):
+                        (dest / name).write_bytes(data)
         print(report)
     except (ValueError, OSError) as error:
         parser.exit(1, f'{error}\n')

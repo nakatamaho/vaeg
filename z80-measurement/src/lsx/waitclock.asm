@@ -21,8 +21,9 @@
 ; IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 ; POSSIBILITY OF SUCH DAMAGE.
 
-; DI kernel, not dispatched without an independent Fref, device ownership,
-; established prescale, IRQ isolation and a bounded service path. B=24h value.
+; Qualified use requires independent Fref, device ownership, established
+; prescale, IRQ isolation and bounded service. R1 dispatches this DI kernel
+; for unqualified diagnostics only, as does the QA fixture. B=24h value.
 ; Return A=0/1/5/6/13. A=13 forbids reentry to the OS.
     org 9000h
     di

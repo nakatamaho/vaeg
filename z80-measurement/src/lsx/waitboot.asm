@@ -22,6 +22,9 @@
 ; POSSIBILITY OF SUCH DAMAGE.
 
     ld sp,0bff0h
+if r1
+    jr wp_boot
+else
     ld de,wp_menu
     call print
     ld hl,180
@@ -50,6 +53,7 @@ wp_key:
     ld sp,stack
     jp menu_key
 wp_menu: db 'Enter/default: WAITPRB  1: ZEXALL  2: ZEXDOC  A: both',13,10,'$'
+endif
 wp_name: db 0,'WAITPRB COM'
 wp_boot:
     ld hl,(6)
