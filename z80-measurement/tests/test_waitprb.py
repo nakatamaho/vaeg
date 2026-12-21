@@ -22,6 +22,7 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 import argparse
+from functools import lru_cache
 from pathlib import Path
 import struct
 import subprocess
@@ -37,6 +38,11 @@ from analysis import waitbudget, waitirq, waitprb
 
 
 ARGS = None
+
+
+@lru_cache(maxsize=None)
+def programs(**profile):
+    return build.lsx_programs(ARGS.assembler, wait=True, **profile)
 
 
 class WaitTest(unittest.TestCase):
@@ -144,7 +150,7 @@ class WaitTest(unittest.TestCase):
                     subprocess.run([ARGS.guest, test, tmp, case], check=True)
 
     def guest(self, case):
-        fresh = build.lsx_programs(ARGS.assembler, wait=True)
+        fresh = programs()
         disk = build.LsxDisk((build.HERE/'images'/build.WAIT_IMAGE_NAME).read_bytes())
         files = disk.files()
         for name, data in fresh.items():
@@ -156,9 +162,10 @@ class WaitTest(unittest.TestCase):
                 waitprb.provision(image, b'nonce002')
             self.assertEqual(err.exception.code, 'WPRB_NOT_FRESH')
         if case.startswith('wait-r1'):
-            files = build.lsx_programs(ARGS.assembler, wait=True, r1=True)
+            files = programs(r1=True).copy()
+            files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + (b'MKII' if case.startswith('wait-r1-mk') else b'MA-3')
         if case == 'wait-timer':
-            files = build.lsx_programs(ARGS.assembler, wait=True, clock_qa=True)
+            files = programs(clock_qa=True)
             self.assertNotEqual(files['WAITPRB.COM'], fresh['WAITPRB.COM'])
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -189,6 +196,73 @@ class WaitTest(unittest.TestCase):
                     changed[pos] ^= 1
                     struct.pack_into('<H', changed, 6142, waitprb.crc(changed[:-2]))
                     self.reject(files | {'WP00.REC': bytes(changed)}, code)
+
+    def test_r1_faults(self):
+        for base in ('wait-r1', 'wait-r1-mk'):
+            _, normal, _ = self.guest(base)
+            original, _ = waitprb.session(normal)
+            _, files, screen = self.guest(base + ':basic')
+            self.assertIn(b'IDENT ERROR', screen)
+            self.assertEqual(list(files), ['WPMEDIA.ID'])
+            self.reject(self.reseal(normal, basic=True), 'BASIC_BOOT')
+            _, files, screen = self.guest(base + ':speed')
+            if original[43] == 2:
+                rec, _ = waitprb.session(files)
+                self.assertEqual((rec[45], rec[65]), (0, 0x3b))
+            else:
+                self.assertIn(b'IDENT ERROR', screen)
+                self.assertEqual(list(files), ['WPMEDIA.ID'])
+        for fault, reason in [('zero', 8), ('busy', 6)]:
+            _, files, _ = self.guest('wait-r1:' + fault)
+            _, rows = waitprb.session(files)
+            self.assertEqual(rows[0][4:6], ('0/7', '-'))
+            self.assertEqual(files['WP00.REC'][518:518+7*96:96], bytes([reason])*7)
+        for fault, count in [('stop', 0), ('map', 12), ('short', 2)]:
+            _, files, screen = self.guest('wait-r1:' + fault)
+            self.assertNotIn(b'DONE', screen)
+            self.assertEqual(len(files)-1, count)
+            if fault == 'short':
+                self.assertIn(b'SAVE_ERROR', screen)
+                self.assertEqual(len(files['WP00.REC']), 6143)
+
+    @staticmethod
+    def reseal(files, *, start=0, basic=False, off=False, label=None):
+        ticket = files['WPMEDIA.ID']
+        result = {'WPMEDIA.ID': ticket if label is None else ticket[:20] + label}
+        for name, data in files.items():
+            if not name.endswith('.REC'):
+                continue
+            rec = bytearray(data)
+            log = bytearray(files[name[:4]+'.LOG'])
+            if basic:
+                rec[61] &= 0xfe
+            if off:
+                rec[42] -= 1
+                rec[46] = 1
+            if label:
+                rec[80:84] = log[58:62] = label
+            rec[26] += start
+            stem = f'WP{rec[26]:02}'
+            log[38:40] = stem[2:].encode()
+            log[69:87] = rec[42:51].hex().upper().encode()
+            log[88:116] = rec[60:74].hex().upper().encode()
+            struct.pack_into('<H', rec, 30, waitprb.crc(log))
+            struct.pack_into('<H', rec, 6142, waitprb.crc(rec[:-2]))
+            result[stem+'.REC'] = bytes(rec)
+            result[stem+'.LOG'] = bytes(log)
+        return result
+
+    def test_r1_sessions(self):
+        _, on, _ = self.guest('wait-r1')
+        off = self.reseal(on, off=True)
+        second = self.reseal(on, start=8)
+        self.assertEqual(list(waitprb.split_sessions(off | second)), [11, 12])
+        for files, code in [(on | second, 'DUPLICATE_CELL'),
+                            (on | self.reseal(off, start=8), 'CELL_ORDER'),
+                            (self.reseal(on, label=b'MA-2'), 'DISK_CELL')]:
+            with self.assertRaises(waitprb.Invalid) as err:
+                waitprb.split_sessions(files)
+            self.assertEqual(err.exception.code, 'WPRB_' + code)
 
     def test_r1_retry(self):
         def series(first, second=()):
