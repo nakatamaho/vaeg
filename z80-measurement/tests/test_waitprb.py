@@ -33,7 +33,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build
 import waitplan
-from analysis import waitbudget, waitprb
+from analysis import waitbudget, waitirq, waitprb
 
 
 ARGS = None
@@ -231,6 +231,54 @@ class WaitTest(unittest.TestCase):
         rec, rows = waitprb.session(files)
         self.assertEqual((rec[42], len(rows)), (12, 104))
         self.assertIn('Other reason', '\n'.join(waitprb.table(files, files)))
+
+    def test_irq_replay(self):
+        rec = bytearray(6144)
+        rec[512:520] = bytes([5, 0, 3, 1, 1, 1, 1, 1])
+        start = 576
+        expected = [568, 1144, 559, 551]
+        for arm, n in enumerate(expected):
+            history = []
+
+            def sample(steps):
+                history.append(steps)
+                return steps >= n
+
+            self.assertEqual(waitirq.threshold(2046, sample), n)
+            self.assertEqual(history[:2], [0, 2046])
+            self.assertEqual(history[-2:], [n-1, n])
+            self.assertLessEqual(len(history), 15)
+            struct.pack_into('<BBHIHBB', rec, 528+12*arm, len(history), 1, start, 0, n, 1, 0)
+            for steps in history:
+                rec[start:start+8] = bytes([3, 0, arm, 1, 1, 1, 0, 0])
+                rec[start+12:start+14] = b'\x20\x20'
+                struct.pack_into('<HHBBHI', rec, start+16, steps, 64 if arm == 1 else 32,
+                                 steps >= n, arm >= 2, 0x9023, 40)
+                start += 32
+        self.assertEqual(waitirq.replay_single(rec, 512, 2046, 1, 0x9023), (expected, start))
+        for offset, reason in ((530, 'ARM'), (592, 'POINT'), (start-12, 'NON_MONOTONE'),
+                               (start-10, 'ACCEPT')):
+            changed = rec.copy()
+            changed[offset] ^= 1
+            with self.assertRaises(ValueError) as caught:
+                waitirq.replay_single(changed, 512, 2046, 1, 0x9023)
+            self.assertEqual(str(caught.exception), 'WPRB_IRQ_'+reason)
+
+    def test_cumulative(self):
+        window = waitirq.Interval(4000000, 1)
+        counts = [400000, 100000, 390000, 384000]
+        accepted = [0, 0, 2000, 2000]
+        residual = [1, 1, 1, 1]
+        values = waitirq.cumulative(window, counts, accepted, residual)
+        self.assertEqual([v.center for v in values], [10, 40, 30, 50, 80, 30])
+        for original, index, value, reason in ((accepted, 2, 1999, 'COUNT'), (residual, 2, 12000, 'PRECISION'),
+                                               (counts, 3, 383999, 'EXTENSION_MISMATCH')):
+            previous = original[index]
+            original[index] = value
+            with self.assertRaises(ValueError) as caught:
+                waitirq.cumulative(window, counts, accepted, residual)
+            self.assertEqual(str(caught.exception), 'WPRB_IRQ_'+reason)
+            original[index] = previous
 
     def test_timer_dispatch(self):
         _, files, _ = self.guest('wait-timer')
