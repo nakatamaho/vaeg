@@ -15201,6 +15201,8 @@ int vaeg_selftest_run(void) {
 			return fail("GUI state result", "M175_STATE_SAVE_RESULT");
 		if (!gui_state_load_result_selftest())
 			return fail("GUI state result", "M142_STATE_LOAD_RESULT");
+		if (!gui_state_tape_software_selftest())
+			return fail("GUI state tape software", "M208_STATE_TAPE_SOFTWARE");
 		if (test_statsave() != SUCCESS || test_bms_state_restore() != SUCCESS ||
 		    test_hdd_state_restore() != SUCCESS || test_fdd_multi_image_state() != SUCCESS)
 			return FAILURE;
@@ -15372,6 +15374,8 @@ int vaeg_selftest_run(void) {
 			return fail("GUI state result", "M175_STATE_SAVE_RESULT");
 		if (!gui_state_load_result_selftest())
 			return fail("GUI state result", "M142_STATE_LOAD_RESULT");
+		if (!gui_state_tape_software_selftest())
+			return fail("GUI state tape software", "M208_STATE_TAPE_SOFTWARE");
 		if (test_statsave() != SUCCESS || test_bms_state_restore() != SUCCESS ||
 		    test_hdd_state_restore() != SUCCESS) {
 			return (FAILURE);

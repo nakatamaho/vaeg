@@ -184,6 +184,7 @@ static void open_hostfat_browser(void);
 static void draw_folder_browser_popup(void);
 static void draw_state_error_dialog(void);
 static void state_capture_software(void);
+static void state_note_tape_loaded(void);
 static void history_record_boot(void);
 static bool load_tape_path(const std::string &path);
 static void draw_hostfat_error_dialog(void);
@@ -5642,6 +5643,7 @@ static bool load_tape_path(const std::string &path) {
 	}
 	g_gui.tape_loaded = path;
 	g_gui.tape_status = "Tape loaded.";
+	state_note_tape_loaded();
 	history_add(HIST_TAPE, path);
 	history_add_dir(HIST_DIR_TAPE, path);
 	return true;
@@ -7752,21 +7754,32 @@ struct StateThumbnail {
 
 static std::map<std::string, StateThumbnail> g_state_thumbnails;
 
-/* The medium that names the software: FDD1, else SASI-1, else the tape. */
-static std::string state_media_path(void) {
+/* The disk that names the software: FDD1, else 2TD1; empty with neither. */
+static std::string state_disk_path(void) {
 	const char *path = fdd_diskname(0);
 
 	if ((path == nullptr) || (path[0] == '\0')) {
 		path = diskdrv_fname[0];
 	}
-	if ((path != nullptr) && (path[0] != '\0')) {
-		return path;
+	if (((path == nullptr) || (path[0] == '\0')) && (td2va_drives() > 0)) {
+		path = td2va_path(0);
 	}
-	path = hdd_config_path(0);
-	if ((path != nullptr) && (path[0] != '\0')) {
-		return path;
+	return ((path != nullptr) && (path[0] != '\0')) ? path : "";
+}
+
+/* The medium that names the software: FDD1, else 2TD1, else the tape, else
+ * SASI-1 (M208: a tape game keeps its own slots with a hard disk set). */
+static std::string state_media_path(void) {
+	const std::string disk = state_disk_path();
+
+	if (!disk.empty()) {
+		return disk;
 	}
-	return g_gui.tape_loaded;
+	if (cmt_inserted() && !g_gui.tape_loaded.empty()) {
+		return g_gui.tape_loaded;
+	}
+	const char *path = hdd_config_path(0);
+	return ((path != nullptr) && (path[0] != '\0')) ? path : "";
 }
 
 /* The software is the one booted: its medium is taken at each reset (and on
@@ -7774,6 +7787,14 @@ static std::string state_media_path(void) {
 static void state_capture_software(void) {
 	g_gui.state_software_media = state_media_path();
 	g_gui.state_software_set = true;
+}
+
+/* M208: a tape loaded after the reset with no disk in FDD1 or 2TD1 (a CLOAD
+ * from BASIC) names the software from then on. */
+static void state_note_tape_loaded(void) {
+	if (state_disk_path().empty()) {
+		state_capture_software();
+	}
 }
 
 /* states/<file name without extension>-<hash of the full path>/, or
@@ -8629,6 +8650,43 @@ extern "C" BOOL gui_state_load_result_selftest(void) {
 		fprintf(
 		    stderr,
 		    "selftest: GUI state-result controller ok (5 exact result guards; no window inspection)\n");
+	return passed ? TRUE : FALSE;
+}
+
+/* M208: with FDD1 and 2TD1 empty, a tape loaded after the reset names the
+ * software; ejected, the slots stay with it until the next reset. */
+extern "C" BOOL gui_state_tape_software_selftest(void) {
+	if (!state_disk_path().empty()) {
+		fprintf(stderr, "selftest: state tape software skipped (a disk is in FDD1/2TD1)\n");
+		return TRUE;
+	}
+	const std::string tape_loaded = g_gui.tape_loaded;
+	const std::string media = g_gui.state_software_media;
+	const bool set = g_gui.state_software_set;
+	const bool had_tape = cmt_inserted() != FALSE;
+	static const BYTE kTape[] = {0xd3, 0xd3, 0xd3, 0x00};
+	const std::string path = "/fixture/DOOR DOOR.cmt";
+	bool passed = true;
+
+	g_gui.state_software_media.clear();
+	g_gui.state_software_set = true;
+	if (!had_tape && (cmt_open_memory(kTape, sizeof(kTape)) == SUCCESS)) {
+		g_gui.tape_loaded = path;
+		state_note_tape_loaded();
+		passed = (g_gui.state_software_media == path) &&
+		         (state_software_label() == "DOOR DOOR.cmt") &&
+		         (state_directory_name(g_gui.state_software_media).rfind("DOOR DOOR-", 0) == 0);
+		cmt_eject();
+		passed = passed && (g_gui.state_software_media == path);
+	} else if (!had_tape) {
+		passed = false;
+	}
+	g_gui.tape_loaded = tape_loaded;
+	g_gui.state_software_media = media;
+	g_gui.state_software_set = set;
+	if (passed) {
+		fprintf(stderr, "selftest: state tape software ok (tape names the slots with no disk)\n");
+	}
 	return passed ? TRUE : FALSE;
 }
 

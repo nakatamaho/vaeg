@@ -98,6 +98,18 @@ A と F の bit5/bit3 を 00/08/20/28 の 16 通りに変え、SCF/CCF/CPL を�
   （期待値 `tests/z80_compat/pc8801ma_zexall_expected.txt`）と `vaeg_main_upd780c_zexall`
   （`VAEG_ZEX_ARTIFACT_DIR` があるときだけ）。
 
+## 追加: テープのソフトの状態スロット（保守者の依頼、2026-12-21）
+
+DOOR DOOR のテープ版のように、リセットのあとテープを入れて BASIC から CLOAD するソフトでは、
+状態スロットの置き場所（ソフト名）がテープにならず、「共通」か設定してある HDD の名前になって
+いた。保守者の決めた順に直した。
+
+- ソフト名の順: FDD1 → 2TD1 → テープ → SASI-1 → 共通（以前は FDD1 → SASI-1 → テープ）。
+- FDD1 と 2TD1 が空のときにテープを入れると、その時点でソフト名をテープにする。テープを
+  取り出しても次のリセットまでそのまま。
+- 確認: selftest `M208_STATE_TAPE_SOFTWARE`（ディスクなしでテープを入れるとスロットが
+  `states/DOOR DOOR-<hash>/` になる）。取り直しを止めると失敗することを確かめた。全 selftest 通過。
+
 ## 未解決
 
 - MA の 4MHz で、以前の ZEXALL の CRC が回によって違った（426c1eb9、06c1ed2e、ee047ed3）
