@@ -433,6 +433,10 @@ endif
     ld hl,ident
     ld b,14
     call dump
+if r1
+    ld hl,auto_log
+    call copy_text
+endif
     ld hl,blocked_text
     ld de,log+896
     call copy_text
@@ -448,9 +452,13 @@ show:
     ld (log+128),a
     ld de,log
     call print
+if r1
+    call auto_model
+else
     ld a,(machine)
     ld hl,models
     call label
+endif
     ld hl,modes
     ld a,(machine)
     cp 3
@@ -485,9 +493,31 @@ show_va:
     ld de,unknown
 setting_ok:
     call print
+if r1
+    call show_raw
+    jr show_saved
+auto_model:
+    ld de,auto_text
+    call print
+    ld a,(machine)
+    ld hl,models
+    jp label
+show_raw:
+endif
     ld de,raw_text
     call print
     ld de,screen
+if r1
+    ld a,(ident)
+    call hex
+    call space
+    ld a,(ident+10)
+    call hex
+    call space
+    ld a,(ident+1)
+    call hex
+    call space
+endif
     ld a,(ident+2)
     call hex
     call space
@@ -521,6 +551,10 @@ display_char:
     ld (de),a
     ld de,screen
     call print
+if r1
+    ret
+show_saved:
+endif
     ld hl,(rec_name+3)
     ld (saved_digits),hl
     ld de,legend
@@ -642,7 +676,13 @@ manual: db 'MANUAL MW/SW1-7 $'
 off: db 'OFF$'
 on_text: db 'ON$'
 unknown: db 'MW/MHz UNKNOWN$'
+if r1
+auto_log: db ' AUTO',0
+auto_text: db 'AUTO $'
+raw_text: db 13,10,'F BANK 30 31 6E BASIC HEX/TEXT HS: $'
+else
 raw_text: db 13,10,'31 6E BASIC HEX/TEXT HS: $'
+endif
 legend: db 13,10,'DISPLAY AS FOUND 1=F 2=V 3=D PC HL VALID/TOTAL (HEX) SAVED WP'
 saved_digits: db '00',13,10,'$'
 screen: defs 32,0

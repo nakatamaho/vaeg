@@ -127,7 +127,7 @@ def probe(assembler, assemble, files, flags, *, clock_qa=False, r1=False):
 
     if r1 and clock_qa:
         raise ValueError('select only one WAITPRB profile')
-    capture, _ = assemble(source('waitmap'), assembler, 'waitmap')
+    capture, _ = assemble(f'r1: equ {int(r1)}\n' + source('waitmap'), assembler, 'waitmap')
     if len(capture) > 1024:
         raise ValueError('capture exceeds 8400-87FF')
     text = 'r1: equ %d\n' % int(r1) + source('waitprb').replace('    include "files.asm"', files).replace(

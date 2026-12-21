@@ -24,8 +24,13 @@
 ; Called with DI, SP in 96xx-97xx. No access to the return address until
 ; after restoring WK31. The mkII path never selects an extension bank.
     org 8400h
+if r1
+    ; B selects only the CPU-family path: 2 = common, 3 = VA family.
+    ld a,b
+else
     ld a,(0a82bh)
     ld b,a
+endif
     cp 2
     jr z,basic
     in a,(32h)

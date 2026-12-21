@@ -149,7 +149,9 @@ def decode(rec, log, number):
              ' '.join(data.hex().upper() for data in (rec[28:30], rec[42:51], rec[60:74]))]
     if r1:
         require(rec[80:84] in {k.encode().ljust(4) for k in R1_DISKS}, 'DISK_LABEL')
+        require(rec[84] == 1, 'AUTO')
         lines[0] = lines[0].replace('WAITPRB 1 ', 'WAITPRB1-R1 ') + ' ' + rec[80:84].decode()
+        lines[1] += ' AUTO'
     cursor, total, rows = 512, 0, []
     for i, (row, profile) in enumerate(groups):
         g = rec[128+64*i:192+64*i]
@@ -278,6 +280,8 @@ def diagnostic_books(files):
         require(rec[42] == cell, 'CELL')
         if r1:
             require(rec[57] & 16 and word(rec, 72), 'LOOP')
+            require(word(rec, 56) == (0x1fff if va else 0x1bff if ma else 0x1bf7)
+                    and (va or not rec[70]) and (ma or va or not rec[63]), 'EVIDENCE')
             require(cell in R1_DISKS[rec[80:84].decode().rstrip()], 'DISK_CELL')
             require(list(volumes) == list(range(1, len(pairs)+1)), 'BOOK_ORDER')
     return rec, volumes, word(rec, 22) if r1 else 19 if started and not qa else 1
@@ -328,6 +332,9 @@ def table(files, other=None):
     speed = (('4MHz', '8MHz') if rec[43] < 3 else ('standard', 'high'))[rec[45]]
     setting = ('UNKNOWN', 'manual OFF', 'manual ON')[max(rec[46:48])]
     yield f'WAITPRB 1 `{rec[16:20].hex()}` session `{rec[8:16].hex()}` cell {rec[42]:02} {model} {mode} {speed} MW/SW {setting}'
+    if rec[112:128] == R1_ID:
+        yield (f'AUTO {model} F={rec[60]:02X} BANK={rec[70]:02X} BASIC={rec[66:70].hex().upper()} '
+               f'30={rec[61]:02X} 31={rec[62]:02X} 6E={rec[65]:02X}')
     yield ''
     if rec[112:128] == R1_ID:
         yield f'**WAITPRB1-R1 CONDITIONAL** disk {rec[80:84].decode().rstrip()} — LSX display; A64 counts per 64 frames. Not B1.'

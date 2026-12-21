@@ -58,6 +58,9 @@ if r1
 endif
     ld de,choose
     call print
+if r1
+    jr selected
+else
     call key
     sub '0'
     cp 1
@@ -67,6 +70,8 @@ endif
     ld (machine),a
     cp 3
     jr nc,selected
+endif
+read_setting:
     ld de,setting
     call print
     call key
@@ -91,6 +96,9 @@ mw:
     inc hl
     inc hl
     ld (hl),1
+if r1
+    ret
+endif
 selected:
     ; Untrusted date is an identifier component only, not a time base.
     ld c,2ah
@@ -119,6 +127,62 @@ selected:
     ld (ident+4),a
     in a,(6eh)
     ld (ident+5),a
+if r1
+    ; No machine or disk hint enters the mapper. Only VA CPUs may bank.
+    ld a,(ident)
+    and 28h
+    ld b,3
+    jr z,capture_family
+    cp 28h
+    jp nz,ident_error
+    dec b
+capture_family:
+    di
+    ld sp,97f0h
+    call 8400h
+    ld sp,7ff0h
+    ei
+    ld hl,(ident+6)
+    ld de,2e31h
+    or a
+    sbc hl,de
+    jp nz,ident_error
+    ld hl,(ident+8)
+    ld a,h
+    cp 13
+    jp nz,ident_error
+    ld a,(ident)
+    and 28h
+    jr z,detect_va
+    ld a,l
+    cp '3'
+    ld a,2
+    jr z,detected
+    ld a,l
+    cp '9'
+    jp nz,ident_error
+    in a,(32h)
+    ld (ident+3),a
+    ld a,1
+    jr detected
+detect_va:
+    ld a,l
+    cp '9'
+    jp nz,ident_error
+    ld a,(ident+10)
+    cp 29h
+    ld a,3
+    jr z,detected
+    ld a,(ident+10)
+    cp 19h
+    jp nz,ident_error
+    ld a,4
+detected:
+    ld (machine),a
+    ld a,1
+    ld (rec+84),a
+    call auto_model
+endif
     ld hl,37h
     ld (rec+56),hl
     ld a,(ident+2)
@@ -161,7 +225,11 @@ endif
     ld (mode),a
     xor a
     ld (speed),a
+if r1
+    ld a,1
+else
     ld a,(rec+47)
+endif
     add a,12
     jr cell
 ma:
@@ -173,7 +241,11 @@ ma:
     add a,b
     add a,a
     ld b,a
+if r1
+    ld a,1
+else
     ld a,(rec+46)
+endif
     add a,b
     jr cell
 va:
@@ -216,6 +288,16 @@ check_label:
     inc hl
     inc de
     djnz check_label
+    ; Both switch positions share a label. Check the OFF cell first.
+    ld a,(machine)
+    cp 3
+    jr nc,label_ok
+    call read_setting          ; B = 1 (OFF) or 2 (ON)
+    dec b
+    ld a,(rec+42)
+    add a,b
+    ld (rec+42),a
+label_ok:
 endif
     ld hl,(6)
     ld de,0c155h
@@ -268,11 +350,13 @@ va_gate:
     dec b
     jp nz,conflict
 map:
+if 1-r1
     di
     ld sp,97f0h
     call 8400h
     ld sp,7ff0h
     ei
+endif
     ld hl,0bcfh
     ld a,(machine)
     cp 2
@@ -286,6 +370,7 @@ has32:
     set 2,h
 no_extension:
     ld (rec+56),hl
+if 1-r1
     ld a,(machine)
     cp 3
     jr c,version
@@ -314,6 +399,7 @@ check_revision:
     or a
     sbc hl,de
     jp nz,conflict
+endif
     ; Repeat the switch and clock reads after returning from the mapper.
     ld hl,ident+2
     in a,(31h)
@@ -590,10 +676,15 @@ endif
 finish:
     ld de,final_msg
     call print
+if r1
+    jr show_stop
+else
     call key
     jp 0
+endif
 if r1
 ident_error:
+    call show_raw
     ld de,conflict_msg
     call print
     jp show_stop
@@ -950,7 +1041,7 @@ disk_cells:
     include "disk_cells.bin"
 disk_prompt: db 13,10,'DISK '
 disk_name: db '    $'
-choose: db 13,10,'WAITPRB1-R1 DIAGNOSTIC 2-4 MIN',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'
+choose: db 13,10,'WAITPRB1-R1 DIAGNOSTIC 2-4 MIN',13,10,'$'
 conflict_msg: db 13,10,'IDENT ERROR - STOPPED$'
 else
 choose: db 13,10,'WAITPRB 1 DIAGNOSTIC ONLY - NOT FOR HARDWARE',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'
