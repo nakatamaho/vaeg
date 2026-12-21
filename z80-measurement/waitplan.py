@@ -1,0 +1,144 @@
+# Copyright (c) 2026 Nakata Maho
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions
+# are met:
+# 1. Redistributions of source code must retain the above copyright
+#    notice, this list of conditions and the following disclaimer.
+# 2. Redistributions in binary form must reproduce the above copyright
+#    notice, this list of conditions and the following disclaimer in the
+#    documentation and/or other materials provided with the distribution.
+#
+# THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR
+# IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+# WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+# INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+# (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+# HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+# STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+# IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+"""WAITPRB 1: immutable group order, code generation and layout checks."""
+
+import hashlib
+from pathlib import Path
+import struct
+
+SOURCE = Path(__file__).parent / 'src' / 'lsx'
+BASE = 'B N P K R W RH WH I40 I31 O40 O5F CB CN CR H1 H2 H3 H4 H5 TR TW FR FW MR MW VR LR LW ER EW UR UW'.split()
+REDUCED = 'B N P K R W H5'.split()
+ROWS = BASE + 'GR GW AR AW'.split()
+DISPLAYS = ['base', '5C', '5D', '5E', 'alu', 'hidden', 'no-dma', 'no-gfx', '24k', '20row',
+            'off-5C', 'off-5D', 'off-5E', 'off-alu']
+CLOCKS = ['A32', 'A64', 'A128', 'A32+J', 'J', 'RTC']
+INTERVALS = ['-', 'F', 'V', 'D']
+REASONS = ('OK TIMEOUT OVERRUN MAP_CHANGED IRQ_COUNT OVERFLOW POLL_BOUND CLOCK_MISMATCH '
+           'RESOLUTION UNSAFE NO_INDEPENDENT_REF PHASE_MISMATCH IRQ_PENDING_UNKNOWN '
+           'RESTORE_ERROR NOT_RUN N/A NON_MONOTONE OUT_OF_RANGE CALIBRATION PRECISION '
+           'EXTENSION_MISMATCH INCOMPLETE').split()
+BODIES = {'B': '', 'N': '00', 'P': '3e11', 'K': '03', 'R': '7e', 'W': '77',
+          'I40': 'db40', 'I31': 'db31', 'O40': '3e11d340', 'O5F': '3e11d35f',
+          'H1': '783c77', 'H2': '0134127e', 'H3': '34', 'H4': '3a0060320160', 'H5': 'db31777e'}
+# No write-only latch or ownership assumptions in the diagnostic profile.
+DIRECT = frozenset('B N P K R W RH WH I40 I31 CB CN CR H1 H2 H3 H4 H5 LR LW'.split())
+
+
+def books(mkii):
+    """Each entry is (display, [(row, profile), ...]); no adaptive renumbering."""
+    out = []
+    for display in range(len(DISPLAYS)):
+        out.append((display, [(128 + i, i + 1) for i in (range(4, 6) if mkii else range(4))]))
+        if not display:
+            out.append((0, [(136 + int(mkii), 0)]))
+        rows = BASE if not display else REDUCED
+        if display in (1, 2, 3, 4):
+            rows = rows + (['AR', 'AW'] if display == 4 else ['GR', 'GW'])
+        for j in range(0, len(rows), 2):
+            out.append((display, [(ROWS.index(row) + 1, p) for row in rows[j:j + 2] for p in (1, 2, 3)]))
+    if not mkii:
+        out.extend((0, [(136, 0)]) for _ in range(6))
+    return out
+
+
+def placement(row):
+    pc = 0x5000 if row in ('CB', 'CN', 'CR') else 0x9000
+    hl = {'H': 0xa000, 'T': 0, 'F': 0xf100, 'M': 0xf100, 'V': 0x4000,
+          'L': 0x4000, 'E': 0x4000, 'U': 0xc000, 'G': 0xc000, 'A': 0xc000}
+    return pc, (0xa000 if row in ('RH', 'WH') else hl.get(row[0], 0x6000)
+                if len(row) == 2 and row[-1] in 'RW' else 0x6000)
+
+
+def kernel(row, profile, timeout, done):
+    """Emit B and straight-through edge transitions at absolute target PCs."""
+    pc, _ = placement(row)
+    name = row if row in BODIES else row[1] if row.startswith('C') else row[0] if row.endswith('H') else row[-1]
+    body = bytes.fromhex(BODIES[name])
+    data = bytearray()
+
+    def phase(mask, copies, dest):
+        addr = pc + len(data)
+        data.extend(body * copies)
+        data.extend(struct.pack('<BBBBHBBBBBH', 0x13, 0x7a, 0xb3, 0xca, timeout,
+                                0xdb, 0x40, 0xe6, 0x20, 0xc2 if mask else 0xca, addr))
+        data.extend(struct.pack('<BBH', 0xed, 0x53, dest))
+
+    phase(0x20 if profile == 3 else 0, 0, 0x8f00)
+    if profile != 3:
+        data.extend(b'\x11\0\0')
+        phase(0x20, 1, 0x8f02)
+    if profile != 2:
+        data.extend(b'\x11\0\0')
+        phase(0, 4, 0x8f04)
+    data.extend(struct.pack('<BBBBBH', 0xdb, 0x40, 0xe6, 0x20, 0xc3, done))
+    if len(data) > 255:
+        raise ValueError('kernel exceeds one page')
+    return data
+
+
+def db(data):
+    return '\n'.join('db ' + ','.join(map(str, data[i:i+24])) for i in range(0, len(data), 24))
+
+
+def probe(assembler, assemble, files, flags):
+    def source(name):
+        return (SOURCE / (name + '.asm')).read_text('ascii')
+
+    capture, _ = assemble(source('waitmap'), assembler, 'waitmap')
+    if len(capture) > 1024:
+        raise ValueError('capture exceeds 8400-87FF')
+    text = source('waitprb').replace('    include "files.asm"', files).replace(
+        '    include "flags.asm"', flags).replace('    include "waitmap.bin"', db(capture))
+    phase = source('snapshot').split('vrtc_phase:', 1)[1].split('rom_bytes:', 1)[0]
+    text = text.replace('    include "phase.asm"', 'vrtc_phase:' + phase).replace(
+        '    include "waitio.asm"', source('waitio'))
+    # Table last: the first pass fixes all branch targets independent of its size.
+    slot = '    include "plan.bin"'
+    _, sym = assemble(text.replace(slot, 'db 0'), assembler, 'waitlayout')
+    table = bytearray()
+    code = bytearray()
+    start = sym['plan'] + 12 * len(BASE) * 3
+    for row in BASE:
+        pc, hl = placement(row)
+        for p in (1, 2, 3):
+            k = kernel(row, p, sym['timeout'], sym['sample_end']) if row in DIRECT else b''
+            table.extend(struct.pack('<BBBBHHHBB', ROWS.index(row)+1, 2 if row.startswith(('C', 'H')) else 1,
+                                     0, p, pc, hl, start + len(code), len(k), 0 if k else 9))
+            code.extend(k)
+    # Keep separately relocated, gated primitives in the build identity. Never
+    # enter them from a diagnostic session with unknown device ownership.
+    overlays = bytearray()
+    for name in ('waitclock', 'waitirq'):
+        overlay, symbols = assemble(source(name), assembler, name)
+        if len(overlay) > 0x600 or (name == 'waitirq' and
+                (symbols['restore'] - symbols['extend'] != 32 or
+                 symbols['poll'] - symbols['pad'] != 32 or
+                 symbols['readout_end'] - symbols['readout'] > 0x100)):
+            raise ValueError('WAITPRB overlay bounds')
+        overlays.extend(struct.pack('<H', len(overlay)) + overlay)
+    com, final = assemble(text.replace(slot, db(table + code + overlays)), assembler, 'waitprb')
+    if len(com) > 0x3f00 or final['plan'] != sym['plan'] or any(com.count(p) != 1 for p in (b'WP#0', b'WP#1')):
+        raise ValueError('WAITPRB layout')
+    tag = hashlib.sha256(com).digest()[:4]
+    return com.replace(b'WP#0', tag).replace(b'WP#1', tag), b'WPM1' + tag + struct.pack('<HH', 1, 1)

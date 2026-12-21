@@ -1,0 +1,750 @@
+; Copyright (c) 2026 Nakata Maho
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, are permitted provided that the following conditions
+; are met:
+; 1. Redistributions of source code must retain the above copyright
+;    notice, this list of conditions and the following disclaimer.
+; 2. Redistributions in binary form must reproduce the above copyright
+;    notice, this list of conditions and the following disclaimer in the
+;    documentation and/or other materials provided with the distribution.
+;
+; THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR
+; IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+; WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+; DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+; INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+; (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+; SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+; HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+; STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+; IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+; POSSIBILITY OF SUCH DAMAGE.
+
+    org 100h
+rec: equ 0a800h
+log: equ 6100h
+fcb: equ 0a100h
+buf: equ 0a400h
+machine: equ rec+43
+mode: equ rec+44
+speed: equ rec+45
+book: equ rec+20
+ident: equ rec+60
+counts: equ 8f00h
+    ; Never RET to the old loader (which lies inside REC).
+    ld sp,7ff0h
+    ld hl,(6)
+    ld de,0c155h
+    or a
+    sbc hl,de
+    jp c,0
+    ld hl,rec
+    ld bc,1800h
+    call zero
+    ld hl,header
+    ld de,rec
+    ld bc,56
+    ldir
+    ld hl,plan_id
+    ld de,rec+112
+    ld bc,16
+    ldir
+    ld de,choose
+    call print
+    call key
+    sub '0'
+    cp 1
+    jp c,0
+    cp 5
+    jp nc,0
+    ld (machine),a
+    cp 3
+    jr nc,selected
+    ld de,setting
+    call print
+    call key
+    sub '0'
+    cp 2
+    jp nc,0
+    inc a
+    ld hl,rec+46
+    ld b,a
+    ld a,(machine)
+    cp 2
+    jr nz,mw
+    inc hl
+    ld a,88
+    ld (rec+22),a
+mw:
+    ld (hl),b
+    inc hl
+    inc hl
+    ld (hl),1
+selected:
+    ; Untrusted date is an identifier component only, not a time base.
+    ld c,2ah
+    call 5
+    ld (rec+32),hl
+    ld (rec+34),de
+    ld c,2ch
+    call 5
+    ld (rec+36),hl
+    ld (rec+38),de
+    ld hl,rec+32
+    ld de,rec+8
+    ld bc,8
+    ldir
+    ld hl,mapper
+    ld de,8400h
+    ld bc,map_end-mapper
+    ldir
+    include "flags.asm"
+    ld (ident),a
+    in a,(30h)
+    ld (ident+1),a
+    in a,(31h)
+    ld (ident+2),a
+    in a,(40h)
+    ld (ident+4),a
+    in a,(6eh)
+    ld (ident+5),a
+    ld hl,37h
+    ld (rec+56),hl
+    ld a,(ident+2)
+    and 0c0h
+    ld b,3
+    cp 80h
+    jr c,mode_ok
+    ld b,1
+    jr z,mode_ok
+    inc b
+mode_ok:
+    ld a,b
+    ld (mode),a
+    ld a,(ident+5)
+    rlca
+    and 1
+    xor 1
+    ld (speed),a
+    ld a,(ident)
+    and 28h
+    ld b,a
+    ld a,(machine)
+    cp 3
+    jr nc,va
+    ld a,b
+    cp 28h
+    jp nz,conflict
+    ld a,(machine)
+    cp 2
+    jr nz,ma
+    ld a,(mode)
+    cp 3
+    jp z,conflict
+    ld a,1
+    ld (mode),a
+    xor a
+    ld (speed),a
+    ld a,(rec+47)
+    add a,12
+    jr cell
+ma:
+    ld a,(mode)
+    dec a
+    add a,a
+    ld b,a
+    ld a,(speed)
+    add a,b
+    add a,a
+    ld b,a
+    ld a,(rec+46)
+    add a,b
+    jr cell
+va:
+    ld a,b
+    or a
+    jp nz,conflict
+    ld a,(machine)
+    sub 3
+    add a,a
+    add a,a
+    add a,15
+    ld b,a
+    ld a,(mode)
+    cp 3
+    jr nz,va_v1
+    inc b
+    inc b
+    jr va_speed
+va_v1:
+    ld a,1
+    ld (mode),a
+va_speed:
+    ld a,(speed)
+    add a,b
+cell:
+    ld (rec+42),a
+    ld hl,(6)
+    ld de,0c155h
+    or a
+    sbc hl,de
+    ld a,0
+    jr z,hs
+    ld de,0cd0dh-0c155h
+    or a
+    sbc hl,de
+    jp nz,conflict
+    inc a
+hs:
+    ld (ident+11),a
+    ld (rec+50),a
+    ld b,a
+    ld hl,rec+57
+    set 3,(hl)
+    ld a,(machine)
+    cp 3
+    jr nc,va_gate
+    ld hl,1
+    ld (rec+74),hl
+    ld hl,0900h
+    ld de,003dh
+    ld a,(speed)
+    or a
+    jr z,nominal
+    add hl,hl
+    sla e
+nominal:
+    ld (rec+76),hl
+    ld (rec+78),de
+    ld a,(machine)
+    cp 2
+    jr z,slow
+    ld a,(mode)
+    cp 1
+    jr z,slow
+    dec b
+    jp nz,conflict
+    jr map
+slow:
+    ld a,b
+    or a
+    jp nz,conflict
+    jr map
+va_gate:
+    ; No DI native trap contract and no approved MW source yet.
+    ld a,14
+    jp stop_ident
+map:
+    di
+    ld sp,97f0h
+    call 8400h
+    ld sp,7ff0h
+    ei
+    ld hl,0bcfh
+    ld a,(machine)
+    cp 2
+    jr nz,has32
+    res 3,l
+has32:
+    set 4,l
+    set 5,l
+    ld (rec+56),hl
+    ld a,(ident+6)
+    cp 20h
+    jr c,conflict
+    cp 7fh
+    jr nc,conflict
+    di
+    ld hl,0
+    ld b,0
+    call vrtc_phase
+    jr c,no_loop
+    ld b,20h
+    call vrtc_phase
+    jr c,no_loop
+    ld hl,0
+    ld b,0
+    call vrtc_phase
+    jr c,no_loop
+    ld b,20h
+    call vrtc_phase
+    jr c,no_loop
+    ld (ident+12),hl
+    ld hl,rec+57
+    set 4,(hl)
+    ei
+    jr begin
+no_loop:
+    ei
+    ld a,1
+    jr stop_ident
+conflict:
+    ld a,3
+stop_ident:
+    ld (stop_code),a
+begin:
+    ld hl,guard
+    ld (9600h),hl
+    ld (8d00h),hl
+    ld (7000h),hl
+    ld hl,plan
+    ld (entry),hl
+next_book:
+    call reserve
+    jp nz,save_error
+    call clear_log
+    ld hl,rec+128
+    ld bc,1800h-128
+    call zero
+    ld hl,rec+512
+    ld (cursor),hl
+    ld hl,0
+    ld (rec+28),hl
+    ld ix,rec+128
+    xor a
+    ld (rec+27),a
+    ld a,(book)
+    cp 3
+    jr nc,ordinary
+    cp 2
+    jr z,irq
+    ld b,4
+    ld c,128
+    ld a,(machine)
+    cp 2
+    jr nz,clock_group
+    ld b,2
+    ld c,132
+clock_group:
+    ld (ix+0),c
+    ld a,c
+    sub 127
+    ld (ix+63),a
+    ld a,(stop_code)
+    or a
+    jr nz,clock_reason
+    ld a,10
+clock_reason:
+    ld (ix+11),a
+    push bc
+    call group_start
+    call group_end
+    pop bc
+    inc c
+    djnz clock_group
+    jp seal
+irq:
+    ld a,(machine)
+    cp 2
+    ld a,136
+    jr nz,irq_id
+    inc a
+irq_id:
+    ld (ix+0),a
+    ld (ix+1),2
+    ld (ix+11),12
+    call group_start
+    call group_end
+    jp seal
+ordinary:
+    ld hl,(entry)
+    push ix
+    pop de
+    ld bc,8
+    ldir
+    ld e,(hl)
+    inc hl
+    ld d,(hl)
+    ld (source),de
+    inc hl
+    ld a,(hl)
+    ld (length),a
+    inc hl
+    ld a,(hl)
+    ld (ix+11),a
+    inc hl
+    ld (entry),hl
+    call group_start
+    ld a,(length)
+    or a
+    jr z,skip_row
+    ; Raw diagnostic only. No display or time-base qualification implied.
+    ld (ix+11),10
+    ld hl,(source)
+    ld e,(ix+4)
+    ld d,(ix+5)
+    ld c,a
+    ld b,0
+    ldir
+    call series
+skip_row:
+    call group_end
+    ld hl,(entry)
+    ld de,plan+1188
+    or a
+    sbc hl,de
+    jr z,seal
+    ld a,(rec+27)
+    cp 6
+    jr c,ordinary
+seal:
+    ld hl,(cursor)
+    ld de,rec
+    or a
+    sbc hl,de
+    ld (rec+6),hl
+    call summary
+    ld hl,log
+    ld bc,1024
+    call crc
+    ld (rec+30),de
+    ld hl,rec
+    ld bc,6142
+    call crc
+    ld (rec+6142),de
+    call save_pair
+    jp nz,save_error
+    call show
+    ld a,(stop_code)
+    or a
+    jr nz,finish
+    ld hl,book
+    ld a,(hl)
+    cp 19
+    jr z,finish
+    inc (hl)
+    jp next_book
+finish:
+    ld de,final_msg
+    call print
+    call key
+    jp 0
+save_error:
+    ld de,failed
+    call print
+    ; Never fall back to the prompt with the only copy still in RAM.
+    di
+    halt
+    jr save_error
+
+group_start:
+    ld hl,(cursor)
+    ld de,rec
+    or a
+    sbc hl,de
+    ld (ix+12),l
+    ld (ix+13),h
+    ld (ix+8),0f0h
+    ld (ix+9),97h
+    xor a
+    ld (valid),a
+    ld hl,values
+    ld bc,10
+    jp zero
+group_end:
+    ld hl,rec+27
+    inc (hl)
+    call log_group
+    ld de,64
+    add ix,de
+    ret
+
+series:
+    ld a,1
+    ld (batch),a
+retry_set:
+    xor a
+    ld (attempt),a
+    ld (valid),a
+trial:
+    ld hl,attempt
+    inc (hl)
+    ld iy,(cursor)
+    ld (iy+0),1
+    ld a,(rec+27)
+    ld (iy+1),a
+    ld a,(ix+3)
+    ld (iy+2),a
+    ld a,(batch)
+    ld (iy+3),a
+    ld a,(attempt)
+    ld (iy+4),a
+    inc (ix+14)
+    ld a,(ix+14)
+    ld (iy+14),a
+    ld hl,(rec+28)
+    inc hl
+    ld (rec+28),hl
+    ld hl,(cursor)
+    ld de,48
+    add hl,de
+    ld (cursor),hl
+    di
+    ld (old_sp),sp
+    ld sp,97f0h
+    ld hl,counts
+    ld bc,6
+    call zero
+    ld l,(ix+6)
+    ld h,(ix+7)
+    ld a,(hl)
+    ld (saved),a
+    ld (hl),55h
+    ld a,(6001h)
+    ld (saved+1),a
+    ld a,55h
+    ld (6001h),a
+    ; Establish opposite phase first, then a complete B loop to the edge.
+    ld b,0
+    ld a,(ix+3)
+    cp 3
+    jr nz,sync
+    ld b,20h
+sync:
+    ld de,0
+sync_loop:
+    inc de
+    ld a,d
+    or e
+    jp z,timeout
+    in a,(40h)
+    and 20h
+    cp b
+    jr nz,sync_loop
+    ld de,0
+    ld bc,0
+    ld a,(ix+4)
+    ld (jump+1),a
+    ld a,(ix+5)
+    ld (jump+2),a
+jump:
+    jp 9000h
+timeout:
+    ld (iy+6),1
+    jr restore_sample
+sample_end:
+    ld (iy+13),a
+    ld b,20h
+    ld a,(ix+3)
+    cp 3
+    jr nz,begin_phase
+    ld b,0
+begin_phase:
+    ld (iy+12),b
+    cp 2
+    ld a,20h
+    jr nz,end_phase
+    xor a
+end_phase:
+    cp (iy+13)
+    jr z,restore_sample
+    ld (iy+6),2
+restore_sample:
+    ld l,(ix+6)
+    ld h,(ix+7)
+    ld a,(saved)
+    ld (hl),a
+    cp (hl)
+    jp nz,fatal
+    ld a,(saved+1)
+    ld (6001h),a
+    ld hl,6001h
+    cp (hl)
+    jp nz,fatal
+    ld hl,(9600h)
+    ld de,guard
+    or a
+    sbc hl,de
+    jp nz,fatal
+    ld hl,(7000h)
+    or a
+    sbc hl,de
+    jp nz,fatal
+    ld sp,(old_sp)
+    ei
+    ld hl,(counts)
+    ld (iy+20),l
+    ld (iy+21),h
+    ld a,h
+    or l
+    jr z,failed_trial
+    ld (iy+8),2
+    ld bc,0
+    ld hl,(counts+2)
+    ld a,h
+    or l
+    jr z,no_v
+    ld (iy+24),l
+    ld (iy+25),h
+    ld (iy+28),1
+    ld (iy+32),l
+    ld (iy+33),h
+    ld (iy+8),30
+    dec hl
+    ld b,h
+    ld c,l
+no_v:
+    ld hl,(counts+4)
+    ld a,h
+    or l
+    jr z,no_d
+    ld (iy+36),l
+    ld (iy+37),h
+    ld (iy+40),1
+    ld (iy+44),l
+    ld (iy+45),h
+    ld a,(iy+8)
+    or 0e0h
+    ld (iy+8),a
+    dec hl
+no_d:
+    ld a,(iy+6)
+    or a
+    jr nz,failed_trial
+    set 0,(iy+8)
+    ld a,(ix+3)
+    cp 1
+    jr nz,total
+    ld (iy+16),1
+total:
+    add hl,bc
+    jr c,overflow
+    ld a,h
+    or l
+    jr z,short
+    ld (iy+5),1
+    call insert
+    ld a,(valid)
+    cp 5
+    jr z,spread
+failed_trial:
+    ld a,(attempt)
+    cp 7
+    jp c,trial
+    ld (ix+11),14
+    ret
+overflow:
+    ld (iy+6),5
+    ld (ix+11),5
+    ret
+short:
+    ld (iy+6),8
+    ld (ix+11),8
+    ret
+spread:
+    ld hl,(values+8)
+    ld de,(values)
+    or a
+    sbc hl,de
+    ex de,hl
+    ld hl,0
+    ld b,20
+scale:
+    add hl,de
+    jr c,wide
+    djnz scale
+    ld de,(values+4)
+    or a
+    sbc hl,de
+    ret c
+    ret z
+wide:
+    ld a,(batch)
+    cp 2
+    jr z,short_set
+    inc a
+    ld (batch),a
+    jp retry_set
+short_set:
+    ld (ix+11),8
+    ret
+insert:
+    ex de,hl
+    ld hl,valid
+    ld b,(hl)
+    inc (hl)
+    ld hl,values
+    inc b
+    jr insert_next
+insert_loop:
+    inc hl
+    ld a,d
+    cp (hl)
+    dec hl
+    jr c,swap
+    jr nz,advance
+    ld a,e
+    cp (hl)
+    jr nc,advance
+swap:
+    ld a,(hl)
+    ld (hl),e
+    ld e,a
+    inc hl
+    ld a,(hl)
+    ld (hl),d
+    ld d,a
+    dec hl
+advance:
+    inc hl
+    inc hl
+insert_next:
+    djnz insert_loop
+    ld (hl),e
+    inc hl
+    ld (hl),d
+    ret
+fatal:
+    ld sp,8ef0h
+    di
+    halt
+    jr fatal
+
+zero:
+    xor a
+    ld (hl),a
+    ld d,h
+    ld e,l
+    inc de
+    dec bc
+    ldir
+    ret
+print:
+    ld c,9
+    jp 5
+key:
+    ld c,1
+    jp 5
+    include "phase.asm"
+    include "files.asm"
+    include "waitio.asm"
+mapper:
+    include "waitmap.bin"
+map_end:
+header: db 'WPRB',1,0
+    dw 512
+    defs 8,0
+    db 'WP#0'
+    dw 1,94,1
+    defs 14,0
+    db 0,1,0,0,0,0,0,0,0,0,0,0,0,1,1,1
+choose: db 13,10,'WAITPRB 1 DIAGNOSTIC ONLY - NOT FOR HARDWARE',13,10,'1 MA  2 mkII  3 VA  4 VA2 ? $'
+setting: db 13,10,'MANUAL MW (mkII SW1-7)  0 OFF  1 ON ? $'
+failed: db 13,10,'SAVE_ERROR - STOPPED; KEEP RAM AND BOTH FILES',13,10,'$'
+final_msg: db 'INCOMPLETE - ALL GROUPS BLOCKED. Key: prompt',13,10,'$'
+plan_id: db 'WAITPRB1-DIAG-01'
+guard: equ 0a55ah
+entry: dw 0
+cursor: dw 0
+source: dw 0
+length: db 0
+stop_code: db 0
+batch: db 0
+attempt: db 0
+valid: db 0
+values: defs 10,0
+old_sp: dw 0
+saved: dw 0
+plan:
+    include "plan.bin"

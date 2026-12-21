@@ -48,6 +48,7 @@ sys.path.insert(0, str(HERE))
 from lsx_fat import Disk as LsxDisk, FatError
 
 LSX_IMAGE_NAME = 'z80diag-lsx.d88'
+WAIT_IMAGE_NAME = 'waitprb-lsx.d88'
 LSX_RELEASE = 'https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64'
 LSX_INPUTS = {
     'ldsys_164.zip': ('https://github.com/tablacus/LSX-Dodgers/releases/download/1.64/ldsys_164.zip',
@@ -392,7 +393,7 @@ def check_lsx_log_limit(resident, symbols):
             raise FormatError('Z80DIAG_LSX_LIMIT_COMPARE', f'{name} must use an immediate operand')
 
 
-def lsx_programs(assembler):
+def lsx_programs(assembler, *, wait=False):
     assembler = validate_assembler(assembler)
     from zexbuild import BuildError, assemble_with_symbols, build_stock
     source = HERE / 'src' / 'lsx'
@@ -416,7 +417,7 @@ def lsx_programs(assembler):
         flags = (HERE / 'src' / 'ident' / 'flags.asm').read_text(encoding='ascii')
         snapshot = (source / 'snapshot.asm').read_text(encoding='ascii').replace(
             '    include "flags.asm"', flags)
-        resident, resident_symbols = assemble('run', files=files, snapshot=snapshot)
+        resident, resident_symbols = assemble('run', files=files, snapshot=snapshot, waitboot='')
         check_lsx_log_limit(resident, resident_symbols)
         loader = pack(resident)
         runner, _ = assemble_with_symbols('org 100h\nxor a\n' + loader, assembler, 'loader')
@@ -436,9 +437,24 @@ def lsx_programs(assembler):
             not auto.startswith(bytes.fromhex('3a b8 ee f6 02 d3 e6 32 b8 ee'))):
         raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX VRTC step, title or resident bounds')
     title = placeholder[:-8] + tag
-    return {'AUTOEXEC.COM': auto.replace(placeholder, title), **stock,
-            'ZDRUN.COM': runner.replace(placeholder, title),
-            'ZDIDENT.COM': ident.replace(placeholder, title)}
+    programs = {'AUTOEXEC.COM': auto.replace(placeholder, title), **stock,
+                'ZDRUN.COM': runner.replace(placeholder, title),
+                'ZDIDENT.COM': ident.replace(placeholder, title)}
+    if wait:
+        from waitplan import probe
+        try:
+            com, ticket = probe(assembler, assemble_with_symbols, files, flags)
+            boot = f'wp_length: equ {len(com)}\n' + (source / 'waitboot.asm').read_text('ascii')
+            resident, symbols = assemble('run', files=files, snapshot=snapshot, waitboot=boot)
+            check_lsx_log_limit(resident, symbols)
+            if len(resident) > 0xef0:
+                raise FormatError('WAIT_LAYOUT', 'loader overlaps BFF0h stack reserve')
+            auto, _ = assemble('autoexec', loader=pack(resident))
+        except (BuildError, ValueError) as error:
+            raise FormatError('WAIT_LAYOUT', str(error)) from error
+        programs.update({'AUTOEXEC.COM': auto.replace(placeholder, title),
+                         'WAITPRB.COM': com, 'WPMEDIA.ID': ticket})
+    return programs
 
 
 def check_lsx_colour(files):
@@ -543,13 +559,13 @@ def lsx_base(*, cached_only):
     return LsxDisk(base)
 
 
-def build_lsx(assembler=None, *, cached_only=False):
+def build_lsx(assembler=None, *, cached_only=False, wait=False):
     base = lsx_base(cached_only=cached_only)
     check_lsx_colour(base.files())
     system = patch_lsx_system(base.files()['LD88.BIN'], validate_assembler(assembler))
     base = LsxDisk(base.replace('LD88.BIN', system))
     licence = lsx_input('LICENSE.TXT', cached_only=cached_only)
-    payload = {**lsx_programs(assembler),
+    payload = {**lsx_programs(assembler, wait=wait),
                'ZEXGPL.TXT': (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(),
                'ZEXSRC.TXT': NOTICE.replace(b'Build the self-booting disk', b'Build the LSX disk')
                                   .replace(b'--carrier v1v2 build', b'--carrier lsx build'),
@@ -862,7 +878,16 @@ def distribution(assembler, nasm, *, cached_only):
     for name, data in sorted(lsx_disk.files().items()):
         source, licence = lsx_origins.get(name, (upstream, 'MIT'))
         lsx_fat.append((name, f'FAT root: `{name}`', data, source, licence))
-    return distribution_files([(LSX_IMAGE_NAME, lsx, lsx_fat), (DOS_IMAGE_NAME, dos, fat)])
+    wait = build_lsx(assembler, cached_only=cached_only, wait=True)
+    wait_files = LsxDisk(wait).files()
+    wait_fat = [lsx_fat[0]]
+    for name, data in sorted(wait_files.items()):
+        source, licence = lsx_origins.get(name, (upstream, 'MIT'))
+        if name in ('WAITPRB.COM', 'WPMEDIA.ID'):
+            source, licence = '`src/lsx/`, `src/ident/flags.asm`, `waitplan.py`', bsd
+        wait_fat.append((name, f'FAT root: `{name}`', data, source, licence))
+    return distribution_files([(LSX_IMAGE_NAME, lsx, lsx_fat), (DOS_IMAGE_NAME, dos, fat),
+                               (WAIT_IMAGE_NAME, wait, wait_fat)])
 
 
 def distribution_files(carriers):
@@ -891,7 +916,7 @@ def distribution_files(carriers):
                            'unallocated clusters and its file slack are carried unchanged',
                            '(maintainer decision, 2026-12-08). They belong to that release',
                            'image, which is pinned by hash, and are not listed as payloads.',
-                           ''] if name == LSX_IMAGE_NAME else [])
+                           ''] if name in (LSX_IMAGE_NAME, WAIT_IMAGE_NAME) else [])
                        + ['| Payload | Location | Bytes | Source | Licence |',
                         '| --- | --- | ---: | --- | --- |'])
         for key, location, data, source, licence in payloads:
@@ -924,12 +949,12 @@ def main(argv=None):
     parser.add_argument('--output-dir', type=Path, default=HERE.parent.parent / 'z80diag-build')
     parser.add_argument('--assembler', help='path to z80asm 1.8 (default: search PATH)')
     parser.add_argument('--nasm', help='path to NASM (default: search PATH)')
-    parser.add_argument('--carrier', choices=('lsx', 'msdos4', 'both', 'all'), default='lsx')
+    parser.add_argument('--carrier', choices=('lsx', 'msdos4', 'waitprb', 'both', 'all'), default='lsx')
     parser.add_argument('--ndisasm', help='path to the DOS QA prerequisite ndisasm (default: PATH)')
     parser.add_argument('--check', action='store_true', help='verify both distributions, offline')
     subs = parser.add_subparsers(dest='action')
     subs.add_parser('build', help='build the D88 (default action)')
-    subs.add_parser('listing', help='generate both images and their manifests out of tree')
+    subs.add_parser('listing', help='generate all images and their manifests out of tree')
     extract = subs.add_parser('extract', help='verify and decode a record file or D88 result as JSON')
     extract.add_argument('image', type=Path)
     extract.add_argument('--record', choices=('ident', 'log', 'track'))
@@ -1017,7 +1042,7 @@ def main(argv=None):
             generated = distribution(args.assembler, args.nasm, cached_only=args.check)
             if args.check:
                 check_distribution(HERE / 'images', generated)
-                print('Both Z80DIAG images and manifests match a fresh build')
+                print('Z80DIAG and WAITPRB images and manifests match a fresh build')
             else:
                 output = args.output_dir.resolve()
                 if output.is_relative_to(HERE.parent):
@@ -1029,11 +1054,12 @@ def main(argv=None):
                         raise FormatError('Z80DIAG_LAYOUT', 'write generated files out of tree')
                     path.write_bytes(data)
         else:
-            for carrier, name in (('lsx', LSX_IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME)):
-                if args.carrier not in (carrier, 'both', 'all'):
+            for carrier, name in (('lsx', LSX_IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME),
+                                  ('waitprb', WAIT_IMAGE_NAME)):
+                if args.carrier not in (carrier, 'all') and not (args.carrier == 'both' and carrier != 'waitprb'):
                     continue
-                disk = (build_lsx(args.assembler) if carrier == 'lsx' else
-                        build_dos(args.assembler, args.nasm))
+                disk = (build_dos(args.assembler, args.nasm) if carrier == 'msdos4' else
+                        build_lsx(args.assembler, wait=carrier == 'waitprb'))
                 output = args.output_dir.resolve()
                 if output.is_relative_to(HERE.parent):
                     raise FormatError('Z80DIAG_LAYOUT', 'write generated D88 files out of tree')

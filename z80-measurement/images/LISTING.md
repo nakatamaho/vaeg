@@ -107,3 +107,62 @@ D88 image: 1,331,888 bytes.
 | `ZEXDOC.CIM` | FAT root: `ZEXDOC.CIM` | 8,590 | `external/zex/zexdoc.src` | GPL-2.0-or-later |
 | `ZEXGPL.TXT` | FAT root: `ZEXGPL.TXT` | 35,150 | `external/zex/LICENSE.txt` | GPL v3 licence text |
 | `ZEXSRC.TXT` | FAT root: `ZEXSRC.TXT` | 858 | `build.py` | BSD-2-Clause |
+
+## [waitprb-lsx.d88](waitprb-lsx.d88)
+
+D88 image: 380,864 bytes.
+
+The pinned LSX-Dodgers 1.64 release image is kept as published
+outside the added files: its deleted directory entries, its
+unallocated clusters and its file slack are carried unchanged
+(maintainer decision, 2026-12-08). They belong to that release
+image, which is pinned by hash, and are not listed as payloads.
+
+| Payload | Location | Bytes | Source | Licence |
+| --- | --- | ---: | --- | --- |
+| `bootstrap` | C0 H0 R1 and R10 | 512 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `AUTOEXEC.COM` | FAT root: `AUTOEXEC.COM` | 3,135 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
+| `BPBINFO.COM` | FAT root: `BPBINFO.COM` | 946 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `EMM.COM` | FAT root: `EMM.COM` | 405 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `FAKEFREE.COM` | FAT root: `FAKEFREE.COM` | 159 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `FORMAT.COM` | FAT root: `FORMAT.COM` | 2,187 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `GCV.COM` | FAT root: `GCV.COM` | 944 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `GL3.COM` | FAT root: `GL3.COM` | 977 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `HDD.COM` | FAT root: `HDD.COM` | 1,254 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `JAPAN2HD.COM` | FAT root: `JAPAN2HD.COM` | 138 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `KANJI.COM` | FAT root: `KANJI.COM` | 396 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `LA.COM` | FAT root: `LA.COM` | 386 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `LD.BIN` | FAT root: `LD.BIN` | 9,728 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `LD.COM` | FAT root: `LD.COM` | 349 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `LD88.BIN` | FAT root: `LD88.BIN` | 9,728 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64), patched by `src/lsx/v1s.asm` | MIT; patch BSD-2-Clause |
+| `LSXLIC.TXT` | FAT root: `LSXLIC.TXT` | 1,077 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `M8A40.COM` | FAT root: `M8A40.COM` | 538 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `M8A80.COM` | FAT root: `M8A80.COM` | 538 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `MAG.COM` | FAT root: `MAG.COM` | 3,213 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `MAGA.COM` | FAT root: `MAGA.COM` | 2,061 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `MAKEBPB.COM` | FAT root: `MAKEBPB.COM` | 340 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `MAKESYS.COM` | FAT root: `MAKESYS.COM` | 665 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `MKDIR.COM` | FAT root: `MKDIR.COM` | 394 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `MODE.COM` | FAT root: `MODE.COM` | 462 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `PAUSE.COM` | FAT root: `PAUSE.COM` | 110 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `PMEXTLD.COM` | FAT root: `PMEXTLD.COM` | 569 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `PWD.COM` | FAT root: `PWD.COM` | 384 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `RAMF.COM` | FAT root: `RAMF.COM` | 704 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `README.TXT` | FAT root: `README.TXT` | 2,288 | `src/lsx/readme.txt` | BSD-2-Clause |
+| `RLC.COM` | FAT root: `RLC.COM` | 1,226 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `RMDIR.COM` | FAT root: `RMDIR.COM` | 340 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `SC.COM` | FAT root: `SC.COM` | 992 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `SOSDIR.COM` | FAT root: `SOSDIR.COM` | 576 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `SOSDISK.COM` | FAT root: `SOSDISK.COM` | 602 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `SYS.COM` | FAT root: `SYS.COM` | 1,813 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `TYPE.COM` | FAT root: `TYPE.COM` | 105 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `UNZIPFIX.COM` | FAT root: `UNZIPFIX.COM` | 1,275 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `VIEW.COM` | FAT root: `VIEW.COM` | 1,000 | [LSX-Dodgers 1.64](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64) | MIT |
+| `WAITPRB.COM` | FAT root: `WAITPRB.COM` | 8,527 | `src/lsx/`, `src/ident/flags.asm`, `waitplan.py` | BSD-2-Clause |
+| `WPMEDIA.ID` | FAT root: `WPMEDIA.ID` | 12 | `src/lsx/`, `src/ident/flags.asm`, `waitplan.py` | BSD-2-Clause |
+| `ZDIDENT.COM` | FAT root: `ZDIDENT.COM` | 1,064 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
+| `ZDRUN.COM` | FAT root: `ZDRUN.COM` | 2,895 | `src/lsx/`, `src/ident/flags.asm` | BSD-2-Clause |
+| `ZEXALL.COM` | FAT root: `ZEXALL.COM` | 8,590 | `external/zex/zexall.src` | GPL-2.0-or-later |
+| `ZEXDOC.COM` | FAT root: `ZEXDOC.COM` | 8,590 | `external/zex/zexdoc.src` | GPL-2.0-or-later |
+| `ZEXGPL.TXT` | FAT root: `ZEXGPL.TXT` | 35,150 | `external/zex/LICENSE.txt` | GPL v3 licence text |
+| `ZEXSRC.TXT` | FAT root: `ZEXSRC.TXT` | 848 | `build.py` | BSD-2-Clause |

@@ -1,0 +1,538 @@
+; Copyright (c) 2026 Nakata Maho
+;
+; Redistribution and use in source and binary forms, with or without
+; modification, are permitted provided that the following conditions
+; are met:
+; 1. Redistributions of source code must retain the above copyright
+;    notice, this list of conditions and the following disclaimer.
+; 2. Redistributions in binary form must reproduce the above copyright
+;    notice, this list of conditions and the following disclaimer in the
+;    documentation and/or other materials provided with the distribution.
+;
+; THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR
+; IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+; WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+; DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+; INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+; (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+; SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+; HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+; STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+; IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+; POSSIBILITY OF SUCH DAMAGE.
+
+; All BDOS calls made with the normal mapping, SP and interrupts restored.
+reserve:
+    ld e,0
+    ld c,1bh
+    call 5
+    cp 2
+    ret nz
+    ld a,b
+    cp 2
+    ret nz
+    ld a,c
+    or a
+    ret nz
+    ld de,7
+    or a
+    sbc hl,de
+    jp c,io_error
+    ld de,buf
+    ld c,1ah
+    call 5
+    ld hl,media
+    call init_fcb
+    ld c,0fh
+    call 5
+    or a
+    ret nz
+    ld hl,12
+    call read_chunk
+    ret nz
+    ld de,fcb
+    call close_file
+    or a
+    ret nz
+    ld hl,buf
+    ld de,ticket
+    ld b,12
+check_id:
+    ld a,(de)
+    cp (hl)
+    ret nz
+    inc hl
+    inc de
+    djnz check_id
+    xor a
+find_slot:
+    ld (rec+26),a
+    ld b,'0'
+tens:
+    cp 10
+    jr c,ones
+    inc b
+    sub 10
+    jr tens
+ones:
+    add a,'0'
+    ld c,b
+    ld b,a
+    ld (rec_name+3),bc
+    ld (log_name+3),bc
+    ld hl,rec_name
+    call free_name
+    jr nz,occupied
+    ld hl,log_name
+    call free_name
+    ret z
+occupied:
+    ld a,(rec+26)
+    inc a
+    cp 100
+    jr c,find_slot
+io_error:
+    ld a,1
+    or a
+    ret
+free_name:
+    call init_fcb
+    ld c,11h
+    call 5
+    cp 0ffh
+    ret
+init_fcb:
+    push hl
+    ld hl,fcb
+    ld bc,37
+    call zero
+    pop hl
+    ld de,fcb
+    ld bc,12
+    ldir
+    ld de,fcb
+    ret
+save_pair:
+    ld hl,log_name
+    ld de,log
+    ld bc,1024
+    call persist
+    ret nz
+    ld hl,rec_name
+    ld de,rec
+    ld bc,6144
+persist:
+    ld (original),de
+    ld (amount),bc
+    ld (filename),hl
+    call init_fcb
+    ld c,16h
+    call 5
+    or a
+    ret nz
+    ld de,(original)
+    ld c,1ah
+    call 5
+    ld hl,(amount)
+    ld de,fcb
+    call byte_records
+    ld c,26h
+    call 5
+    ld de,(amount)
+    or a
+    sbc hl,de
+    or h
+    or l
+    push af
+    ld de,fcb
+    call close_file
+    pop bc
+    or b
+    ret nz
+    ld bc,5fh
+    ld d,0
+    call 5
+    or a
+    ret nz
+    ld hl,(filename)
+    call init_fcb
+    ld c,0fh
+    call 5
+    or a
+    ret nz
+    ld hl,(fcb+16)
+    ld de,(amount)
+    or a
+    sbc hl,de
+    jr nz,bad_read
+    ld hl,(fcb+18)
+    ld a,h
+    or l
+    jr nz,bad_read
+    ld de,buf
+    ld c,1ah
+    call 5
+read_again:
+    ld hl,1024
+    call read_chunk
+    jr nz,bad_read
+    ld hl,(original)
+    ld de,buf
+    ld bc,1024
+compare:
+    ld a,(de)
+    cp (hl)
+    jr nz,bad_read
+    inc hl
+    inc de
+    dec bc
+    ld a,b
+    or c
+    jr nz,compare
+    ld (original),hl
+    ld hl,(amount)
+    ld de,1024
+    or a
+    sbc hl,de
+    ld (amount),hl
+    jr nz,read_again
+    ld de,fcb
+    ld hl,1
+    ld c,27h
+    call 5
+    cp 1
+    jr nz,bad_read
+    ld a,h
+    or l
+    jr nz,bad_read
+    ld de,fcb
+    jp close_file
+bad_read:
+    ld de,fcb
+    call close_file
+    jp io_error
+read_chunk:
+    push hl
+    ld de,fcb
+    call byte_records
+    ld c,27h
+    call 5
+    pop de
+    or a
+    ret nz
+    sbc hl,de
+    ret
+
+clear_log:
+    ld hl,log
+    ld c,16
+line:
+    ld b,62
+fill:
+    ld (hl),' '
+    inc hl
+    djnz fill
+    ld (hl),13
+    inc hl
+    ld (hl),10
+    inc hl
+    dec c
+    jr nz,line
+    ld hl,log+128
+    ld (line_ptr),hl
+    ret
+log_group:
+    ld de,(line_ptr)
+    ld hl,row_text
+    call copy_text
+    ld a,(ix+0)
+    call hex
+    call space
+    ld a,(ix+3)
+    call hex
+    call space
+    ld a,(ix+4)
+    ld l,a
+    ld h,(ix+5)
+    call word_hex
+    call space
+    ld l,(ix+6)
+    ld h,(ix+7)
+    call word_hex
+    call space
+    ld a,(valid)
+    call hex
+    ld a,'/'
+    call put
+    ld a,(ix+14)
+    call hex
+    ld hl,reason_text
+    call copy_text
+    ld a,(ix+11)
+    call hex
+    ld hl,(line_ptr)
+    ld de,64
+    add hl,de
+    ex de,hl
+    ld a,(valid)
+    cp 5
+    jr nz,no_stats
+    ld hl,stats_text
+    call copy_text
+    ld hl,(values)
+    call word_hex
+    call space
+    ld hl,(values+4)
+    call word_hex
+    call space
+    ld hl,(values+8)
+    call word_hex
+    ld hl,spread_text
+    call copy_text
+    ld hl,(values+8)
+    ld bc,(values)
+    or a
+    sbc hl,bc
+    call word_hex
+    ld a,'/'
+    call put
+    ld hl,(values+4)
+    call word_hex
+no_stats:
+    ld hl,(line_ptr)
+    ld de,128
+    add hl,de
+    ld (line_ptr),hl
+    ret
+summary:
+    ld de,log
+    ld hl,banner
+    call copy_text
+    ld hl,rec+16
+    ld b,4
+    call dump
+    call space
+    ld hl,rec+8
+    ld b,8
+    call dump
+    ld a,':'
+    call put
+    ld hl,rec_name+3
+    ld bc,2
+    ldir
+    ld hl,where
+    call copy_text
+    ld a,(book)
+    call hex
+    ld a,'/'
+    call put
+    ld a,(rec+24)
+    call hex
+    ld hl,rec+28
+    ld de,log+64
+    ld b,2
+    call dump
+    call space
+    ld hl,rec+42
+    ld b,9
+    call dump
+    call space
+    ld hl,ident
+    ld b,14
+    call dump
+    ld hl,blocked_text
+    ld de,log+896
+    call copy_text
+    ld a,(book)
+    inc a
+    call hex
+    ld hl,end_text
+    ld de,log+960
+    jp copy_text
+show:
+    ld a,'$'
+    ld (log+1024),a
+    ld (log+128),a
+    ld de,log
+    call print
+    ld a,(machine)
+    ld hl,models
+    call label
+    ld hl,modes
+    ld a,(machine)
+    cp 3
+    jr c,show_mode
+    ld hl,va_modes
+show_mode:
+    ld a,(mode)
+    call label
+    ld a,(machine)
+    cp 3
+    jr nc,show_va
+    ld a,(speed)
+    inc a
+    ld hl,speeds
+    call label
+    ld de,manual
+    call print
+    ld a,(rec+46)
+    ld b,a
+    ld a,(rec+47)
+    or b
+    ld de,off
+    cp 1
+    jr z,setting_ok
+    ld de,on_text
+    jr setting_ok
+show_va:
+    ld a,(speed)
+    inc a
+    ld hl,va_speeds
+    call label
+    ld de,unknown
+setting_ok:
+    call print
+    ld de,raw_text
+    call print
+    ld de,screen
+    ld a,(ident+2)
+    call hex
+    call space
+    ld a,(ident+5)
+    call hex
+    call space
+    ld hl,ident+6
+    ld b,4
+    call dump
+    call space
+    ld hl,ident+6
+    ld b,4
+printable:
+    ld a,(hl)
+    cp 20h
+    jr c,substitute
+    cp 7fh
+    jr nc,substitute
+    cp '$'
+    jr nz,display_char
+substitute:
+    ld a,'.'
+display_char:
+    call put
+    inc hl
+    djnz printable
+    call space
+    ld a,(rec+50)
+    call hex
+    ld a,'$'
+    ld (de),a
+    ld de,screen
+    call print
+    ld hl,(rec_name+3)
+    ld (saved_digits),hl
+    ld de,legend
+    call print
+    ld a,(rec+27)
+    ld b,a
+    ld hl,log+128
+show_rows:
+    ld (hl),'R'
+    ld de,128
+    add hl,de
+    djnz show_rows
+    ld de,log+128
+    jp print
+label:
+    or a
+    jr z,bad_label
+    dec a
+    add a,a
+    ld e,a
+    ld d,0
+    add hl,de
+    ld e,(hl)
+    inc hl
+    ld d,(hl)
+    jp print
+bad_label:
+    ld de,unknown
+    jp print
+copy_text:
+    ld a,(hl)
+    or a
+    ret z
+    ldi
+    jr copy_text
+dump:
+    ld a,(hl)
+    call hex
+    inc hl
+    djnz dump
+    ret
+word_hex:
+    ld a,h
+    call hex
+    ld a,l
+hex:
+    push af
+    rrca
+    rrca
+    rrca
+    rrca
+    call digit
+    pop af
+digit:
+    and 15
+    cp 10
+    jr c,decimal
+    add a,7
+decimal:
+    add a,'0'
+put:
+    ld (de),a
+    inc de
+    ret
+space:
+    ld a,' '
+    jr put
+original: dw 0
+amount: dw 0
+filename: dw 0
+line_ptr: dw 0
+rec_name: db 0,'WP00    REC'
+log_name: db 0,'WP00    LOG'
+media: db 0,'WPMEDIA ID '
+ticket: db 'WPM1','WP#1',1,0,1,0
+row_text: db 'ROW ',0
+reason_text: db ' REASON ',0
+stats_text: db 'MIN MED MAX ',0
+spread_text: db ' S%=100*',0
+banner: db 'WAITPRB 1 ',0
+where: db ' BOOK/MEDIA ',0
+blocked_text: db 'BLOCKED TIME BASE / INCOMPLETE NEXT ',0
+end_text: db 'DIAGNOSTIC ONLY - NOT B1',0
+models: dw ma_name,mk_name,va_name,va2_name
+ma_name: db 'PC-8801MA $'
+mk_name: db 'PC-8801mkII $'
+va_name: db 'PC-88VA $'
+va2_name: db 'PC-88VA2 $'
+va_modes: dw v1,v1,v2
+v1: db 'MODE V1 $'
+modes: dw v1s,v1h,v2
+v1s: db 'MODE V1S $'
+v1h: db 'MODE V1H $'
+v2: db 'MODE V2 $'
+speeds: dw mhz4,mhz8
+mhz4: db '4MHz $'
+mhz8: db '8MHz $'
+va_speeds: dw standard,high
+standard: db 'STANDARD $'
+high: db 'HIGH SPEED $'
+manual: db 'MANUAL MW/SW1-7 $'
+off: db 'OFF$'
+on_text: db 'ON$'
+unknown: db 'MW/MHz UNKNOWN$'
+raw_text: db 13,10,'31 6E BASIC HEX/TEXT HS: $'
+legend: db 13,10,'DISPLAY AS FOUND 1=F 2=V 3=D PC HL VALID/TOTAL (HEX) SAVED WP'
+saved_digits: db '00',13,10,'$'
+screen: defs 32,0

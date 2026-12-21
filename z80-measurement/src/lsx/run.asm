@@ -423,6 +423,7 @@ limit_low_compare:
     cp limit_lo
     ret
 automatic:
+    include "waitboot.asm"
     call capture
     call show_ident
     ld de,menu_msg
