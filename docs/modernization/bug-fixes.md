@@ -63,6 +63,38 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — WAITPRB TR/TW sampled the hidden page in LD88 modes
+
+- **Symptom/scope:** R1 TR/TW addressed F3C8h but sampled main RAM on
+  MA V1H/V2 and VA/VA2 instead of the displayed high-speed text RAM.
+- **Demonstrated cause:** LD88 BDOS selects main RAM with port 32h bit 4;
+  the probe set HL without changing the CPU window.
+- **Correction:** select high-speed RAM under DI before sample setup, restore
+  the byte and port before EI, and identify the backing in the group and
+  decoder. Leave MA V1S on main RAM and mkII inapplicable.
+- **Verification:** the [synthetic guest](../../tests/z80_compat/z80diag_lsx_guest.cpp)
+  checks the mapping at text reads/writes and restoration on BDOS calls;
+  [decoder tests](../../z80-measurement/tests/test_waitprb.py) reject
+  inconsistent RAM and saved-port fields.
+- **Milestone/task/commit:** [M209 task](../agents/tasks/M209_wait_tuning.md),
+  [e0bac83f](https://github.com/nakatamaho/vaeg/commit/e0bac83f3f017d89d14830f7f63edd64cd29aa81).
+
+### M209 — WAITPRB recovery could discard unrelated orphan logs
+
+- **Symptom/scope:** an orphan at the start of an R1 return or after a
+  completed cell could be silently excluded from validation.
+- **Demonstrated cause:** a following book 1 was sufficient even without
+  an incomplete prefix; the orphan summary was not checked.
+- **Correction:** require a verified incomplete prefix, check the next LOG
+  and require a same-cell restart. Distinguish the narrowly defined
+  [torn-sector case](../agents/research/M209_waitprb_design.md#r1)
+  with an explicit unverifiable-header warning. Never merge attempts.
+- **Verification:** [synthetic retry tests](../../z80-measurement/tests/test_waitprb.py)
+  cover every ordinary orphan position and reject invalid placement,
+  length, identity, slot, rows, totals, footer, stale tail and restart.
+- **Milestone/task/commit:** [M209 task](../agents/tasks/M209_wait_tuning.md),
+  [24db73ae](https://github.com/nakatamaho/vaeg/commit/24db73ae12c6dbd3d92bd386f3555efd088ea901).
+
 ### M209 — A failed WAITPRB save hid later complete R1 sessions
 
 - **Symptom/scope:** the host decoder rejected an entire R1 return when a
