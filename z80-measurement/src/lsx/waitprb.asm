@@ -582,12 +582,10 @@ if r1
     cp 2
     ld (ix+11),15
     jr z,skip_row
-    ld hl,0f3c8h         ; LD8X uses main RAM at the same address as LD88
-    ld a,(rec+50)
-    or a
-    jr z,text_addr
+    ld a,(rec+50)        ; detected HS, never reached on mkII
+    inc a
+    ld (ix+60),a         ; TR/TW backing: 1 main, 2 high-speed
     ld hl,0f3c8h
-text_addr:
     ld (ix+6),l
     ld (ix+7),h
 not_text:
@@ -799,6 +797,16 @@ if r1
     cp 1
     jp nz,map_failed
 main_map:
+    ; LD88 returns from BDOS with main RAM mapped. Switch only under
+    ; DI, before touching the displayed byte and before synchronization.
+    ld a,(ix+60)
+    cp 2
+    jr nz,map_ready
+    in a,(32h)
+    ld (ix+61),a
+    and 0efh
+    out (32h),a
+map_ready:
 endif
     ld l,(ix+6)
     ld h,(ix+7)
@@ -860,6 +868,17 @@ restore_sample:
     ld a,(saved)
     ld (hl),a
     cp (hl)
+if r1
+    ; Also restore on timeout or failed byte verification, before EI.
+    push af
+    ld a,(ix+60)
+    cp 2
+    jr nz,text_restored
+    ld a,(ix+61)
+    out (32h),a
+text_restored:
+    pop af
+endif
     jp nz,fatal
     ld a,(saved+1)
     ld (6001h),a

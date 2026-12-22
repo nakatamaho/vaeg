@@ -524,8 +524,10 @@ mkII の32h非アクセス制約は WAITPRB 自身の機種判定・測定・復
 の `cmd/boot_2d/BOOT_{1,10}.LST`、`8X.LST`、`88.LST` と各 BIN に基づく区別は次の通り。
 
 - C0H0 R1 は 32h 入出力なし。R10 の CHKFAST は 8120h・8132h・813Eh で IN、
-  8124h・812Ch・8136h・8142h で OUT。bit 4 を 1→0→1→1 とし、F3C8h の
-  書込み先が同一かを起動時に調べる。これは WAITPRB 起動前だけの処理。
+  8124h・812Ch・8136h・8142h で OUT（静的には IN 3・OUT 4 箇所）。bit 4 を切り替え、
+  F3C8h の書込み先が同一かを起動時に調べる。mkII では `RET Z`（BOOT_10.ASM:270）で
+  戻るため実行は IN 2 回・OUT 3 回（bit 4 は 1→0→1）。WAITPRB 起動前だけの処理。
+  実機 mkII では支障が観察されていないだけで、OUT の別名デコード先や無害性は未証明。
 - 高速 RAM なし（mkII・MA V1S）の `LD8X.BIN` は INIT、CCP、BDOS、GETL とも
   32h 入出力なし（DB32・D332 とも 0 箇所）。間接 I/O は DMA、CRTC、拡張 RAM、
   キー走査、別 CPU のディスク転送で、32h を選択しない。測定中のモード変更はない。
@@ -534,13 +536,13 @@ mkII の32h非アクセス制約は WAITPRB 自身の機種判定・測定・復
   mkII の経路ではなく、測定区間内からも呼ばない。
 
 両系で `0006h` の BDOS ベクトルが TPA の排他的上端（LD8X C906h／LD88 D906h）。
-CCP はそこから下に戻り先を積む。WKE6 は E4B8h／EEB8h。R1 の COM は 0100h–209Ch、
+CCP はそこから下に戻り先を積む。WKE6 は E4B8h／EEB8h。R1 の COM は 0100h–20B8h、
 REC は A800h–BFFFh（起動済みの B000h–BB92h のローダを再利用、復帰しない）。
 通常版を含め最長の常駐部は B000h–BBFDh、ローダ用 SP は BFF0h。ZEX は 0100h–228Dh、
 ZDRUN の記録域は 8000h–A3FFh、起動 SP は A800h、BDOS 中継は AF00h。
 テキスト・プレーンへの一時アクセスは TPA の割当てではない。
 
-R1 `12D365C9` は `D9283151` と同じ 8093 バイト。`WAITPRB.COM` の差分は TPA 判定、
+R1 `96F21F56` は 8121 バイト。旧 `12D365C9` は `D9283151` と同じ 8093 バイト。`WAITPRB.COM` の差分は TPA 判定、
 MA V1S の画面位置、WK31 初期値の取得、ビルド ID のみ。測定ループと配置は不変。
 別プログラムの Z80DIAG は BDOS ベクトルの下位も検査するため、照合用の `vrtc_phase` が
 常駐部で 8 バイト後ろに移る。ループ内の命令列と周期計算は変わらない。
@@ -567,7 +569,7 @@ python3 z80-measurement/analysis/waitbudget.py --assembler "$Z80ASM" --r1
     79D5h–79D8h を読む。ROM 0000h–7FFFh と窓 8000h–83FFh の外にコード・スタック・結果があり、
     WK31 の値に戻してから低位 RAM へ復帰し、SP・割り込みを戻す。窓内で BDOS を呼ばない。
   - PC-8801 系：マッパーは 31h だけを出力。復帰後 `1.3 CR` なら mkII、`1.9 CR` なら MA。
-    MA と確定して初めて 32h を読む。両者とも 32h 出力・71h 入出力なし。mkII の 6Eh は記録のみ。
+    MA と確定して初めて 32h を読む。判定中は両者とも 32h 出力・71h 入出力なし。mkII の 6Eh は記録のみ。
   - VA 系：VA・VA2 共通の 32h・71h を退避し、71h=FFh で版、32h 下位 2 bit=0・71h=FEh で
     拡張 0 の 7377h を読み、71h=FFh → 32h → 31h → 71h の順に復旧。`1.9 CR` を確認し、
     29h なら VA、19h なら VA2。PC-8801 系の識別にはこのバイトを使わない。
@@ -590,7 +592,14 @@ python3 z80-measurement/analysis/waitbudget.py --assembler "$Z80ASM" --r1
 - 表示は LSX のまま。CRTC・DMA・ALU・拡張アクセスの再設定なし。通常 7 冊は順に B/N、R/W、
   I40/H1、H2/H3、TR/TW、GR/GW、選択中 R/W。各 2 行×F/V/D。H1–3 は検算専用。PC=9000h、
   SP=97F0h、主 RAM=6000h、TR/TW は既存の LSX 画面先頭（MA V1S・HS とも F3C8h、
-  mkII は N/A）。5Ch 選択は 32h bit6 が立っていない場合のみ（mkII は 32h なし）、IN 5Ch
+  mkII は N/A）。MA V1S（LD8X）は主 RAM。MA V1H/V2・VA・VA2（LD88）は高速 RAM。
+  LD88 の BDOS 入口は 32h bit 4 を 1（主 RAM）にするため、アドレスだけでは選べない。
+  `96F21F56` では HS 判定済みの TR/TW 各試行で DI 後、試料退避と同期の前に 32h を読み、
+  bit 4 だけを 0 にする。計数終了・タイムアウトとも試料復元後、EI 前に元の 32h に戻す。
+  選択中は BDOS・画面出力なし。TR/TW 群の +60 は 0=N/A、1=主 RAM、2=高速 RAM、
+  +61 は高速時の最終試行で退避した 32h（他は 0）。旧 `D9283151`（1.64）と `12D365C9`
+  （1.67a）はともに切替なし。旧値は IDENT の 32h に基づく推定として扱い、高速 RAM 測定に流用しない。
+  5Ch 選択は 32h bit6 が立っていない場合のみ（mkII は 32h なし）、IN 5Ch
   下位 3 bit が 0 で開始、選択後 1、5Fh 解除後 0。GR/GW は C000h。試料は退避し、同じマップで
   復元・照合してから割り込みを戻す。事前条件不成立は UNSAFE、復元異常では OS に戻らない。
 - F の値は V と D の反復数から各終端 1 回を引いて足す。V は本体 1 個、D は 4 個、B は 0 個。

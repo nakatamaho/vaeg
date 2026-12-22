@@ -76,7 +76,11 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         ram[at] = value & 255;
         ram[at + 1] = value >> 8;
     }
+    unsigned initial32() const { return r1 && ma ? 0x37 : r1 && va ? 0x77 : 0x67; }
+    bool text_context() const { return r1 && (ma || va) && ram[0xa832] == 1; }
     uint32_t IFCALL Read8(uint32_t address) override {
+        if (r1 && address == 0xf3c8)
+            check(text_context() && !cpu.GetReg()->iff1 && p32 == (initial32() & ~16u), "WAIT_TEXT_READ");
         if (address >= 0x79d5 && address < 0x79d9) {
             check((p31 & 6) == 0 && ((wait_probe && !va) || p71 == 0xff), "LSX_GUEST_ROM_MAPPING");
             const auto *r = cpu.GetReg();
@@ -100,6 +104,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     void IFCALL Write8(uint32_t address, uint32_t data) override {
         // With the ROM mapped, 0000h-7FFFh is ROM and 8000h-83FFh is the
         // text window, not the RAM behind it.
+        if (r1 && address == 0xf3c8)
+            check(text_context() && !cpu.GetReg()->iff1 && p32 == (initial32() & ~16u), "WAIT_TEXT_WRITE");
         check(!fault_active || fault != "map", "WAIT_WRITE_AFTER_MAP_FAILURE");
         check((p31 & 2) != 0 || address >= 0x8400, "LSX_GUEST_ROM_WINDOW_WRITE");
         if (plane && address >= 0xc000) {
@@ -151,6 +157,10 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 }
                 return 0xf8 | plane;
             }
+            if (text_context() && (port & 255) == 0x32 && cpu.GetReg()->pc < 0x8000) {
+                check(!cpu.GetReg()->iff1 && p32 == initial32(), "WAIT_TEXT_SAVE");
+                return p32;
+            }
             if (va && ((port & 255) == 0x71 || (port & 255) == 0x32)) {
                 check(!cpu.GetReg()->iff1 && cpu.GetReg()->pc >= 0x8400 && cpu.GetReg()->pc < 0x8800 &&
                       ram[0xa83c] && !(ram[0xa83c] & 0x28), "WAIT_BANK_CONTEXT");
@@ -158,7 +168,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             }
             if (ma && (port & 255) == 0x32) {
                 check(!r1 || (rom_reads == 4 && rom[2] == '9' && p31 == 0x22), "WAIT_EARLY_32");
-                return r1 ? 0x27 : p32;
+                return p32;
             }
             check((port & 255) == 0x30 || (port & 255) == 0x6e, "WAIT_UNSAFE_IN");
         }
@@ -201,6 +211,11 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             check(!r->iff1 && !r->iff2 && r->pc >= 0x8400 && r->pc < 0x8800 && r->sp >= 0x9600 &&
                   (ram[0xa83c] & 0x28) == (va ? 0 : 0x28) && !ram[0xa82b] &&
                   value == (p31 == 0x22 ? 0x20u : 0x22u), "WAIT_WK31");
+        }
+        if (text_context() && (port & 255) == 0x32 && cpu.GetReg()->pc < 0x8000) {
+            check(!cpu.GetReg()->iff1 && value == (p32 ^ 16), "WAIT_TEXT_SWITCH");
+            p32 = value;
+            return;
         }
         if (wait_probe) check((port & 255) == 0xe6 || (port & 255) == 0x31 ||
                               (va && !cpu.GetReg()->iff1 && ((port & 255) == 0x71 || (port & 255) == 0x32)),
@@ -258,7 +273,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             }
             if (r.pc == 0xff00) {
                 check(word(1) == 0xff00 && word(6) == tpa, "LSX_GUEST_VECTOR_RESTORE");
-                check(p31 == 0x22 && p71 == 0xfe && p32 == 0x67 && ram[wk31] == 0x22 &&
+                check(p31 == 0x22 && p71 == 0xfe && p32 == initial32() && ram[wk31] == 0x22 &&
                       r.iff1 == irq_enabled && r.iff2 == irq_enabled, "LSX_GUEST_ROM_RESTORE");
                 return;
             }
@@ -266,7 +281,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 cpu.ExecOne();
                 continue;
             }
-            check(p31 == 0x22 && p71 == 0xfe && p32 == 0x67 && r.iff1 == irq_enabled && r.iff2 == irq_enabled,
+            check(p31 == 0x22 && p71 == 0xfe && p32 == initial32() && r.iff1 == irq_enabled && r.iff2 == irq_enabled,
                   "LSX_GUEST_ROM_RESTORE");
             check(!fault_active, "WAIT_BDOS_AFTER_FAILURE");
             const unsigned de = r.de;
@@ -541,6 +556,7 @@ int main(int argc, char **argv) try {
                                     (name[8] == 'C' ? "COM" : "ID ");
             guest.files[key] = Bytes{std::istreambuf_iterator<char>(in), {}};
         }
+        guest.p32 = guest.initial32();
         const bool fast = guest.ma || guest.va;
         guest.run(argv[1], {}, fast ? 0xd906 : 0xc906);
         check(guest.ram[fast ? 0xeeb8 : 0xe4b8] == 2 && guest.ram[fast ? 0xe4b8 : 0xeeb8] == 0,

@@ -318,6 +318,15 @@ class WaitTest(unittest.TestCase):
             result[stem+'.LOG'] = bytes(log)
         return result
 
+    def test_r1_text_ram(self):
+        _, files, _ = self.guest('wait-r1')
+        self.assertIn('TR/TW RAM=high-speed', '\n'.join(waitprb.table(files)))
+        for offset in (60, 61):
+            rec = bytearray(files['WP05.REC'])
+            rec[128+offset] ^= 1
+            struct.pack_into('<H', rec, 6142, waitprb.crc(rec[:-2]))
+            self.reject(files | {'WP05.REC': bytes(rec)}, 'TEXT_RAM')
+
     def test_r1_sessions(self):
         _, on, _ = self.guest('wait-r1')
         off = self.reseal(on, off=True)

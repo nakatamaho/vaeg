@@ -128,6 +128,24 @@ def clock_counts(g, runs, group):
     return 'A/64 frames: ' + ', '.join(counts)
 
 
+LEGACY_TEXT_BUILDS = ('d9283151', '12d365c9')
+
+
+def text_ram(rec):
+    if rec[43] == 2:
+        return 'N/A'
+    if rec[16:20].hex() in LEGACY_TEXT_BUILDS:
+        return 'main (legacy, inferred)' if not rec[50] or rec[63] & 16 else 'unknown (legacy)'
+    return 'high-speed' if rec[50] else 'main'
+
+
+def row_address(rec, name):
+    if rec[112:128] == R1_ID and name in ('TR', 'TW') and rec[43] != 2:
+        relocated = not rec[50] and rec[16:20].hex() == 'd9283151'
+        return 0x9000, 0xc158 if relocated else 0xf3c8
+    return placement(name)
+
+
 def decode(rec, log, number):
     require(len(rec) == 6144 and len(log) == 1024, 'LENGTH')
     require(crc(rec[:-2]) == word(rec, 6142), 'REC_CRC')
@@ -165,10 +183,10 @@ def decode(rec, log, number):
         if row < 128:
             name = ROWS[row-1]
             text = r1 and name in ('TR', 'TW')
-            # The original R1 panel relocated the V1S screen. Stock LD8X
-            # uses main RAM at the same address as the LD88 text window.
-            legacy_screen = not rec[50] and rec[16:20] == bytes.fromhex('d9283151')
-            addr = (0x9000, 0xc158 if legacy_screen else 0xf3c8) if text and machine != 2 else placement(name)
+            addr = row_address(rec, name)
+            if text and rec[16:20].hex() not in LEGACY_TEXT_BUILDS:
+                backing = 0 if machine == 2 else 1 + rec[50]
+                require(g[60] == backing and g[61] == (rec[63] if backing == 2 else 0), 'TEXT_RAM')
             require(g[3] == profile and g[1] == (2 if name.startswith(('C', 'H')) else 1)
                     and (pc, hl) == addr, 'PLACEMENT')
             if text and machine == 2:
@@ -353,7 +371,7 @@ def table(files, other=None):
     yield f'WAITPRB 1 `{rec[16:20].hex()}` session `{rec[8:16].hex()}` cell {rec[42]:02} {model} {mode} {speed} MW/SW {setting}'
     if rec[112:128] == R1_ID:
         yield (f'AUTO {model} F={rec[60]:02X} BANK={rec[70]:02X} BASIC={rec[66:70].hex().upper()} '
-               f'30={rec[61]:02X} 31={rec[62]:02X} 6E={rec[65]:02X}')
+               f'30={rec[61]:02X} 31={rec[62]:02X} 6E={rec[65]:02X} TR/TW RAM={text_ram(rec)}')
     yield ''
     if rec[112:128] == R1_ID:
         yield f'**WAITPRB1-R1 CONDITIONAL** disk {rec[80:84].decode().rstrip()} — LSX display; A64 counts per 64 frames. Not B1.'
@@ -424,7 +442,7 @@ def before(directory):
         if rec[112:128] == b'WAITPRB1-VAQA-01' and word(rec, 28):
             state = 'TIMER QA ONLY'
         if rec[112:128] == R1_ID and len(volumes) == expected:
-            state = 'R1 CONDITIONAL'
+            state = f'R1 CONDITIONAL; TR/TW RAM={text_ram(rec)}'
             rows = [row for group in volumes.values() for row in group]
             baseline = next(row for row in rows if row[:3] == ('base', 'B', 'F'))
             clock = rows[0][5] if rec[43] != 2 else 'VRTC only'
