@@ -22,13 +22,18 @@
 ; POSSIBILITY OF SUCH DAMAGE.
 
     org 100h
-    ; Port 30h (colour or monochrome) is set by the patched LSX INIT for
-    ; the machine: see v1s.asm. Startup runs AUTOEXEC before the CCP's
+    ; Stock INIT sets port 30h. Startup runs AUTOEXEC before the CCP's
     ; warm-entry routine enables the VRTC IRQ for keyboard scanning.
     ; Enable it as the CCP would.
-    ld a,(0eeb8h)        ; WKE6 in the pinned 1.64 system only
+    ld hl,0e4b8h         ; LD8X WKE6 (C906h BDOS)
+    ld a,(7)
+    cp 0c9h
+    jr z,enable
+    ld h,0eeh            ; LD88 WKE6 (D906h BDOS)
+enable:
+    ld a,(hl)
     or 2
     out (0e6h),a
-    ld (0eeb8h),a
+    ld (hl),a
     ld a,1              ; automatic entry to shared loader
     include "loader.asm"

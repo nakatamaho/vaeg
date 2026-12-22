@@ -97,14 +97,14 @@ SOURCE_ARCHIVE_PATCHES = {
 DIAG_DIR = "z80-measurement/images/"
 # Pin the published images and manifests independently of the archive.
 DIAG_IMAGES = {
-    "z80diag-lsx.d88": "a510d0909fab6d49373d5556a812c84e397109959c57b3742b1d70f03f1f25c1",
+    "z80diag-lsx.d88": "1d2fe5b2c90b6c6939ea6805e4fe915372006fa1359d8053cf7b16aa76991b83",
     "z80diag-msdos4.d88": "9ddb25b25acf8a472e8719fefcf407682f91192ca121bc40e412b27d3a2a229d",
-    "waitprb-lsx.d88": "3c79ff4d5cd254ad58098a4e1859da3ec8feb9cca0717d674fb28b9438b0be5e",
+    "waitprb-lsx.d88": "d94dcd8d4058ee5f69502a0f66186dca164d6e7387eef5349f9d2e2cd2126c55",
 }
 DIAG_MANIFESTS = {
     "ALLOWED": "321380d2bcc946781c391d33e0f47957dfbf9650ae997d2039679990b32a457d",
-    "SHA256SUMS": "af03f2c15a32b8220dbd60540c7288debc560e9b4775898b46ac529c211566ac",
-    "LISTING.md": "a2121249779468e3b06be497b5c64b47f2a55ca242a483e491c4c9d90e2c137d",
+    "SHA256SUMS": "a11a33b555fb00770cdc2396e2e708ab3094620fad0779f5743efba9ab5ed47f",
+    "LISTING.md": "8620c330cc47db3d5022c9aa2c1284006bd180da0880f9b0f40bafc873f651f5",
 }
 DIAG_MANIFEST_CODES = {
     "ALLOWED": "DIAG_ALLOWLIST",

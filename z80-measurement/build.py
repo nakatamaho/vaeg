@@ -49,14 +49,14 @@ from lsx_fat import Disk as LsxDisk, FatError
 
 LSX_IMAGE_NAME = 'z80diag-lsx.d88'
 WAIT_IMAGE_NAME = 'waitprb-lsx.d88'
-LSX_RELEASE = 'https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64'
+LSX_RELEASE = 'https://github.com/tablacus/LSX-Dodgers/releases/tag/1.67a'
 LSX_INPUTS = {
-    'ldsys_164.zip': ('https://github.com/tablacus/LSX-Dodgers/releases/download/1.64/ldsys_164.zip',
-                      'aac651785125b11e0e9b5f8019dc12e0c086b2cf2ec6b1ad1da9ad7d1b3ccbbc'),
-    'LICENSE.TXT': ('https://raw.githubusercontent.com/tablacus/LSX-Dodgers/1.64/LICENSE.TXT',
+    'ldsys_167a.zip': ('https://github.com/tablacus/LSX-Dodgers/releases/download/1.67a/ldsys_167a.zip',
+                       'deeb24ca441d8cbac71376169c4ad2f0305143551d40869b2cedb33d73933c97'),
+    'LICENSE.TXT': ('https://raw.githubusercontent.com/tablacus/LSX-Dodgers/1.67a/LICENSE.TXT',
                     'e4d7b5b935fe03c91eb20b08cceabed49ec44c6f40da3049c9ef9a6cf9c0bd3b'),
 }
-LSX_BASE_HASH = '2053e814ca4a8e8272673900289eb09c58344b6b5bf209a44df32b353a35cd4c'
+LSX_BASE_HASH = '3b0a1856832c47de3df3857c5d444ae129a6f3602b8a439459a482ba1a650ccd'
 DOS_IMAGE_NAME = 'z80diag-msdos4.d88'
 HEADER_SIZE = 0x2b0
 SECTOR_SIZE = 256
@@ -430,11 +430,14 @@ def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False):
     offset = symbols['title_hash'] - 0xb000
     placeholder = b'Z80DIAG LSX  00000000'
     tag = hashlib.sha256(auto + ident + runner + b''.join(stock.values())).hexdigest()[:8].upper().encode('ascii')
+    # LD8X has the smaller TPA. Leave at least 256 bytes below its
+    # BDOS vector for the initial stack, as loader.asm does at runtime.
     if (ident_resident[offset:offset + 8] != b'00000000' or
-            0xb100 + max(len(resident), len(ident_resident)) > 0xc155 or
-            not 0xb000 <= resident_symbols['title_hash'] < 0xd905 or
+            0xb100 + max(len(resident), len(ident_resident)) > 0xc906 or
+            not 0xb000 <= resident_symbols['title_hash'] <= 0xb000 + len(resident) - 8 or
+            any(0x100 + len(program) > 0x8000 for program in stock.values()) or
             any(p.count(placeholder) != 1 for p in (auto, ident, runner)) or
-            not auto.startswith(bytes.fromhex('3a b8 ee f6 02 d3 e6 32 b8 ee'))):
+            not auto.startswith(bytes.fromhex('21 b8 e4 3a 07 00 fe c9 28 02 26 ee 7e f6 02 d3 e6 77'))):
         raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX VRTC step, title or resident bounds')
     title = placeholder[:-8] + tag
     programs = {'AUTOEXEC.COM': auto.replace(placeholder, title), **stock,
@@ -461,100 +464,23 @@ def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False):
 
 
 def check_lsx_colour(files):
-    # The PC-88 IPL selects LD88.BIN first (LD.BIN is the fallback).
-    system = files.get('LD88.BIN', b'')
-    if system.count(bytes.fromhex('3e 03 d3 30 32 be ee')) != 1:
-        raise FormatError('Z80DIAG_LSX_COLOUR_SIGNATURE', 'LD88.BIN must initialise port 30h and WK30 exactly once')
-    if system.count(bytes.fromhex('3e 22 d3 31 32 bf ee')) != 1:
-        raise FormatError('Z80DIAG_LSX_WK31_SIGNATURE', 'LD88.BIN must initialise port 31h and WK31 exactly once')
-    if system.count(bytes.fromhex('3a b8 ee f6 02 d3 e6 32 b8 ee')) != 1:
-        raise FormatError('Z80DIAG_LSX_KEYBOARD_SIGNATURE', 'LD88.BIN must enable VRTC in port E6h and WKE6 exactly once')
-
-
-# M203: LD88.BIN patch for PC-8801 V1S (no high-speed text RAM) and for the
-# PC-88VA/VA2 text attributes. File offsets are LD88.BIN offsets plus the load
-# origin D0F9h. The console code (AT_VRAM, D330h-D61Fh in the file) is
-# assembled for F000h in the high-speed RAM; it moves to main RAM at CD10h in
-# every mode, below the stack. The words to relocate were read from the upstream listing
-# 88.LST (tablacus/LSX-Dodgers 676336b1, release 1.64), which matches the
-# pinned binary byte for byte: absolute operands inside AT_VRAM that name its
-# own labels, operands elsewhere that name them, and the 32 CTRLTB entries.
-LSX_SYSTEM_ORIGIN = 0xd0f9
-LSX_VRAM_SOURCE = 0xd330
-LSX_VRAM_SIZE = 0x2f0
-LSX_VRAM_TARGET = 0xcd10
-LSX_VRAM_WORDS = (0xd334, 0xd339, 0xd33e, 0xd343, 0xd34c, 0xd351, 0xd356, 0xd35b, 0xd360,
-                  0xd365, 0xd39a, 0xd3d1, 0xd40c, 0xd47a, 0xd49f, 0xd4a6, 0xd4e2,
-                  0xde41, 0xde47, 0xde4a, 0xde51, 0xde7f, 0xde82, 0xdf3d, 0xdf44, 0xdf4b,
-                  0xeed7, *range(0xef80, 0xefc0, 2))
-# INIT and AUTOEXEC use the stack from D107h down to D0D3h in vaeg; keep
-# the moved code out of D000h-D106h.
-LSX_STACK_FLOOR = 0xd000
-LSX_PATCH_START = 0xd87f
-LSX_PATCH_END = 0xd906  # INIT padding up to BDOS, zero in the release
-
-
-def patch_lsx_system(system, assembler):
-    """Return LD88.BIN with the M203 patch assembled from src/lsx/v1s.asm."""
-    from zexbuild import BuildError, assemble_with_symbols
-    try:
-        code, symbols = assemble_with_symbols(
-            (HERE / 'src' / 'lsx' / 'v1s.asm').read_text(encoding='ascii'), assembler, 'v1s')
-    except BuildError as error:
-        raise FormatError(f'Z80DIAG_{error.code}', str(error)) from error
-    return apply_lsx_patch(system, code, symbols)
-
-
-def apply_lsx_patch(system, code, symbols):
-    """Place the patch code and hooks, checking every stock byte replaced."""
-    patched = bytearray(system)
-
-    def put(address, old, new):
-        offset = address - LSX_SYSTEM_ORIGIN
-        if offset < 0 or bytes(patched[offset:offset + len(old)]) != old or len(new) != len(old):
-            raise FormatError('Z80DIAG_LSX_PATCH_SIGNATURE', f'unexpected LD88.BIN bytes at {address:04X}h')
-        patched[offset:offset + len(new)] = new
-
-    def call(name):
-        return bytes([0xcd, symbols[name] & 255, symbols[name] >> 8])
-
-    if (not {'detect', 'scrtop', 'bdostop', 'newscr', 'scrattr', 'mode30', 'crtcattr'} <= set(symbols) or
-            symbols['detect'] != LSX_PATCH_START or
-            symbols.get('newcode') != LSX_VRAM_TARGET or
-            LSX_VRAM_TARGET + LSX_VRAM_SIZE > LSX_STACK_FLOOR or
-            LSX_PATCH_START + len(code) > LSX_PATCH_END or
-            symbols['newscr'] + 120 * 25 > LSX_VRAM_TARGET):
-        raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX patch layout')
-    put(LSX_PATCH_START, bytes(len(code)), code)
-    put(0xd11b, bytes.fromhex('db32e6efd332'), call('detect') + bytes(3))
-    put(0xd121, bytes.fromhex('21c8f3'), call('scrtop'))
-    put(0xd124, bytes.fromhex('11e880'), call('scrattr'))
-    put(0xd13c, bytes.fromhex('2130d3') + bytes.fromhex('1100f0') + bytes.fromhex('01f002'),
-        bytes.fromhex('2130d3') + bytes([0x11, LSX_VRAM_TARGET & 255, LSX_VRAM_TARGET >> 8]) +
-        bytes.fromhex('01f002'))
-    # Colour with high-speed RAM (VA/VA2 attributes as text, issue #95),
-    # monochrome without it (PC-8801 at S); WK30 follows. Screen clear
-    # attribute (D124h) and CRTC attribute mode (D1A9h) match.
-    put(0xd14d, bytes.fromhex('3e03d330'), call('mode30') + bytes(1))
-    put(0xd1a9, bytes.fromhex('3e53d350'), call('crtcattr') + bytes(1))
-    put(0xd17b, bytes.fromhex('21c8f3'), call('scrtop'))
-    put(0xd267, bytes.fromhex('2106d9'), call('bdostop'))
-    # GETL reads the command line back from the screen at H OR 30h, which only
-    # leaves F3C8h-FFFFh unchanged; LD B,H reads the screen at C158h too.
-    put(0xdeda, bytes.fromhex('7cf63047'), bytes.fromhex('44000000'))
-    for address in LSX_VRAM_WORDS:
-        offset = address - LSX_SYSTEM_ORIGIN
-        word = patched[offset] | patched[offset + 1] << 8
-        if not 0xf000 <= word < 0xf000 + LSX_VRAM_SIZE:
-            raise FormatError('Z80DIAG_LSX_PATCH_SIGNATURE', f'no console-code address at {address:04X}h')
-        word += LSX_VRAM_TARGET - 0xf000
-        patched[offset:offset + 2] = bytes([word & 255, word >> 8])
-    return bytes(patched)
+    # 88.LST / 8X.LST: MODE30, WK30/31, WBOOT1 and JP BDOS setup.
+    for name, page, bdos, mode, colour in (
+            ('LD88.BIN', 'ee', 'd9', 'ea d1', '3a b3 ee e6 01 3e 01 20 02 3e 03 d3 30 c9'),
+            ('LD8X.BIN', 'e4', 'c9', 'b2 c2', '3e 03 d3 30 c9')):
+        system = files.get(name, b'')
+        for code, pattern in (('COLOUR', colour), ('COLOUR', f'cd {mode} 32 be {page}'),
+                              ('SCREEN', f'21 c8 f3 22 b4 {page}'),
+                              ('WK31', f'3e 22 d3 31 32 bf {page}'),
+                              ('KEYBOARD', f'3a b8 {page} f6 02 d3 e6 32 b8 {page}'),
+                              ('BDOS', f'21 06 {bdos} 32 05 00 22 06 00')):
+            if system.count(bytes.fromhex(pattern)) != 1:
+                raise FormatError(f'Z80DIAG_LSX_{code}_SIGNATURE', f'{name}: expected one {code} signature')
 
 
 def lsx_base(*, cached_only):
     import io
-    packed = lsx_input('ldsys_164.zip', cached_only=cached_only)
+    packed = lsx_input('ldsys_167a.zip', cached_only=cached_only)
     with zipfile.ZipFile(io.BytesIO(packed)) as archive:
         base = archive.read('ldsys.d88')
     if hashlib.sha256(base).hexdigest() != LSX_BASE_HASH:
@@ -565,15 +491,13 @@ def lsx_base(*, cached_only):
 def build_lsx(assembler=None, *, cached_only=False, wait=False, clock_qa=False, r1=False):
     base = lsx_base(cached_only=cached_only)
     check_lsx_colour(base.files())
-    system = patch_lsx_system(base.files()['LD88.BIN'], validate_assembler(assembler))
-    base = LsxDisk(base.replace('LD88.BIN', system))
     licence = lsx_input('LICENSE.TXT', cached_only=cached_only)
     payload = lsx_programs(assembler, wait=wait, clock_qa=clock_qa, r1=r1)
     readme = (HERE / 'src/lsx/readme.txt').read_bytes()
     if r1:
         readme = readme.split(b'Z80DIAG for')[0] + (
             b'WAITPRB1-R1 diagnostic only. Boot a writable copy in drive 1.\n'
-            b'Patched LSX-Dodgers 1.64 (V1S support): see LSXLIC.TXT.\n'
+            b'Stock LSX-Dodgers 1.67a: see LSXLIC.TXT.\n'
             b'Return the whole disk including WPMEDIA.ID and every WPnn pair.\n')
     else:
         payload['ZEXGPL.TXT'] = (HERE.parent / 'external/zex/LICENSE.txt').read_bytes()
@@ -890,14 +814,13 @@ def distribution(assembler, nasm, *, cached_only):
         fat.append((name, f'FAT root: `{name}`', data, source, licence))
     lsx = build_lsx(assembler, cached_only=cached_only)
     lsx_disk = LsxDisk(lsx)
-    upstream = f'[LSX-Dodgers 1.64]({LSX_RELEASE})'
+    upstream = f'[LSX-Dodgers 1.67a]({LSX_RELEASE})'
     lsx_origins = {**origins, 'ZEXALL.COM': origins['ZEXALL.CIM'],
                    'ZEXDOC.COM': origins['ZEXDOC.CIM'],
                    'AUTOEXEC.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
                    'ZDRUN.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
                    'ZDIDENT.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
-                   'README.TXT': ('`src/lsx/readme.txt`', bsd),
-                   'LD88.BIN': (f'{upstream}, patched by `src/lsx/v1s.asm`', f'MIT; patch {bsd}')}
+                   'README.TXT': ('`src/lsx/readme.txt`', bsd)}
     lsx_fat = [('bootstrap', 'C0 H0 R1 and R10', lsx_disk.read(0, 1) + lsx_disk.second_bootstrap, upstream, 'MIT')]
     for name, data in sorted(lsx_disk.files().items()):
         source, licence = lsx_origins.get(name, (upstream, 'MIT'))
@@ -935,8 +858,8 @@ def distribution_files(carriers):
         add_sum(name, image)
         listing.extend(['', f'## [{name}]({name})', '',
                         f'D88 image: {len(image):,} bytes.', '']
-                       + (['The pinned LSX-Dodgers 1.64 release image is kept as published',
-                           'outside the added files: its deleted directory entries, its',
+                       + (['The pinned LSX-Dodgers 1.67a release image is kept as published',
+                           'outside the added files: its original directory entries, its',
                            'unallocated clusters and its file slack are carried unchanged',
                            '(maintainer decision, 2026-12-08). They belong to that release',
                            'image, which is pinned by hash, and are not listed as payloads.',
@@ -975,7 +898,7 @@ def main(argv=None):
     parser.add_argument('--nasm', help='path to NASM (default: search PATH)')
     parser.add_argument('--carrier', choices=('lsx', 'msdos4', 'waitprb', 'both', 'all', 'vaeg-clock-qa', 'waitprb-r1'), default='lsx')
     parser.add_argument('--ndisasm', help='path to the DOS QA prerequisite ndisasm (default: PATH)')
-    parser.add_argument('--check', action='store_true', help='verify both distributions, offline')
+    parser.add_argument('--check', action='store_true', help='verify all distributions, offline')
     subs = parser.add_subparsers(dest='action')
     subs.add_parser('build', help='build the D88 (default action)')
     subs.add_parser('listing', help='generate all images and their manifests out of tree')

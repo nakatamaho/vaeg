@@ -60,9 +60,9 @@ package.
 
 ## LSX-Dodgers system files
 
-The recipe pins the PC-88 image from the public [LSX-Dodgers 1.64
-release](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64), under
-the 2026-12-07 exception. The MIT licence from the same tag is included
+The recipe pins the PC-88 image from the public [LSX-Dodgers 1.67a
+release](https://github.com/tablacus/LSX-Dodgers/releases/tag/1.67a), under
+the 2026-12-07 exception as updated for M209. Both system binaries are stock. The MIT licence from the same tag is included
 verbatim as `LSXLIC.TXT`. See `LSX_INPUTS` and `LSX_BASE_HASH` in `build.py`
 for the pinned SHA-256 values. No other ZIP members are distributed here.
 

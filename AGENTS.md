@@ -220,7 +220,7 @@ useful handoff artifacts during cleanup.
 
 The media/demo campaign also rebuilds the Z80DIAG carriers from the
 evaluated candidate (maintainer, M203, 2026-12-15): the LSX-Dodgers carrier
-with the V1 patch, ZEXALL, ZEXDOC and Z80DIAG, and the MS-DOS 4.0 carrier.
+with stock V1 support, ZEXALL, ZEXDOC and Z80DIAG, and the MS-DOS 4.0 carrier.
 Run `python3 z80-measurement/build.py --assembler <z80asm 1.8> --check`
 (both images and manifests must match the committed ones) and
 `build.py --carrier all --output-dir <scratch> build`, and record both
@@ -360,7 +360,7 @@ Release notes may summarize the ledger but do not replace it.
   source-built, freely distributable files (ADR-0015 Amendment 1 for the
   ZEX programs; the M106 exception for the MS-DOS 4.0 system files).
   A maintainer-approved extension (2026-12-07) admits the pinned MIT
-  LSX-Dodgers 1.64 PC-88 release system and files in this same directory
+  LSX-Dodgers 1.67a PC-88 release (M209 update, 2026-12-22) in this same directory
   and allow-list, with ZIP, member image and upstream licence verified by
   SHA-256 and the licence included as `LSXLIC.TXT`. No other raw D88 is
   tracked, and a disk returned from a machine is not tracked as an image.

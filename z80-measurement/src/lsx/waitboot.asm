@@ -57,7 +57,7 @@ endif
 wp_name: db 0,'WAITPRB COM'
 wp_boot:
     ld hl,(6)
-    ld de,0c155h
+    ld de,0c906h
     or a
     sbc hl,de
     jp c,load_error

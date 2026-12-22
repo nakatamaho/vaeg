@@ -21,10 +21,10 @@
 # IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-Z80DIAG for LSX-Dodgers 1.64 (PC-8801mkIISR and later)
-Boot a writable copy from drive 1 in N88-V2, V1H or V1S mode. The
-system on this disk is patched for V1S: without high-speed text RAM
-the text is monochrome, otherwise colour. AUTOEXEC prints
+Z80DIAG for LSX-Dodgers 1.67a (PC-8801mkII and later)
+Boot a writable copy from drive 1 in N88-V2, V1H or V1S mode.
+Stock LSX uses LD8X.BIN (monochrome) without high-speed text RAM
+and LD88.BIN (colour) with it. AUTOEXEC prints
 identification and offers a menu for about 10 s.
 A/no key: both programs; 1: ZEXALL; 2: ZEXDOC; other key: A>.
 STOP or Ctrl+C during output saves the run as aborted and stops the sequence.

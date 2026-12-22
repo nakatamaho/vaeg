@@ -43,7 +43,8 @@ endif
     ld a,0ffh
     out (71h),a
 basic:
-    ld a,(0eebfh)
+    ld a,22h             ; both pinned INITs set WK31 to 22h
+    nop                   ; preserve overlay length and timed code addresses
     push af
     and 0f9h
     out (31h),a

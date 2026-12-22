@@ -29,13 +29,13 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 1. 起動、復旧、保存
 
-- 書き込み可能な複製専用の LSX-Dodgers 1.64 派生構成にする。元の `AUTOEXEC.COM` は E6h と WKE6 を設定し共通ローダに入り、`automatic` が IDENT、メニュー、既定で ZEXALL→ZEXDOC と進む（`z80-measurement/README.md:73–105,142–152`, `z80-measurement/images/LISTING.md:47`, L/autoexec.asm:24–34, L/run.asm:425–469）。この構成だけルートに `WAITPRB.COM` を足し、E6h/WKE6 初期化後、従来の IDENT より前に既定を WAITPRB 単独に分岐する。`1/2/A` は従来経路。上方に退避したローダでサイズ・TPA を検査して 0100h へ読み、通常の COM として渡す。ZEX 用 BDOS フックには通さない。終了画面で停止し、キーでプロンプトへ。元の配布物・ZEX のハッシュ定義は変更せず別版・別識別子（L/loader.asm:24–44, L/run.asm:24–41,108–117,172–209, `z80-measurement/README.md:114–115`）。
-- ZDIDENT の表示項目を継ぎ `capture` は分岐する。指定機と F の CPU 系統、IN 30/31/40/6E を先に照合。不一致なら窓を触らない。DI・窓外から既知の WK31 で BASIC を出して版を採り戻す。mkII では WAITPRB 自身の IDENT・測定・復旧から32h を入出力せず、71h、拡張 ROM、HS 試験も行わない。既存 LSX INIT の高速テキスト RAM 検出（L/v1s.asm:34–57）はこの制約の対象外。MA は確認済みの32h・HS のみ追加。VA 系確定後だけ既知の32/71h で拡張バンク0の7377h を読み逆順復旧。29h は mkII でもあり得るので系統判別に使わない。従来 LOOP は照合専用、通常経路は `6+4+7+4+5+11+7+4+12=60 T`（58 ではない。L/snapshot.asm:24–158、T:90–95）。
+- 書き込み可能な複製専用の LSX-Dodgers 1.67a 構成にする。元の `AUTOEXEC.COM` は E6h と WKE6 を設定し共通ローダに入り、`automatic` が IDENT、メニュー、既定で ZEXALL→ZEXDOC と進む（`z80-measurement/README.md:73–105,142–152`, `z80-measurement/images/LISTING.md:47`, L/autoexec.asm:24–34, L/run.asm:425–469）。この構成だけルートに `WAITPRB.COM` を足し、E6h/WKE6 初期化後、従来の IDENT より前に既定を WAITPRB 単独に分岐する。`1/2/A` は従来経路。上方に退避したローダでサイズ・TPA を検査して 0100h へ読み、通常の COM として渡す。ZEX 用 BDOS フックには通さない。終了画面で停止し、キーでプロンプトへ。元の配布物・ZEX のハッシュ定義は変更せず別版・別識別子（L/loader.asm:24–44, L/run.asm:24–41,108–117,172–209, `z80-measurement/README.md:114–115`）。
+- ZDIDENT の表示項目を継ぎ `capture` は分岐する。指定機と F の CPU 系統、IN 30/31/40/6E を先に照合。不一致なら窓を触らない。DI・窓外から既知の WK31 で BASIC を出して版を採り戻す。mkII では WAITPRB 自身の IDENT・測定・復旧から32h を入出力せず、71h、拡張 ROM、HS 試験も行わない。LSX の起動時の高速テキスト RAM 検出（上流 `cmd/boot_2d/BOOT_10.ASM:251–274`）はこの制約の対象外。MA は確認済みの32h・HS のみ追加。VA 系確定後だけ既知の32/71h で拡張バンク0の7377h を読み逆順復旧。29h は mkII でもあり得るので系統判別に使わない。従来 LOOP は照合専用、通常経路は `6+4+7+4+5+11+7+4+12=60 T`（58 ではない。L/snapshot.asm:24–158、T:90–95）。
 - 旧案（R1 では下記 §9 の自動判定に変更）：機種は4択の事前指定を必須とし、F の CPU 系統ヒント、版、HS、VA 系なら7377h の29h/19h（VA/VA2）と照合。版だけでは断定しない。MA は31h b7=1 が V1、b6=0/1 が S/H、b7=0 は V2、6Eh b7=1/0 が4/8。mkII は指定の N88 V1・固定4、b6 や6Eh から H/8 としない。VA 系は31h b7 と6Eh b7=1/0 で標準/高速、表示は `MODE V1 STANDARD` / `MODE V1 HIGH SPEED` / `MODE V2 STANDARD` / `MODE V2 HIGH SPEED`。設定名、生6Eh、公称 MHz と出典、実周波数と確認状態は別欄、未確認は UNKNOWN、4/8 表示を強制しない。79D5h は生4バイトと表示可能文字、非表示なら hex。根拠：`z80-measurement/README.md:105–112,160–195`, L/snapshot.asm:63–101, T:134–139,188–195、`AGENTS.md:58–67`。
 - MA の設定と mkII のスイッチは別フィールド。まず他条件固定で OFF/ON/OFF の IDENT 全項目を比較。時刻、LOOP、VRTC 位相や F の揺れから推定しない。再現する読出し規則の承認までは起動時の確認入力 `MANUAL OFF/ON`。VA 系も設定の有無を確認し、非搭載確認時のみ `N/A`。未確認 `UNKNOWN`、指定と検出の矛盾 `CONFLICT` は保存して停止（T:71–76,134–139,194–196,204–210）。
-- 測定時は DI、専用 SP、LSX 呼出しなし。元の SP/I/割込みモード・マスク、バンク、画面、CRTC/DMA、音源の状態を復旧できることが前提。読めないラッチは固定した起動手順の既知の値をシャドーに持つ。不明ならその操作をしない。各群でタイマ停止・要求解除、原状復帰、ガードとメモリの照合後に OS へ戻して書く。復旧不能なら BDOS に戻らず異常表示、未完ファイルは無効。LSX の画面・TPA は HS 有無で変わる（L/v1s.asm:28–86）。
+- 測定時は DI、専用 SP、LSX 呼出しなし。元の SP/I/割込みモード・マスク、バンク、画面、CRTC/DMA、音源の状態を復旧できることが前提。読めないラッチは固定した起動手順の既知の値をシャドーに持つ。不明ならその操作をしない。各群でタイマ停止・要求解除、原状復帰、ガードとメモリの照合後に OS へ戻して書く。復旧不能なら BDOS に戻らず異常表示、未完ファイルは無効。LSX の画面は共通の F3C8h、TPA 上端は HS の有無で変わる。
 
-### 専用 TPA（両端含む、最小上端 C155h 未満）
+### 専用 TPA（両端含む、最小上端 C906h 未満）
 
 |番地|専有者と寿命|
 |---|---|
@@ -134,7 +134,7 @@ R/W、各場所の同方向、入力同士・出力同士は同長同 T。P と 
 |---|---|---|---|---|
 |B,N,P,K,R,W,H1–5、RH/WH=HL A000h、CB/CN/CR=PC 5000h、HL 6000h|○|○|○|○|
 |I40/I31、O40/O5F|検|検|検|検|
-|TR/TW=現テキスト先頭（通常 C158h または F3C8h）、先頭1 byte を退避・復元|○|○|○|○|
+|TR/TW=現テキスト先頭（F3C8h）、先頭1 byte を退避・復元|○|○|○|○|
 |FR/FW=高速テキスト RAM F100h、対に同番地主 RAM MR/MW（32h b4 切替）|検|－|検|検|
 |VR=ROM 4000h 読出しのみ、対に主 RAM LR/LW=4000h|検|検|検|検|
 |ER/EW=拡張 RAM bank 0、4000h、E3h=0, E2h=11h、対は LR/LW|検|検|検|検|
@@ -143,7 +143,7 @@ R/W、各場所の同方向、入力同士・出力同士は同長同 T。P と 
 |選択別 s=B面/R面/G面/ALU で s.B/N/P/K/R/W（HL 6000h）、s.H5 は H|検|検|検|検|
 |§4 時計組、§5 IRQ 対照組|検|検（A なし）|検|検|
 
-根拠と制約：L/v1s.asm:28–67, L/snapshot.asm:92–101、`io/n80_crtc.c:307–309`（S のテキストは主 RAM）、`z80-measurement/README.md:174–186`。mkII は高速テキストなし（今回の指定）、MA も HS=no なら F 対を作らない。TR と FR が同じ物理 RAM なら「表示バッファ位置差」であり独立した高速 RAM を仮定しない。別種の高速 RAM の所在は `[UNKNOWN]`。窓と ALU は `memoryva/memoryva.c:867–929,960–995,1003–1026`, `io/memctrlva.c:21–80,437–451`, `io/sysportva.c:60–79` に基づく候補。面名よりポート番号を正とする。主 RAM と各窓の退避→異なる合成パターン2種→非エイリアス・読戻し→復元を DI 下で確認。ROM は切替だけで書かず、読出し値を出力しない。C000h 以上が OS と重なる可能性があるのでその間スタックも OS に置かない。GVRAM 選択中の主 RAM は全アクセスが遅くなる現モデルを検証する対照（`docs/modernization/pc8801-s-mode-waits.md:73–85,149–160`）。
+根拠と制約：上流 `88INIT.ASM` の TVRAMTOP、L/snapshot.asm の `fast_known`、`io/n80_crtc.c:307–309`（S のテキストは主 RAM）、`z80-measurement/README.md:174–186`。mkII は高速テキストなし（今回の指定）、MA も HS=no なら F 対を作らない。TR と FR が同じ物理 RAM なら「表示バッファ位置差」であり独立した高速 RAM を仮定しない。別種の高速 RAM の所在は `[UNKNOWN]`。窓と ALU は `memoryva/memoryva.c:867–929,960–995,1003–1026`, `io/memctrlva.c:21–80,437–451`, `io/sysportva.c:60–79` に基づく候補。面名よりポート番号を正とする。主 RAM と各窓の退避→異なる合成パターン2種→非エイリアス・読戻し→復元を DI 下で確認。ROM は切替だけで書かず、読出し値を出力しない。C000h 以上が OS と重なる可能性があるのでその間スタックも OS に置かない。GVRAM 選択中の主 RAM は全アクセスが遅くなる現モデルを検証する対照（`docs/modernization/pc8801-s-mode-waits.md:73–85,149–160`）。
 
 ### 出力許可表と共通 unwind
 
@@ -284,7 +284,7 @@ VA 互換系の候補は 8214 モード INT2、ベクタ04h、E6h bit0、600 Hz 
 
 最悪1反復 r、最短長 Lmin なら `cmin=max(0,floor((Lmin−ax)/r)−1)`、1本分は `100/cmin %`。H4 の156 T、2 T/µs、1611 µs では理想20.7本で約4.8%、端除外前でも粗い。全対照で V と F 前半は m=1（H4 78 T、同仮定で約41.3本）、D と F 後半は m=4 と測定前固定。相別に B を引く。cmin<20、Ux≥Lx、判定逆転ならその推定は `RESOLUTION/BLOCKED`。これは必要条件で精度保証ではない。
 
-表示の基準は 15 kHz、25行、テキスト可視、DMA 有効、グラフィック表示、主 RAM 選択。機種ごとに安全なセットが異なれば先に固定して別 ID。CRTC 50/51h の全パラメータ、DMA 64/68h 等を設定・記録し2周期捨てる（`io/n80_crtc.c:117–143`, L/v1s.asm:88–115）。基準から **一つだけ** (a) テキスト非表示・DMA 維持、(b) DMA 停止、(c) グラフィック非表示、(d) 面または ALU 選択、(e) 24 kHz、(f) 20行。表示禁止と DMA 停止の独立制御は `[UNKNOWN]`、不可なら合成差と明示し独立行を欠測。走査周波数はモニタ対応と設定を確認し必要なら別起動、無理に切り替えない。各条件で基準確認を繰り返す。基準は全行、(d) は上記選択組、他の差分は B/N/P/K/R/W/H5 のみを3区間で取る案。さらに (c)×(d) の4条件でも同じ7行を固定し、非選択/各選択 × グラフィック OFF/ON の四隅の差の差を比較する（`io/n80_crtc.c:267`）。主効果だけで選択時の交互作用を推定しない。基本5列と切片・混合検算を残し、作業量と危険な窓切替を減らす `reduced`。他の交互作用や全領域への外挿なし。MA は全採用行・時計・IRQ で MW 両位置を同条件で対にし欠側は未検証。範囲は事前承認事項。
+表示の基準は 15 kHz、25行、テキスト可視、DMA 有効、グラフィック表示、主 RAM 選択。機種ごとに安全なセットが異なれば先に固定して別 ID。CRTC 50/51h の全パラメータ、DMA 64/68h 等を設定・記録し2周期捨てる（`io/n80_crtc.c:117–143`, 上流 `88INIT.ASM` の INIT_CRTC）。基準から **一つだけ** (a) テキスト非表示・DMA 維持、(b) DMA 停止、(c) グラフィック非表示、(d) 面または ALU 選択、(e) 24 kHz、(f) 20行。表示禁止と DMA 停止の独立制御は `[UNKNOWN]`、不可なら合成差と明示し独立行を欠測。走査周波数はモニタ対応と設定を確認し必要なら別起動、無理に切り替えない。各条件で基準確認を繰り返す。基準は全行、(d) は上記選択組、他の差分は B/N/P/K/R/W/H5 のみを3区間で取る案。さらに (c)×(d) の4条件でも同じ7行を固定し、非選択/各選択 × グラフィック OFF/ON の四隅の差の差を比較する（`io/n80_crtc.c:267`）。主効果だけで選択時の交互作用を推定しない。基本5列と切片・混合検算を残し、作業量と危険な窓切替を減らす `reduced`。他の交互作用や全領域への外挿なし。MA は全採用行・時計・IRQ で MW 両位置を同条件で対にし欠側は未検証。範囲は事前承認事項。
 
 ## 5. IACK 専用時間差（全て HOLD-OUT）
 
@@ -520,12 +520,30 @@ Linux/SDL の QA ビルド、`--selftest`、`vaeg_(z80diag|waitprb|n88_memory_wa
 ### R1 のビルド・実行契約
 
 mkII の32h非アクセス制約は WAITPRB 自身の機種判定・測定・復旧処理に適用する。
-既存 LSX の INIT および BDOS 内部の32h入出力（判定前のファイル予約、画面消去・再描画、
-結果保存に伴うものを含む）は対象外とする。測定区間内では BDOS を呼び出さない。
+測定区間内では DI、BDOS 呼出しなし。LSX-Dodgers [1.67a](https://github.com/tablacus/LSX-Dodgers/tree/1.67a)
+の `cmd/boot_2d/BOOT_{1,10}.LST`、`8X.LST`、`88.LST` と各 BIN に基づく区別は次の通り。
 
-R1 の `LD88.BIN` と M203 v8 版の `LD88.BIN` の差は、DEDAh からの GETL パッチ
-4 バイトのみ（`z80-measurement/build.py:544`、コミット `30fe538f`）。32h を入出力する
-BDOS 入口とコンソール出力の処理はバイト単位で同一である。
+- C0H0 R1 は 32h 入出力なし。R10 の CHKFAST は 8120h・8132h・813Eh で IN、
+  8124h・812Ch・8136h・8142h で OUT。bit 4 を 1→0→1→1 とし、F3C8h の
+  書込み先が同一かを起動時に調べる。これは WAITPRB 起動前だけの処理。
+- 高速 RAM なし（mkII・MA V1S）の `LD8X.BIN` は INIT、CCP、BDOS、GETL とも
+  32h 入出力なし（DB32・D332 とも 0 箇所）。間接 I/O は DMA、CRTC、拡張 RAM、
+  キー走査、別 CPU のディスク転送で、32h を選択しない。測定中のモード変更はない。
+- `LD88.BIN` は IN 10・OUT 14 箇所。INIT（D020h、D04Ch、D1BAh）、WBOOT1（D90Dh）、
+  BDOS 入口（DD5Fh）、表示・入力処理（DE3Bh、DF19h、DF79h、E067h）で切り替える。
+  mkII の経路ではなく、測定区間内からも呼ばない。
+
+両系で `0006h` の BDOS ベクトルが TPA の排他的上端（LD8X C906h／LD88 D906h）。
+CCP はそこから下に戻り先を積む。WKE6 は E4B8h／EEB8h。R1 の COM は 0100h–209Ch、
+REC は A800h–BFFFh（起動済みの B000h–BB92h のローダを再利用、復帰しない）。
+通常版を含め最長の常駐部は B000h–BBFDh、ローダ用 SP は BFF0h。ZEX は 0100h–228Dh、
+ZDRUN の記録域は 8000h–A3FFh、起動 SP は A800h、BDOS 中継は AF00h。
+テキスト・プレーンへの一時アクセスは TPA の割当てではない。
+
+R1 `12D365C9` は `D9283151` と同じ 8093 バイト。`WAITPRB.COM` の差分は TPA 判定、
+MA V1S の画面位置、WK31 初期値の取得、ビルド ID のみ。測定ループと配置は不変。
+別プログラムの Z80DIAG は BDOS ベクトルの下位も検査するため、照合用の `vrtc_phase` が
+常駐部で 8 バイト後ろに移る。ループ内の命令列と周期計算は変わらない。
 
 ```sh
 python3 z80-measurement/build.py --assembler "$Z80ASM" --carrier waitprb-r1 --output-dir "$OUT" build
@@ -545,7 +563,7 @@ python3 z80-measurement/analysis/waitbudget.py --assembler "$Z80ASM" --r1
   30/31/40/6Eh。`flags.asm` の F & 28h が 28h なら PC-8801 系、00h なら VA 系、他は窓を開かず停止。
   `waitmap.asm` はこの系統だけを引数に取る。以下は指定 4 機種・この LSX 構成に限る。
   - 共通：DI、実行 8400h 以上、SP=97F0h、出力先 A842h 以降。31h の出力値は IN でなく
-    WK31（EEBFh、初期化は `build.py:check_lsx_colour` で検査）を退避し、bit 1・2 だけ落として
+    両系共通の WK31 初期値 22h（EEBFh／E4BFh、`build.py:check_lsx_colour` で検査）を使い、bit 1・2 だけ落として
     79D5h–79D8h を読む。ROM 0000h–7FFFh と窓 8000h–83FFh の外にコード・スタック・結果があり、
     WK31 の値に戻してから低位 RAM へ復帰し、SP・割り込みを戻す。窓内で BDOS を呼ばない。
   - PC-8801 系：マッパーは 31h だけを出力。復帰後 `1.3 CR` なら mkII、`1.9 CR` なら MA。
@@ -559,8 +577,8 @@ python3 z80-measurement/analysis/waitbudget.py --assembler "$Z80ASM" --r1
     1 冊 1 行、最大 8 行だけ追記し、枠をスクロールさせない。
   - `DONE` は判定欄を再掲し、セル番号、手入力値、今回保存した最初と最後の WP 番号、冊数、
     `CONDITIONAL / NOT B1` を 1 画面に収めて停止する。未知値・不一致は保存せず `IDENT ERROR`。
-    異常時は判定できた内容と生値、停止理由を撮影する。`SAVE_ERROR` や操作票との不一致が
-    あれば次の起動に進まない。
+    通常は記録済みの `.d88` のみを返却する。撮影は `IDENT ERROR` または `SAVE_ERROR` の
+    表示時に限る。エラーや操作票との不一致があれば次の起動に進まない。
   - R1 専用に REC +84=1（自動判定）、+43=機種（1 MA、2 mkII、3 VA、4 VA2）。+56 の有無ビット、
     +60–73 の生値（非該当の 32h・7377h は 00）、+80 のラベルも検査。LOG 2 行目は +28–29、
     +42–50、+60–73 の順の hex と `AUTO`。旧手指定 R1 は受理しない。合成ゲスト試験は 4 機種の
@@ -571,7 +589,7 @@ python3 z80-measurement/analysis/waitbudget.py --assembler "$Z80ASM" --r1
   停止・フラグ消去まで。未知の音源レジスタの旧値を復元するものではない。別ソフトへ続行しない。
 - 表示は LSX のまま。CRTC・DMA・ALU・拡張アクセスの再設定なし。通常 7 冊は順に B/N、R/W、
   I40/H1、H2/H3、TR/TW、GR/GW、選択中 R/W。各 2 行×F/V/D。H1–3 は検算専用。PC=9000h、
-  SP=97F0h、主 RAM=6000h、TR/TW は既存の LSX 画面先頭（MA V1S は C158h、HS は F3C8h、
+  SP=97F0h、主 RAM=6000h、TR/TW は既存の LSX 画面先頭（MA V1S・HS とも F3C8h、
   mkII は N/A）。5Ch 選択は 32h bit6 が立っていない場合のみ（mkII は 32h なし）、IN 5Ch
   下位 3 bit が 0 で開始、選択後 1、5Fh 解除後 0。GR/GW は C000h。試料は退避し、同じマップで
   復元・照合してから割り込みを戻す。事前条件不成立は UNSAFE、復元異常では OS に戻らない。

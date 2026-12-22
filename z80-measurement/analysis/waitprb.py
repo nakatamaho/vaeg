@@ -165,7 +165,10 @@ def decode(rec, log, number):
         if row < 128:
             name = ROWS[row-1]
             text = r1 and name in ('TR', 'TW')
-            addr = (0x9000, 0xf3c8 if rec[50] else 0xc158) if text and machine != 2 else placement(name)
+            # The original R1 panel relocated the V1S screen. Stock LD8X
+            # uses main RAM at the same address as the LD88 text window.
+            legacy_screen = not rec[50] and rec[16:20] == bytes.fromhex('d9283151')
+            addr = (0x9000, 0xc158 if legacy_screen else 0xf3c8) if text and machine != 2 else placement(name)
             require(g[3] == profile and g[1] == (2 if name.startswith(('C', 'H')) else 1)
                     and (pc, hl) == addr, 'PLACEMENT')
             if text and machine == 2:

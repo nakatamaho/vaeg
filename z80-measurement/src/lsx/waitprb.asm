@@ -35,7 +35,7 @@ counts: equ 8f00h
     ; Never RET to the old loader (which lies inside REC).
     ld sp,7ff0h
     ld hl,(6)
-    ld de,0c155h
+    ld de,0c906h
     or a
     sbc hl,de
     jp c,0
@@ -315,12 +315,12 @@ label_ok:
     ld (reason),hl
 endif
     ld hl,(6)
-    ld de,0c155h
+    ld de,0c906h
     or a
     sbc hl,de
     ld a,0
     jr z,hs
-    ld de,0cd0dh-0c155h
+    ld de,0d906h-0c906h
     or a
     sbc hl,de
     jp nz,conflict
@@ -582,7 +582,7 @@ if r1
     cp 2
     ld (ix+11),15
     jr z,skip_row
-    ld hl,0c158h
+    ld hl,0f3c8h         ; LD8X uses main RAM at the same address as LD88
     ld a,(rec+50)
     or a
     jr z,text_addr

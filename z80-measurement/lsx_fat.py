@@ -36,7 +36,7 @@ class FatError(ValueError):
 class Disk:
     # The PC-88 release IPL is not a DOS BPB. Its embedded geometry and the
     # upstream 88DPB.ASM define the layout: 512-byte logical sectors except
-    # the IPL; physical R=10 on C0H0 is a separate 256-byte bootstrap sector.
+    # the IPL; C0H0 R10 is a separate bootstrap sector outside FAT.
     FAT = 1
     ROOT = 5
     DATA = 12
@@ -59,12 +59,19 @@ class Disk:
             index = [4 * (track // 2) + track % 2 for track in range(80)]
         slots = set(index)
         pos = 688
+        # 1.64 stored a short R10 immediately after R1. In 1.67a R10
+        # follows R9 and is a full 512 bytes. Bind each to its own IPL.
+        legacy = image[pos + 17:pos + 25] == b'LD78(IPL'
+        if not legacy and image[pos + 17:pos + 25] != b'LD78!IPL':
+            raise FatError('GEOMETRY', 'unexpected IPL signature')
         for track in range(80):
             if offsets[index[track]] != pos:
                 raise FatError('GEOMETRY', 'unexpected track offset')
-            ids = (1, 10, *range(2, 10)) if track == 0 else range(1, 10)
+            ids = range(1, 10)
+            if track == 0:
+                ids = (1, 10, *range(2, 10)) if legacy else range(1, 11)
             for sector in ids:
-                size = 256 if track == 0 and sector in (1, 10) else 512
+                size = 256 if track == 0 and (sector == 1 or legacy and sector == 10) else 512
                 header = struct.pack('<4BH8xH', track // 2, track % 2, sector,
                                      1 if size == 256 else 2, len(ids), size)
                 if image[pos:pos + 16] != header or pos + 16 + size > len(image):
@@ -74,9 +81,8 @@ class Disk:
                 else:
                     self.sectors.append((pos + 16, size))
                 pos += 16 + size
-        if (pos != len(image) or any(offsets[i] for i in range(164) if i not in slots) or
-                self.read(0, 1)[1:9] != b'LD78(IPL'):
-            raise FatError('GEOMETRY', 'unexpected tail or IPL signature')
+        if pos != len(image) or any(offsets[i] for i in range(164) if i not in slots):
+            raise FatError('GEOMETRY', 'unexpected tail')
         self.fat = bytearray(self.read(self.FAT, 2))
         self.root = bytearray(self.read(self.ROOT, self.DATA - self.ROOT))
         self.mirror = self.read(self.FAT + 2, 2)

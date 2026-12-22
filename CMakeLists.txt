@@ -2831,7 +2831,7 @@ if(VAEG_ENABLE_TESTS)
         LABELS "romless;compatibility;host-only" TIMEOUT 30)
 
     # M203: `cmake --build <dir> --target z80diag_lsx` builds the LSX-Dodgers
-    # carrier (V1S patch, ZEXALL/ZEXDOC, Z80DIAG) into <dir>/z80diag/. Not in
+    # carrier (stock V1S support, ZEXALL/ZEXDOC, Z80DIAG) into <dir>/z80diag/. Not in
     # ALL: the first build may download the pinned LSX-Dodgers release into
     # the shared cache. The build directory must lie outside the checkout.
     if(z80asm_1_8_available)

@@ -52,7 +52,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     unsigned menu_key = 0, irq_writes = 0;
     int break_at = -1, key_at = -1;
     unsigned breaks = 0, doc_opens = 0, rom_reads = 0, ext_reads = 0;
-    unsigned p31 = 0x26, p71 = 0xfe, p32 = 0x67;
+    unsigned p31 = 0x22, p71 = 0xfe, p32 = 0x67;
     std::array<uint8_t, 4> rom{{'9', '.', '8', '7'}};
     Bytes doc_child;
     bool flat_retrace = false, irq_enabled = true;
@@ -157,7 +157,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 return (port & 255) == 0x71 ? p71 : p32;
             }
             if (ma && (port & 255) == 0x32) {
-                check(!r1 || (rom_reads == 4 && rom[2] == '9' && p31 == 0x26), "WAIT_EARLY_32");
+                check(!r1 || (rom_reads == 4 && rom[2] == '9' && p31 == 0x22), "WAIT_EARLY_32");
                 return r1 ? 0x27 : p32;
             }
             check((port & 255) == 0x30 || (port & 255) == 0x6e, "WAIT_UNSAFE_IN");
@@ -200,7 +200,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             const auto *r = cpu.GetReg();
             check(!r->iff1 && !r->iff2 && r->pc >= 0x8400 && r->pc < 0x8800 && r->sp >= 0x9600 &&
                   (ram[0xa83c] & 0x28) == (va ? 0 : 0x28) && !ram[0xa82b] &&
-                  value == (p31 == 0x26 ? 0x20u : 0x26u), "WAIT_WK31");
+                  value == (p31 == 0x22 ? 0x20u : 0x22u), "WAIT_WK31");
         }
         if (wait_probe) check((port & 255) == 0xe6 || (port & 255) == 0x31 ||
                               (va && !cpu.GetReg()->iff1 && ((port & 255) == 0x71 || (port & 255) == 0x32)),
@@ -241,7 +241,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         r.pc = 0x100;
         r.sp = tpa - 4;
         r.iff1 = r.iff2 = irq_enabled;
-        ram[0xeebf] = 0x26;
+        const unsigned wk31 = tpa == 0xc906 ? 0xe4bf : 0xeebf;
+        ram[wk31] = 0x22;
         word(r.sp, 0);
         cpu.SetMainReg(r);
         for (unsigned i = 0; i < (wait_probe ? 50000000u : 3000000u); ++i) { // M203: VRTC timeouts in flat cases
@@ -257,7 +258,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             }
             if (r.pc == 0xff00) {
                 check(word(1) == 0xff00 && word(6) == tpa, "LSX_GUEST_VECTOR_RESTORE");
-                check(p31 == 0x26 && p71 == 0xfe && p32 == 0x67 && ram[0xeebf] == 0x26 &&
+                check(p31 == 0x22 && p71 == 0xfe && p32 == 0x67 && ram[wk31] == 0x22 &&
                       r.iff1 == irq_enabled && r.iff2 == irq_enabled, "LSX_GUEST_ROM_RESTORE");
                 return;
             }
@@ -265,7 +266,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 cpu.ExecOne();
                 continue;
             }
-            check(p31 == 0x26 && p71 == 0xfe && p32 == 0x67 && r.iff1 == irq_enabled && r.iff2 == irq_enabled,
+            check(p31 == 0x22 && p71 == 0xfe && p32 == 0x67 && r.iff1 == irq_enabled && r.iff2 == irq_enabled,
                   "LSX_GUEST_ROM_RESTORE");
             check(!fault_active, "WAIT_BDOS_AFTER_FAILURE");
             const unsigned de = r.de;
@@ -487,7 +488,7 @@ int main(int argc, char **argv) try {
         guest.single = mode.front() == 's';
         guest.cumulative = !guest.single;
         guest.inject = mode.back() == 'Q';
-        guest.run(argv[1], {}, 0xc155);
+        guest.run(argv[1], {}, 0xc906);
         if (guest.single) {
             check(guest.acknowledgments == unsigned(guest.inject) && guest.ram[0x8f01] == guest.inject &&
                   guest.ram[0x8f04] == 32 && !guest.ram[0x8f0f], "WAIT_SINGLE_COUNT");
@@ -503,7 +504,7 @@ int main(int argc, char **argv) try {
     if (mode == "clock" || mode == "clock-sticky") {
         guest.clock_probe = true;
         guest.sticky = mode == "clock-sticky";
-        guest.run(argv[1], {}, 0xc155);
+        guest.run(argv[1], {}, 0xc906);
         check(!guest.timer && !guest.flag, "WAIT_CLOCK_RESTORE");
         check(guest.ram[0x6000] == (guest.sticky ? 6 : 0), "WAIT_CLOCK_STATUS");
         if (!guest.sticky) {
@@ -540,7 +541,10 @@ int main(int argc, char **argv) try {
                                     (name[8] == 'C' ? "COM" : "ID ");
             guest.files[key] = Bytes{std::istreambuf_iterator<char>(in), {}};
         }
-        guest.run(argv[1], {}, guest.ma || guest.va ? 0xcd0d : 0xc155);
+        const bool fast = guest.ma || guest.va;
+        guest.run(argv[1], {}, fast ? 0xd906 : 0xc906);
+        check(guest.ram[fast ? 0xeeb8 : 0xe4b8] == 2 && guest.ram[fast ? 0xe4b8 : 0xeeb8] == 0,
+              "WAIT_WKE6_PAGE");
         check(guest.rom_reads == 4 && guest.ext_reads == unsigned(guest.va), "WAIT_IDENT");
         if (guest.r1) {
             const auto &fault = guest.fault;
