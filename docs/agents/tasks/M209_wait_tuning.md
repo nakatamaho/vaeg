@@ -60,6 +60,11 @@ Z80DIAG が表示する `LOOP` が PC-8801MA と vaeg で最大 1 割ほど違�
 
 以下の B1 全体を一度に実施しない。[第1回と第2回の設計](../research/M209_waitprb_design.md#r1)を優先する。
 
+第1回 `96F21F56` の [配布用 6 枚・操作票・再生成手順](../../../tools/hardware/waitprb/README.md)と
+[収録ファイル一覧](../../../tools/hardware/waitprb/LISTING.md)。通常の CTest は
+`vaeg_waitprb_r1_disks`（目録・操作票のハッシュ・展開）と `vaeg_waitprb_r1_rebuild`
+（z80asm 1.8・公開 LSX キャッシュで再生成して比較）。デモ・メディア回帰にも含める。
+
 - 第1回 `WAITPRB1-R1` は **CONDITIONAL / 診断専用**。LSX の表示のまま F/V/D を別々に測る。
   B、NOP、主 RAM 読書き、IN 40h、テキスト読書き（mkII 除外）、5Ch の GVRAM と同選択中の
   主 RAM 読書き、検算 H1–3。VRTC と MA・VA・VA2 の Timer A（64 tick）、mkII は VRTC のみ。
