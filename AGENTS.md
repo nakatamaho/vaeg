@@ -154,6 +154,8 @@ maintainer explicitly requests it, not automatically at a milestone or release:
   payloads on the committed `demos/disks/*.d88.xz` are byte-identical to the
   fresh build; if a source change alters a payload, rebuild the affected
   distribution, all-demos and all-demos-msdos4 disks in the same milestone;
+- rebuild the six M209 WAITPRB1-R1 hardware disks and compare their raw
+  hashes, XZ companions and manifests as specified in the media campaign below;
 - start every program of the all-demos disk in vaeg (PC-Engine and MS-DOS
   4.0) and confirm it draws, and run `MANDEL.BAS` from N88-BASIC;
 - record the result in the relevant task or QA report.
@@ -188,6 +190,14 @@ mismatch fails.
   all-demos-msdos4 and self-booting SGP disks build, and their payloads are
   byte-identical to the committed `demos/disks/*.d88.xz` (see "Demos stay
   buildable").
+- WAITPRB1-R1 (M209, 2026-12-22): run `python3 z80-measurement/build.py
+  --assembler <z80asm-1.8> --carrier waitprb-r1 --output-dir <scratch> build`
+  to generate six raw D88s and populate the pinned public LSX cache. Run
+  `python3 z80-measurement/build.py --assembler <z80asm-1.8> --carrier
+  waitprb-r1 --check` to rebuild and compare all six XZ files and manifests
+  under `tools/hardware/waitprb/`, plus `vaeg_waitprb_r1_disks` for the
+  operator-sheet hashes and round trips. A skipped rebuild or missing input
+  is BLOCKED, never PASS. No hardware run is part of this build check.
 - Record in the relevant task or QA report the commit, the commands,
   their exit status and the SHA-256 of each produced image. Generated images stay outside Git
   except the distributable `.d88.xz` files already allowed.
@@ -364,6 +374,15 @@ Release notes may summarize the ledger but do not replace it.
   and allow-list, with ZIP, member image and upstream licence verified by
   SHA-256 and the licence included as `LSXLIC.TXT`. No other raw D88 is
   tracked, and a disk returned from a machine is not tracked as an image.
+  A separate maintainer approval (M209, 2026-12-22) extends the distribution
+  and pinned MIT LSX-Dodgers 1.67a exception only to the six pristine
+  WAITPRB1-R1 `.d88.xz` files in `tools/hardware/waitprb/ALLOWED`, stored in
+  that directory. The same ZIP, member and licence pins and on-disk
+  `LSXLIC.TXT` are required. List every payload and its source/licence;
+  only the pinned system and freely distributable source-built additions
+  are allowed. Require raw and compressed SHA-256, reproducible XZ and
+  byte-identical decompression to the source-built D88. No raw D88 or
+  returned image is admitted there.
 - Treat private integration asset identities as sensitive. Tracked files must
   use neutral stable test identifiers; do not record private filenames,
   absolute paths, or hashes unless the maintainer explicitly authorizes that
