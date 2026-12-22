@@ -354,6 +354,37 @@ class WaitTest(unittest.TestCase):
             return warnings.getvalue()
 
         self.assertNotIn('CRC', check(image))
+        for slot in range(1, 8):
+            partial = {k: v for k, v in files.items() if k < f'WP{slot:02}.REC'}
+            complete = self.reseal(files, start=slot+1)
+            with redirect_stderr(StringIO()):
+                self.assertEqual(waitprb.split_sessions(partial | complete), {12: complete})
+        log = prefix['WP01.LOG']
+
+        def rejected(data, code):
+            with self.assertRaises(waitprb.Invalid) as err:
+                waitprb.split_sessions(data)
+            self.assertEqual(err.exception.code, 'WPRB_' + code)
+
+        for offset, code in ((0, 'HEADER'), (39, 'HEADER'), (53, 'HEADER'), (69, 'HEADER'),
+                             (128, 'ROW'), (192, 'STATS'), (64, 'COUNT'), (896, 'FOOTER')):
+            bad = bytearray(log)
+            bad[offset] ^= 1
+            rejected(prefix | retry | {'WP01.LOG': bytes(bad)}, 'ORPHAN_' + code)
+        rejected(prefix | retry | {'WP01.LOG': log[:-1]}, 'ORPHAN_LENGTH')
+        rejected(prefix | self.reseal(files, start=2, off=True), 'RETRY_CELL')
+        bad = bytearray(retry['WP02.REC'])
+        bad[20] = 2
+        rejected(prefix | retry | {'WP02.REC': bytes(bad)}, 'HALF_PAIR')
+        rejected({'WP00.LOG': files['WP00.LOG']} | self.reseal(files, start=1), 'ORPHAN_PREFIX')
+        off = self.reseal(files, off=True)
+        rejected(off | {'WP08.LOG': self.reseal(files, start=8)['WP08.LOG']} |
+                 self.reseal(files, start=9), 'ORPHAN_PREFIX')
+        bad = bytearray(prefix['WP00.REC'])
+        bad[-1] ^= 1
+        rejected(prefix | retry | {'WP00.REC': bytes(bad)}, 'REC_CRC')
+        torn = bytes(512) + prefix['WP00.LOG'][512:]
+        rejected(prefix | retry | {'WP01.LOG': torn}, 'ORPHAN_HEADER')
         for stem in (b'WP01', b'WP02'):
             cluster = struct.unpack_from('<H', disk.root, disk.root.index(stem + b'    LOG') + 26)[0]
             pos = disk.sectors[8 + 2 * cluster][0] - 16
@@ -362,6 +393,11 @@ class WaitTest(unittest.TestCase):
             if stem == b'WP01':
                 c, h, s = image[pos:pos+3]
                 self.assertIn(f'WP01.LOG: C{c} H{h} S{s} CRC B0', check(changed))
+                changed[pos+16:pos+528] = torn[:512]
+                changed[pos+544:pos+1056] = torn[512:]
+                self.assertIn('header unverifiable', check(changed))
+                changed[pos+544] ^= 1
+                rejected(waitprb.read_return(changed), 'ORPHAN_HEADER')
             else:
                 with self.assertRaises(build.FatError) as err:
                     waitprb.read_return(changed)

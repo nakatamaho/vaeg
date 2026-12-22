@@ -116,7 +116,7 @@ class Disk:
                         for i in range(min(2, (length + 511) // 512)):
                             warning = crc_sectors.pop(8 + 2 * cluster + i, None)
                             if warning:
-                                orphan_warnings.append(f'{stem}.LOG: {warning}')
+                                orphan_warnings.append((stem + '.LOG', i, warning))
                         cluster = self.fat_get(cluster)
                         length -= 1024
                 if crc_sectors:

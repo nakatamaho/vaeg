@@ -314,6 +314,58 @@ def session(files):
     return rec, [row for k in sorted(volumes) for row in volumes[k]]
 
 
+class TornLog(bytes):
+    """First sector has a physical data CRC error, not just malformed text."""
+
+
+def check_orphan(log, last, previous, slot, book):
+    require(len(log) == 1024, 'ORPHAN_LENGTH')
+    # A torn first write can leave no header and the preceding book's
+    # stale second sector. Never interpret such data as a valid summary.
+    if (isinstance(log, TornLog) and book == 2 and log[:64] == bytes(64)
+            and log[512:] == previous[512:]):
+        print('WARNING: torn LOG, header unverifiable; discarding stale tail', file=sys.stderr)
+        return
+    lines = [log[i:i+64] for i in range(0, 1024, 64)]
+    header = (f'WAITPRB1-R1 {last[16:20].hex().upper()} {last[8:16].hex().upper()}:{slot:02} '
+              f'BOOK/MEDIA {book:02X}/01 ').encode() + last[80:84] + b'\r\n'
+    require(lines[0] == header and lines[1][4:] == previous[68:128], 'ORPHAN_HEADER')
+    display, groups = r1_books(last[43] == 2)[book-1]
+    total = 0
+    for i, (row, profile) in enumerate(groups):
+        pc, hl = row_address(last, ROWS[row-1])
+        prefix = f'ROW {row:02X} {profile:02X} {pc:04X} {hl:04X} '
+        entry, stats_line = lines[2+2*i:4+2*i]
+        m = re.fullmatch(prefix.encode() + rb'([0-9A-F]{2})/([0-9A-F]{2}) REASON ([0-9A-F]{2}) *\r\n', entry)
+        require(m, 'ORPHAN_ROW')
+        valid, count, reason = (int(x, 16) for x in m.groups())
+        total += count
+        require(valid <= min(count, 5) and count <= 14, 'ORPHAN_COUNT')
+        no_text = last[43] == 2 and ROWS[row-1] in ('TR', 'TW')
+        if no_text or (display and last[63] & 0x40):
+            require(not count, 'ORPHAN_ROW')
+        if valid == 5:
+            require(count <= 7 or count >= 10, 'ORPHAN_COUNT')
+            m = re.fullmatch(rb'MIN MED MAX ([0-9A-F]{4}) ([0-9A-F]{4}) ([0-9A-F]{4}) S%=.*\r\n', stats_line)
+            require(m, 'ORPHAN_STATS')
+            lo, med, hi = (int(x, 16) for x in m.groups())
+            summary = f'MIN MED MAX {lo:04X} {med:04X} {hi:04X} S%=100*{hi-lo:04X}/{med:04X}'
+            wide = 20*(hi-lo) > med
+            require(0 < lo <= med <= hi and reason == (8 if wide else 10)
+                    and (not wide or count >= 10), 'ORPHAN_STATS')
+        else:
+            summary = ''
+            if not count:
+                require((no_text and reason == 15) or (display and reason == 9), 'ORPHAN_ROW')
+            else:
+                require(valid < count and (reason in (5, 8) or
+                        (reason == 14 and (count == 7 or count >= 12))), 'ORPHAN_ROW')
+        require(stats_line == (summary.ljust(62) + '\r\n').encode(), 'ORPHAN_STATS')
+    require(lines[1][:4] == struct.pack('<H', total).hex().upper().encode(), 'ORPHAN_COUNT')
+    require(lines[14] == (f'CONDITIONAL / NEXT {book+1:02X}'.ljust(62) + '\r\n').encode()
+            and lines[15] == previous[-64:], 'ORPHAN_FOOTER')
+
+
 def split_sessions(files):
     """Validate a whole return in physical order. Dates can repeat across boots."""
     ticket = files.get('WPMEDIA.ID', b'')
@@ -329,15 +381,16 @@ def split_sessions(files):
         if stem+'.REC' not in files:
             # SAVE_ERROR can leave a LOG after a sealed prefix. Only a
             # restart at book 1 can delimit it; never stitch two boots.
+            require(current is not None, 'ORPHAN_PREFIX')
+            last, volumes, expected = diagnostic_books(current)
+            require(len(volumes) < expected, 'ORPHAN_PREFIX')
+            check_orphan(files[stem+'.LOG'], last, current[f'WP{n-1:02}.LOG'], n, len(volumes)+1)
             retry = files.get(f'WP{n+1:02}.REC', b'')
             require(len(retry) == 6144 and word(retry, 20) == 1, 'HALF_PAIR')
-            if current is not None:
-                last, volumes, expected = diagnostic_books(current)
-                if len(volumes) < expected:
-                    require(last[42] == retry[42], 'RETRY_CELL')
-                    del sessions[last[42]]
-                    print(f'WARNING: discarded incomplete cell {last[42]:02} '
-                          f'({len(volumes)}/{expected} books)', file=sys.stderr)
+            require(last[42] == retry[42], 'RETRY_CELL')
+            del sessions[last[42]]
+            print(f'WARNING: discarded incomplete cell {last[42]:02} '
+                  f'({len(volumes)}/{expected} books)', file=sys.stderr)
             print(f'WARNING: orphan {stem}.LOG before retry WP{n+1:02}', file=sys.stderr)
             current = None
             continue
@@ -402,8 +455,10 @@ def provision(image, nonce):
 def read_return(image):
     warnings = []
     files = Disk(image, readback=True, orphan_warnings=warnings).files()
-    for warning in warnings:
-        print(f'WARNING: {warning}', file=sys.stderr)
+    for name, sector, warning in warnings:
+        if sector == 0 and warning.endswith('CRC B0') and len(warnings) == 1:
+            files[name] = TornLog(files[name])
+        print(f'WARNING: {name}: {warning}', file=sys.stderr)
     return files
 
 
