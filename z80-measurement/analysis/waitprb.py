@@ -305,9 +305,25 @@ def split_sessions(files):
     pairs = pair_numbers(files)
     require(pairs == list(range(len(pairs))), 'SLOT_GAP')
     sessions = {}
+    current = None
     for n in pairs:
         stem = f'WP{n:02}'
-        require(stem+'.REC' in files and stem+'.LOG' in files, 'HALF_PAIR')
+        if stem+'.REC' not in files:
+            # SAVE_ERROR can leave a LOG after a sealed prefix. Only a
+            # restart at book 1 can delimit it; never stitch two boots.
+            retry = files.get(f'WP{n+1:02}.REC', b'')
+            require(len(retry) == 6144 and word(retry, 20) == 1, 'HALF_PAIR')
+            if current is not None:
+                last, volumes, expected = diagnostic_books(current)
+                if len(volumes) < expected:
+                    require(last[42] == retry[42], 'RETRY_CELL')
+                    del sessions[last[42]]
+                    print(f'WARNING: discarded incomplete cell {last[42]:02} '
+                          f'({len(volumes)}/{expected} books)', file=sys.stderr)
+            print(f'WARNING: orphan {stem}.LOG before retry WP{n+1:02}', file=sys.stderr)
+            current = None
+            continue
+        require(stem+'.LOG' in files, 'HALF_PAIR')
         rec = files[stem+'.REC']
         require(len(rec) == 6144, 'LENGTH')
         require(rec[112:128] == R1_ID, 'PLAN_ID')
@@ -365,6 +381,14 @@ def provision(image, nonce):
     return disk.replace('WPMEDIA.ID', ticket[:12] + nonce)
 
 
+def read_return(image):
+    warnings = []
+    files = Disk(image, readback=True, orphan_warnings=warnings).files()
+    for warning in warnings:
+        print(f'WARNING: {warning}', file=sys.stderr)
+    return files
+
+
 def before(directory):
     """Inventory a single build. Report sealed prefixes, never compare them."""
     yield '# WAITPRB before — BLOCKED (diagnostic counts only)'
@@ -383,7 +407,7 @@ def before(directory):
             continue
         status = int((path/'exit').read_text('ascii'))
         try:
-            files = Disk((path/'run.d88').read_bytes(), readback=True).files()
+            files = read_return((path/'run.d88').read_bytes())
             if len(files.get('WPMEDIA.ID', b'')) == 24:
                 parts = split_sessions(files)
                 require(max(parts) == cell, 'CELL')
@@ -448,8 +472,8 @@ def main():
                 parser.error('before tables cannot extract or compare incomplete sessions')
             print('\n'.join(before(args.image)))
             return
-        files = Disk(args.image.read_bytes(), readback=True).files()
-        other = Disk(args.compare.read_bytes(), readback=True).files() if args.compare else None
+        files = read_return(args.image.read_bytes())
+        other = read_return(args.compare.read_bytes()) if args.compare else None
         parts = split_sessions(files)
         refs = split_sessions(other) if other is not None else {}
         require(not refs or refs.keys() == parts.keys(), 'COMPARISON_KEY')

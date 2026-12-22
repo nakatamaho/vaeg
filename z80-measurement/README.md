@@ -142,6 +142,12 @@ there and pushes the return address below it. AUTOEXEC enables VRTC for
 keyboard scanning before the first prompt, updating WKE6 at `EEB8h` or
 `E4B8h` respectively. Both systems initialize WK31 to `22h`.
 
+For R1 returns, `analysis/waitprb.py` also accepts the earlier layout with
+a 256-byte R10 after R1. A LOG without a REC followed by a retry at book 1
+produces a warning. The decoder excludes that LOG and any incomplete prefix
+of the retried cell. Only an orphan LOG may contain a sector marked with a
+CRC error; metadata, committed pairs and all other sectors remain strict.
+
 AUTOEXEC prints the same identification as `ZDIDENT`: F, raw IN
 30h/31h/32h/40h/6Eh, the ROM version field, and a CPU family hint
 **[TO VERIFY]**. The ROM read temporarily switches the lower memory

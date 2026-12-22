@@ -22,7 +22,9 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 import argparse
+from contextlib import redirect_stderr
 from functools import lru_cache
+from io import StringIO
 from pathlib import Path
 import struct
 import subprocess
@@ -327,6 +329,34 @@ class WaitTest(unittest.TestCase):
             with self.assertRaises(waitprb.Invalid) as err:
                 waitprb.split_sessions(files)
             self.assertEqual(err.exception.code, 'WPRB_' + code)
+
+    def test_r1_orphan_retry(self):
+        _, files, _ = self.guest('wait-r1')
+        retry = self.reseal(files, start=2)
+        prefix = {k: files[k] for k in ('WP00.REC', 'WP00.LOG', 'WP01.LOG')}
+        disk = build.LsxDisk((build.HERE / 'images' / build.LSX_IMAGE_NAME).read_bytes())
+        image = disk.add(prefix | retry)
+
+        def check(data):
+            with redirect_stderr(StringIO()) as warnings:
+                parts = waitprb.split_sessions(waitprb.read_return(data))
+            self.assertEqual(parts, {12: retry})
+            self.assertIn('orphan WP01.LOG', warnings.getvalue())
+            return warnings.getvalue()
+
+        self.assertNotIn('CRC', check(image))
+        for stem in (b'WP01', b'WP02'):
+            cluster = struct.unpack_from('<H', disk.root, disk.root.index(stem + b'    LOG') + 26)[0]
+            pos = disk.sectors[8 + 2 * cluster][0] - 16
+            changed = bytearray(image)
+            changed[pos + 8] = 0xb0
+            if stem == b'WP01':
+                c, h, s = image[pos:pos+3]
+                self.assertIn(f'WP01.LOG: C{c} H{h} S{s} CRC B0', check(changed))
+            else:
+                with self.assertRaises(build.FatError) as err:
+                    waitprb.read_return(changed)
+                self.assertEqual(err.exception.code, 'Z80DIAG_LSX_CRC')
 
     def test_r1_retry(self):
         def series(first, second=()):
