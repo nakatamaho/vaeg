@@ -63,6 +63,22 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — A failed WAITPRB save hid later complete R1 sessions
+
+- **Symptom/scope:** the host decoder rejected an entire R1 return when a
+  LOG without a matching REC separated an incomplete attempt from a retry.
+- **Demonstrated cause:** the parser required a clean D88 status before
+  checking sector ownership, and the session splitter required a pair in
+  every slot, even before a restart at book 1.
+- **Correction:** warn about the orphan and any CRC status confined to its
+  data sectors. Validate and exclude the incomplete prefix only on a retry
+  of that cell. Keep allocation, committed pair and session checks strict.
+- **Verification:** the [synthetic retry test](../../z80-measurement/tests/test_waitprb.py)
+  checks recovery with and without a CRC flag and rejects the same flag on
+  a committed log (`Z80DIAG_LSX_CRC`).
+- **Milestone/task/commit:** [M209 task](../agents/tasks/M209_wait_tuning.md),
+  [af62c76e](https://github.com/nakatamaho/vaeg/commit/af62c76e0a0d822a4544b297194a4baef2b148e8).
+
 ### M208 — PC-8801 colours wrong with the factory DIP switches (M207)
 
 - **Symptom/scope:** on the PC-8801 (V1) ZENON and DOOR DOOR showed no red
