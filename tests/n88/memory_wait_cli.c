@@ -66,6 +66,9 @@ int main(void) {
 	char *upper[] = {"vaeg", "--n88-memory-wait", "ON"};
 	char *other[] = {"vaeg", "--n88-memory-wait", "1"};
 	char *missing[] = {"vaeg", "--n88-memory-wait"};
+	char *both[] = {"vaeg", "--mkii-sw1-7", "ON", "--n88-memory-wait", "off"};
+	char *mkoff[] = {"vaeg", "--mkii-sw1-7", "off"};
+	char *invalid[] = {"vaeg", "--mkii-sw1-7", "1"};
 
 	CHECK("M198_CLI_UNSET", (PARSE(unset, &options, error) == SUCCESS) &&
 	                            (options.n88_memory_wait == VAEG_CLI_MEMORY_WAIT_UNSET));
@@ -78,6 +81,14 @@ int main(void) {
 	CHECK("M198_CLI_OTHER", (PARSE(other, &options, error) != SUCCESS) &&
 	                            (strstr(error, "--n88-memory-wait accepts on or off") != NULL));
 	CHECK("M198_CLI_MISSING", PARSE(missing, &options, error) != SUCCESS);
+	CHECK("M209_CLI_INDEPENDENT", PARSE(both, &options, error) == SUCCESS &&
+	                                  options.mkii_sw17 == VAEG_CLI_MEMORY_WAIT_ON &&
+	                                  options.n88_memory_wait == VAEG_CLI_MEMORY_WAIT_OFF);
+	CHECK("M209_CLI_OFF", PARSE(mkoff, &options, error) == SUCCESS &&
+	                          options.mkii_sw17 == VAEG_CLI_MEMORY_WAIT_OFF &&
+	                          options.n88_memory_wait == VAEG_CLI_MEMORY_WAIT_UNSET);
+	CHECK("M209_CLI_INVALID", PARSE(invalid, &options, error) != SUCCESS &&
+	                              strstr(error, "--mkii-sw1-7 accepts on or off") != NULL);
 	if (failures != 0) {
 		printf("%u failure(s)\n", failures);
 		return 1;

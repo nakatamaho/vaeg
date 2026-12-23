@@ -39,6 +39,7 @@ extern "C" {
 #endif
 
 #define DIPSW_UNSET 0xffffffffUL
+#define DIPSW_MKII_SW17 (1u << 6)
 
 enum {
 	DIPSW_LIVE = 0,    /* read by the guest (IN 30h/31h), latched at reset */
@@ -59,7 +60,7 @@ typedef struct {
 	UINT8 number; /* n */
 	UINT8 kind;
 	UINT8 factory;
-	SINT8 port_bit; /* DIPSW_LIVE: bit of IN 30h (bank 0/1) or IN 31h (bank 2) */
+	SINT8 port_bit; /* DIPSW_LIVE: IN 30h/31h bit, or -1 for a non-port switch */
 	const char *function;
 	const char *on;
 	const char *off;
@@ -92,6 +93,7 @@ UINT32 dipsw_item_mask(const DIPSW_ITEM *item);
 UINT32 dipsw_factory(const DIPSW_MODEL *model);
 /* The stored positions, or the factory ones; the モニタ setting decides a
  * DIPSW_MONITOR switch. */
+UINT32 dipsw_stored(const DIPSW_MODEL *model); /* includes DIPSW_UNSET */
 UINT32 dipsw_get(const DIPSW_MODEL *model);
 void dipsw_set(const DIPSW_MODEL *model, UINT32 bits);
 /* Jumper positions, 4 bits each in np2cfg.model_jumper[] (F = factory);

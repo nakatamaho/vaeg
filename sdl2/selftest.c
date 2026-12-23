@@ -3022,15 +3022,23 @@ static int test_persistence_controls(void) {
 			detail = "M144A_N80_BOOT_CONFIG";
 	}
 	np2cfg.n80_basic_mode = saved_n80_basic;
-	/* M198: the FH-and-later setup item メモリーウエイト. */
+	/* M209: the mkII switch is saved independently of the M198 setup item. */
+	const DIPSW_MODEL *mk2 = dipsw_model("PC-8801mkII");
+	const UINT32 saved_mkii = dipsw_stored(mk2);
 	for (UINT8 wait = 0; wait < 2; wait++) {
+		const UINT32 bits = dipsw_factory(mk2) | (wait ? 0 : DIPSW_MKII_SW17);
+		dipsw_set(mk2, bits);
 		np2cfg.n88_memory_wait = wait;
 		initsave();
+		dipsw_set(mk2, DIPSW_UNSET);
 		np2cfg.n88_memory_wait = (UINT8)!wait;
 		initload();
 		if (np2cfg.n88_memory_wait != wait)
 			detail = "M198_MEMWAIT_CONFIG";
+		if (dipsw_stored(mk2) != bits)
+			detail = "M209_MKII_CONFIG";
 	}
+	dipsw_set(mk2, saved_mkii);
 	np2cfg.n88_memory_wait = saved_memory_wait;
 	/* Requested defaults must not replace explicit ON/OFF selections. */
 	for (UINT8 pcg = 0; pcg < 2; pcg++) {
@@ -14854,6 +14862,16 @@ static int test_88_dip_switches(void) {
 		if ((iocore_inp8(0x30) & 0x3f) != 0x1b) {
 			problem = "M207_DIP_CHANGED";
 		}
+		dipsw_set(mk2, dipsw_get(mk2) | DIPSW_MKII_SW17);
+		if (!problem && pccore_mkii_sw17())
+			problem = "M209_MKII_EARLY";
+		dipsw_apply_88("PC-8801mkII");
+		dipsw_set(mk2, dipsw_get(mk2) & ~DIPSW_MKII_SW17);
+		if (!problem && (!pccore_mkii_sw17() || (iocore_inp8(0x30) & 0x3f) != 0x1b))
+			problem = "M209_MKII_LATCH";
+		dipsw_apply_88("PC-8801");
+		if (!problem && pccore_mkii_sw17())
+			problem = "M209_MKII_LEAK";
 	}
 	if (problem == NULL) {
 		np2cfg.boot_mode = BOOTMODE_N;
@@ -14917,9 +14935,8 @@ static int test_88_dip_switches(void) {
 
 /*
  * M198: the FH-and-later setup item メモリーウエイト. The models that have it,
- * the state latched at reset from the setting (NONE on the others), and no
- * timing effect yet: the M180 bus and GVRAM waits are the same with it ON
- * and OFF.
+ * the state latched at reset from the setting (NONE on the others), and
+ * isolation of M180 display contention from the M209 memory wait.
  */
 static UINT64 memory_wait_bus_frame(UINT64 frame) {
 	UINT64 total = 0;
@@ -14982,7 +14999,7 @@ static int test_88_memory_wait(void) {
 	pccore_set_88_memory_wait(FALSE);
 	if (!problem && pccore_88_memory_wait() != PCCORE_88_MEMWAIT_NONE)
 		problem = "M198_MEMWAIT_NOT_APPLICABLE";
-	/* No timing effect yet (phase B supplies the wait). */
+	/* M209 charges the extra cycles in the CPU adapter, not the CRTC. */
 	memoryva_88_mode = TRUE;
 	memoryva_pc8801 = TRUE;
 	memoryva_pc8001 = FALSE;

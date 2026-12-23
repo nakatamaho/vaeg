@@ -257,6 +257,16 @@ BOOL pccore_88_standard(void) {
 	return (sysportva.a & 0x20) ? FALSE : TRUE;
 }
 
+static BOOL mkii_sw17;
+
+void pccore_set_mkii_sw17(BOOL on) {
+	mkii_sw17 = on;
+}
+
+BOOL pccore_mkii_sw17(void) {
+	return mkii_sw17;
+}
+
 static UINT8 pccore_88_memwait = PCCORE_88_MEMWAIT_NONE;
 
 /* M198: called at reset, after the machine's ROMs are applied; the setting
@@ -277,6 +287,7 @@ static UINT8 pccore_88_dip_value[2];
 
 void pccore_set_88_dip_ports(BOOL applicable, UINT8 mask30, UINT8 value30, UINT8 mask31,
                              UINT8 value31) {
+	pccore_set_mkii_sw17(FALSE); /* reset with the DIP bank, before applying model-specific bits */
 	pccore_88_dip_applicable = applicable ? TRUE : FALSE;
 	pccore_88_dip_mask[0] = applicable ? mask30 : 0;
 	pccore_88_dip_value[0] = (UINT8)(value30 & pccore_88_dip_mask[0]);

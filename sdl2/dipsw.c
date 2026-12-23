@@ -90,7 +90,7 @@ static const DIPSW_ITEM pc8801[] = {
 
 static const DIPSW_ITEM pc8801mk2[] = {
     SW1_8801(ON, NULL),
-    {1, 7, UNSUP, OFF, -1, "メモリウェイト", "あり", "通常", NULL},
+    {1, 7, LIVE, OFF, -1, "メモリウェイト", "あり", "通常", NULL},
     {1, 8, UNSUP, OFF, -1, "バーコードリーダー / CMD SING", "バーコードリーダー", "CMD SING", NULL},
     SW2_SERIAL(OFF),
     {2, 7, UNSUP, ON, -1, "内蔵 FDD", "あり", "なし", NULL},
@@ -239,14 +239,17 @@ UINT32 dipsw_factory(const DIPSW_MODEL *model) {
 	return bits;
 }
 
+UINT32 dipsw_stored(const DIPSW_MODEL *model) {
+	return model && slot(model) < VAEG_DIPSW_SLOTS ? np2cfg.model_dipsw[slot(model)] : 0;
+}
+
 UINT32 dipsw_get(const DIPSW_MODEL *model) {
-	UINT32 bits;
+	UINT32 bits = dipsw_stored(model);
 	UINT i;
 
 	if (model == NULL || slot(model) >= VAEG_DIPSW_SLOTS) {
 		return 0;
 	}
-	bits = np2cfg.model_dipsw[slot(model)];
 	if (bits == DIPSW_UNSET) {
 		bits = dipsw_factory(model);
 	}
@@ -339,4 +342,7 @@ void dipsw_apply_88(const char *machine) {
 		}
 	}
 	pccore_set_88_dip_ports(TRUE, mask30, value30, mask31, value31);
+	if (model->items == pc8801mk2) {
+		pccore_set_mkii_sw17((bits & DIPSW_MKII_SW17) != 0);
+	}
 }

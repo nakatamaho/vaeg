@@ -54,6 +54,7 @@
 #include "emsio.h"
 #include "gui/gui.h"
 #include "extrarom.h"
+#include "dipsw.h"
 #include "kbdpaste.h"
 #include "romva.h"
 #include "romcheck.h"
@@ -335,6 +336,9 @@ typedef struct {
 	BOOL printer_paper;
 	BYTE saved_printer_paper;
 	BYTE applied_printer_paper;
+	BOOL mkii_override;
+	UINT32 saved_mkii;
+	UINT32 applied_mkii;
 	BOOL memory_wait;
 	UINT8 saved_memory_wait;
 	UINT8 applied_memory_wait;
@@ -372,6 +376,7 @@ static void usage(const char *progname) {
 	printf("\t--roms path         ROM directory override\n");
 	printf("\t--list-extra-roms   list the ROMs under extra/ in the ROM directory\n");
 	printf("\t--extra-machine NAME  start the PC-8801 model in extra/NAME (session only)\n");
+	printf("\t--mkii-sw1-7 on|off  PC-8801mkII: memory wait DIP (session)\n");
 	printf("\t--n88-memory-wait on|off  FH/MH and later, PC-98DO: setup memory wait (session)\n");
 	printf("\t--n88-mode v2|v1h|v1s  V1/V2 boot of the VA or the --extra-machine model (session)\n");
 	printf("\t--n88-clock 4|8        clock of an --extra-machine FH or later model, apart from\n"
@@ -1295,6 +1300,8 @@ static void save_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *s
 	saved->saved_td2_drives = np2cfg.td2_drives;
 	saved->printer_paper = options->printer_paper != VAEG_CLI_PRINTER_PAPER_UNSET;
 	saved->saved_printer_paper = np2oscfg.printer_paper;
+	saved->mkii_override = options->mkii_sw17 != VAEG_CLI_MEMORY_WAIT_UNSET;
+	saved->saved_mkii = dipsw_stored(dipsw_model("PC-8801mkII"));
 	saved->memory_wait = options->n88_memory_wait != VAEG_CLI_MEMORY_WAIT_UNSET;
 	saved->saved_memory_wait = np2cfg.n88_memory_wait;
 }
@@ -1433,6 +1440,12 @@ static void apply_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *
 		                             : PRINTER_PDF_PAPER_A4;
 		saved->applied_printer_paper = np2oscfg.printer_paper;
 	}
+	if (saved->mkii_override) {
+		const DIPSW_MODEL *model = dipsw_model("PC-8801mkII");
+		const BOOL on = options->mkii_sw17 == VAEG_CLI_MEMORY_WAIT_ON;
+		saved->applied_mkii = (dipsw_get(model) & ~DIPSW_MKII_SW17) | (on ? DIPSW_MKII_SW17 : 0);
+		dipsw_set(model, saved->applied_mkii);
+	}
 	if (saved->memory_wait) {
 		np2cfg.n88_memory_wait = (options->n88_memory_wait == VAEG_CLI_MEMORY_WAIT_ON) ? 1 : 0;
 		saved->applied_memory_wait = np2cfg.n88_memory_wait;
@@ -1568,6 +1581,18 @@ static void restore_cli_config(const VAEG_CLI_OPTIONS *options, const CLI_SAVED_
 	if (saved->printer_paper && (np2oscfg.printer_paper == saved->applied_printer_paper)) {
 		np2oscfg.printer_paper = saved->saved_printer_paper;
 	}
+	if (saved->mkii_override) {
+		const DIPSW_MODEL *model = dipsw_model("PC-8801mkII");
+		const UINT32 bits = dipsw_stored(model);
+		if (bits == saved->applied_mkii) {
+			dipsw_set(model, saved->saved_mkii);
+		} else if (bits != DIPSW_UNSET && !((bits ^ saved->applied_mkii) & DIPSW_MKII_SW17)) {
+			/* Preserve unrelated edits made during the session. */
+			const UINT32 old =
+			    saved->saved_mkii == DIPSW_UNSET ? dipsw_factory(model) : saved->saved_mkii;
+			dipsw_set(model, (bits & ~DIPSW_MKII_SW17) | (old & DIPSW_MKII_SW17));
+		}
+	}
 	if (saved->memory_wait && (np2cfg.n88_memory_wait == saved->applied_memory_wait)) {
 		np2cfg.n88_memory_wait = saved->saved_memory_wait;
 	}
@@ -1625,6 +1650,7 @@ BOOL np2_cli_override_selftest(void) {
 	file_cpyname(np2oscfg.fdd_image[1], "saved2.d88", sizeof(np2oscfg.fdd_image[1]));
 	np2oscfg.printer_paper = PRINTER_PDF_PAPER_A4;
 	np2cfg.n88_memory_wait = 0;
+	dipsw_set(dipsw_model("PC-8801mkII"), DIPSW_UNSET);
 	mouseifvacfg.device = MOUSEIFVA_JOYPAD;
 	opngen_setbackend(OPN_BACKEND_YMFM);
 	ymfm_opn_setfidelity(YMFMBRIDGE_FIDELITY_MINIMUM);
@@ -1666,6 +1692,7 @@ BOOL np2_cli_override_selftest(void) {
 	options.scsi_path[6] = "cli6.hdd";
 	options.printer_paper = VAEG_CLI_PRINTER_PAPER_C15;
 	options.n88_memory_wait = VAEG_CLI_MEMORY_WAIT_ON;
+	options.mkii_sw17 = VAEG_CLI_MEMORY_WAIT_ON;
 	save_cli_config(&options, &saved);
 	file_cpyname(np2cfg.model, str_VA1, sizeof(np2cfg.model));
 	apply_cli_config(&options, &saved);
@@ -1688,7 +1715,8 @@ BOOL np2_cli_override_selftest(void) {
 	    !strcmp(np2cfg.scsihdd[2], "saved2.hdd") && !strcmp(np2cfg.scsihdd[3], "saved3.hdd") &&
 	    !strcmp(np2cfg.scsihdd[4], "saved4.hdd") && !strcmp(np2cfg.scsihdd[5], "saved5.hdd") &&
 	    !strcmp(np2cfg.scsihdd[6], "cli6.hdd") &&
-	    (np2oscfg.printer_paper == PRINTER_PDF_PAPER_C15) && (np2cfg.n88_memory_wait == 1);
+	    (np2oscfg.printer_paper == PRINTER_PDF_PAPER_C15) && (np2cfg.n88_memory_wait == 1) &&
+	    (dipsw_get(dipsw_model("PC-8801mkII")) & DIPSW_MKII_SW17);
 	restore_cli_config(&options, &saved);
 	result = result && !memcmp(&np2cfg, &baseline_cfg, sizeof(np2cfg)) &&
 	         !memcmp(&np2oscfg, &baseline_oscfg, sizeof(np2oscfg)) &&
