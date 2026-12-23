@@ -63,6 +63,28 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — WAITPRB R1 rejected reverse-order cells
+
+- **Symptom and cause:** a complete set could fail `WPRB_CELL_ORDER` because
+  the decoder imposed ascending cell IDs in addition to physical slot order.
+- **Correction and verification:** accept either acquisition order while
+  preserving label membership, uniqueness, slot and book checks. The
+  [session test](../../z80-measurement/tests/test_waitprb.py) covers both
+  orders and rejects duplicate and foreign cells.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [b1080274](https://github.com/nakatamaho/vaeg/commit/b10802740db366ff3bce8c9906deb844e1a4f589).
+
+### M209 — WAITPRB R1 could replace DONE with SAVE_ERROR
+
+- **Symptom and cause:** after a successful save, resuming after HALT
+  branched to the failure panel unconditionally. The wake source is unknown.
+- **Correction and verification:** loop back to DI on all R1 terminal paths.
+  The [archive test](../../z80-measurement/tests/test_waitprb_disks.py)
+  checks the relative target and reconstructs the prior COM digest by
+  reversing only the displacement and build tags.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [569e53d9](https://github.com/nakatamaho/vaeg/commit/569e53d926738d265bad56b399b6d19a6adbbdb0).
+
 ### M209 — WAITPRB TR/TW sampled the hidden page in LD88 modes
 
 - **Symptom/scope:** R1 TR/TW addressed F3C8h but sampled main RAM on
