@@ -65,21 +65,29 @@ land.
 
 ### M209 — Missing memory wait differences in 88 compatibility mode
 
-- **Symptom and cause:** changing the FH-and-later setup memory wait did
+- **Symptom and cause:** changing the PC-8801MA setup memory wait did
   not affect execution time. The CPU bridge used the S display stall but
   never consulted the setup latch. The mkII SW1-7 bit was inactive, and
   VA/VA2 compatible accesses lacked a separate fast-text RAM cost.
 - **Correction:** apply [provisional stage 1 deltas](../agents/research/M209_r1_results.md#stage1)
   to memory cycles independently of display contention. Restrict SW1-7
   to main RAM data reads and VA text waits to actual mapped bus cycles.
+  The first implementation mistook the shared setup latch for an MA
+  timing profile, slowing eight unmeasured models. Latch MA eligibility
+  separately at reset. Clearing bus carry only at reset also let a prior
+  fraction add a clock after re-entry, direct state load or a profile
+  change. Clear it at each boundary independently of M135 costs.
   Absolute speeds and the physical fetch/read/write split remain open.
 - **Verification:** [synthetic bridge tests](../../tests/upd9002/main_cpu_roles.c)
-  compare cycle totals across clock, switch, address and mapping changes;
+  compare cycle totals across clock, switch, address and mapping changes,
+  check all eight exclusions and cross boundaries with nonzero carry;
   [CLI](../../tests/n88/memory_wait_cli.c) and [selftests](../../sdl2/selftest.c)
   cover independent selection, persistence and reset latching.
 - **Milestone/task/commits:** [M209](../agents/tasks/M209_wait_tuning.md),
   [29db7468](https://github.com/nakatamaho/vaeg/commit/29db746887f2ed2871f70afaab5e0881cdd862e2),
-  [0cefc4a3](https://github.com/nakatamaho/vaeg/commit/0cefc4a3a9102d36ce947c2caffef2e0d23f8db3).
+  [0cefc4a3](https://github.com/nakatamaho/vaeg/commit/0cefc4a3a9102d36ce947c2caffef2e0d23f8db3),
+  [d43e09d8](https://github.com/nakatamaho/vaeg/commit/d43e09d89a0991ba7688dd7e662d740391083884),
+  [d4e8363a](https://github.com/nakatamaho/vaeg/commit/d4e8363af8e2df22e06c8ccc318d54e3c61ecbf6).
 
 ### M209 — WAITPRB R1 rejected reverse-order cells
 
