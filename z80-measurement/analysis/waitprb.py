@@ -24,6 +24,7 @@
 
 import argparse
 from binascii import crc_hqx
+from fractions import Fraction
 from itertools import product
 from pathlib import Path
 import re
@@ -152,8 +153,31 @@ def j_samples(rec):
     return list(struct.iter_unpack('<HH', rec[86:106]))
 
 
+def count_range(row):
+    lo, _, hi = map(int, row[5].split()[0].split('/'))
+    return lo-1, hi+1
+
+
+def ratio_range(a, b):
+    return Fraction(a[0], b[1]), Fraction(a[1], b[0])
+
+
+def band(interval, center, tolerance):
+    lo, hi = interval
+    if center-tolerance <= lo and hi <= center+tolerance:
+        return 'WITHIN'
+    if hi < center-tolerance or lo > center+tolerance:
+        return 'OUTSIDE'
+    return 'STRADDLES'
+
+
 def j_summary(rec, rows):
     """Keep a failed clock diagnostic distinct from corrupt media."""
+    yield from j_checks(rec, rows)
+    yield 'Q1 INCONCLUSIVE: INT2_INDEPENDENCE_UNPROVEN (conditional diagnostics only)'
+
+
+def j_checks(rec, rows):
     samples = j_samples(rec)
     yield 'INT2 J/H (128 frames each): ' + ', '.join(f'{j}/{h}' for j, h in samples)
     if rec[85]:
@@ -170,30 +194,58 @@ def j_summary(rec, rows):
     ms = 1000 / (600 * 128 * len(samples))
     yield 'INT2 H/J: ' + ', '.join(f'{100*h/j:.3f}%' for j, h in samples)
     yield f'INT2 conditional F={total*ms:.4f} ms V={high*ms:.4f} ms V/F={100*high/total:.3f}%'
+    # Check every group, not just aggregate occupancy. A wide phase mask
+    # can rule out some locks but cannot establish independent oscillators.
+    masks = rec[106:111]
+    yield 'INT2 High phase masks: ' + masks.hex(' ')
+    if any(bin(m).count('1') < 4 or not m & 1 for m in masks):
+        yield 'INT2 INCONCLUSIVE: PHASE_LOCK_SUSPECTED'
+    (jl, jh), (hl, hh) = [(min(c)-1, max(c)+1) for c in zip(*samples)]
     if rec[43] == 1:
         a64 = rows[0]
-        if a64[-1] != 'POLL_BOUND' or not a64[4].startswith('5/'):
+        if a64[1] != 'A64' or a64[-1] != 'POLL_BOUND' or not a64[4].startswith('5/'):
             yield 'INT2 INCONCLUSIVE: A64_MISSING'
         else:
-            lo, _, hi = map(int, a64[5].split()[0].split('/'))
-            # A64: 64 ticks per overflow over 64 frames; q=144/7.9872 us.
-            q = 144 / 7987.2
-            clocks = [j for j, _ in samples]
-            if ((lo-1)*q < 0.97*(max(clocks)+1)*1000/(600*128) or
-                    (hi+1)*q > 1.03*(min(clocks)-1)*1000/(600*128)):
-                yield 'INT2 INCONCLUSIVE: A64_MISMATCH'
+            # A64: 64 ticks per overflow over 64 frames, 144/7987200 s per tick.
+            scale = Fraction(144*600*128, 7987200)
+            bounds = tuple(v*scale for v in ratio_range(count_range(a64), (jl, jh)))
+            status = band(bounds, 1, Fraction(3, 100))
+            yield f'A64/INT2 F: {float(bounds[0]):.4f}…{float(bounds[1]):.4f} {status}'
+            if status != 'WITHIN':
+                yield 'INT2 INCONCLUSIVE: A64_' + ('MISMATCH' if status == 'OUTSIDE' else status)
+    b = {r[2]: count_range(r) for r in rows if r[:2] == ('no-dma', 'B') and
+         r[4].startswith('5/') and r[6] == 'NO_INDEPENDENT_REF'}
+    if set(b) != {'F', 'V', 'D'} or min(lo for lo, _ in b.values()) <= 0:
+        yield 'INT2 INCONCLUSIVE: DMA_B_MISSING'
+        return
+    closure = ratio_range(b['F'], tuple(v+d for v, d in zip(b['V'], b['D'])))
+    status = band(closure, 1, Fraction(3, 100))
+    if status != 'WITHIN':
+        yield 'INT2 INCONCLUSIVE: DMA_B_CLOSURE_' + status
+    low, high = ratio_range(b['V'], b['F'])
+    delta = Fraction(hl, jh)-high, Fraction(hh, jl)-low
+    status = band(delta, 0, Fraction(1, 100))
+    yield (f'DMA stopped B V/F={float(low)*100:.3f}…{float(high)*100:.3f}% '
+           f'H/J minus B={float(delta[0])*100:+.3f}…{float(delta[1])*100:+.3f} pp {status}')
+    if status != 'WITHIN':
+        yield 'INT2 INCONCLUSIVE: DMA_B_RATIO_' + status
 
 
 def dma_summary(rows):
-    counts = {(display, name, phase): int(result.split('/')[1])
-              for display, name, phase, _, valid, result, reason in rows
-              if valid.startswith('5/') and reason == 'NO_INDEPENDENT_REF'}
+    counts = {r[:3]: count_range(r) for r in rows
+              if r[4].startswith('5/') and r[6] == 'NO_INDEPENDENT_REF'}
     for name in ('B', 'R', 'W'):
-        try:
-            v, d = [counts['no-dma', name, phase] / counts['base', name, phase] for phase in ('V', 'D')]
-            yield f'{name} DMA off/on throughput: V={v:.4f} D={d:.4f}'
-        except KeyError:
-            yield f'{name} DMA off/on throughput: INCONCLUSIVE'
+        values = []
+        for phase in ('V', 'D'):
+            off = counts.get(('no-dma', name, phase))
+            on = counts.get(('base', name, phase))
+            if not off or not on or min(off[0], on[0]) <= 0:
+                values.append(f'{phase}=INCONCLUSIVE')
+                continue
+            bounds = ratio_range(off, on)
+            status = band(bounds, 1, Fraction(5, 100))
+            values.append(f'{phase}={float(bounds[0]):.4f}…{float(bounds[1]):.4f} {status}')
+        yield f'{name} DMA off/on throughput (vs 1±5%): ' + ' '.join(values)
 
 
 def r2_costs(rows):
@@ -260,7 +312,7 @@ def decode(rec, log, number):
     r2 = rec[112:128] == R2_ID
     if r2:
         require(rec[16:20] == bytes.fromhex(R2_BUILD), 'R2_BUILD')
-        require(rec[85] in (0, 1, 2) and not any(rec[106:112]) and
+        require(rec[85] in (0, 1, 2) and not rec[111] and
                 all(h <= j for j, h in j_samples(rec)), 'INT2_SAMPLE')
     r1 = r2 or rec[112:128] == R1_ID
     require(r1 or qa or rec[112:128] in (b'WAITPRB1-DIAG-01', b'WAITPRB1-DIAG-02'), 'PLAN_ID')

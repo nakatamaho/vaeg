@@ -168,9 +168,10 @@ class WaitTest(unittest.TestCase):
             label = {'wait-r1-mk': b'MKII', 'wait-r1-va': b'VA  ', 'wait-r1-va2': b'VA2 '}.get(
                 case.partition(':')[0], b'MA-3')
             files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + (b'MA-1' if case.endswith(':wrong-disk') else label)
-        if case == 'wait-r2-mk':
+        if case.startswith('wait-r2-'):
             files = programs(r2=True).copy()
-            files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + b'MKII'
+            label = {'mk': b'MKII', 's': b'MA-1', 'h': b'MA-2'}[case.partition(':')[0][8:]]
+            files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + label
         if case == 'wait-timer':
             files = programs(clock_qa=True)
             self.assertNotEqual(files['WAITPRB.COM'], fresh['WAITPRB.COM'])
@@ -184,6 +185,62 @@ class WaitTest(unittest.TestCase):
         if case.startswith(('wait-r1', 'wait-r2')):
             pairs['WPMEDIA.ID'] = files['WPMEDIA.ID']
         return disk, pairs, result.stdout
+
+    def test_r2_restore(self):
+        for machine, hs in [('mk', 0), ('s', 0), ('h', 1)]:
+            for fault, status in [('', 0), (':timeout', 1), (':vector', 2)]:
+                with self.subTest(machine=machine, fault=fault):
+                    _, files, screen = self.guest('wait-r2-' + machine + fault)
+                    self.assertIn(b'WAITPRB1-R2 DONE', screen)
+                    rec, rows = waitprb.session(files)
+                    self.assertEqual((rec[50], rec[85]), (hs, status))
+                    if status:
+                        code = ('TIMEOUT', 'UNEXPECTED_VECTOR')[status-1]
+                        self.assertIn('INT2 INCONCLUSIVE: ' + code, list(waitprb.j_summary(rec, rows)))
+        for fault, panel in [('unknown-version', b'IDENT ERROR'), ('save', b'SAVE_ERROR')]:
+            _, _, screen = self.guest('wait-r2-mk:' + fault)
+            self.assertIn(panel, screen)
+        for fault in ('verify', 'verify2'):
+            _, files, screen = self.guest('wait-r2-mk:' + fault)
+            self.assertNotIn(b'DONE', screen)
+            self.assertNotIn('WP02.REC', files)
+        _, files, screen = self.guest('wait-r2-mk:dma-timeout')
+        self.assertIn(b'WAITPRB1-R2 DONE', screen)
+        self.assertEqual(waitprb.session(files)[1][12][4], '5/6')
+
+    def test_r2_clock_bounds(self):
+        rec = bytearray(112)
+        rec[43] = 1
+        rec[86:106] = struct.pack('<HH', 1361, 118) * 5
+        rec[106:111] = bytes([31])*5
+
+        def summary(*, v=870, d=9130, a=985):
+            rows = [('base', 'A64', '-', '-', '5/5', f'{a}/{a}/{a}', 'POLL_BOUND')]
+            rows.extend(('no-dma', 'B', phase, '-', '5/5', f'{n}/{n}/{n}', 'NO_INDEPENDENT_REF')
+                        for phase, n in [('F', 10000), ('V', v), ('D', d)] if n)
+            lines = list(waitprb.j_summary(rec, rows))
+            self.assertIn('Q1 INCONCLUSIVE: INT2_INDEPENDENCE_UNPROVEN (conditional diagnostics only)', lines)
+            return [line for line in lines if line.startswith('INT2 INCONCLUSIVE:')]
+
+        self.assertEqual(summary(), [])
+        for change, code in [({'v': 970}, 'DMA_B_RATIO_STRADDLES'),
+                             ({'v': 1030}, 'DMA_B_RATIO_OUTSIDE'),
+                             ({'d': 8700}, 'DMA_B_CLOSURE_OUTSIDE'), ({'d': 0}, 'DMA_B_MISSING'),
+                             ({'a': 1014}, 'A64_STRADDLES'), ({'a': 1100}, 'A64_MISMATCH')]:
+            self.assertEqual(summary(**change), ['INT2 INCONCLUSIVE: ' + code])
+        rec[108] = 1
+        self.assertEqual(summary(), ['INT2 INCONCLUSIVE: PHASE_LOCK_SUSPECTED'])
+
+    def test_r2_dma_bounds(self):
+        def summary(v):
+            rows = [(display, 'B', phase, '-', '5/5', f'{n}/{n}/{n}', 'NO_INDEPENDENT_REF')
+                    for display, counts in [('base', (1000, 9000)), ('no-dma', (v, 9000))]
+                    for phase, n in zip(('V', 'D'), counts)]
+            return next(waitprb.dma_summary(rows)).split()[-3:]
+
+        self.assertEqual(summary(1000), ['WITHIN', 'D=0.9998…1.0002', 'WITHIN'])
+        self.assertEqual(summary(1050)[0], 'STRADDLES')
+        self.assertEqual(summary(1100)[0], 'OUTSIDE')
 
     def test_r2_costs(self):
         # Fixed poll body; four copies per iteration. One extra T on data
@@ -209,6 +266,8 @@ class WaitTest(unittest.TestCase):
         self.assertEqual(rec[112:128], waitplan.R2_ID)
         self.assertEqual(waitprb.j_samples(rec), [(1280, 256)] * 5)
         self.assertTrue(any('V/F=20.000%' in line for line in waitprb.table(files)))
+        # Exactly ten ticks/frame: H/J is rock-steady but phases repeat.
+        self.assertIn('INT2 INCONCLUSIVE: PHASE_LOCK_SUSPECTED', list(waitprb.table(files)))
         bad = bytearray(files['WP00.REC'])
         struct.pack_into('<H', bad, 88, 1281)
         struct.pack_into('<H', bad, 6142, waitprb.crc(bad[:-2]))

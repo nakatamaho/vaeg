@@ -896,12 +896,21 @@ if r1
 text_restored:
     pop af
 endif
+if r2
+    ; Defer both verify failures until both bytes and DMA are restored.
+    push af
+else
     jp nz,fatal
+endif
     ld a,(saved+1)
     ld (6001h),a
     ld hl,6001h
     cp (hl)
+if r2
+    push af
+else
     jp nz,fatal
+endif
 if r1
     ld a,(ix+2)
     or a
@@ -932,6 +941,12 @@ else
     jp nz,fatal
 endif
 restored:
+if r2
+    pop af
+    jp nz,fatal
+    pop af
+    jp nz,fatal
+endif
 check_guard:
 endif
     ld hl,(9600h)
@@ -1084,12 +1099,20 @@ insert_next:
     ret
 if r2
 ; Time the normal display independently of the CPU throughput rows.
-; LSX uses IM2, E6=2 (AUTOEXEC), E4 shadow immediately below WKE6.
+; Both pinned LSX INITs select IM2. Leave IM unchanged; use a private
+; vector page and snapshot both adjacent work bytes under DI.
 sample_j:
     ld (old_sp),sp
     ld sp,97f0h
     ld a,i
     ld (old_i),a
+    ld a,(rec+50)
+    or a
+    ld hl,(0e4b7h)
+    jr z,j_save
+    ld hl,(0eeb7h)
+j_save:
+    ld (old_masks),hl
     xor a
     out (0e6h),a
     ld hl,j_other
@@ -1107,7 +1130,6 @@ j_vectors:
     ld (8804h),hl
     ld a,88h
     ld i,a
-    im 2
     ld a,1
     out (0e6h),a
     ld a,3
@@ -1122,6 +1144,9 @@ j_batch:
     ld hl,0
     ld (j_total),hl
     ld (j_high),hl
+    xor a
+    ld (j_bins),a
+    ld b,20h
     ei
     ld d,128
 j_frame:
@@ -1136,6 +1161,12 @@ j_frame:
     ld hl,(j_high)
     ld (ix+2),l
     ld (ix+3),h
+    ld a,(j_bins)
+    ld hl,rec+111
+    ld b,0
+    or a
+    sbc hl,bc
+    ld (hl),a
     ld de,4
     add ix,de
     dec c
@@ -1150,14 +1181,10 @@ j_restore:
     out (0e6h),a
     ld a,(old_i)
     ld i,a
-    ld a,(rec+50)
-    or a
-    ld a,(0e4b7h)
-    jr z,j_mask
-    ld a,(0eeb7h)
-j_mask:
+    ld hl,(old_masks)
+    ld a,l
     out (0e4h),a
-    ld a,2
+    ld a,h
     out (0e6h),a
     ld sp,(old_sp)
     ret
@@ -1166,6 +1193,7 @@ j_edge:
     ld b,20h
     call vrtc_phase
     ret c
+    ld hl,0              ; poll index within High until the falling edge
     ld b,0
     jp vrtc_phase
 j_tick:
@@ -1174,6 +1202,44 @@ j_tick:
     and 20h
     push hl
     jr z,j_low
+    ; Only bin samples inside the falling-edge poll. Interrupts near
+    ; either boundary still count towards H even if not binned.
+    ld a,b
+    or a
+    jr nz,j_count_high
+    push bc
+    ld a,(speed)
+    or a
+    jr z,j_bin
+    srl h
+    rr l
+j_bin:
+    ld a,h
+    or a
+    jr nz,j_last
+    ld a,l
+    cp 128
+    jr nc,j_last
+    rrca
+    rrca
+    rrca
+    rrca
+    and 7
+    ld b,a
+    inc b
+    ld a,80h
+j_bit:
+    rlca
+    djnz j_bit
+    jr j_mark
+j_last:
+    ld a,80h
+j_mark:
+    ld hl,j_bins
+    or (hl)
+    ld (hl),a
+    pop bc
+j_count_high:
     ld hl,(j_high)
     inc hl
     ld (j_high),hl
@@ -1194,6 +1260,8 @@ j_ack:
     ei
     reti
 old_i: db 0
+old_masks: dw 0
+j_bins: db 0
 j_total: dw 0
 j_high: dw 0
 

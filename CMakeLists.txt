@@ -2835,7 +2835,7 @@ if(VAEG_ENABLE_TESTS)
         add_test(NAME vaeg_waitprb_guest COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_waitprb.py"
             --assembler "${VAEG_Z80ASM_EXECUTABLE}" --guest "$<TARGET_FILE:vaeg_z80diag_lsx_guest>")
-        set_tests_properties(vaeg_waitprb_guest PROPERTIES TIMEOUT 30 LABELS "romless;compatibility;host-only")
+        set_tests_properties(vaeg_waitprb_guest PROPERTIES TIMEOUT 90 LABELS "romless;compatibility;host-only")
         add_test(NAME vaeg_z80diag_lsx_guest COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_lsx.py"
             --assembler "${VAEG_Z80ASM_EXECUTABLE}" --guest "$<TARGET_FILE:vaeg_z80diag_lsx_guest>")
