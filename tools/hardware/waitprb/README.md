@@ -23,6 +23,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # WAITPRB1-R1 — 実機測定用ディスク 6 枚
 
+第2回の MA・mkII 用は別の [WAITPRB1-R2（3枚・操作票）](r2/README.md) です。
+
 ビルド `D9E4D49D`。MA・mkII・VA・VA2 の待ち時間を調べる第1回の診断用で、
 B1 の合否は判定しない。[操作票](#operator)・[設計 §9](../../../docs/agents/research/M209_waitprb_design.md#r1)・
 [収録ファイルとライセンス](LISTING.md)・[配布対象](ALLOWED)・[SHA-256](SHA256SUMS)。
