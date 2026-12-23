@@ -268,6 +268,7 @@ BOOL pccore_mkii_sw17(void) {
 }
 
 static UINT8 pccore_88_memwait = PCCORE_88_MEMWAIT_NONE;
+static BOOL ma_memory_wait;
 
 /* M198: called at reset, after the machine's ROMs are applied; the setting
  * is read then, as the setup item is on the machines that have it. */
@@ -275,6 +276,13 @@ void pccore_set_88_memory_wait(BOOL applicable) {
 	pccore_88_memwait = (UINT8)(!applicable              ? PCCORE_88_MEMWAIT_NONE
 	                            : np2cfg.n88_memory_wait ? PCCORE_88_MEMWAIT_ON
 	                                                     : PCCORE_88_MEMWAIT_OFF);
+	/* The setup item is shared, but only the MA has an R1 timing profile. */
+	ma_memory_wait = pccore_88_memwait == PCCORE_88_MEMWAIT_ON &&
+	                 !milstr_cmp(np2cfg.extra_machine, "PC-8801MA");
+}
+
+BOOL pccore_ma_memory_wait(void) {
+	return ma_memory_wait;
 }
 
 UINT pccore_88_memory_wait(void) {

@@ -389,6 +389,9 @@ static SINT32 memory_clocks(UINT8 opcode, UINT16 hl) {
 }
 
 static int memory_wait_selftest(void) {
+	static const char *const unmeasured[] = {"PC-8801FH", "PC-8801MH", "PC-8801FA", "PC-8801MA2",
+	                                         "PC-8801FE", "PC-8801FE2", "PC-8801MC", "PC-98DO"};
+	char saved_machine[sizeof(np2cfg.extra_machine)];
 	const UINT32 saved_realclock = pccore.realclock;
 	const UINT8 saved_wait = np2cfg.n88_memory_wait, saved_clock = np2cfg.n88_clock;
 	const UINT8 saved_standard = np2cfg.v1v2_standard, saved_model = pccore.model_va;
@@ -406,6 +409,7 @@ static int memory_wait_selftest(void) {
 	             {PCCORE_88_CLOCK_8MHZ, 1, 0x7e, 26}};
 	UINT i;
 	int result = SUCCESS;
+	memcpy(saved_machine, np2cfg.extra_machine, sizeof(saved_machine));
 	pccore.realclock = 0; /* disable the M180 display-share fixture */
 	memoryva_pc8001 = FALSE;
 	memoryva_pc8801 = TRUE;
@@ -414,6 +418,8 @@ static int memory_wait_selftest(void) {
 	memoryva_88_alu.gvam = 0;
 	for (i = 0; i < NELEMENTS(cases); i++) {
 		SINT32 off, on;
+		UINT j;
+		strcpy(np2cfg.extra_machine, "PC-8801MA");
 		np2cfg.n88_clock = cases[i].clock;
 		np2cfg.v1v2_standard = cases[i].standard;
 		pccore_set_88_clock(TRUE);
@@ -421,7 +427,18 @@ static int memory_wait_selftest(void) {
 		pccore_set_88_memory_wait(TRUE);
 		off = memory_clocks(cases[i].opcode, 0xb000);
 		np2cfg.n88_memory_wait = 1;
+		for (j = 0; j < NELEMENTS(unmeasured); ++j) {
+			strcpy(np2cfg.extra_machine, unmeasured[j]);
+			pccore_set_88_memory_wait(TRUE);
+			if (pccore_88_memory_wait() != PCCORE_88_MEMWAIT_ON ||
+			    memory_clocks(cases[i].opcode, 0xb000) != off) {
+				fprintf(stderr, "M209_MW_UNMEASURED model=%s case=%u\n", unmeasured[j], i);
+				result = FAILURE;
+			}
+		}
+		strcpy(np2cfg.extra_machine, "PC-8801MA");
 		pccore_set_88_memory_wait(TRUE);
+		strcpy(np2cfg.extra_machine, "PC-8801MA2"); /* pending, not applied */
 		on = memory_clocks(cases[i].opcode, 0xb000);
 		if (cases[i].clock == PCCORE_88_CLOCK_8MHZ) {
 			memoryva_88_plane = 0;
@@ -483,6 +500,7 @@ static int memory_wait_selftest(void) {
 		}
 	}
 	pccore.realclock = saved_realclock;
+	memcpy(np2cfg.extra_machine, saved_machine, sizeof(saved_machine));
 	np2cfg.n88_memory_wait = saved_wait;
 	np2cfg.n88_clock = saved_clock;
 	np2cfg.v1v2_standard = saved_standard;

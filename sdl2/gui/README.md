@@ -228,7 +228,8 @@ are listed first:
   `N88MemoryWait` (default OFF).
   It is enabled only while such a model from extra/ is the machine, and
   is read at the next guest reset. M209 applies a provisional memory
-  wait depending on H/S and clock. PC-8801mkII uses its own SW1-7 in
+  wait by H/S and clock only on the PC-8801MA. Other models retain the
+  setting without an extra wait. PC-8801mkII uses its own SW1-7 in
   the DIP switch menu (`DipSw_PC8801mkII`, bit 6, default OFF), also
   latched at reset, for main RAM data reads only.
 - I/O バンクメモリ… and EMS ボード… open individual dialogs. OK applies a

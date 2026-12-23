@@ -858,7 +858,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			}
 			return;
 		}
-		if (pccore_88_memory_wait() != PCCORE_88_MEMWAIT_ON) {
+		if (!pccore_ma_memory_wait()) {
 			return;
 		}
 		if (pccore_88_clock4()) {
