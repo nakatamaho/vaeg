@@ -67,6 +67,8 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     unsigned signature = 0x19;
     std::string fault;
     unsigned speed_reads = 0, deselects = 0;
+    bool r2 = false, j_enabled = false;
+    unsigned dma_writes = 0;
     uint8_t pixel = 0xa5;
     bool single = false, cumulative = false, inject = false;
     unsigned acknowledgments = 0, rearms = 0;
@@ -128,6 +130,15 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             const unsigned phase = retrace_reads++ % 240;
             if (inject && (single ? phase == 192 : phase % 24 == 12)) cpu.IRQ(0, 1);
             return (single ? phase >= 192 : phase < 48) ? 32 : 0;
+        }
+        if (j_enabled && (port & 255) == 0xe8) {
+            cpu.IRQ(0, 0);
+            ++acknowledgments;
+            return 4;
+        }
+        if (j_enabled && (port & 255) == 0x40) {
+            if (cpu.GetReg()->iff1 && ++retrace_reads % 24 == 12) cpu.IRQ(0, 1);
+            return retrace_reads % 240 < 48 ? 32 : 0;
         }
         if (clock_probe && (!wait_probe || (port & 255) == 0x44 ||
                             ((port & 255) == 0x40 && !cpu.GetReg()->iff1))) {
@@ -199,6 +210,22 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             }
             return;
         }
+        if (r2 && (port & 255) == 0xe6 && value <= 1) {
+            check(!cpu.GetReg()->iff1, "WAIT_J_MASK");
+            j_enabled = value != 0;
+            return;
+        }
+        if (r2 && (port & 255) == 0xe4) {
+            check(!cpu.GetReg()->iff1 && value == (j_enabled ? 3u : 255u), "WAIT_J_LEVEL");
+            return;
+        }
+        if (r2 && ((port & 255) == 0x68 || (port & 255) == 0x64 || (port & 255) == 0x65)) {
+            static constexpr unsigned sequence[] = {0x68e0, 0x68a0, 0x64c8, 0x64f3, 0x65b7, 0x658b, 0x68e4};
+            check(!cpu.GetReg()->iff1 && sequence[dma_writes % 7] == ((port & 255) << 8 | value),
+                  "WAIT_DMA_RESTORE");
+            ++dma_writes;
+            return;
+        }
         if (r1 && ((port & 255) == 0x5c || (port & 255) == 0x5f)) {
             check(!cpu.GetReg()->iff1 && plane == ((port & 255) == 0x5f) && pixel == 0xa5,
                   "WAIT_PLANE_RESTORE");
@@ -258,6 +285,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         r.iff1 = r.iff2 = irq_enabled;
         const unsigned wk31 = tpa == 0xc906 ? 0xe4bf : 0xeebf;
         ram[wk31] = 0x22;
+        if (r2) ram[0xe4b7] = 255;
         word(r.sp, 0);
         cpu.SetMainReg(r);
         for (unsigned i = 0; i < (wait_probe ? 50000000u : 3000000u); ++i) { // M203: VRTC timeouts in flat cases
@@ -534,8 +562,9 @@ int main(int argc, char **argv) try {
     }
     guest.swap_ticket = mode == "wait-swap";
     guest.resend = mode == "wait-resend" || guest.swap_ticket;
-    guest.r1 = mode.compare(0, 7, "wait-r1") == 0;
-    const bool mk = mode.compare(0, 10, "wait-r1-mk") == 0;
+    guest.r2 = mode == "wait-r2-mk";
+    guest.r1 = guest.r2 || mode.compare(0, 7, "wait-r1") == 0;
+    const bool mk = guest.r2 || mode.compare(0, 10, "wait-r1-mk") == 0;
     const auto separator = mode.find(':');
     if (guest.r1 && separator != std::string::npos) guest.fault = mode.substr(separator + 1);
     if (guest.r1 || mode == "wait" || mode == "wait-short" || mode == "wait-ma" || mode == "wait-timer" || guest.resend) {
@@ -571,6 +600,8 @@ int main(int argc, char **argv) try {
             if (fault == "short") check(guest.writes == 2 && guest.keys == 1, "WAIT_NO_RESEND");
             if (fault == "speed") check(guest.speed_reads == (mk ? 1u : 2u), "WAIT_SPEED_READS");
         }
+        if (guest.r2) check(!guest.j_enabled && guest.acknowledgments >= 6400, "WAIT_J_RESTORE");
+        if (guest.r2) check(guest.dma_writes == 10 * 3 * 5 * 7 && !guest.deselects, "WAIT_DMA_COUNT");
         check(!guest.plane && !guest.timer && !guest.flag, "WAIT_RESTORE");
     } else {
         guest.run(argv[1], child, mode == "small" ? 0xa000 : 0xd905);

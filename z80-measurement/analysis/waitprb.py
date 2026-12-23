@@ -24,6 +24,7 @@
 
 import argparse
 from binascii import crc_hqx
+from itertools import product
 from pathlib import Path
 import re
 import struct
@@ -32,6 +33,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lsx_fat import Disk
+from waitplan import R2_BUILD, R2_DISKS, R2_ID, r2_books
 from waitplan import R1_DISKS, R1_ID, r1_books, CLOCKS, DIRECT, DISPLAYS, INTERVALS, REASONS, ROWS, books, placement
 
 
@@ -146,6 +148,105 @@ def row_address(rec, name):
     return placement(name)
 
 
+def j_samples(rec):
+    return list(struct.iter_unpack('<HH', rec[86:106]))
+
+
+def j_summary(rec, rows):
+    """Keep a failed clock diagnostic distinct from corrupt media."""
+    samples = j_samples(rec)
+    yield 'INT2 J/H (128 frames each): ' + ', '.join(f'{j}/{h}' for j, h in samples)
+    if rec[85]:
+        yield 'INT2 INCONCLUSIVE: ' + ('TIMEOUT' if rec[85] == 1 else 'UNEXPECTED_VECTOR')
+        return
+    if not all(1100 <= j <= 1500 and 0 < h < j for j, h in samples):
+        yield 'INT2 INCONCLUSIVE: RANGE'
+        return
+    for column in zip(*samples):
+        if 20 * (max(column) - min(column)) > sorted(column)[2]:
+            yield 'INT2 INCONCLUSIVE: SPREAD'
+            return
+    total, high = map(sum, zip(*samples))
+    ms = 1000 / (600 * 128 * len(samples))
+    yield 'INT2 H/J: ' + ', '.join(f'{100*h/j:.3f}%' for j, h in samples)
+    yield f'INT2 conditional F={total*ms:.4f} ms V={high*ms:.4f} ms V/F={100*high/total:.3f}%'
+    if rec[43] == 1:
+        a64 = rows[0]
+        if a64[-1] != 'POLL_BOUND' or not a64[4].startswith('5/'):
+            yield 'INT2 INCONCLUSIVE: A64_MISSING'
+        else:
+            lo, _, hi = map(int, a64[5].split()[0].split('/'))
+            # A64: 64 ticks per overflow over 64 frames; q=144/7.9872 us.
+            q = 144 / 7987.2
+            clocks = [j for j, _ in samples]
+            if ((lo-1)*q < 0.97*(max(clocks)+1)*1000/(600*128) or
+                    (hi+1)*q > 1.03*(min(clocks)-1)*1000/(600*128)):
+                yield 'INT2 INCONCLUSIVE: A64_MISMATCH'
+
+
+def dma_summary(rows):
+    counts = {(display, name, phase): int(result.split('/')[1])
+              for display, name, phase, _, valid, result, reason in rows
+              if valid.startswith('5/') and reason == 'NO_INDEPENDENT_REF'}
+    for name in ('B', 'R', 'W'):
+        try:
+            v, d = [counts['no-dma', name, phase] / counts['base', name, phase] for phase in ('V', 'D')]
+            yield f'{name} DMA off/on throughput: V={v:.4f} D={d:.4f}'
+        except KeyError:
+            yield f'{name} DMA off/on throughput: INCONCLUSIVE'
+
+
+def r2_costs(rows):
+    """D-only effective waits. Reuse the same N count in both differences."""
+    counts = {}
+    for display, name, phase, _, valid, result, reason in rows:
+        if display == 'no-dma' and phase == 'D' and valid.startswith('5/') and reason == 'NO_INDEPENDENT_REF':
+            lo, med, hi = map(int, result.split()[0].split('/'))
+            if lo > 1:
+                counts[name] = (lo-1, med, hi+1)
+    if not {'N', 'A'} <= counts.keys() or counts['A'][2] >= counts['N'][0]:
+        return {}
+    estimates = {}
+    for name, ref, nominal in [('N', 'B', 4), ('P', 'N', 3), ('R', 'N', 3), ('W', 'N', 3),
+                               ('RH', 'N', 3), ('WH', 'N', 3), ('I40', 'P', 4), ('I31', 'P', 4)]:
+        keys = sorted({'A', 'N', name, ref})
+        if not counts.keys() >= set(keys):
+            continue
+
+        def cost(n):
+            return 7 * (1/n[name] - 1/n[ref]) / (1/n['A'] - 1/n['N']) - nominal
+
+        central = cost({k: counts[k][1] for k in keys})
+        corners = [cost(dict(zip(keys, values))) for values in product(*(counts[k][::2] for k in keys))]
+        estimates['M1' if name == 'N' else name] = (min(corners), central, max(corners))
+    return estimates
+
+
+def r2_pairs(parts):
+    """Switch pairs on a single validated disk, regardless of physical slot order."""
+    for cell in sorted(parts):
+        if not cell % 2 or cell+1 not in parts:
+            continue
+        rec, off_rows = session(parts[cell])
+        if rec[112:128] != R2_ID:
+            continue
+        on_rec, on_rows = session(parts[cell+1])
+        require(on_rec[112:128] == R2_ID, 'COMPARISON_KEY')
+        off, on = r2_costs(off_rows), r2_costs(on_rows)
+        yield f'\nCells {cell:02}/{cell+1:02}: conditional effective T (no-dma D); not absolute bus timings.'
+        yield '| Access | OFF | ON | ON−OFF | Range | Nearest T |'
+        yield '|---|---:|---:|---:|---|---|'
+        for key in ('M1', 'P', 'R', 'W', 'RH', 'WH', 'I40', 'I31'):
+            if key not in off or key not in on:
+                yield f'| {key} | — | — | — | — | INCONCLUSIVE |'
+                continue
+            a, b = off[key], on[key]
+            lo, delta, hi = b[0]-a[2], b[1]-a[1], b[2]-a[0]
+            nearest = round(delta)
+            verdict = nearest if nearest-0.5 < lo and hi < nearest+0.5 else 'INCONCLUSIVE'
+            yield f'| {key} | {a[1]:.3f} | {b[1]:.3f} | {delta:+.3f} | {lo:+.3f}…{hi:+.3f} | {verdict} |'
+
+
 def decode(rec, log, number):
     require(len(rec) == 6144 and len(log) == 1024, 'LENGTH')
     require(crc(rec[:-2]) == word(rec, 6142), 'REC_CRC')
@@ -156,9 +257,14 @@ def decode(rec, log, number):
     require(1 <= machine <= 4 and rec[44] in (1, 2, 3) and rec[45] <= 1 and
             rec[46:48] in (b'\x01\0', b'\x02\0', b'\0\x01', b'\0\x02', b'\0\0'), 'IDENT')
     qa = rec[112:128] == b'WAITPRB1-VAQA-01'
-    r1 = rec[112:128] == R1_ID
+    r2 = rec[112:128] == R2_ID
+    if r2:
+        require(rec[16:20] == bytes.fromhex(R2_BUILD), 'R2_BUILD')
+        require(rec[85] in (0, 1, 2) and not any(rec[106:112]) and
+                all(h <= j for j, h in j_samples(rec)), 'INT2_SAMPLE')
+    r1 = r2 or rec[112:128] == R1_ID
     require(r1 or qa or rec[112:128] in (b'WAITPRB1-DIAG-01', b'WAITPRB1-DIAG-02'), 'PLAN_ID')
-    plan = (r1_books if r1 else books)(machine == 2)
+    plan = (r2_books if r2 else r1_books if r1 else books)(machine == 2)
     book = word(rec, 20)
     require(1 <= book <= (len(plan) if r1 else 1 if qa else 19) and word(rec, 22) == len(plan), 'PLAN')
     display, groups = plan[book-1]
@@ -166,9 +272,9 @@ def decode(rec, log, number):
     lines = [f'WAITPRB 1 {rec[16:20].hex().upper()} {rec[8:16].hex().upper()}:{number:02} BOOK/MEDIA {book:02X}/01',
              ' '.join(data.hex().upper() for data in (rec[28:30], rec[42:51], rec[60:74]))]
     if r1:
-        require(rec[80:84] in {k.encode().ljust(4) for k in R1_DISKS}, 'DISK_LABEL')
+        require(rec[80:84] in {k.encode().ljust(4) for k in (R2_DISKS if r2 else R1_DISKS)}, 'DISK_LABEL')
         require(rec[84] == 1, 'AUTO')
-        lines[0] = lines[0].replace('WAITPRB 1 ', 'WAITPRB1-R1 ') + ' ' + rec[80:84].decode()
+        lines[0] = lines[0].replace('WAITPRB 1 ', rec[112:128].decode().strip() + ' ') + ' ' + rec[80:84].decode()
         lines[1] += ' AUTO'
     cursor, total, rows = 512, 0, []
     for i, (row, profile) in enumerate(groups):
@@ -191,7 +297,7 @@ def decode(rec, log, number):
                     and (pc, hl) == addr, 'PLACEMENT')
             if text and machine == 2:
                 require(not size and g[11] == 15, 'APPLICABILITY')
-            elif r1 and display and not size:
+            elif r1 and not r2 and display and not size:
                 require(g[11] == 9, 'MAP_GATE')
             elif r1 or name in DIRECT:
                 require(size and g[11] in (5, 8, 10, 14), 'APPLICABILITY')
@@ -213,7 +319,7 @@ def decode(rec, log, number):
                 reason = word(runs[-1], 6)
                 expected = (8 if wide else 10) if len(valid) == 5 else (reason if reason in (5, 8) else 14)
                 require(g[11] == expected, 'ROW_RESULT')
-                require(not display or not rec[63] & 0x40, 'MAP_GATE')
+                require(r2 or not display or not rec[63] & 0x40, 'MAP_GATE')
         cursor += stride*size
         total += size
         lines.append(f'ROW {row:02X} {g[3]:02X} {pc:04X} {hl:04X} {len(valid):02X}/{size:02X} REASON {g[11]:02X}')
@@ -268,7 +374,7 @@ def diagnostic_books(files):
         volumes[book] = rows
     require(set(volumes) == set(range(1, max(volumes)+1)), 'GAP')
     qa = rec[112:128] == b'WAITPRB1-VAQA-01'
-    r1 = rec[112:128] == R1_ID
+    r1 = rec[112:128] in (R1_ID, R2_ID)
     started = r1 or volumes[1][0][-1] == 'NO_INDEPENDENT_REF' or (qa and word(rec, 28) > 0)
     require(started or len(volumes) == 1, 'STOPPED')
     if r1:
@@ -303,7 +409,8 @@ def diagnostic_books(files):
             require(rec[57] & 16 and word(rec, 72), 'LOOP')
             require(word(rec, 56) == (0x1fff if va else 0x1bff if ma else 0x1bf7)
                     and (va or not rec[70]) and (ma or va or not rec[63]), 'EVIDENCE')
-            require(cell in R1_DISKS[rec[80:84].decode().rstrip()], 'DISK_CELL')
+            disks = R2_DISKS if rec[112:128] == R2_ID else R1_DISKS
+            require(cell in disks[rec[80:84].decode().rstrip()], 'DISK_CELL')
             require(list(volumes) == list(range(1, len(pairs)+1)), 'BOOK_ORDER')
     return rec, volumes, word(rec, 22) if r1 else 19 if started and not qa else 1
 
@@ -327,10 +434,10 @@ def check_orphan(log, last, previous, slot, book):
         print('WARNING: torn LOG, header unverifiable; discarding stale tail', file=sys.stderr)
         return
     lines = [log[i:i+64] for i in range(0, 1024, 64)]
-    header = (f'WAITPRB1-R1 {last[16:20].hex().upper()} {last[8:16].hex().upper()}:{slot:02} '
+    header = (f'{last[112:128].decode().strip()} {last[16:20].hex().upper()} {last[8:16].hex().upper()}:{slot:02} '
               f'BOOK/MEDIA {book:02X}/01 ').encode() + last[80:84] + b'\r\n'
     require(lines[0] == header and lines[1][4:] == previous[68:128], 'ORPHAN_HEADER')
-    display, groups = r1_books(last[43] == 2)[book-1]
+    display, groups = (r2_books if last[112:128] == R2_ID else r1_books)(last[43] == 2)[book-1]
     total = 0
     for i, (row, profile) in enumerate(groups):
         pc, hl = row_address(last, ROWS[row-1])
@@ -397,7 +504,7 @@ def split_sessions(files):
         require(stem+'.LOG' in files, 'HALF_PAIR')
         rec = files[stem+'.REC']
         require(len(rec) == 6144, 'LENGTH')
-        require(rec[112:128] == R1_ID, 'PLAN_ID')
+        require(rec[112:128] in (R1_ID, R2_ID), 'PLAN_ID')
         if word(rec, 20) == 1:
             cell = rec[42]
             require(cell not in sessions, 'DUPLICATE_CELL')
@@ -421,11 +528,20 @@ def table(files, other=None):
     speed = (('4MHz', '8MHz') if rec[43] < 3 else ('standard', 'high'))[rec[45]]
     setting = ('UNKNOWN', 'manual OFF', 'manual ON')[max(rec[46:48])]
     yield f'WAITPRB 1 `{rec[16:20].hex()}` session `{rec[8:16].hex()}` cell {rec[42]:02} {model} {mode} {speed} MW/SW {setting}'
-    if rec[112:128] == R1_ID:
+    if rec[112:128] in (R1_ID, R2_ID):
         yield (f'AUTO {model} F={rec[60]:02X} BANK={rec[70]:02X} BASIC={rec[66:70].hex().upper()} '
-               f'30={rec[61]:02X} 31={rec[62]:02X} 6E={rec[65]:02X} TR/TW RAM={text_ram(rec)}')
+               f'30={rec[61]:02X} 31={rec[62]:02X} 6E={rec[65]:02X}' +
+               (f' TR/TW RAM={text_ram(rec)}' if rec[112:128] == R1_ID else ''))
     yield ''
-    if rec[112:128] == R1_ID:
+    if rec[112:128] == R2_ID:
+        yield f'**WAITPRB1-R2 CONDITIONAL** disk {rec[80:84].decode().rstrip()} — base vs no-dma. Not B1.'
+        yield from j_summary(rec, rows)
+        yield from dma_summary(rows)
+        if other is not None:
+            yield 'Other:'
+            yield from j_summary(ref, reference)
+            yield from dma_summary(reference)
+    elif rec[112:128] == R1_ID:
         yield f'**WAITPRB1-R1 CONDITIONAL** disk {rec[80:84].decode().rstrip()} — LSX display; A64 counts per 64 frames. Not B1.'
     else:
         yield '**BLOCKED** — incomplete diagnostic; display as found, no qualified clock or comparison.'
@@ -568,6 +684,8 @@ def main():
                     if re.fullmatch(r'WP\d\d\.(REC|LOG)', name) or (r1 and name == 'WPMEDIA.ID'):
                         (dest / name).write_bytes(data)
         print(report)
+        for line in r2_pairs(parts):
+            print(line)
     except (ValueError, OSError) as error:
         parser.exit(1, f'{error}\n')
 

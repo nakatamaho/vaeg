@@ -168,6 +168,9 @@ class WaitTest(unittest.TestCase):
             label = {'wait-r1-mk': b'MKII', 'wait-r1-va': b'VA  ', 'wait-r1-va2': b'VA2 '}.get(
                 case.partition(':')[0], b'MA-3')
             files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + (b'MA-1' if case.endswith(':wrong-disk') else label)
+        if case == 'wait-r2-mk':
+            files = programs(r2=True).copy()
+            files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + b'MKII'
         if case == 'wait-timer':
             files = programs(clock_qa=True)
             self.assertNotEqual(files['WAITPRB.COM'], fresh['WAITPRB.COM'])
@@ -178,9 +181,46 @@ class WaitTest(unittest.TestCase):
             result = subprocess.run([ARGS.guest, path/'AUTOEXEC.COM', path, case],
                                     check=True, capture_output=True)
             pairs = {p.name: p.read_bytes() for p in path.glob('WP[0-9][0-9].*')}
-        if case.startswith('wait-r1'):
+        if case.startswith(('wait-r1', 'wait-r2')):
             pairs['WPMEDIA.ID'] = files['WPMEDIA.ID']
         return disk, pairs, result.stdout
+
+    def test_r2_costs(self):
+        # Fixed poll body; four copies per iteration. One extra T on data
+        # reads and port 40h, two on writes, none on immediate reads or 31h.
+        times = dict(B=52, N=68, A=96, P=80, R=84, W=88, I40=100, I31=96)
+        rows = []
+        for name, ticks in times.items():
+            n = round(600000 / ticks)
+            rows.append(('no-dma', name, 'D', '-', '5/5', f'{n}/{n}/{n} (0%)', 'NO_INDEPENDENT_REF'))
+        costs = waitprb.r2_costs(rows)
+        for name, expected in dict(M1=0, P=0, R=1, W=2, I40=1, I31=0).items():
+            lo, mid, hi = costs[name]
+            self.assertLessEqual(lo, expected)
+            self.assertGreaterEqual(hi, expected)
+            self.assertAlmostEqual(mid, expected, delta=0.01)
+        rows[2] = (*rows[2][:-1], 'RESOLUTION')
+        self.assertEqual(waitprb.r2_costs(rows), {})
+
+    def test_r2(self):
+        _, files, screen = self.guest('wait-r2-mk')
+        self.assertIn(b'WAITPRB1-R2 DONE', screen)
+        rec, rows = waitprb.session(files)
+        self.assertEqual(rec[112:128], waitplan.R2_ID)
+        self.assertEqual(waitprb.j_samples(rec), [(1280, 256)] * 5)
+        self.assertTrue(any('V/F=20.000%' in line for line in waitprb.table(files)))
+        bad = bytearray(files['WP00.REC'])
+        struct.pack_into('<H', bad, 88, 1281)
+        struct.pack_into('<H', bad, 6142, waitprb.crc(bad[:-2]))
+        self.reject(files | {'WP00.REC': bytes(bad)}, 'INT2_SAMPLE')
+        self.assertEqual([r[:3] for r in rows], [
+            (display, name, phase) for display, names in (
+                ('base', 'B N R W'), ('no-dma', 'B N R W A P I40 I31 RH WH'))
+            for name in names.split() for phase in ('F', 'V', 'D')])
+        changed = bytearray(files['WP02.REC'])
+        changed[130] = 0  # DMA group mislabeled as base
+        struct.pack_into('<H', changed, 6142, waitprb.crc(changed[:-2]))
+        self.reject(files | {'WP02.REC': bytes(changed)}, 'GROUP')
 
     def test_r1(self):
         self.assertEqual(waitbudget.budget(ARGS.assembler, True), (718, 348, 399))
