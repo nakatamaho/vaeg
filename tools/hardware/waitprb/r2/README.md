@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M209 第2回　WAITPRB1-R2　操作票（2026-12-23）
 
-**build 95CFB154**。対象は PC-8801MA と PC-8801mkII だけ。計3枚・10条件。
+**build CF8BD840**。対象は PC-8801MA と PC-8801mkII だけ。計3枚・10条件。
 [第2回の設計](../../../../docs/agents/research/M209_r2_design.md)／[収録一覧](LISTING.md)。
 第1回のディスクや結果を使い回さないでください。
 
@@ -45,7 +45,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 ## 操作（1条件4分以内が目安）
 
 1. 電源を切ってスイッチを変更し、必要な設定を済ませます。表示設定や音源は変えず、対応する複製を入れて電源から起動します。
-2. `WAITPRB1-R2`、`build 95CFB154`、`DISK`、`DETECTED  AUTO` の機種、`MODE`、`CLOCK` を照合します。最初は `CELL --` で正常です。機種キーはありません。
+2. `WAITPRB1-R2`、`build CF8BD840`、`DISK`、`DETECTED  AUTO` の機種、`MODE`、`CLOCK` を照合します。最初は `CELL --` で正常です。機種キーはありません。V2 起動時は `EVIDENCE` に N88 BASIC V1・V2 の両版（MA なら `BASIC=1.9` と `V2=2.3`）が出ます。V2 は対象外なので `IDENT ERROR` で停止します。設定を確認して再起動してください。
 3. 実際に設定した MW または SW1-7 を **`0`（OFF）か `1`（ON）** で入力します。リターン不要。入力だけでは本体設定は変わりません。測定中、一時的に文字が消えたり乱れたりします。操作せず待ってください。
 4. `DONE` で停止したら `CELL` と設定、`SAVED WPnn-WPnn` の両端と `BOOKS 8/8`（mkII は `7/7`）を確認します。保存範囲はセル番号でなく、そのディスクで何番目に実行したかで決まります。`CONDITIONAL / NOT B1` は診断用の意味です。
 5. アクセス終了を確認し電源を切ります。次の条件も同じ複製から再起動します。終わったら本体設定を戻し、書き込み後の各ディスクを丸ごと `.d88` で読み出し、`~/work/tmp/m209-waitprb-r2-<ラベル>.results.d88` に置いてください。原本は上書きしません。
@@ -57,9 +57,9 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 ## 原本 SHA-256（書き込み前）
 
 ```text
-77ffb82b9f7e1042359988269cfbf6d9873df18e8c21b131144f9696edec079e  m209-waitprb-r2-MA-1.d88
-1c6fa6be63623a55dcffce44c9666edd06aedb8d9dc669cb8feb8bbccc24562e  m209-waitprb-r2-MA-2.d88
-a8ac5f67ed9fe7cb1e5e165240953a3f66bb16e47315f7d13bfadf64b2a1149a  m209-waitprb-r2-MKII.d88
+27bc356facfbe1aa5eada2dc8d998116d05f4e3b75a5f87702bc548bab87033b  m209-waitprb-r2-MA-1.d88
+e84ba675005a28fc723fa9565e12e4350afda71537bb4d45c34f7e5c8ba09e9c  m209-waitprb-r2-MA-2.d88
+d9aece0e5fe5488ebbca8bb72b5b53633ae3461ee5ff3cf27bf0378facfb48ff  m209-waitprb-r2-MKII.d88
 ```
 
 ## 再生成・検査（開発者向け）

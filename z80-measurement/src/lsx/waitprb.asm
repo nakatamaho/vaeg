@@ -131,7 +131,7 @@ selected:
     in a,(6eh)
     ld (ident+5),a
 if r1
-    ; No machine or disk hint enters the mapper. Only VA CPUs may bank.
+    ; No machine or disk hint enters the mapper. Only VA banks before BASIC identification.
     ld a,(ident)
     and 28h
     ld b,3
@@ -186,8 +186,9 @@ detect_va:
     ld a,4
 detected:
     ld (machine),a
-    ld a,1
-    ld (rec+84),a
+    call capture_extension
+    nop                   ; keep downstream timed entry points fixed
+    nop
     ld hl,mode_reason
     ld (reason),hl
 endif
@@ -1309,6 +1310,24 @@ key:
     include "phase.asm"
     include "files.asm"
     include "waitio.asm"
+if r1
+capture_extension:
+    cp 2
+    jr z,auto_done
+    ld a,(ident+2)
+    rlca
+    jr c,auto_done
+    di
+    ld (old_sp),sp
+    ld sp,97f0h
+    call 8402h
+    ld sp,(old_sp)
+    ei
+auto_done:
+    ld a,1
+    ld (rec+84),a
+    ret
+endif
 mapper:
     include "waitmap.bin"
 map_end:

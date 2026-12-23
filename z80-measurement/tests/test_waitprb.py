@@ -264,6 +264,7 @@ class WaitTest(unittest.TestCase):
         self.assertIn(b'WAITPRB1-R2 DONE', screen)
         rec, rows = waitprb.session(files)
         self.assertEqual(rec[112:128], waitplan.R2_ID)
+        self.reject(self.reseal(files, change=(111, 1)), 'V2_REVISION')
         self.assertEqual(waitprb.j_samples(rec), [(1280, 256)] * 5)
         self.assertTrue(any('V/F=20.000%' in line for line in waitprb.table(files)))
         # Exactly ten ticks/frame: H/J is rock-steady but phases repeat.
@@ -300,6 +301,36 @@ class WaitTest(unittest.TestCase):
                     struct.pack_into('<H', changed, 6142, waitprb.crc(changed[:-2]))
                     self.reject(files | {'WP00.REC': bytes(changed)}, code)
 
+    def test_legacy_v2_field(self):
+        rec = bytearray(128)
+        rec[112:128] = waitplan.R1_ID
+        rec[43:45] = bytes([1, 3])  # MA, V2, no EROM2 bytes in old records
+        for tag in ('96f21f56', 'd9e4d49d'):
+            rec[16:20] = bytes.fromhex(tag)
+            self.assertEqual(waitprb.basic_v2(rec), '')
+        rec[16:20] = bytes.fromhex('1176aedd')
+        with self.assertRaises(waitprb.Invalid) as err:
+            waitprb.basic_v2(rec)
+        self.assertEqual(err.exception.code, 'WPRB_V2_REVISION')
+
+    def test_v2_evidence(self):
+        for case, version in [('wait-r1', b'2.3'), ('wait-r1-va:v2', b'2.4'), ('wait-r1-va2:v2', b'2.4')]:
+            with self.subTest(case=case):
+                _, files, screen = self.guest(case)
+                rec, _ = waitprb.session(files)
+                self.assertEqual(rec[58:60] + rec[111:112], version)
+                text = b'V2=' + version + b' (' + version.hex().upper().encode() + b')'
+                self.assertIn(b'BASIC=1.9 (312E390D) ' + text, screen)
+                self.assertIn(b'EVIDENCE BASIC=1.9 ' + text, files['WP00.LOG'])
+                self.assertIn('V2=' + version.decode(), '\n'.join(waitprb.table(files)))
+                self.reject(self.reseal(files, change=(111, ord('4' if version == b'2.3' else '3'))), 'V2_REVISION')
+                self.reject(self.reseal(files, change=(58, 0)), 'V2_REVISION')
+        for fault, text in [('v2', b'2.3 (322E33)'), ('bad-v2', b'??? (240D7F)')]:
+            _, files, screen = self.guest('wait-r2-h:' + fault)
+            self.assertIn(b'IDENT ERROR', screen)
+            self.assertIn(b'BASIC=1.9 (312E390D) V2=' + text, screen)
+            self.assertEqual(set(files), {'WPMEDIA.ID'})
+
     def test_r1_auto(self):
         for machine, suffix, name in [(1, '', b'PC-8801MA'), (2, '-mk', b'PC-8801mkII'),
                                       (3, '-va', b'PC-88VA'), (4, '-va2', b'PC-88VA2')]:
@@ -330,6 +361,9 @@ class WaitTest(unittest.TestCase):
                 self.assertIn(b'MW (manual) ON' if machine == 1 else b'SW1-7 (manual) OFF', done)
             else:
                 self.assertNotIn(b'MANUAL MW', screen)
+            if machine != 1:
+                self.assertNotIn(b'V2=', screen)
+                self.reject(self.reseal(normal, change=(111, 1)), 'V2_REVISION')
             self.reject(self.reseal(normal, change=(84, 0)), 'AUTO')
             self.reject(self.reseal(normal, change=(60, rec[60] ^ 8)), 'FAMILY')
             self.reject(self.reseal(normal, change=(68, ord('7'))), 'REVISION')

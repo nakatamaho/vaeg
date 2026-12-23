@@ -66,18 +66,16 @@ class R1Disks(DiskContract, unittest.TestCase):
     root, prefix = build.R1_DIR, 'm209-waitprb-r1'
     labels = ('MA-1', 'MA-2', 'MA-3', 'MKII', 'VA', 'VA2')
 
-    def test_terminal_loop_only(self):
+    def test_terminal_loop_and_timing(self):
         # DONE and error panels share DI; HALT; JR back to DI, even on wake.
         com = build.LsxDisk(self.images['MA-1']).files()['WAITPRB.COM']
         self.assertEqual(com[1164:1168], bytes.fromhex('f3 76 18 fc'))
-        # Undo just the jump displacement and two tags. The old digest pins
-        # every measurement instruction, overlay and address in this revision.
-        tag = bytes.fromhex('d9e4d49d')
-        self.assertEqual(com.count(tag), 2)
-        old = bytearray(com.replace(tag, bytes.fromhex('96f21f56')))
-        old[1167] = 0xf0
-        self.assertEqual(hashlib.sha256(old).hexdigest(),
-                         '24940c70d86de075c727b2116ebe36f5e789c2236de57f9f55ee5ba62a865632')
+        self.assertEqual(com.count(bytes.fromhex('1176aedd')), 2)
+        # D9E4D49D: fixed sync..restore_sample, relocated clock and kernels.
+        # Skip the 42 x 12-byte source table (its copy pointers moved).
+        timed = com[0x560:0x5ac] + com[0x1433:0x157e] + com[0x157e+504:]
+        self.assertEqual(hashlib.sha256(timed).hexdigest(),
+                         '436ce374935260423783e20a450be0dd51c47201250a5d57694ff7387128f2b9')
 
 
 class R2Disks(DiskContract, unittest.TestCase):
@@ -97,8 +95,13 @@ class R2Disks(DiskContract, unittest.TestCase):
 
     def test_identity(self):
         com = build.LsxDisk(self.images['MA-1']).files()['WAITPRB.COM']
-        self.assertEqual(com.count(bytes.fromhex('95cfb154')), 2)
-        self.assertIn('build 95CFB154', (self.root / 'README.md').read_text())
+        self.assertEqual(com.count(bytes.fromhex('cf8bd840')), 2)
+        self.assertIn('build CF8BD840', (self.root / 'README.md').read_text())
+        # 95CFB154: as R1, plus j_batch..j_restore and j_edge..blank.
+        timed = (com[0x519:0x565] + com[0x71b:0x765] + com[0x77b:0x7ea] +
+                 com[0x1537:0x1682] + com[0x1682+504:])
+        self.assertEqual(hashlib.sha256(timed).hexdigest(),
+                         '88c5a6ad4dcf6a71b5b753c4caf950057e39017fc27580915eb02146c902b717')
         self.assertIn(b'==== WAITPRB1-R2 $', com)
         self.assertIn(bytes.fromhex('f3 76 18 fc'), com)
 

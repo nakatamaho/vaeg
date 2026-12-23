@@ -445,7 +445,23 @@ endif
     call hex
     ld hl,end_text
     ld de,log+960
+if r1
+    call copy_text
+    ld a,(mode)
+    cp 3
+    ret nz
+    ld hl,log_evidence
+    call copy_text
+    ld hl,basic_text
+    ld bc,3
+    ldir
+    ld hl,v2_label
+    ld bc,v2_end-v2_label
+    ldir
+    ret
+else
     jp copy_text
+endif
 show:
 if r1
     ; At most eight lines below the fixed panel. Use actual FCB slots,
@@ -556,6 +572,25 @@ evidence:
     ld de,p6e_hex
     call hex
     ld de,raw_text
+    call print
+    ld a,(mode)
+    cp 3
+    jr nz,show_ports
+    ld hl,(rec+58)
+    ld (v2_text),hl
+    ld a,(rec+111)
+    ld (v2_text+2),a
+    ld hl,v2_text
+    ld de,v2_hex
+    ld b,3
+    call dump
+    ld hl,v2_text
+    ld b,3
+    call sanitize
+    ld de,v2_label
+    call print
+show_ports:
+    ld de,port_text
     jp print
 sanitize:
     ld a,(hl)
@@ -814,7 +849,13 @@ raw_text: db 13,10,'EVIDENCE  F='
 f_hex: db '.. BANK='
 bank_hex: db '.. BASIC='
 basic_text: db '... ('
-basic_hex: db '........) 30='
+basic_hex: db '........)$'
+log_evidence: db ' EVIDENCE BASIC=',0
+v2_label: db ' V2='
+v2_text: db '... ('
+v2_hex: db '......)'
+v2_end: db '$'
+port_text: db ' 30='
 p30_hex: db '.. 31='
 p31_hex: db '.. 6E='
 p6e_hex: db '..',13,10,'====================================================================',13,10,'$'

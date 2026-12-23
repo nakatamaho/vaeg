@@ -109,7 +109,7 @@ R1_PLANE_START = R1_ROWS.index('GR')
 
 
 R2_ID = b'WAITPRB1-R2     '
-R2_BUILD = '95CFB154'
+R2_BUILD = 'CF8BD840'
 R2_DISKS = {key: R1_DISKS[key] for key in ('MA-1', 'MA-2', 'MKII')}
 R2_ROWS = 'B N R W B N R W A P I40 I31 RH WH'.split()
 R2_DMA_START = 4

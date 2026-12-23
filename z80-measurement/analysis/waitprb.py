@@ -132,6 +132,17 @@ def clock_counts(g, runs, group):
 
 
 LEGACY_TEXT_BUILDS = ('d9283151', '12d365c9')
+PRE_V2_BUILDS = LEGACY_TEXT_BUILDS + ('96f21f56', 'd9e4d49d')
+
+
+def basic_v2(rec):
+    # REC +58..59 and +111 straddle the existing identity and J samples.
+    raw = rec[58:60] + rec[111:112]
+    present = (rec[43] != 2 and not rec[62] & 0x80 and
+               not (rec[112:128] == R1_ID and rec[16:20].hex() in PRE_V2_BUILDS))
+    expected = b'2.3' if rec[43] == 1 else b'2.4'
+    require(raw == (expected if present else bytes(3)), 'V2_REVISION')
+    return raw.decode('ascii') if present else ''
 
 
 def text_ram(rec):
@@ -312,7 +323,7 @@ def decode(rec, log, number):
     r2 = rec[112:128] == R2_ID
     if r2:
         require(rec[16:20] == bytes.fromhex(R2_BUILD), 'R2_BUILD')
-        require(rec[85] in (0, 1, 2) and not rec[111] and
+        require(rec[85] in (0, 1, 2) and
                 all(h <= j for j, h in j_samples(rec)), 'INT2_SAMPLE')
     r1 = r2 or rec[112:128] == R1_ID
     require(r1 or qa or rec[112:128] in (b'WAITPRB1-DIAG-01', b'WAITPRB1-DIAG-02'), 'PLAN_ID')
@@ -328,6 +339,7 @@ def decode(rec, log, number):
         require(rec[84] == 1, 'AUTO')
         lines[0] = lines[0].replace('WAITPRB 1 ', rec[112:128].decode().strip() + ' ') + ' ' + rec[80:84].decode()
         lines[1] += ' AUTO'
+        v2 = basic_v2(rec)
     cursor, total, rows = 512, 0, []
     for i, (row, profile) in enumerate(groups):
         g = rec[128+64*i:192+64*i]
@@ -400,6 +412,9 @@ def decode(rec, log, number):
                                       'DIAGNOSTIC ONLY - NOT B1']
     if r1:
         lines[-2] = f'CONDITIONAL / NEXT {book+1:02X}'
+        if v2:
+            require(rec[66:70] == b'1.9\r', 'REVISION')
+            lines[-1] += f' EVIDENCE BASIC={rec[66:69].decode()} V2={v2} ({v2.encode().hex().upper()})'
     require(log == ''.join(line.ljust(62) + '\r\n' for line in lines).encode('ascii'), 'SUMMARY')
     return book, rows
 
@@ -581,7 +596,11 @@ def table(files, other=None):
     setting = ('UNKNOWN', 'manual OFF', 'manual ON')[max(rec[46:48])]
     yield f'WAITPRB 1 `{rec[16:20].hex()}` session `{rec[8:16].hex()}` cell {rec[42]:02} {model} {mode} {speed} MW/SW {setting}'
     if rec[112:128] in (R1_ID, R2_ID):
-        yield (f'AUTO {model} F={rec[60]:02X} BANK={rec[70]:02X} BASIC={rec[66:70].hex().upper()} '
+        v2 = basic_v2(rec)
+        basic = rec[66:70].hex().upper()
+        if v2:
+            basic = f'{rec[66:69].decode()} ({basic}) V2={v2}'
+        yield (f'AUTO {model} F={rec[60]:02X} BANK={rec[70]:02X} BASIC={basic} '
                f'30={rec[61]:02X} 31={rec[62]:02X} 6E={rec[65]:02X}' +
                (f' TR/TW RAM={text_ram(rec)}' if rec[112:128] == R1_ID else ''))
     yield ''
