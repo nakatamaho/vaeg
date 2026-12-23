@@ -58,7 +58,7 @@ built distribution changes. `extract` needs no assembler.
 ### WAITPRB1-R1 — round-one hardware diagnostics
 
 Use the [six labelled XZ images and operator sheet](../tools/hardware/waitprb/README.md)
-for build `96F21F56`, not the generic carrier below. With `--carrier waitprb-r1`,
+for build `D9E4D49D`, not the generic carrier below. With `--carrier waitprb-r1`,
 `build` writes raw operator copies, `listing` writes the compressed distribution
 and manifests, and `--check` rebuilds and compares them offline. R1 is separate
 from `--carrier all` and is diagnostic only, not B1 acceptance.

@@ -726,7 +726,11 @@ show_stop:
     ; Never fall back to the prompt with the only copy still in RAM.
     di
     halt
+if r1
+    jr show_stop           ; Preserve the terminal panel even after a wake-up.
+else
     jr save_error
+endif
 
 group_start:
     ld hl,(cursor)

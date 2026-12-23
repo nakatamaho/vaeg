@@ -54,6 +54,19 @@ class R1Disks(unittest.TestCase):
         # Reparse the FAT, regenerate the listing and re-encode canonical XZ streams.
         build.check_distribution(root, self.generated, readme=True)
 
+    def test_terminal_loop_only(self):
+        # DONE and error panels share DI; HALT; JR back to DI, even on wake.
+        com = build.LsxDisk(self.images['MA-1']).files()['WAITPRB.COM']
+        self.assertEqual(com[1164:1168], bytes.fromhex('f3 76 18 fc'))
+        # Undo just the jump displacement and two tags. The old digest pins
+        # every measurement instruction, overlay and address in this revision.
+        tag = bytes.fromhex('d9e4d49d')
+        self.assertEqual(com.count(tag), 2)
+        old = bytearray(com.replace(tag, bytes.fromhex('96f21f56')))
+        old[1167] = 0xf0
+        self.assertEqual(hashlib.sha256(old).hexdigest(),
+                         '24940c70d86de075c727b2116ebe36f5e789c2236de57f9f55ee5ba62a865632')
+
     def test_wrong_label(self):
         self.images['VA2'] = self.images['VA']
         with self.assertRaises(build.FormatError) as error:
