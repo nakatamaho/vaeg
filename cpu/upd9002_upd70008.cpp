@@ -404,6 +404,9 @@ class CompatCounter final : public IClockCounter {
 
 	void ResetFraction() {
 		fraction_ = 0;
+	}
+
+	void ResetWaitFraction() {
 		wait_fraction_ = 0;
 	}
 
@@ -473,6 +476,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		have_compatible_state_ = false;
 		counter_.SetRemainclock(0);
 		counter_.ResetFraction(); // (the measured costs' carried fraction, M135)
+		counter_.ResetWaitFraction();
 	}
 
 	// Shared by Enter() and StateLoad() so that a state loaded before the
@@ -516,6 +520,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
 	void Enter() {
+		counter_.ResetWaitFraction();
 		if (!initialized_) {
 			if (!InitializeCore()) {
 				return;
@@ -550,6 +555,11 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	void Step() {
 		if (!initialized_) {
 			return;
+		}
+		const WaitProfile profile = CurrentWaitProfile();
+		if (profile != wait_profile_) {
+			counter_.ResetWaitFraction();
+			wait_profile_ = profile;
 		}
 		counter_.SetRemainclock(CPU_REMCLOCK);
 		const std::uint16_t pc = static_cast<std::uint16_t>(Cpu().GetPC());
@@ -726,6 +736,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		if (!Cpu().LoadStatus(buffer)) {
 			return FAILURE;
 		}
+		counter_.ResetWaitFraction();
 		SetMemoryBases();
 		have_compatible_state_ = true;
 		// The UPD9ALT section precedes this blob in a state file and marks
@@ -832,42 +843,71 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
   private:
 	// M209: provisional R1 differential costs, in sixteenths of a native
 	// clock. Separate from the S display share and the M135 instruction cost.
-	void MemoryWait(std::uint32_t address, bool write) {
+	// Sample at instruction boundaries, including inactive modes. Equal
+	// costs on two different models or speeds do not imply shared carry.
+	enum class WaitProfile { Off, MkII, Ma4S, Ma4H, Ma8S, Ma8H, VaS, VaH, Va2S, Va2H };
+	WaitProfile wait_profile_ = WaitProfile::Off;
+
+	WaitProfile CurrentWaitProfile() const {
 		if (!memoryva_88_mode) {
-			return;
+			return WaitProfile::Off;
 		}
 		if (!main_upd780_active_) {
+			if (pccore.model_va == PCMODEL_VA1) {
+				return pccore_88_standard() ? WaitProfile::VaS : WaitProfile::VaH;
+			}
+			return pccore_88_standard() ? WaitProfile::Va2S : WaitProfile::Va2H;
+		}
+		if (!memoryva_pc8801 || memoryva_pc8001) {
+			return WaitProfile::Off;
+		}
+		if (pccore_mkii_sw17()) {
+			return WaitProfile::MkII;
+		}
+		if (!pccore_ma_memory_wait()) {
+			return WaitProfile::Off;
+		}
+		if (pccore_88_clock4()) {
+			return pccore_88_standard() ? WaitProfile::Ma4S : WaitProfile::Ma4H;
+		}
+		return pccore_88_standard() ? WaitProfile::Ma8S : WaitProfile::Ma8H;
+	}
+
+	void MemoryWait(std::uint32_t address, bool write) {
+		switch (wait_profile_) {
+		case WaitProfile::Off:
+			return;
+		case WaitProfile::VaS:
+		case WaitProfile::VaH:
+		case WaitProfile::Va2S:
+		case WaitProfile::Va2H:
 			if (address >= 0x1f000 && memoryva_n88_wait_region(address, write) == N88_FAST_TEXT) {
-				if (!pccore_88_standard()) {
+				if (wait_profile_ == WaitProfile::VaH || wait_profile_ == WaitProfile::Va2H) {
 					counter_.WaitSixteenths(write ? 179 : 187);
-				} else if (pccore.model_va == PCMODEL_VA1) {
+				} else if (wait_profile_ == WaitProfile::VaS) {
 					counter_.WaitSixteenths(write ? 60 : 48);
 				} else {
 					counter_.WaitSixteenths(write ? 21 : 14);
 				}
 			}
 			return;
-		}
-		if (!memoryva_pc8801 || memoryva_pc8001) {
-			return;
-		}
-		if (pccore_mkii_sw17()) {
+		case WaitProfile::MkII:
 			if (!write && !Cpu().CodeRead() &&
 			    memoryva_n88_wait_region(address, FALSE) == N88_MAIN_RAM) {
 				counter_.WaitSixteenths(28);
 			}
 			return;
-		}
-		if (!pccore_ma_memory_wait()) {
-			return;
-		}
-		if (pccore_88_clock4()) {
+		case WaitProfile::Ma4S:
+		case WaitProfile::Ma4H: {
 			// Model the smaller S delta as overlap with an existing fetch wait.
-			const bool standard = pccore_88_standard();
+			const bool standard = wait_profile_ == WaitProfile::Ma4S;
 			if (!write && !(standard && Cpu().OpcodeRead())) {
 				counter_.WaitSixteenths(standard ? 29 : 32);
 			}
-		} else {
+			return;
+		}
+		case WaitProfile::Ma8S:
+		case WaitProfile::Ma8H:
 			const UINT region = memoryva_n88_wait_region(address, write);
 			if (region != N88_GVRAM && region != N88_FAST_TEXT) {
 				counter_.WaitSixteenths(13);

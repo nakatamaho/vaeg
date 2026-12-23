@@ -388,6 +388,58 @@ static SINT32 memory_clocks(UINT8 opcode, UINT16 hl) {
 	return before - CPU_REMCLOCK;
 }
 
+static SINT32 step_clocks(void) {
+	const SINT32 before = CPU_REMCLOCK;
+	upd9002_core_step();
+	return before - CPU_REMCLOCK;
+}
+
+/* MA 8 MHz NOP: 4 clocks + 13/16. The first NOP after each boundary
+ * must cost 4, not 5, and the next must again consume the new carry. */
+static int wait_carry_selftest(void) {
+	UINT8 blob[UPD9002_COMPAT_STATE_SIZE];
+	strcpy(np2cfg.extra_machine, "PC-8801MA");
+	np2cfg.n88_clock = PCCORE_88_CLOCK_8MHZ;
+	np2cfg.v1v2_standard = 0;
+	pccore_set_88_clock(TRUE);
+	pccore_set_88_memory_wait(TRUE);
+	if (memory_clocks(0x00, 0) != 77 || step_clocks() != 4 || step_clocks() != 5) {
+		fprintf(stderr, "M209_MW_CARRY_SETUP\n");
+		return FAILURE;
+	}
+	upd9002_core_compat_retem();
+	upd9002_core_brkem(0xe1);
+	if (step_clocks() != 4 || step_clocks() != 5) {
+		fprintf(stderr, "M209_MW_CARRY_ENTER\n");
+		return FAILURE;
+	}
+	if (upd9002_core_compat_state_save(blob, sizeof(blob)) != SUCCESS ||
+	    upd9002_core_compat_state_load(blob, sizeof(blob)) != SUCCESS || step_clocks() != 4 ||
+	    step_clocks() != 5) {
+		fprintf(stderr, "M209_MW_CARRY_LOAD\n");
+		return FAILURE;
+	}
+	np2cfg.v1v2_standard = 1;
+	pccore_set_88_clock(TRUE);
+	if (step_clocks() != 4 || step_clocks() != 5) {
+		fprintf(stderr, "M209_MW_CARRY_MODE\n");
+		return FAILURE;
+	}
+	strcpy(np2cfg.extra_machine, "PC-8801MA2");
+	pccore_set_88_memory_wait(TRUE);
+	if (step_clocks() != 4) {
+		fprintf(stderr, "M209_MW_CARRY_INACTIVE\n");
+		return FAILURE;
+	}
+	strcpy(np2cfg.extra_machine, "PC-8801MA");
+	pccore_set_88_memory_wait(TRUE);
+	if (step_clocks() != 4 || step_clocks() != 5) {
+		fprintf(stderr, "M209_MW_CARRY_MODEL\n");
+		return FAILURE;
+	}
+	return SUCCESS;
+}
+
 static int memory_wait_selftest(void) {
 	static const char *const unmeasured[] = {"PC-8801FH", "PC-8801MH", "PC-8801FA", "PC-8801MA2",
 	                                         "PC-8801FE", "PC-8801FE2", "PC-8801MC", "PC-98DO"};
@@ -459,6 +511,8 @@ static int memory_wait_selftest(void) {
 			result = FAILURE;
 		}
 	}
+	if (wait_carry_selftest() != SUCCESS)
+		result = FAILURE;
 	pccore_set_88_memory_wait(FALSE);
 	pccore_set_88_clock(FALSE);
 	sysportva.a &= (UINT8)~0x20;
