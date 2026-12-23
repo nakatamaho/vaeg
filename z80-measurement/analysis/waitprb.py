@@ -401,7 +401,6 @@ def split_sessions(files):
         if word(rec, 20) == 1:
             cell = rec[42]
             require(cell not in sessions, 'DUPLICATE_CELL')
-            require(not sessions or cell > max(sessions), 'CELL_ORDER')
             current = sessions[cell] = {'WPMEDIA.ID': ticket}
         require(sessions, 'BOOK_ORDER')
         for ext in ('.REC', '.LOG'):

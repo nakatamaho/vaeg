@@ -332,8 +332,8 @@ class WaitTest(unittest.TestCase):
         off = self.reseal(on, off=True)
         second = self.reseal(on, start=8)
         self.assertEqual(list(waitprb.split_sessions(off | second)), [11, 12])
+        self.assertEqual(list(waitprb.split_sessions(on | self.reseal(off, start=8))), [12, 11])
         for files, code in [(on | second, 'DUPLICATE_CELL'),
-                            (on | self.reseal(off, start=8), 'CELL_ORDER'),
                             (self.reseal(on, label=b'MA-2'), 'DISK_CELL')]:
             with self.assertRaises(waitprb.Invalid) as err:
                 waitprb.split_sessions(files)
