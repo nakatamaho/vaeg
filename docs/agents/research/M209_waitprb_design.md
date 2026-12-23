@@ -581,7 +581,7 @@ python3 z80-measurement/analysis/waitbudget.py --assembler "$Z80ASM" --r1
     29h なら VA、19h なら VA2。PC-8801 系の識別にはこのバイトを使わない。
   - ラベル照合後に画面を消去し、上部の枠にビルド、ラベル、`DETECTED  AUTO` の機種・モード・
     クロック（VA 系は速度）、`EVIDENCE` の F・BANK・BASIC 版と生値・30/31/6Eh を表示する。
-    R1 `1176AEDD` と R2 `CF8BD840` では MA・VA・VA2 確定後、31h bit 7=0 なら
+    R1 `1176AEDD` と R2 `CF8BD840`・`B51EC800` では MA・VA・VA2 確定後、31h bit 7=0 なら
     DI 下で 71h を退避・無効化し、31h=20h、32h 下位 2 bit=2、71h=FEh で EROM2
     6FA5h–6FA7h を読む。71h=FFh → 元の 32h → 31h=22h → 元の 71h と復旧してから表示。
     79D5h の V1 版に加え、画面と LOG 最終行に V2 版（MA `2.3`、VA 系 `2.4`）を示す。

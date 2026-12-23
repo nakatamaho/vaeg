@@ -922,18 +922,18 @@ if r2
     jr nz,dma_resume
     ld (iy+6),1
 dma_resume:
+    ; Last pre-restart status and number of actual resumes in this group.
+    in a,(51h)
+    ld (ix+16),a
+    inc (ix+17)
     ld a,0a0h
     out (68h),a
     ld a,0c8h
     out (64h),a
     ld a,0f3h
     out (64h),a
-    ld a,0b7h
-    out (65h),a
-    ld a,08bh
-    out (65h),a
-    ld a,0e4h
-    out (68h),a
+    call restart_display
+    nop                     ; keep J entry points at their original addresses
 else
     xor a
     out (5fh),a
@@ -1308,6 +1308,22 @@ key:
     ld c,1
     jp 5
     include "phase.asm"
+if r2
+restart_display:
+    ; Finish channel 2 setup, then follow the LSX 88INIT mask/enable/start
+    ; sequence. Keep the running CRTC timing and attribute parameters.
+    ld a,0b7h
+    out (65h),a
+    ld a,08bh
+    out (65h),a
+    ld a,43h
+    out (51h),a
+    ld a,0e4h
+    out (68h),a
+    ld a,20h
+    out (51h),a
+    ret
+endif
     include "files.asm"
     include "waitio.asm"
 if r1

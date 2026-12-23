@@ -21,9 +21,10 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 
-# M209 第2回　WAITPRB1-R2　操作票（2026-12-23）
+# M209 第2回　WAITPRB1-R2　操作票（2026-12-24）
 
-**build CF8BD840**。対象は PC-8801MA と PC-8801mkII だけ。計3枚・10条件。
+**build B51EC800**。対象は PC-8801MA と PC-8801mkII だけ。計3枚・10条件。
+旧版 CF8BD840 の結果はそのまま復号できます。新版は別の複製で開始し、旧版の記録は残してください。
 [第2回の設計](../../../../docs/agents/research/M209_r2_design.md)／[収録一覧](LISTING.md)。
 第1回のディスクや結果を使い回さないでください。
 
@@ -45,21 +46,21 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 ## 操作（1条件4分以内が目安）
 
 1. 電源を切ってスイッチを変更し、必要な設定を済ませます。表示設定や音源は変えず、対応する複製を入れて電源から起動します。
-2. `WAITPRB1-R2`、`build CF8BD840`、`DISK`、`DETECTED  AUTO` の機種、`MODE`、`CLOCK` を照合します。最初は `CELL --` で正常です。機種キーはありません。V2 起動時は `EVIDENCE` に N88 BASIC V1・V2 の両版（MA なら `BASIC=1.9` と `V2=2.3`）が出ます。V2 は対象外なので `IDENT ERROR` で停止します。再起動せず、下記の中断手順に従って画面全体を撮影し、連絡してください。
+2. `WAITPRB1-R2`、`build B51EC800`、`DISK`、`DETECTED  AUTO` の機種、`MODE`、`CLOCK` を照合します。最初は `CELL --` で正常です。機種キーはありません。V2 起動時は `EVIDENCE` に N88 BASIC V1・V2 の両版（MA なら `BASIC=1.9` と `V2=2.3`）が出ます。V2 は対象外なので `IDENT ERROR` で停止します。再起動せず、下記の中断手順に従って画面全体を撮影し、連絡してください。
 3. 実際に設定した MW または SW1-7 を **`0`（OFF）か `1`（ON）** で入力します。リターン不要。入力だけでは本体設定は変わりません。測定中、一時的に文字が消えたり乱れたりします。操作せず待ってください。
 4. `DONE` で停止したら `CELL` と設定、`SAVED WPnn-WPnn` の両端と `BOOKS 8/8`（mkII は `7/7`）を確認します。保存範囲はセル番号でなく、そのディスクで何番目に実行したかで決まります。`CONDITIONAL / NOT B1` は診断用の意味です。
 5. アクセス終了を確認し電源を切ります。次の条件も同じ複製から再起動します。終わったら本体設定を戻し、書き込み後の各ディスクを丸ごと `.d88` で読み出し、`~/work/tmp/m209-waitprb-r2-<ラベル>.results.d88` に置いてください。原本は上書きしません。
 
 ## 異常時
 
-`IDENT ERROR`、`SAVE_ERROR`、条件・保存範囲の不一致、または入力後4分を過ぎても完了しない場合は中断し、連絡してください。キー入力・交換・再起動はしません。**写真は `IDENT ERROR` または `SAVE_ERROR` のときだけ**画面全体をお願いします。アクセス中は取り出さず、指示を待ってください。途中のディスクも消さず、全体を返却してください。
+`IDENT ERROR`、`SAVE_ERROR`、条件・保存範囲の不一致、または入力後4分を過ぎても完了しない場合（黒画面のままの場合を含む）は中断し、連絡してください。キー入力・交換・再起動はしません。**写真は `IDENT ERROR` または `SAVE_ERROR` のときだけ**画面全体をお願いします。アクセス中は取り出さず、指示を待ってください。途中のディスクも消さず、全体を返却してください。
 
 ## 原本 SHA-256（書き込み前）
 
 ```text
-27bc356facfbe1aa5eada2dc8d998116d05f4e3b75a5f87702bc548bab87033b  m209-waitprb-r2-MA-1.d88
-e84ba675005a28fc723fa9565e12e4350afda71537bb4d45c34f7e5c8ba09e9c  m209-waitprb-r2-MA-2.d88
-d9aece0e5fe5488ebbca8bb72b5b53633ae3461ee5ff3cf27bf0378facfb48ff  m209-waitprb-r2-MKII.d88
+d8a8a64304c430362b06a63bf2eab6a25483b385a24c1b9944ce290845251812  m209-waitprb-r2-MA-1.d88
+89f66c5bc87de55f889d7af0baaeb0d7c7248472a8a6e252df8ce6187029ded0  m209-waitprb-r2-MA-2.d88
+01637b1172222be4d0ea09da028bd538d0ac05acfc58de5795b0ffb422ba2d4b  m209-waitprb-r2-MKII.d88
 ```
 
 ## 再生成・検査（開発者向け）

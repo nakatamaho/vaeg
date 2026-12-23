@@ -357,6 +357,20 @@ log_group:
     call copy_text
     ld a,(ix+11)
     call hex
+if r2
+    ld a,(ix+2)
+    or a
+    jr z,no_crtc_log
+    ld hl,crtc_text
+    call copy_text
+    ld a,(ix+16)
+    call hex
+    ld a,'/'
+    call put
+    ld a,(ix+17)
+    call hex
+no_crtc_log:
+endif
     ld hl,(line_ptr)
     ld de,64
     add hl,de
@@ -788,6 +802,9 @@ provisioned: db 0
 physical: db 0
 resend_ok: db 0
 retries: db 2
+if r2
+crtc_text: db ' LAST51/N ',0
+endif
 row_text: db 'ROW ',0
 reason_text: db ' REASON ',0
 stats_text: db 'MIN MED MAX ',0

@@ -95,13 +95,20 @@ class R2Disks(DiskContract, unittest.TestCase):
 
     def test_identity(self):
         com = build.LsxDisk(self.images['MA-1']).files()['WAITPRB.COM']
-        self.assertEqual(com.count(bytes.fromhex('cf8bd840')), 2)
-        self.assertIn('build CF8BD840', (self.root / 'README.md').read_text())
+        self.assertEqual(com.count(bytes.fromhex('b51ec800')), 2)
+        self.assertIn('build B51EC800', (self.root / 'README.md').read_text())
         # 95CFB154: as R1, plus j_batch..j_restore and j_edge..blank.
         timed = (com[0x519:0x565] + com[0x71b:0x765] + com[0x77b:0x7ea] +
-                 com[0x1537:0x1682] + com[0x1682+504:])
+                 com[0x1574:0x16bf] + com[0x16bf+504:])
         self.assertEqual(hashlib.sha256(timed).hexdigest(),
                          '88c5a6ad4dcf6a71b5b753c4caf950057e39017fc27580915eb02146c902b717')
+        # CF8BD840: vrtc_phase at 091Ch and all 42 plan entries except
+        # the relocated copy sources (bytes 8..9). Execution stays at 9000h.
+        self.assertEqual(com[0x81c:0x82b], bytes.fromhex('237cfe403fd8db40e620b820f3b7c9'))
+        plan = com[0x16bf:0x16bf+504]
+        fixed = b''.join(plan[i:i+8] + plan[i+10:i+12] for i in range(0, len(plan), 12))
+        self.assertEqual(hashlib.sha256(fixed).hexdigest(),
+                         '2347b644d879cc62498fc65db7191f18be158464d53f0d1c775620ce705d337d')
         self.assertIn(b'==== WAITPRB1-R2 $', com)
         self.assertIn(bytes.fromhex('f3 76 18 fc'), com)
 

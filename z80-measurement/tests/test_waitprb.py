@@ -207,6 +207,7 @@ class WaitTest(unittest.TestCase):
         _, files, screen = self.guest('wait-r2-mk:dma-timeout')
         self.assertIn(b'WAITPRB1-R2 DONE', screen)
         self.assertEqual(waitprb.session(files)[1][12][4], '5/6')
+        self.assertIn('WP02 B/F last IN 51h=ABh before restart; resumes=6', list(waitprb.table(files)))
 
     def test_r2_clock_bounds(self):
         rec = bytearray(112)
@@ -264,6 +265,25 @@ class WaitTest(unittest.TestCase):
         self.assertIn(b'WAITPRB1-R2 DONE', screen)
         rec, rows = waitprb.session(files)
         self.assertEqual(rec[112:128], waitplan.R2_ID)
+        self.assertEqual(len(list(waitprb.crtc_summary(files))), 30)
+        self.assertIn(b' LAST51/N AB/05', files['WP02.LOG'])
+        self.assertEqual(files['WP02.REC'][144:146], b'\xab\x05')
+        waitprb.check_orphan(files['WP02.LOG'], files['WP01.REC'], files['WP01.LOG'], 2, 3)
+        bad = bytearray(files['WP02.REC'])
+        bad[145] = 6  # more restarts than trials
+        struct.pack_into('<H', bad, 6142, waitprb.crc(bad[:-2]))
+        self.reject(files | {'WP02.REC': bytes(bad)}, 'CRTC_RESUMES')
+        self.reject(self.reseal(files, change=(16, 0)), 'R2_BUILD')
+        # Reconstruct the pre-restart format: no status fields or LOG suffix.
+        old = bytearray(files['WP02.REC'])
+        old[16:20] = bytes.fromhex('CF8BD840')
+        for i in range(old[27]):
+            old[144+64*i:146+64*i] = bytes(2)
+        log = files['WP02.LOG'].replace(waitplan.R2_BUILD.encode(), b'CF8BD840')
+        log = log.replace(b' LAST51/N AB/05', b' ' * 15)
+        struct.pack_into('<H', old, 30, waitprb.crc(log))
+        struct.pack_into('<H', old, 6142, waitprb.crc(old[:-2]))
+        self.assertEqual(waitprb.decode(bytes(old), log, 2)[1], rows[12:18])
         self.reject(self.reseal(files, change=(111, 1)), 'V2_REVISION')
         self.assertEqual(waitprb.j_samples(rec), [(1280, 256)] * 5)
         self.assertTrue(any('V/F=20.000%' in line for line in waitprb.table(files)))

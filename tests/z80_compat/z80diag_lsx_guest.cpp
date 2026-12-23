@@ -71,6 +71,10 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     std::string fault;
     unsigned speed_reads = 0, deselects = 0;
     bool r2 = false, j_enabled = false, slow_ma = false;
+    static constexpr unsigned display_sequence[] = {
+        0x68e0, 0x68a0, 0x64c8, 0x64f3, 0x65b7, 0x658b, 0x5143, 0x68e4, 0x5120};
+    static constexpr unsigned display_steps = sizeof(display_sequence) / sizeof(display_sequence[0]);
+    unsigned status_reads = 0;
     unsigned dma_writes = 0, mask_writes = 0, level = 0xf7, mask = 4;
     unsigned flat_reads = 0;
     uint8_t pixel = 0xa5;
@@ -153,6 +157,11 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         if (j_enabled && (port & 255) == 0x40) {
             if (cpu.GetReg()->iff1 && ++retrace_reads % 24 == 12) cpu.IRQ(0, 1);
             return fault != "timeout" && retrace_reads % 240 < 48 ? 32 : 0;
+        }
+        if (r2 && (port & 255) == 0x51) {
+            check(dma_writes == status_reads * display_steps + 1, "WAIT_CRTC_STATUS_ORDER");
+            ++status_reads;
+            return 0xab; // synthetic raw status, not an underrun model
         }
         if (dma_writes == 1 && fault == "dma-timeout" && (port & 255) == 0x40) {
             ++flat_reads;
@@ -248,9 +257,10 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             level = value;
             return;
         }
-        if (r2 && ((port & 255) == 0x68 || (port & 255) == 0x64 || (port & 255) == 0x65)) {
-            static constexpr unsigned sequence[] = {0x68e0, 0x68a0, 0x64c8, 0x64f3, 0x65b7, 0x658b, 0x68e4};
-            check(!cpu.GetReg()->iff1 && sequence[dma_writes % 7] == ((port & 255) << 8 | value),
+        if (r2 && ((port & 255) == 0x51 || (port & 255) == 0x68 || (port & 255) == 0x64 || (port & 255) == 0x65)) {
+            if (dma_writes % display_steps == 1)
+                check(status_reads == dma_writes / display_steps + 1, "WAIT_CRTC_STATUS_MISSING");
+            check(!cpu.GetReg()->iff1 && display_sequence[dma_writes % display_steps] == ((port & 255) << 8 | value),
                   "WAIT_DMA_RESTORE");
             ++dma_writes;
             return;
@@ -332,9 +342,9 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         cpu.SetMainReg(r);
         for (unsigned i = 0; i < (wait_probe ? 50000000u : 3000000u); ++i) { // M203: VRTC timeouts in flat cases
             r = *cpu.GetReg();
-            if (r2 && dma_writes % 7) check(!r.iff1 && !r.iff2, "WAIT_DMA_IFF");
+            if (r2 && dma_writes % display_steps) check(!r.iff1 && !r.iff2, "WAIT_DMA_IFF");
             if (r2 && (r.pc == tpa || (r.pc >= 0x100 && r.pc < 0x4000 && ram[r.pc] == 0x76))) {
-                check(dma_writes % 7 == 0, "WAIT_DMA_BEFORE_BDOS_OR_HALT");
+                check(dma_writes % display_steps == 0, "WAIT_DMA_BEFORE_BDOS_OR_HALT");
                 check(r.intmode == 2 && unsigned(r.ireg << 8) == vector && level == 0xf7 && mask == 6 &&
                       ram[wk31 - 8] == level && ram[wk31 - 7] == mask, "WAIT_J_STATE");
                 for (unsigned j = 0; j < 16; ++j) check(!ram[vector + j], "WAIT_J_VECTOR_PAGE");
@@ -665,7 +675,7 @@ int main(int argc, char **argv) try {
             if (guest.fault == "dma-timeout") check(guest.flat_reads >= 65536, "WAIT_DMA_TIMEOUT");
             const unsigned attempts = guest.fault_active ? 1 : guest.fault == "save" ? 30 :
                                       150 + (guest.fault == "dma-timeout");
-            check(guest.dma_writes == attempts * 7 && !guest.deselects, "WAIT_DMA_COUNT");
+            check(guest.dma_writes == attempts * guest.display_steps && !guest.deselects, "WAIT_DMA_COUNT");
         }
         check(!guest.plane && !guest.timer && !guest.flag, "WAIT_RESTORE");
     } else {

@@ -310,6 +310,10 @@ def r2_pairs(parts):
             yield f'| {key} | {a[1]:.3f} | {b[1]:.3f} | {delta:+.3f} | {lo:+.3f}…{hi:+.3f} | {verdict} |'
 
 
+def has_crtc_status(rec):
+    return rec[112:128] == R2_ID and rec[16:20] == bytes.fromhex(R2_BUILD)
+
+
 def decode(rec, log, number):
     require(len(rec) == 6144 and len(log) == 1024, 'LENGTH')
     require(crc(rec[:-2]) == word(rec, 6142), 'REC_CRC')
@@ -322,7 +326,7 @@ def decode(rec, log, number):
     qa = rec[112:128] == b'WAITPRB1-VAQA-01'
     r2 = rec[112:128] == R2_ID
     if r2:
-        require(rec[16:20] == bytes.fromhex(R2_BUILD), 'R2_BUILD')
+        require(rec[16:20] == bytes.fromhex('CF8BD840') or has_crtc_status(rec), 'R2_BUILD')
         require(rec[85] in (0, 1, 2) and
                 all(h <= j for j, h in j_samples(rec)), 'INT2_SAMPLE')
     r1 = r2 or rec[112:128] == R1_ID
@@ -387,6 +391,10 @@ def decode(rec, log, number):
         cursor += stride*size
         total += size
         lines.append(f'ROW {row:02X} {g[3]:02X} {pc:04X} {hl:04X} {len(valid):02X}/{size:02X} REASON {g[11]:02X}')
+        if display and has_crtc_status(rec):
+            require(sum(word(run, 6) != 1 for run in runs) <= g[17] <= size
+                    and (g[17] or not g[16]), 'CRTC_RESUMES')
+            lines[-1] += f' LAST51/N {g[16]:02X}/{g[17]:02X}'
         result = clock_counts(g, runs, i) if timer and qa else '-'
         if len(valid) == 5:
             lo, _, med, _, hi = valid
@@ -506,13 +514,19 @@ def check_orphan(log, last, previous, slot, book):
     require(lines[0] == header and lines[1][4:] == previous[68:128], 'ORPHAN_HEADER')
     display, groups = (r2_books if last[112:128] == R2_ID else r1_books)(last[43] == 2)[book-1]
     total = 0
+    crtc = display and has_crtc_status(last)
+    suffix = rb' LAST51/N ([0-9A-F]{2})/([0-9A-F]{2})' if crtc else b''
     for i, (row, profile) in enumerate(groups):
         pc, hl = row_address(last, ROWS[row-1])
         prefix = f'ROW {row:02X} {profile:02X} {pc:04X} {hl:04X} '
         entry, stats_line = lines[2+2*i:4+2*i]
-        m = re.fullmatch(prefix.encode() + rb'([0-9A-F]{2})/([0-9A-F]{2}) REASON ([0-9A-F]{2}) *\r\n', entry)
+        m = re.fullmatch(prefix.encode() + rb'([0-9A-F]{2})/([0-9A-F]{2}) REASON ([0-9A-F]{2})'
+                         + suffix + rb' *\r\n', entry)
         require(m, 'ORPHAN_ROW')
-        valid, count, reason = (int(x, 16) for x in m.groups())
+        valid, count, reason = (int(x, 16) for x in m.groups()[:3])
+        if crtc:
+            status, resumes = (int(x, 16) for x in m.groups()[3:])
+            require(valid <= resumes <= count and (resumes or not status), 'ORPHAN_CRTC')
         total += count
         require(valid <= min(count, 5) and count <= 14, 'ORPHAN_COUNT')
         no_text = last[43] == 2 and ROWS[row-1] in ('TR', 'TW')
@@ -584,6 +598,19 @@ def split_sessions(files):
     return sessions
 
 
+def crtc_summary(files):
+    for n in pair_numbers(files):
+        rec = files[f'WP{n:02}.REC']
+        if not has_crtc_status(rec):
+            continue
+        for i in range(rec[27]):
+            g = rec[128+64*i:192+64*i]
+            if g[2]:
+                status = f'{g[16]:02X}h' if g[17] else 'not sampled'
+                yield (f'WP{n:02} {ROWS[g[0]-1]}/{INTERVALS[g[3]]} '
+                       f'last IN 51h={status} before restart; resumes={g[17]}')
+
+
 def table(files, other=None):
     rec, rows = session(files)
     if other is not None:
@@ -608,10 +635,12 @@ def table(files, other=None):
         yield f'**WAITPRB1-R2 CONDITIONAL** disk {rec[80:84].decode().rstrip()} — base vs no-dma. Not B1.'
         yield from j_summary(rec, rows)
         yield from dma_summary(rows)
+        yield from crtc_summary(files)
         if other is not None:
             yield 'Other:'
             yield from j_summary(ref, reference)
             yield from dma_summary(reference)
+            yield from crtc_summary(other)
     elif rec[112:128] == R1_ID:
         yield f'**WAITPRB1-R1 CONDITIONAL** disk {rec[80:84].decode().rstrip()} — LSX display; A64 counts per 64 frames. Not B1.'
     else:
