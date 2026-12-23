@@ -63,6 +63,23 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — WAITPRB R2 did not restart the text display
+
+- **Symptom and scope:** the mkII could remain blank instead of showing
+  DONE. The MA V1S/V1H probes share the same R2 display recovery path.
+- **Cause and correction:** `CF8BD840` rearmed the 8257 but never issued
+  Start Display to the CRTC. This cannot restart a stopped display. The
+  precise hardware trigger, including a possible underrun, remains open.
+  `B51EC800` samples port 51h, restores the channel, masks interrupts at
+  the CRTC, enables DMA and starts display before leaving DI. See the
+  [recovery contract](../agents/research/M209_r2_design.md#lsx-と画面の復帰条件).
+- **Verification:** the [guest port trace](../../tests/z80_compat/z80diag_lsx_guest.cpp)
+  checks every stop through Start Display before BDOS or HALT, including
+  [timeout, verification and save failures](../../z80-measurement/tests/test_waitprb.py).
+  Physical display recovery still needs confirmation.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [397b9852](https://github.com/nakatamaho/vaeg/commit/397b9852180419452c9c539ea559394140b8eabc).
+
 ### M209 — WAITPRB R2 could halt with text DMA stopped or lose interrupt enables
 
 - **Symptom and cause:** in R2 `62638E6E`, either failed RAM restore
