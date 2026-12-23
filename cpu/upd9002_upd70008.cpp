@@ -404,6 +404,15 @@ class CompatCounter final : public IClockCounter {
 
 	void ResetFraction() {
 		fraction_ = 0;
+		wait_fraction_ = 0;
+	}
+
+	void WaitSixteenths(unsigned ticks) {
+		wait_fraction_ += ticks;
+		if (wait_fraction_ >= 16) {
+			past_native(wait_fraction_ / 16);
+			wait_fraction_ %= 16;
+		}
 	}
 
 	void EndMeasured(bool use_core, std::uint32_t cost) {
@@ -440,6 +449,7 @@ class CompatCounter final : public IClockCounter {
 	bool measured_ = false;
 	std::int32_t core_cycles_ = 0;
 	std::uint32_t fraction_ = 0;
+	unsigned wait_fraction_ = 0;
 };
 
 class CompatClock final : public IClock {
@@ -761,6 +771,9 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		const std::uint32_t value = upd9002_memoryread(address & CPU_ADRSMASK);
 		const SINT32 elapsed = before - CPU_REMCLOCK;
 		const bool shared = SharesBusCycle(address & CPU_ADRSMASK, false);
+		if (!shared) {
+			MemoryWait(address & CPU_ADRSMASK, false);
+		}
 		if (elapsed > 0) {
 			CPU_REMCLOCK = before;
 			if (!shared) {
@@ -777,6 +790,9 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		upd9002_memorywrite(address & CPU_ADRSMASK, static_cast<UINT8>(data));
 		const SINT32 elapsed = before - CPU_REMCLOCK;
 		const bool shared = SharesBusCycle(address & CPU_ADRSMASK, true);
+		if (!shared) {
+			MemoryWait(address & CPU_ADRSMASK, true);
+		}
 		if (elapsed > 0) {
 			CPU_REMCLOCK = before;
 			if (!shared) {
@@ -814,15 +830,55 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
   private:
+	// M209: provisional R1 differential costs, in sixteenths of a native
+	// clock. Separate from the S display share and the M135 instruction cost.
+	void MemoryWait(std::uint32_t address, bool write) {
+		if (!memoryva_88_mode) {
+			return;
+		}
+		if (!main_upd780_active_) {
+			if (address >= 0x1f000 && memoryva_n88_wait_region(address, write) == N88_FAST_TEXT) {
+				if (!pccore_88_standard()) {
+					counter_.WaitSixteenths(write ? 179 : 187);
+				} else if (pccore.model_va == PCMODEL_VA1) {
+					counter_.WaitSixteenths(write ? 60 : 48);
+				} else {
+					counter_.WaitSixteenths(write ? 21 : 14);
+				}
+			}
+			return;
+		}
+		if (!memoryva_pc8801 || memoryva_pc8001) {
+			return;
+		}
+		if (pccore_mkii_sw17()) {
+			if (!write && !Cpu().CodeRead() &&
+			    memoryva_n88_wait_region(address, FALSE) == N88_MAIN_RAM) {
+				counter_.WaitSixteenths(28);
+			}
+			return;
+		}
+		if (pccore_88_memory_wait() != PCCORE_88_MEMWAIT_ON) {
+			return;
+		}
+		if (pccore_88_clock4()) {
+			// Model the smaller S delta as overlap with an existing fetch wait.
+			const bool standard = pccore_88_standard();
+			if (!write && !(standard && Cpu().OpcodeRead())) {
+				counter_.WaitSixteenths(standard ? 29 : 32);
+			}
+		} else {
+			const UINT region = memoryva_n88_wait_region(address, write);
+			if (region != N88_GVRAM && region != N88_FAST_TEXT) {
+				counter_.WaitSixteenths(13);
+			}
+		}
+	}
+
 	// M184: the machines the M180 bus and GVRAM waits apply to: a PC-8801
 	// family machine at S (not the VA), and the PC-8001mkII/SR, which run the
 	// same CRTC at 4 MHz with no H/S input (the plain PC-8001 has no
 	// independent CRTC route yet).
-	// M198: the FH-and-later setup item メモリーウエイト is available here as
-	// pccore_88_memory_wait() (NONE/OFF/ON, latched at reset). TODO(phase B
-	// of the Z80 accuracy and wait plan, B2): charge the wait it stands for
-	// once measured. Until then it changes neither which machines wait nor
-	// by how much.
 	bool BusWaitsApply() const {
 		if (!main_upd780_active_) {
 			return false;

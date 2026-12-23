@@ -94,6 +94,10 @@ class Z80CompatCpu {
 	typedef std::uint8_t (*NativeVectorRead)(void *opaque, std::uint8_t index);
 	void SetNativeVectorRead(NativeVectorRead reader, void *opaque);
 	const Z80CompatReg *GetReg();
+	// First opcode or prefix suffix, during Read8 before prefix bookkeeping.
+	bool OpcodeRead() const {
+		return code_read_ && (!instruction_fetch_started_ || prefix_fetch_pending_);
+	}
 	// True while the memory read in progress is an instruction-stream byte
 	// (from the code segment), false for an operand access (M135).
 	bool CodeRead() const {

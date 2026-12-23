@@ -355,6 +355,146 @@ static int n80_crtc_dispatch_selftest(void) {
 }
 
 /* Independent instruction fixture, never copied from private guest software. */
+/* M209: execute 16 copies through the real bus, so fractional waits
+ * are observed exactly. No display DMA; compare only the extra clocks. */
+static SINT32 memory_clocks(UINT8 opcode, UINT16 hl) {
+	SINT32 before;
+	UINT i;
+	memoryva_88_mode = 0;
+	upd9002_core_initialize();
+	upd9002_upd70008_register();
+	upd9002_core_reset();
+	STOREINTELWORD(mem + 0xe1 * 4, 0x9000);
+	STOREINTELWORD(mem + 0xe1 * 4 + 2, 0x1000);
+	mem[0x20100] = 0x0f;
+	mem[0x20101] = 0xff;
+	mem[0x20102] = 0xe1;
+	memset(mem + 0x19000, opcode, 32);
+	CPU_CS = 0x2000;
+	CS_BASE = 0x20000;
+	CPU_DS = 0x1000;
+	DS_BASE = 0x10000;
+	CPU_SS = 0x3000;
+	SS_BASE = 0x30000;
+	CPU_SP = CPU_IP = 0x100;
+	CPU_BX = hl;
+	CPU_FLAG = 0xf000;
+	CPU_REMCLOCK = CPU_BASECLOCK = 100000;
+	upd9002_core_step();
+	memoryva_88_mode = 1;
+	before = CPU_REMCLOCK;
+	for (i = 0; i < 16; ++i)
+		upd9002_core_step();
+	return before - CPU_REMCLOCK;
+}
+
+static int memory_wait_selftest(void) {
+	const UINT32 saved_realclock = pccore.realclock;
+	const UINT8 saved_wait = np2cfg.n88_memory_wait, saved_clock = np2cfg.n88_clock;
+	const UINT8 saved_standard = np2cfg.v1v2_standard, saved_model = pccore.model_va;
+	const UINT8 saved31 = memoryva_88_port31, saved32 = sysportva.port032;
+	const UINT8 saved_plane = memoryva_88_plane;
+	const UINT8 saved_gvam = memoryva_88_alu.gvam, saved_dic = memoryva_88_dic.enable;
+	static const struct {
+		UINT8 clock, standard, opcode;
+		SINT32 extra;
+	} cases[] = {{PCCORE_88_CLOCK_4MHZ, 1, 0x00, 0},   /* M1 */
+	             {PCCORE_88_CLOCK_4MHZ, 1, 0x3e, 29},  /* immediate */
+	             {PCCORE_88_CLOCK_4MHZ, 0, 0x7e, 64},  /* read */
+	             {PCCORE_88_CLOCK_4MHZ, 0, 0x77, 32},  /* write */
+	             {PCCORE_88_CLOCK_8MHZ, 0, 0x77, 26},
+	             {PCCORE_88_CLOCK_8MHZ, 1, 0x7e, 26}};
+	UINT i;
+	int result = SUCCESS;
+	pccore.realclock = 0; /* disable the M180 display-share fixture */
+	memoryva_pc8001 = FALSE;
+	memoryva_pc8801 = TRUE;
+	memoryva_88_plane = 3;
+	memoryva_88_dic.enable = 1;
+	memoryva_88_alu.gvam = 0;
+	for (i = 0; i < NELEMENTS(cases); i++) {
+		SINT32 off, on;
+		np2cfg.n88_clock = cases[i].clock;
+		np2cfg.v1v2_standard = cases[i].standard;
+		pccore_set_88_clock(TRUE);
+		np2cfg.n88_memory_wait = 0;
+		pccore_set_88_memory_wait(TRUE);
+		off = memory_clocks(cases[i].opcode, 0xb000);
+		np2cfg.n88_memory_wait = 1;
+		pccore_set_88_memory_wait(TRUE);
+		on = memory_clocks(cases[i].opcode, 0xb000);
+		if (cases[i].clock == PCCORE_88_CLOCK_8MHZ) {
+			memoryva_88_plane = 0;
+			if (memory_clocks(cases[i].opcode, 0xc000) - off != 13 ||
+			    memory_clocks(cases[i].opcode, 0xb000) != on) {
+				fprintf(stderr, "M209_MW_PLANE case=%u\n", i);
+				result = FAILURE;
+			}
+			memoryva_88_plane = 3;
+			sysportva.port032 = 0;
+			if (memory_clocks(cases[i].opcode, 0xf000) - off != (cases[i].standard ? 26 : 13)) {
+				fprintf(stderr, "M209_MW_TEXT case=%u\n", i);
+				result = FAILURE;
+			}
+		}
+		if (on - off != cases[i].extra) {
+			fprintf(stderr, "M209_MW_CLOCKS case=%u extra=%d\n", i, (int)(on - off));
+			result = FAILURE;
+		}
+	}
+	pccore_set_88_memory_wait(FALSE);
+	pccore_set_88_clock(FALSE);
+	sysportva.a &= (UINT8)~0x20;
+	pccore_set_mkii_sw17(TRUE);
+	memoryva_88_port31 = 0;
+	if (memory_clocks(0x7e, 0x6000) != 224) {
+		fprintf(stderr, "M209_MKII_ROM\n");
+		result = FAILURE;
+	}
+	memoryva_88_port31 = 2;
+	if (memory_clocks(0x7e, 0x6000) != 252 || memory_clocks(0x7e, 0xb000) != 252 ||
+	    memory_clocks(0x77, 0xb000) != 224 || memory_clocks(0x3e, 0xb000) != 224) {
+		fprintf(stderr, "M209_MKII_DATA_ONLY\n");
+		result = FAILURE;
+	}
+	memoryva_88_plane = 0;
+	memoryva_88_alu.gvam = 1; /* 32h is not a mkII GVAM control */
+	if (memory_clocks(0x7e, 0xc000) != 224 || memory_clocks(0x7e, 0xb000) != 252) {
+		fprintf(stderr, "M209_MKII_PLANE\n");
+		result = FAILURE;
+	}
+	pccore_set_mkii_sw17(FALSE);
+	memoryva_pc8801 = FALSE;
+	memoryva_88_plane = 3;
+	memoryva_88_alu.gvam = 0;
+	for (i = 0; i < 4; i++) {
+		SINT32 read, write;
+		pccore.model_va = i & 1 ? PCMODEL_VA2 : PCMODEL_VA1;
+		sysportva.a = i < 2 ? 0 : 0x20;
+		sysportva.port032 = 0x10;
+		read = memory_clocks(0x7e, 0xf000);
+		write = memory_clocks(0x77, 0xffff);
+		sysportva.port032 = 0;
+		if (memory_clocks(0x7e, 0xf000) - read != (i < 2 ? (i ? 14 : 48) : 187) ||
+		    memory_clocks(0x77, 0xffff) - write != (i < 2 ? (i ? 21 : 60) : 179) ||
+		    memory_clocks(0x7e, 0xefff) != read) {
+			fprintf(stderr, "M209_TEXT_CLOCKS case=%u\n", i);
+			result = FAILURE;
+		}
+	}
+	pccore.realclock = saved_realclock;
+	np2cfg.n88_memory_wait = saved_wait;
+	np2cfg.n88_clock = saved_clock;
+	np2cfg.v1v2_standard = saved_standard;
+	pccore.model_va = saved_model;
+	memoryva_88_port31 = saved31;
+	sysportva.port032 = saved32;
+	memoryva_88_plane = saved_plane;
+	memoryva_88_alu.gvam = saved_gvam;
+	memoryva_88_dic.enable = saved_dic;
+	return result;
+}
+
 int upd780_main_role_selftest(void) {
 	static const UINT8 code[] = {
 	    0xcb, 0x47, /* BIT 0,A: H distinguishes the main CPUs */
@@ -462,6 +602,8 @@ int upd780_main_role_selftest(void) {
 		result = n80_guest_io_selftest();
 	if (result == SUCCESS)
 		result = n80_crtc_dispatch_selftest();
+	if (result == SUCCESS)
+		result = memory_wait_selftest();
 	memoryva_pc8801 = saved_pc8801;
 	memoryva_pc8001 = saved_pc8001;
 	memoryva_88_mode = saved_mode;

@@ -108,6 +108,9 @@ extern BOOL memoryn80_sr_present;
 extern BOOL memoryva_pc8801;
 /* M203: FALSE where F000h-FFFFh has no high-speed text RAM (PC-8801 family at S). */
 BOOL memoryva_n88_fast_text(void);
+/* Timing classification for a translated 88-mode byte address. */
+enum { N88_OTHER, N88_MAIN_RAM, N88_FAST_TEXT, N88_GVRAM };
+UINT memoryva_n88_wait_region(UINT32 address, BOOL write);
 extern char memoryva_n80_file[32]; /* file loaded, empty without a ROM */
 
 /*
