@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M209 — ウェイトの調整（メイン CPU の速さ）
 
-Status: **IN_PROGRESS; WAITPRB1-R1 diagnostic; B1 open; G209 human gate PENDING.**
+Status: **IN_PROGRESS; stage 1 provisional waits; B1 open; G209 human gate PENDING.**
 Branch: `milestone/m209-wait-tuning`（main `c24ab0db` から）; commit prefix `M209:`.
 
 ## きっかけ
@@ -80,7 +80,28 @@ Z80DIAG が表示する `LOOP` が PC-8801MA と vaeg で最大 1 割ほど違�
   CRTC・DMA 再設定、ALU、IACK、RTC・600 Hz 測定、共用出力や割り込み制御の試験はしない。
 - **第1回の結果では B1 を合格にも不合格にもしない。** 条件付き幅は承認済みの許容差ではない。
   第2回は第1回の差と欠測を見て全体設計から範囲を決める。独立な時間基準、精度の実証、承認、
-  公開の要件は残る。第1回だけでエミュレーションやウェイトを変更しない。
+  公開の要件は残る。第1回だけでは変更しないという当初の制限は、次の範囲だけ解除する。
+
+## 第1段階の実装（保守者決定 2026-12-23）
+
+第2回の縮小測定と並行し、[R1 の比から決める暫定値](../research/M209_r1_results.md#stage1)を
+メイン CPU の互換バスに加える。B1 完了前の例外は MA の MW、mkII の SW1-7、VA・VA2 の
+高速テキスト RAM の相対差だけ。B2・B3 の絶対速度や合格基準の承認ではない。
+
+- `--n88-memory-wait on|off` は M198 のまま。mkII は DIP メニューの SW1-7、
+  `DipSw_PC8801mkII` の bit 6（出荷時 OFF）、セッション指定 `--mkii-sw1-7 on|off`。
+  独立にリセット時にラッチし、SW1-7 は IN 30h のビットを増やさない。
+- 検査は `vaeg_n88_memory_wait_cli`、`vaeg_upd9002_brkem_upd70008`（実命令 16 回の
+  差分、主 RAM と面選択、32h の切替と境界）、`vaeg_romless_tests`（保存・ラッチ、
+  CLI 復元、従来の M180・M198 検査）。通常行の差分表は F の中央値の比を主とし、
+  対象外の行は変更前からの差を F/V/D 別に確認する。
+- 第1段階のローカル検査記録：`ctest -j2` で `vaeg_waitprb_guest` が実時間上限
+  30 秒を超えた（30.03 秒、並行負荷あり）。直列での再検査は 22.32 秒で PASS。
+  初回の TIMEOUT は取り消さない。`vaeg_upd780_fdc_payloads` は今回は PASS。
+  `check_case.py` は M208 の `tools/hardware/scfprb/SCFPRB.BAS.txt` 1 件で FAIL。
+  第1段階では改名や許可リストの変更をしない。
+- 第2段階に残すのは V 相の割合と表示待ち、絶対速度、M1・オペランド・データ読書きの
+  分離、VA と VA2 の標準時の基礎費用差、OPN A64。B1 と G209 は未判定。
 
 ## 今の vaeg（`c24ab0db`、[CODE]）
 
