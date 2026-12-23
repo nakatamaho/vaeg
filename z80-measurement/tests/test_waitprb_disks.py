@@ -84,9 +84,21 @@ class R2Disks(DiskContract, unittest.TestCase):
     root, prefix = build.R2_DIR, 'm209-waitprb-r2'
     labels = ('MA-1', 'MA-2', 'MKII')
 
+    def test_lsx_irq_contract(self):
+        files = build.LsxDisk(self.images['MA-1']).files()
+        for name, init, warm, page, vector in [('LD8X.BIN', 0x5a, 0x81d, 'e4', 'e3'),
+                                               ('LD88.BIN', 0x66, 0x923, 'ee', 'ed')]:
+            data = files[name]
+            self.assertEqual(data[0x0e:0x11], bytes.fromhex('f3 ed 5e'))  # DI; IM 2
+            setup = bytes.fromhex(f'3e ff d3 e4 32 b7 {page} 3e 00 d3 e6 3e {vector} ed 47')
+            self.assertEqual(data[init:init+len(setup)], setup)
+            restore = bytes.fromhex(f'3a b8 {page} f6 02 d3 e6 32 b8 {page} 3a b7 {page} d3 e4 fb')
+            self.assertEqual(data[warm:warm+len(restore)], restore)
+
     def test_identity(self):
         com = build.LsxDisk(self.images['MA-1']).files()['WAITPRB.COM']
-        self.assertEqual(com.count(bytes.fromhex('62638e6e')), 2)
+        self.assertEqual(com.count(bytes.fromhex('95cfb154')), 2)
+        self.assertIn('build 95CFB154', (self.root / 'README.md').read_text())
         self.assertIn(b'==== WAITPRB1-R2 $', com)
         self.assertIn(bytes.fromhex('f3 76 18 fc'), com)
 
