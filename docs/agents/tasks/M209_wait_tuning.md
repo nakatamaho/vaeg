@@ -60,7 +60,8 @@ Z80DIAG が表示する `LOOP` が PC-8801MA と vaeg で最大 1 割ほど違�
 
 以下の B1 全体を一度に実施しない。[第1回と第2回の設計](../research/M209_waitprb_design.md#r1)を優先する。
 
-第1回 `96F21F56` の [配布用 6 枚・操作票・再生成手順](../../../tools/hardware/waitprb/README.md)と
+第1回 `96F21F56` の[診断結果と第2回案](../research/M209_r1_results.md)。停止ループ修正版
+`D9E4D49D` の [配布用 6 枚・操作票・再生成手順](../../../tools/hardware/waitprb/README.md)と
 [収録ファイル一覧](../../../tools/hardware/waitprb/LISTING.md)。通常の CTest は
 `vaeg_waitprb_r1_disks`（目録・操作票のハッシュ・展開）と `vaeg_waitprb_r1_rebuild`
 （z80asm 1.8・公開 LSX キャッシュで再生成して比較）。デモ・メディア回帰にも含める。
@@ -69,7 +70,7 @@ Z80DIAG が表示する `LOOP` が PC-8801MA と vaeg で最大 1 割ほど違�
   B、NOP、主 RAM 読書き、IN 40h、テキスト読書き（mkII 除外）、5Ch の GVRAM と同選択中の
   主 RAM 読書き、検算 H1–3。VRTC と MA・VA・VA2 の Timer A（64 tick）、mkII は VRTC のみ。
   書込可能な複製は計 6 枚。MA-1（01–04）、MA-2（05–08）、MA-3（09–12）、MKII（13–14）、
-  VA（15–18）、VA2（19–22）。各枚の番号順に同じ複製から再起動し、WPnn 組を追記する。
+  VA（15–18）、VA2（19–22）。各枚内は順不同で各セル1回、同じ複製から再起動し WPnn 組を追記する。
   機種キーは廃止。F の系統判定後、PC-8801 系は 79D5h の版（1.3=mkII、1.9=MA）、
   VA 系は拡張バンク 0 の 7377h（29h=VA、19h=VA2）で自動判定する。機種名を表示し、
   MA の MW と mkII の SW1-7 だけ 0/1 で手入力。VA・VA2 はキー不要。
