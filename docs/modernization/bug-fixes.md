@@ -63,6 +63,24 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — VA and VA2 V1/V2 timing treated graphics reads like RAM
+
+- **Symptom and scope:** high-speed compatible loops can read graphics
+  memory too quickly. Standard-speed main RAM timing also fails to
+  distinguish the VA from the VA2.
+- **Cause:** the bridge used the same M135 instruction costs on both
+  machines, scaled uniformly for H/S. Only fast text had a region
+  increment; a selected graphics read cost the same as a RAM read.
+- **Correction:** apply [provisional instruction and bus costs](../agents/research/M209_r1_results.md#stage3a)
+  to V1/V2 only. Distinguish a mapped graphics read from a write or a
+  plane selection alone. The prefetch overlap and mixed-instruction
+  costs remain estimates, not a cycle-exact model.
+- **Verification:** [adapter tests](../../tests/upd9002/main_cpu_roles.c)
+  check RAM, mapped text, graphics and retrace costs, pending versus
+  applied speed and exclusion of V3. Native instruction timing is unchanged.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [08de6e2e](https://github.com/nakatamaho/vaeg/commit/08de6e2ee84d9ac39b571aba76c448d884fabf9b).
+
 ### M209 — Incorrect 88-mode display contention and access costs
 
 - **Symptom and scope:** PC-8801mkII and PC-8801MA loops lost time even
