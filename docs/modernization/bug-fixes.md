@@ -63,6 +63,24 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — Incorrect 88-mode display contention and access costs
+
+- **Symptom and scope:** PC-8801mkII and PC-8801MA loops lost time even
+  during vertical retrace or with text DMA stopped. The switch deltas
+  also depended on the wrong access types and address ranges.
+- **Cause:** the old bus model charged a frame-wide share even with DMA
+  off. IN 40h used the VA latch rather than the DMA clock. IN 31h and
+  40h inherited a native bus charge; the provisional fractions did not
+  represent the fixed fetch cost or distinguish lower and upper mkII RAM.
+- **Correction:** use the [conditional access table and display share](../agents/research/M209_r2_results.md)
+  only for the two reset-latched models. Preserve other profiles and the
+  VA text carry. The mkII 8000h split remains a working hypothesis.
+- **Verification:** [adapter tests](../../tests/upd9002/main_cpu_roles.c)
+  check absolute instruction clocks, model exclusions, switch and mapping
+  changes, retrace boundaries and stopped DMA.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [4a8d5ef3](https://github.com/nakatamaho/vaeg/commit/4a8d5ef38c937a5a89768e97338e14fc4808a73b).
+
 ### M209 — Missing memory wait differences in 88 compatibility mode
 
 - **Symptom and cause:** changing the PC-8801MA setup memory wait did

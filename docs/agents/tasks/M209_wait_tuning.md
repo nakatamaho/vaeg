@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M209 — ウェイトの調整（メイン CPU の速さ）
 
-Status: **IN_PROGRESS; stage 1 provisional waits; B1 open; G209 human gate PENDING.**
+Status: **IN_PROGRESS; stage 2 conditional waits; B1 open; G209 human gate PENDING.**
 Branch: `milestone/m209-wait-tuning`（main `c24ab0db` から）; commit prefix `M209:`.
 
 ## きっかけ
@@ -81,6 +81,19 @@ Z80DIAG が表示する `LOOP` が PC-8801MA と vaeg で最大 1 割ほど違�
 - **第1回の結果では B1 を合格にも不合格にもしない。** 条件付き幅は承認済みの許容差ではない。
   第2回は第1回の差と欠測を見て全体設計から範囲を決める。独立な時間基準、精度の実証、承認、
   公開の要件は残る。第1回だけでは変更しないという当初の制限は、次の範囲だけ解除する。
+
+## 第2段階の実装（2026-12-24）
+
+[第2回の結果と適用範囲](../research/M209_r2_results.md)。mkII・MA のアクセス別整数 T、
+表示期間だけのテキスト DMA、40h bit 5 の位相を反映する。VA 系は第1段階のまま。
+`vaeg_upd9002_brkem_upd70008` は絶対 T、未測定機種、リセット時の適用範囲、
+表示境界・DMA 停止を検査する。Q1 の独立性、mkII のアドレス境界、MA-2 の画面復帰は未解決。
+
+第2段階のローカル検査：`ctest -j2` は 207 件中 205 PASS、0 FAIL、2 SKIPPED
+（`vaeg_sst_v20_ci`、`vaeg_m103b_basic_boot`）。タイムアウトなし。`check_encoding.py` と
+`check_eol.py` は PASS。`check_case.py` の `tools/hardware/scfprb/SCFPRB.BAS.txt` 1 件は
+開始点 `327fbd41` のインデックスでも同一。`check_md_comments.py` の直接実行でも
+M206・M207 タスク冒頭の既存の未閉鎖コメント 2 件のみ。今回の変更による追加指摘なし。
 
 ## 第1段階の実装（保守者決定 2026-12-23）
 
