@@ -39,8 +39,16 @@ Z80 flags and BASIC signatures within this two-model test set (1.3 mkII,
 1.9 MA), not a unique identifier across the entire PC-88 family.
 Unrecognized signatures stop without starting a tone. The direct speaker
 is OUT 40h bit 7, not the bit 5 BEEP gate. Other bits come from LSX WK40,
-not IN 40h. Both tones share a counted DI loop. Only DMA transitions
-wait for vertical blank. No result is inferred from the operator's setup.
+not IN 40h. Only DMA transitions wait for vertical blank. No result is
+inferred from the operator's setup.
+
+In V1S, both tones call the same routine at B161h with interrupts disabled.
+Each half-period runs the same code at B166h, executing `DJNZ` 160 times.
+The target is equal duration (about four seconds each), not equal edge
+counts. The outer loop counts 5100 edges for TONE 1 and 6900 for TONE 2
+at 4 MHz, or 10000 and 12800 respectively at 8 MHz. These counts set when
+each tone ends, not the interval between edges, so they do not cause the
+pitch difference.
 
 ## Rebuild
 
