@@ -25,6 +25,9 @@
 ; after restoring WK31. The mkII path never selects an extension bank.
     org 8400h
 if r1
+    jr capture
+    jr capture_v2         ; 8402h, confirmed MA/VA family in V2 only
+capture:
     ; B selects only the CPU-family path: 2 = common, 3 = VA family.
     ld a,b
 else
@@ -75,3 +78,32 @@ restore:
     pop af
     out (71h),a
     ret
+if r1
+capture_v2:
+    ; Original 32h already saved at REC+63. Disable before changing banks.
+    in a,(71h)
+    push af
+    ld a,0ffh
+    out (71h),a
+    ld a,20h
+    out (31h),a
+    ld a,(0a83fh)
+    and 0fch
+    or 2
+    out (32h),a
+    ld a,0feh
+    out (71h),a
+    ld hl,(6fa5h)
+    ld (0a83ah),hl        ; REC+58..59, unused high half of presence
+    ld a,(6fa7h)
+    ld (0a86fh),a         ; REC+111, just past R2 J masks
+    ld a,0ffh
+    out (71h),a
+    ld a,(0a83fh)
+    out (32h),a
+    ld a,22h
+    out (31h),a
+    pop af
+    out (71h),a
+    ret
+endif

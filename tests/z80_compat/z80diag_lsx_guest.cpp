@@ -65,8 +65,18 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
     bool r1 = false, plane = false, stopped = false, fault_active = false;
     bool va = false;
     unsigned signature = 0x19;
+    unsigned v2_reads = 0;
+    Bytes v2_ports;
+    bool v2_mode() const { return fault == "v2" || fault == "bad-v2" || (ma && !r2); }
     std::string fault;
     unsigned speed_reads = 0, deselects = 0;
+    bool r2 = false, j_enabled = false, slow_ma = false;
+    static constexpr unsigned display_sequence[] = {
+        0x68e0, 0x68a0, 0x64c8, 0x64f3, 0x65b7, 0x658b, 0x5143, 0x68e4, 0x5120};
+    static constexpr unsigned display_steps = sizeof(display_sequence) / sizeof(display_sequence[0]);
+    unsigned status_reads = 0;
+    unsigned dma_writes = 0, mask_writes = 0, level = 0xf7, mask = 4;
+    unsigned flat_reads = 0;
     uint8_t pixel = 0xa5;
     bool single = false, cumulative = false, inject = false;
     unsigned acknowledgments = 0, rearms = 0;
@@ -88,6 +98,11 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                   "LSX_GUEST_ROM_MAPPING_CONTEXT");
             ++rom_reads;
             return rom[address - 0x79d5];
+        }
+        if (r1 && address >= 0x6fa5 && address <= 0x6fa7) {
+            check(v2_mode() && (ma || va) && !cpu.GetReg()->iff1 && p31 == 0x20 && p71 == 0xfe &&
+                  p32 == ((initial32() & ~3u) | 2) && address == 0x6fa5 + v2_reads, "WAIT_V2_MAPPING");
+            return (fault == "bad-v2" ? "$\r\177" : va ? "2.4" : "2.3")[v2_reads++];
         }
         if (address == 0x7377 && p71 == 0xfe) {
             // M203: extension ROM bank 0 byte (19h on the PC-88VA2).
@@ -113,6 +128,11 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             pixel = data;
             return;
         }
+        if (r2 && dma_writes == 1 && data != 0x55 &&
+            ((fault == "verify" && address == 0x6000) || (fault == "verify2" && address == 0x6001))) {
+            fault_active = true;
+            return; // drop the restore write, not the initial test pattern
+        }
         ram.at(address) = data;
     }
     uint32_t IFCALL In(uint32_t port) override {
@@ -128,6 +148,24 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             const unsigned phase = retrace_reads++ % 240;
             if (inject && (single ? phase == 192 : phase % 24 == 12)) cpu.IRQ(0, 1);
             return (single ? phase >= 192 : phase < 48) ? 32 : 0;
+        }
+        if (j_enabled && (port & 255) == 0xe8) {
+            cpu.IRQ(0, 0);
+            ++acknowledgments;
+            return fault == "vector" && acknowledgments == 2 ? 2 : 4;
+        }
+        if (j_enabled && (port & 255) == 0x40) {
+            if (cpu.GetReg()->iff1 && ++retrace_reads % 24 == 12) cpu.IRQ(0, 1);
+            return fault != "timeout" && retrace_reads % 240 < 48 ? 32 : 0;
+        }
+        if (r2 && (port & 255) == 0x51) {
+            check(dma_writes == status_reads * display_steps + 1, "WAIT_CRTC_STATUS_ORDER");
+            ++status_reads;
+            return 0xab; // synthetic raw status, not an underrun model
+        }
+        if (dma_writes == 1 && fault == "dma-timeout" && (port & 255) == 0x40) {
+            ++flat_reads;
+            return 0;
         }
         if (clock_probe && (!wait_probe || (port & 255) == 0x44 ||
                             ((port & 255) == 0x40 && !cpu.GetReg()->iff1))) {
@@ -147,7 +185,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         }
         if (wait_probe) {
             if ((port & 255) == 0x40) return ++retrace_reads % 240 < 48 ? 0x20 : 0;
-            if ((port & 255) == 0x31) return ma ? 0x40 : 0xc0;
+            if ((port & 255) == 0x31) return v2_mode() ? 0x40 : slow_ma ? 0x80 : 0xc0;
             if (fault == "basic" && (port & 255) == 0x30) return 0x64;
             if (fault == "speed" && (port & 255) == 0x6e) return speed_reads++ ? 0xbb : 0x3b;
             if (r1 && (port & 255) == 0x5c) {
@@ -160,6 +198,12 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             if (text_context() && (port & 255) == 0x32 && cpu.GetReg()->pc < 0x8000) {
                 check(!cpu.GetReg()->iff1 && p32 == initial32(), "WAIT_TEXT_SAVE");
                 return p32;
+            }
+            if (r1 && ram[0xa82b] && (port & 255) == 0x71) {
+                check(v2_mode() && (ma || va) && rom_reads == 4 && rom[2] == '9' && !cpu.GetReg()->iff1 &&
+                      ram[0xa83f] == initial32() && v2_ports.empty(), "WAIT_V2_SAVE");
+                v2_ports.push_back(p71);
+                return p71;
             }
             if (va && ((port & 255) == 0x71 || (port & 255) == 0x32)) {
                 check(!cpu.GetReg()->iff1 && cpu.GetReg()->pc >= 0x8400 && cpu.GetReg()->pc < 0x8800 &&
@@ -199,6 +243,28 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             }
             return;
         }
+        if (r2 && (port & 255) == 0xe6) {
+            static constexpr unsigned masks[] = {6, 0, 1, 0, 6}; // AUTOEXEC OR 2, probe, restore
+            check(mask_writes < 5 && masks[mask_writes] == value &&
+                  (!mask_writes || !cpu.GetReg()->iff1), "WAIT_J_MASK");
+            ++mask_writes;
+            mask = value;
+            j_enabled = value == 1;
+            return;
+        }
+        if (r2 && (port & 255) == 0xe4) {
+            check(!cpu.GetReg()->iff1 && value == (j_enabled ? 3u : 0xf7u), "WAIT_J_LEVEL");
+            level = value;
+            return;
+        }
+        if (r2 && ((port & 255) == 0x51 || (port & 255) == 0x68 || (port & 255) == 0x64 || (port & 255) == 0x65)) {
+            if (dma_writes % display_steps == 1)
+                check(status_reads == dma_writes / display_steps + 1, "WAIT_CRTC_STATUS_MISSING");
+            check(!cpu.GetReg()->iff1 && display_sequence[dma_writes % display_steps] == ((port & 255) << 8 | value),
+                  "WAIT_DMA_RESTORE");
+            ++dma_writes;
+            return;
+        }
         if (r1 && ((port & 255) == 0x5c || (port & 255) == 0x5f)) {
             check(!cpu.GetReg()->iff1 && plane == ((port & 255) == 0x5f) && pixel == 0xa5,
                   "WAIT_PLANE_RESTORE");
@@ -209,7 +275,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         if (r1 && (port & 255) == 0x31) {
             const auto *r = cpu.GetReg();
             check(!r->iff1 && !r->iff2 && r->pc >= 0x8400 && r->pc < 0x8800 && r->sp >= 0x9600 &&
-                  (ram[0xa83c] & 0x28) == (va ? 0 : 0x28) && !ram[0xa82b] &&
+                  (ram[0xa83c] & 0x28) == (va ? 0 : 0x28) &&
                   value == (p31 == 0x22 ? 0x20u : 0x22u), "WAIT_WK31");
         }
         if (text_context() && (port & 255) == 0x32 && cpu.GetReg()->pc < 0x8000) {
@@ -217,8 +283,15 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
             p32 = value;
             return;
         }
-        if (wait_probe) check((port & 255) == 0xe6 || (port & 255) == 0x31 ||
-                              (va && !cpu.GetReg()->iff1 && ((port & 255) == 0x71 || (port & 255) == 0x32)),
+        const unsigned p = port & 255;
+        if (r1 && ram[0xa82b] && (p == 0x31 || p == 0x32 || p == 0x71)) {
+            check(v2_mode() && (ma || va) && !cpu.GetReg()->iff1 && !cpu.GetReg()->iff2 &&
+                  cpu.GetReg()->pc >= 0x8400 && cpu.GetReg()->pc < 0x8800, "WAIT_V2_CONTEXT");
+            v2_ports.push_back(p);
+            v2_ports.push_back(value);
+        }
+        if (wait_probe) check(p == 0xe6 || p == 0x31 ||
+                              ((va || (r1 && ma && ram[0xa82b])) && !cpu.GetReg()->iff1 && (p == 0x71 || p == 0x32)),
                               "WAIT_UNSAFE_OUT");
         // M203: AUTOEXEC leaves port 30h to the patched system.
         if ((port & 255) == 0xe6 && value == 2) ++irq_writes;
@@ -258,10 +331,24 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
         r.iff1 = r.iff2 = irq_enabled;
         const unsigned wk31 = tpa == 0xc906 ? 0xe4bf : 0xeebf;
         ram[wk31] = 0x22;
+        if (r2) {
+            r.intmode = 2;
+            r.ireg = tpa == 0xc906 ? 0xe3 : 0xed;
+            ram[wk31 - 8] = level;
+            ram[wk31 - 7] = mask;
+        }
+        const unsigned vector = r.ireg << 8;
         word(r.sp, 0);
         cpu.SetMainReg(r);
         for (unsigned i = 0; i < (wait_probe ? 50000000u : 3000000u); ++i) { // M203: VRTC timeouts in flat cases
             r = *cpu.GetReg();
+            if (r2 && dma_writes % display_steps) check(!r.iff1 && !r.iff2, "WAIT_DMA_IFF");
+            if (r2 && (r.pc == tpa || (r.pc >= 0x100 && r.pc < 0x4000 && ram[r.pc] == 0x76))) {
+                check(dma_writes % display_steps == 0, "WAIT_DMA_BEFORE_BDOS_OR_HALT");
+                check(r.intmode == 2 && unsigned(r.ireg << 8) == vector && level == 0xf7 && mask == 6 &&
+                      ram[wk31 - 8] == level && ram[wk31 - 7] == mask, "WAIT_J_STATE");
+                for (unsigned j = 0; j < 16; ++j) check(!ram[vector + j], "WAIT_J_VECTOR_PAGE");
+            }
             if (r1 && r.pc >= 0x100 && r.pc < 0x4000 && ram[r.pc] == 0x76) {
                 check(!r.iff1 && !r.iff2 && ram[r.pc - 1] == 0xf3 && ram[r.pc + 1] == 0x18, "WAIT_DI_HALT");
                 // fatal: LD SP,8EF0h; DI; HALT; JR fatal. Message stops use the normal stack.
@@ -372,6 +459,7 @@ struct Guest final : IMemoryAccess, IIOAccess, IClock, IClockCounter {
                 if ((r.bc & 255) == 0x26) {
                     auto &data = pending.at(name(de));
                     if (short_write && ++writes == 2) --r.hl;
+                    if (fault == "save" && dma_writes && ++writes == 2) --r.hl;
                     if (write_error && ++writes == 1) a = 1;
                     else data.assign(ram.begin() + dma, ram.begin() + dma + r.hl);
                 } else {
@@ -534,8 +622,10 @@ int main(int argc, char **argv) try {
     }
     guest.swap_ticket = mode == "wait-swap";
     guest.resend = mode == "wait-resend" || guest.swap_ticket;
-    guest.r1 = mode.compare(0, 7, "wait-r1") == 0;
-    const bool mk = mode.compare(0, 10, "wait-r1-mk") == 0;
+    guest.r2 = mode.compare(0, 7, "wait-r2") == 0;
+    guest.slow_ma = mode.compare(0, 9, "wait-r2-s") == 0;
+    guest.r1 = guest.r2 || mode.compare(0, 7, "wait-r1") == 0;
+    const bool mk = mode.compare(0, 10, "wait-r2-mk") == 0 || mode.compare(0, 10, "wait-r1-mk") == 0;
     const auto separator = mode.find(':');
     if (guest.r1 && separator != std::string::npos) guest.fault = mode.substr(separator + 1);
     if (guest.r1 || mode == "wait" || mode == "wait-short" || mode == "wait-ma" || mode == "wait-timer" || guest.resend) {
@@ -557,19 +647,35 @@ int main(int argc, char **argv) try {
             guest.files[key] = Bytes{std::istreambuf_iterator<char>(in), {}};
         }
         guest.p32 = guest.initial32();
-        const bool fast = guest.ma || guest.va;
+        const bool fast = (guest.ma && !guest.slow_ma) || guest.va;
         guest.run(argv[1], {}, fast ? 0xd906 : 0xc906);
-        check(guest.ram[fast ? 0xeeb8 : 0xe4b8] == 2 && guest.ram[fast ? 0xe4b8 : 0xeeb8] == 0,
+        check(guest.ram[fast ? 0xeeb8 : 0xe4b8] == (guest.r2 ? 6 : 2) && guest.ram[fast ? 0xe4b8 : 0xeeb8] == 0,
               "WAIT_WKE6_PAGE");
         check(guest.rom_reads == 4 && guest.ext_reads == unsigned(guest.va), "WAIT_IDENT");
         if (guest.r1) {
             const auto &fault = guest.fault;
-            const bool fatal = fault == "stop" || fault == "map";
+            const auto saved = static_cast<uint8_t>(guest.initial32());
+            const bool v2 = guest.v2_mode() && guest.rom[2] == '9' && !mk;
+            const Bytes ports{0xfe, 0x71,0xff, 0x31,0x20, 0x32,static_cast<uint8_t>((saved & ~3) | 2),
+                              0x71,0xfe, 0x71,0xff, 0x32,saved, 0x31,0x22, 0x71,0xfe};
+            check(guest.v2_reads == (v2 ? 3u : 0u) && guest.v2_ports == (v2 ? ports : Bytes{}),
+                  "WAIT_V2_RESTORE_ORDER");
+            const bool fatal = fault == "stop" || fault == "map" || fault == "verify" || fault == "verify2";
             check(guest.stopped, "WAIT_STOP_EXPECTED");
             check(guest.fault_active == fatal, "WAIT_FAULT_SITE");
             if (fault == "map") check(guest.deselects == 1, "WAIT_MAP_RELEASE");
             if (fault == "short") check(guest.writes == 2 && guest.keys == 1, "WAIT_NO_RESEND");
             if (fault == "speed") check(guest.speed_reads == (mk ? 1u : 2u), "WAIT_SPEED_READS");
+        }
+        if (guest.r2 && (guest.fault == "unknown-version" || guest.v2_mode())) {
+            check(guest.mask_writes == 1 && !guest.dma_writes, "WAIT_IDENT_NO_PROBE");
+        } else if (guest.r2) {
+            check(!guest.j_enabled && guest.mask_writes == 5 && guest.acknowledgments >=
+                  (guest.fault == "timeout" ? 1u : 6400u), "WAIT_J_RESTORE");
+            if (guest.fault == "dma-timeout") check(guest.flat_reads >= 65536, "WAIT_DMA_TIMEOUT");
+            const unsigned attempts = guest.fault_active ? 1 : guest.fault == "save" ? 30 :
+                                      150 + (guest.fault == "dma-timeout");
+            check(guest.dma_writes == attempts * guest.display_steps && !guest.deselects, "WAIT_DMA_COUNT");
         }
         check(!guest.plane && !guest.timer && !guest.flag, "WAIT_RESTORE");
     } else {

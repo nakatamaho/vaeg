@@ -89,6 +89,38 @@ land.
   [d43e09d8](https://github.com/nakatamaho/vaeg/commit/d43e09d89a0991ba7688dd7e662d740391083884),
   [d4e8363a](https://github.com/nakatamaho/vaeg/commit/d4e8363af8e2df22e06c8ccc318d54e3c61ecbf6).
 
+### M209 — WAITPRB R2 did not restart the text display
+
+- **Symptom and scope:** the mkII could remain blank instead of showing
+  DONE. The MA V1S/V1H probes share the same R2 display recovery path.
+- **Cause and correction:** `CF8BD840` rearmed the 8257 but never issued
+  Start Display to the CRTC. This cannot restart a stopped display. The
+  precise hardware trigger, including a possible underrun, remains open.
+  `B51EC800` samples port 51h, restores the channel, masks interrupts at
+  the CRTC, enables DMA and starts display before leaving DI. See the
+  [recovery contract](../agents/research/M209_r2_design.md#lsx-と画面の復帰条件).
+- **Verification:** the [guest port trace](../../tests/z80_compat/z80diag_lsx_guest.cpp)
+  checks every stop through Start Display before BDOS or HALT, including
+  [timeout, verification and save failures](../../z80-measurement/tests/test_waitprb.py).
+  Physical display recovery still needs confirmation.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [397b9852](https://github.com/nakatamaho/vaeg/commit/397b9852180419452c9c539ea559394140b8eabc).
+
+### M209 — WAITPRB R2 could halt with text DMA stopped or lose interrupt enables
+
+- **Symptom and cause:** in R2 `62638E6E`, either failed RAM restore
+  comparison jumped to the fatal halt before restarting channel 2. INT2
+  cleanup also wrote 02h even though AUTOEXEC preserves other WKE6 bits.
+- **Correction:** defer both comparisons' fatal exits until after the DMA
+  restart. Preserve IM2 and the LSX vector table, and restore I and both
+  saved E4/E6 values. See the [R2 design](../agents/research/M209_r2_design.md).
+- **Verification:** the [guest tests](../../z80-measurement/tests/test_waitprb.py)
+  inject each lost write and a stalled retrace, check the restart sequence,
+  and exercise both work pages with non-default masks, timeout and unexpected
+  interrupt vectors.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [8a31a87d](https://github.com/nakatamaho/vaeg/commit/8a31a87dde3f809f67fb9d228e4f67432ecbfa55).
+
 ### M209 — WAITPRB R1 rejected reverse-order cells
 
 - **Symptom and cause:** a complete set could fail `WPRB_CELL_ORDER` because

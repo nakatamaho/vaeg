@@ -131,7 +131,7 @@ selected:
     in a,(6eh)
     ld (ident+5),a
 if r1
-    ; No machine or disk hint enters the mapper. Only VA CPUs may bank.
+    ; No machine or disk hint enters the mapper. Only VA banks before BASIC identification.
     ld a,(ident)
     and 28h
     ld b,3
@@ -186,8 +186,9 @@ detect_va:
     ld a,4
 detected:
     ld (machine),a
-    ld a,1
-    ld (rec+84),a
+    call capture_extension
+    nop                   ; keep downstream timed entry points fixed
+    nop
     ld hl,mode_reason
     ld (reason),hl
 endif
@@ -454,6 +455,9 @@ clock_checked:
     ld (ident+12),hl
     ld hl,rec+57
     set 4,(hl)
+if r2
+    call sample_j
+endif
     ei
     jr begin
 no_loop:
@@ -574,6 +578,7 @@ ordinary:
     ld (entry),hl
     call group_start
 if r1
+if 1-r2
     ; TR/TW have a zero placeholder. Use only the pinned LSX screen.
     ld a,(ix+7)
     or a
@@ -600,6 +605,7 @@ not_text:
     and 7
     jr nz,skip_row
 row_ready:
+endif
 endif
     ld a,(length)
     or a
@@ -793,6 +799,13 @@ trial:
 if r1
     ld a,(ix+2)
     or a
+if r2
+    jr z,map_ready
+    call blank
+    jp z,timeout_before_sample
+    ld a,0e0h
+    out (68h),a
+else
     jr z,main_map
     xor a
     out (5ch),a
@@ -810,6 +823,7 @@ main_map:
     ld (ix+61),a
     and 0efh
     out (32h),a
+endif
 map_ready:
 endif
     ld l,(ix+6)
@@ -883,22 +897,58 @@ if r1
 text_restored:
     pop af
 endif
+if r2
+    ; Defer both verify failures until both bytes and DMA are restored.
+    push af
+else
     jp nz,fatal
+endif
     ld a,(saved+1)
     ld (6001h),a
     ld hl,6001h
     cp (hl)
+if r2
+    push af
+else
     jp nz,fatal
+endif
 if r1
     ld a,(ix+2)
     or a
     jr z,restored
+if r2
+    ; Restart channel 2 at the pinned LSX screen origin during blank.
+    call blank
+    jr nz,dma_resume
+    ld (iy+6),1
+dma_resume:
+    ; Last pre-restart status and number of actual resumes in this group.
+    in a,(51h)
+    ld (ix+16),a
+    inc (ix+17)
+    ld a,0a0h
+    out (68h),a
+    ld a,0c8h
+    out (64h),a
+    ld a,0f3h
+    out (64h),a
+    call restart_display
+    nop                     ; keep J entry points at their original addresses
+else
     xor a
     out (5fh),a
     in a,(5ch)
     and 7
     jp nz,fatal
+endif
 restored:
+if r2
+    pop af
+    jp nz,fatal
+    pop af
+    jp nz,fatal
+endif
+check_guard:
 endif
     ld hl,(9600h)
     ld de,guard
@@ -1048,6 +1098,189 @@ insert_next:
     inc hl
     ld (hl),d
     ret
+if r2
+; Time the normal display independently of the CPU throughput rows.
+; Both pinned LSX INITs select IM2. Leave IM unchanged; use a private
+; vector page and snapshot both adjacent work bytes under DI.
+sample_j:
+    ld (old_sp),sp
+    ld sp,97f0h
+    ld a,i
+    ld (old_i),a
+    ld a,(rec+50)
+    or a
+    ld hl,(0e4b7h)
+    jr z,j_save
+    ld hl,(0eeb7h)
+j_save:
+    ld (old_masks),hl
+    xor a
+    out (0e6h),a
+    ld hl,j_other
+    ld de,8800h
+    ld b,8
+j_vectors:
+    ld a,l
+    ld (de),a
+    inc de
+    ld a,h
+    ld (de),a
+    inc de
+    djnz j_vectors
+    ld hl,j_tick
+    ld (8804h),hl
+    ld a,88h
+    ld i,a
+    ld a,1
+    out (0e6h),a
+    ld a,3
+    out (0e4h),a
+    ei
+    ld ix,rec+86
+    ld c,5
+    call j_edge
+    jr c,j_timeout
+j_batch:
+    di
+    ld hl,0
+    ld (j_total),hl
+    ld (j_high),hl
+    xor a
+    ld (j_bins),a
+    ld b,20h
+    ei
+    ld d,128
+j_frame:
+    call j_edge
+    jr c,j_timeout
+    dec d
+    jr nz,j_frame
+    di
+    ld hl,(j_total)
+    ld (ix+0),l
+    ld (ix+1),h
+    ld hl,(j_high)
+    ld (ix+2),l
+    ld (ix+3),h
+    ld a,(j_bins)
+    ld hl,rec+111
+    ld b,0
+    or a
+    sbc hl,bc
+    ld (hl),a
+    ld de,4
+    add ix,de
+    dec c
+    jr nz,j_batch
+    jr j_restore
+j_timeout:
+    di
+    ld a,1
+    ld (rec+85),a
+j_restore:
+    xor a
+    out (0e6h),a
+    ld a,(old_i)
+    ld i,a
+    ld hl,(old_masks)
+    ld a,l
+    out (0e4h),a
+    ld a,h
+    out (0e6h),a
+    ld sp,(old_sp)
+    ret
+j_edge:
+    ld hl,0
+    ld b,20h
+    call vrtc_phase
+    ret c
+    ld hl,0              ; poll index within High until the falling edge
+    ld b,0
+    jp vrtc_phase
+j_tick:
+    push af
+    in a,(40h)
+    and 20h
+    push hl
+    jr z,j_low
+    ; Only bin samples inside the falling-edge poll. Interrupts near
+    ; either boundary still count towards H even if not binned.
+    ld a,b
+    or a
+    jr nz,j_count_high
+    push bc
+    ld a,(speed)
+    or a
+    jr z,j_bin
+    srl h
+    rr l
+j_bin:
+    ld a,h
+    or a
+    jr nz,j_last
+    ld a,l
+    cp 128
+    jr nc,j_last
+    rrca
+    rrca
+    rrca
+    rrca
+    and 7
+    ld b,a
+    inc b
+    ld a,80h
+j_bit:
+    rlca
+    djnz j_bit
+    jr j_mark
+j_last:
+    ld a,80h
+j_mark:
+    ld hl,j_bins
+    or (hl)
+    ld (hl),a
+    pop bc
+j_count_high:
+    ld hl,(j_high)
+    inc hl
+    ld (j_high),hl
+j_low:
+    ld hl,(j_total)
+    inc hl
+    ld (j_total),hl
+    pop hl
+    jr j_ack
+j_other:
+    push af
+    ld a,2
+    ld (rec+85),a
+j_ack:
+    ld a,3
+    out (0e4h),a
+    pop af
+    ei
+    reti
+old_i: db 0
+old_masks: dw 0
+j_bins: db 0
+j_total: dw 0
+j_high: dw 0
+
+blank:
+    ld de,0
+blank_poll:
+    in a,(40h)
+    and 20h
+    ret nz
+    dec de
+    ld a,d
+    or e
+    jr nz,blank_poll
+    ret
+timeout_before_sample:
+    ld (iy+6),1
+    jp check_guard
+endif
 if r1
 map_failed:
     xor a
@@ -1075,8 +1308,42 @@ key:
     ld c,1
     jp 5
     include "phase.asm"
+if r2
+restart_display:
+    ; Finish channel 2 setup, then follow the LSX 88INIT mask/enable/start
+    ; sequence. Keep the running CRTC timing and attribute parameters.
+    ld a,0b7h
+    out (65h),a
+    ld a,08bh
+    out (65h),a
+    ld a,43h
+    out (51h),a
+    ld a,0e4h
+    out (68h),a
+    ld a,20h
+    out (51h),a
+    ret
+endif
     include "files.asm"
     include "waitio.asm"
+if r1
+capture_extension:
+    cp 2
+    jr z,auto_done
+    ld a,(ident+2)
+    rlca
+    jr c,auto_done
+    di
+    ld (old_sp),sp
+    ld sp,97f0h
+    call 8402h
+    ld sp,(old_sp)
+    ei
+auto_done:
+    ld a,1
+    ld (rec+84),a
+    ret
+endif
 mapper:
     include "waitmap.bin"
 map_end:

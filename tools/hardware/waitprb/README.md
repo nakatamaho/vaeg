@@ -23,7 +23,9 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # WAITPRB1-R1 — 実機測定用ディスク 6 枚
 
-ビルド `D9E4D49D`。MA・mkII・VA・VA2 の待ち時間を調べる第1回の診断用で、
+第2回の MA・mkII 用は別の [WAITPRB1-R2（3枚・操作票）](r2/README.md) です。
+
+ビルド `1176AEDD`。MA・mkII・VA・VA2 の待ち時間を調べる第1回の診断用で、
 B1 の合否は判定しない。[操作票](#operator)・[設計 §9](../../../docs/agents/research/M209_waitprb_design.md#r1)・
 [収録ファイルとライセンス](LISTING.md)・[配布対象](ALLOWED)・[SHA-256](SHA256SUMS)。
 通常版の `waitprb-lsx.d88` とは別物。記録済みのイメージは Git に入れない。
@@ -72,7 +74,7 @@ python3 z80-measurement/tests/test_waitprb_disks.py
 LSX-Dodgers 1.67a。mkII では起動時の高速 RAM 判定でのみ 32h を操作し、LD8X と WAITPRB は操作しない。
 TR/TW は MA V1S で主 RAM、MA V1H・V2 と VA・VA2 で高速 RAM（いずれも F3C8h）、mkII は対象外。切替は自動。旧版と混用しない。
 
-`m209-waitprb-r1-<ラベル>.d88`（共通ビルド `D9E4D49D`、停止時の表示保持を修正）。原本を残し、**書き込み可能な複製を各1枚、計6枚**用意する。
+`m209-waitprb-r1-<ラベル>.d88`（共通ビルド `1176AEDD`、V2 起動時の `EVIDENCE` に BASIC V1・V2 両版を表示）。原本を残し、**書き込み可能な複製を各1枚、計6枚**用意する。
 複製にラベルと下表の番号を記入する。1枚の中は各1回。表の順を推奨するが、順不同でもよい。保存範囲はセル番号でなく実施順に割り当てる。毎回、起動前に複製の該当番号に印を付ける。
 
 | ラベル | 機種・モード | セル番号と本体設定（MA は MHz／メモリーウエイト） | 各セルの保存範囲（WP） |
@@ -93,7 +95,7 @@ TR/TW は MA V1S で主 RAM、MA V1H・V2 と VA・VA2 で高速 RAM（いずれ
 ### 各セルの操作（目安2〜4分／条件）
 
 1. 電源を切ってスイッチを変更し、必要なセットアップを済ませる。標準音源のまま、走査・表示設定は変えず、他のソフトを起動しない。複製をドライブ1に入れ電源から起動。
-2. 起動後、上部の枠で `build D9E4D49D`、`DISK`、`DETECTED  AUTO` の機種、`MODE`、`CLOCK`（VA 系は `SPEED STANDARD`／`HIGH`）を確認。判定時の `CELL --` は正常。**機種キーなし。VA・VA2 は何も押さない。** 自動で進む場合も枠は消えない。MA と mkII のみ `MANUAL MW` で実際の設定（MA のメモリーウエイト／mkII の SW1-7）を `0`（OFF）か `1`（ON）で入力。リターン不要。本体設定は変わらない。
+2. 起動後、上部の枠で `build 1176AEDD`、`DISK`、`DETECTED  AUTO` の機種、`MODE`、`CLOCK`（VA 系は `SPEED STANDARD`／`HIGH`）を確認。判定時の `CELL --` は正常。**機種キーなし。VA・VA2 は何も押さない。** 自動で進む場合も枠は消えない。MA と mkII のみ `MANUAL MW` で実際の設定（MA のメモリーウエイト／mkII の SW1-7）を `0`（OFF）か `1`（ON）で入力。リターン不要。本体設定は変わらない。
 3. 枠の下に `SAVED WPnn` が増える。画面が切り替わり `DONE` で停止したら、**セル番号・条件・保存範囲の両端を表と照合**する。例：`DISK MA-1  CELL 04`、`MW (manual) ON`、`SAVED WP24-WP31   BOOKS 8/8`（mkII は `7/7`）。`CONDITIONAL / NOT B1` は診断専用の意味。保存完了は全項目有効や B1 合格を意味しない。
 4. アクセス終了を確認して電源を切る。別ソフトは続けて実行しない。同じ行の次のセルは設定を変え、**同じ複製から再起動**する。前の結果は消さず追記する。同じセルは繰り返さない。行が変わったら次の複製を使う。
 5. 終了後は本体設定を戻し、各複製を丸ごと読み出して `m209-waitprb-r1-<ラベル>.results.d88` に置く。原本ではなく、書き込み後のイメージを返す。
@@ -105,10 +107,10 @@ TR/TW は MA V1S で主 RAM、MA V1H・V2 と VA・VA2 で高速 RAM（いずれ
 ### 配布原本の SHA-256（書き込み前）
 
 ```text
-8257dbc21fc981157c9ae36ba914d2642df9d435c617edefb516175d585d0455  m209-waitprb-r1-MA-1.d88
-40b372100277cc6526ae4ad13eb7d3097a78365531e65c44d14ff05deb80fed4  m209-waitprb-r1-MA-2.d88
-28a4c506e2c272e99bf676ef804d2b151e58092f3757270748971f82bf2803b7  m209-waitprb-r1-MA-3.d88
-ca2935dc23d3abe8bda751c8acc7864ea34a73187d1a928a74d4abf33f6372ee  m209-waitprb-r1-MKII.d88
-c7331beecb81a8ed69e0efa04373b829215d25761bec8b234a7df4688816b768  m209-waitprb-r1-VA.d88
-5422baea5dd9c1e259189f6c50086bc7cafd46d227048f6e1d6eacf66e71d1f5  m209-waitprb-r1-VA2.d88
+d6e4e9781e7e01c2b80f94e1add27e9f1aee90f06c7f9ad781c314800e434d9a  m209-waitprb-r1-MA-1.d88
+fcbaf46feefa5938da964cc79149dfdb7fa9b2d9ffd259d020f45b36734c0ede  m209-waitprb-r1-MA-2.d88
+656881f0031e4bdacf20b6864515e714df8e4cb13f4d0880e815de2c7a96f631  m209-waitprb-r1-MA-3.d88
+fbc7dbd31662ecf0354c9eb2b7c01b03fad439923c731ee33c6b6bde6e9838a8  m209-waitprb-r1-MKII.d88
+09e0f88acb8aec101e1d5292d6be66b35b3697259601cee5c47546bff21449ac  m209-waitprb-r1-VA.d88
+27f313307bb7c438c68a3a09f95a74669149ecd274cc02f0b2a22db20d9bbbe8  m209-waitprb-r1-VA2.d88
 ```

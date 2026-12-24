@@ -168,6 +168,10 @@ class WaitTest(unittest.TestCase):
             label = {'wait-r1-mk': b'MKII', 'wait-r1-va': b'VA  ', 'wait-r1-va2': b'VA2 '}.get(
                 case.partition(':')[0], b'MA-3')
             files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + (b'MA-1' if case.endswith(':wrong-disk') else label)
+        if case.startswith('wait-r2-'):
+            files = programs(r2=True).copy()
+            label = {'mk': b'MKII', 's': b'MA-1', 'h': b'MA-2'}[case.partition(':')[0][8:]]
+            files['WPMEDIA.ID'] = files['WPMEDIA.ID'][:20] + label
         if case == 'wait-timer':
             files = programs(clock_qa=True)
             self.assertNotEqual(files['WAITPRB.COM'], fresh['WAITPRB.COM'])
@@ -178,9 +182,125 @@ class WaitTest(unittest.TestCase):
             result = subprocess.run([ARGS.guest, path/'AUTOEXEC.COM', path, case],
                                     check=True, capture_output=True)
             pairs = {p.name: p.read_bytes() for p in path.glob('WP[0-9][0-9].*')}
-        if case.startswith('wait-r1'):
+        if case.startswith(('wait-r1', 'wait-r2')):
             pairs['WPMEDIA.ID'] = files['WPMEDIA.ID']
         return disk, pairs, result.stdout
+
+    def test_r2_restore(self):
+        for machine, hs in [('mk', 0), ('s', 0), ('h', 1)]:
+            for fault, status in [('', 0), (':timeout', 1), (':vector', 2)]:
+                with self.subTest(machine=machine, fault=fault):
+                    _, files, screen = self.guest('wait-r2-' + machine + fault)
+                    self.assertIn(b'WAITPRB1-R2 DONE', screen)
+                    rec, rows = waitprb.session(files)
+                    self.assertEqual((rec[50], rec[85]), (hs, status))
+                    if status:
+                        code = ('TIMEOUT', 'UNEXPECTED_VECTOR')[status-1]
+                        self.assertIn('INT2 INCONCLUSIVE: ' + code, list(waitprb.j_summary(rec, rows)))
+        for fault, panel in [('unknown-version', b'IDENT ERROR'), ('save', b'SAVE_ERROR')]:
+            _, _, screen = self.guest('wait-r2-mk:' + fault)
+            self.assertIn(panel, screen)
+        for fault in ('verify', 'verify2'):
+            _, files, screen = self.guest('wait-r2-mk:' + fault)
+            self.assertNotIn(b'DONE', screen)
+            self.assertNotIn('WP02.REC', files)
+        _, files, screen = self.guest('wait-r2-mk:dma-timeout')
+        self.assertIn(b'WAITPRB1-R2 DONE', screen)
+        self.assertEqual(waitprb.session(files)[1][12][4], '5/6')
+        self.assertIn('WP02 B/F last IN 51h=ABh before restart; resumes=6', list(waitprb.table(files)))
+
+    def test_r2_clock_bounds(self):
+        rec = bytearray(112)
+        rec[43] = 1
+        rec[86:106] = struct.pack('<HH', 1361, 118) * 5
+        rec[106:111] = bytes([31])*5
+
+        def summary(*, v=870, d=9130, a=985):
+            rows = [('base', 'A64', '-', '-', '5/5', f'{a}/{a}/{a}', 'POLL_BOUND')]
+            rows.extend(('no-dma', 'B', phase, '-', '5/5', f'{n}/{n}/{n}', 'NO_INDEPENDENT_REF')
+                        for phase, n in [('F', 10000), ('V', v), ('D', d)] if n)
+            lines = list(waitprb.j_summary(rec, rows))
+            self.assertIn('Q1 INCONCLUSIVE: INT2_INDEPENDENCE_UNPROVEN (conditional diagnostics only)', lines)
+            return [line for line in lines if line.startswith('INT2 INCONCLUSIVE:')]
+
+        self.assertEqual(summary(), [])
+        for change, code in [({'v': 970}, 'DMA_B_RATIO_STRADDLES'),
+                             ({'v': 1030}, 'DMA_B_RATIO_OUTSIDE'),
+                             ({'d': 8700}, 'DMA_B_CLOSURE_OUTSIDE'), ({'d': 0}, 'DMA_B_MISSING'),
+                             ({'a': 1014}, 'A64_STRADDLES'), ({'a': 1100}, 'A64_MISMATCH')]:
+            self.assertEqual(summary(**change), ['INT2 INCONCLUSIVE: ' + code])
+        rec[108] = 1
+        self.assertEqual(summary(), ['INT2 INCONCLUSIVE: PHASE_LOCK_SUSPECTED'])
+
+    def test_r2_dma_bounds(self):
+        def summary(v):
+            rows = [(display, 'B', phase, '-', '5/5', f'{n}/{n}/{n}', 'NO_INDEPENDENT_REF')
+                    for display, counts in [('base', (1000, 9000)), ('no-dma', (v, 9000))]
+                    for phase, n in zip(('V', 'D'), counts)]
+            return next(waitprb.dma_summary(rows)).split()[-3:]
+
+        self.assertEqual(summary(1000), ['WITHIN', 'D=0.9998…1.0002', 'WITHIN'])
+        self.assertEqual(summary(1050)[0], 'STRADDLES')
+        self.assertEqual(summary(1100)[0], 'OUTSIDE')
+
+    def test_r2_costs(self):
+        # Fixed poll body; four copies per iteration. One extra T on data
+        # reads and port 40h, two on writes, none on immediate reads or 31h.
+        times = dict(B=52, N=68, A=96, P=80, R=84, W=88, I40=100, I31=96)
+        rows = []
+        for name, ticks in times.items():
+            n = round(600000 / ticks)
+            rows.append(('no-dma', name, 'D', '-', '5/5', f'{n}/{n}/{n} (0%)', 'NO_INDEPENDENT_REF'))
+        costs = waitprb.r2_costs(rows)
+        for name, expected in dict(M1=0, P=0, R=1, W=2, I40=1, I31=0).items():
+            lo, mid, hi = costs[name]
+            self.assertLessEqual(lo, expected)
+            self.assertGreaterEqual(hi, expected)
+            self.assertAlmostEqual(mid, expected, delta=0.01)
+        rows[2] = (*rows[2][:-1], 'RESOLUTION')
+        self.assertEqual(waitprb.r2_costs(rows), {})
+
+    def test_r2(self):
+        _, files, screen = self.guest('wait-r2-mk')
+        self.assertIn(b'WAITPRB1-R2 DONE', screen)
+        rec, rows = waitprb.session(files)
+        self.assertEqual(rec[112:128], waitplan.R2_ID)
+        self.assertEqual(len(list(waitprb.crtc_summary(files))), 30)
+        self.assertIn(b' LAST51/N AB/05', files['WP02.LOG'])
+        self.assertEqual(files['WP02.REC'][144:146], b'\xab\x05')
+        waitprb.check_orphan(files['WP02.LOG'], files['WP01.REC'], files['WP01.LOG'], 2, 3)
+        bad = bytearray(files['WP02.REC'])
+        bad[145] = 6  # more restarts than trials
+        struct.pack_into('<H', bad, 6142, waitprb.crc(bad[:-2]))
+        self.reject(files | {'WP02.REC': bytes(bad)}, 'CRTC_RESUMES')
+        self.reject(self.reseal(files, change=(16, 0)), 'R2_BUILD')
+        # Reconstruct the pre-restart format: no status fields or LOG suffix.
+        old = bytearray(files['WP02.REC'])
+        old[16:20] = bytes.fromhex('CF8BD840')
+        for i in range(old[27]):
+            old[144+64*i:146+64*i] = bytes(2)
+        log = files['WP02.LOG'].replace(waitplan.R2_BUILD.encode(), b'CF8BD840')
+        log = log.replace(b' LAST51/N AB/05', b' ' * 15)
+        struct.pack_into('<H', old, 30, waitprb.crc(log))
+        struct.pack_into('<H', old, 6142, waitprb.crc(old[:-2]))
+        self.assertEqual(waitprb.decode(bytes(old), log, 2)[1], rows[12:18])
+        self.reject(self.reseal(files, change=(111, 1)), 'V2_REVISION')
+        self.assertEqual(waitprb.j_samples(rec), [(1280, 256)] * 5)
+        self.assertTrue(any('V/F=20.000%' in line for line in waitprb.table(files)))
+        # Exactly ten ticks/frame: H/J is rock-steady but phases repeat.
+        self.assertIn('INT2 INCONCLUSIVE: PHASE_LOCK_SUSPECTED', list(waitprb.table(files)))
+        bad = bytearray(files['WP00.REC'])
+        struct.pack_into('<H', bad, 88, 1281)
+        struct.pack_into('<H', bad, 6142, waitprb.crc(bad[:-2]))
+        self.reject(files | {'WP00.REC': bytes(bad)}, 'INT2_SAMPLE')
+        self.assertEqual([r[:3] for r in rows], [
+            (display, name, phase) for display, names in (
+                ('base', 'B N R W'), ('no-dma', 'B N R W A P I40 I31 RH WH'))
+            for name in names.split() for phase in ('F', 'V', 'D')])
+        changed = bytearray(files['WP02.REC'])
+        changed[130] = 0  # DMA group mislabeled as base
+        struct.pack_into('<H', changed, 6142, waitprb.crc(changed[:-2]))
+        self.reject(files | {'WP02.REC': bytes(changed)}, 'GROUP')
 
     def test_r1(self):
         self.assertEqual(waitbudget.budget(ARGS.assembler, True), (718, 348, 399))
@@ -200,6 +320,36 @@ class WaitTest(unittest.TestCase):
                     changed[pos] ^= 1
                     struct.pack_into('<H', changed, 6142, waitprb.crc(changed[:-2]))
                     self.reject(files | {'WP00.REC': bytes(changed)}, code)
+
+    def test_legacy_v2_field(self):
+        rec = bytearray(128)
+        rec[112:128] = waitplan.R1_ID
+        rec[43:45] = bytes([1, 3])  # MA, V2, no EROM2 bytes in old records
+        for tag in ('96f21f56', 'd9e4d49d'):
+            rec[16:20] = bytes.fromhex(tag)
+            self.assertEqual(waitprb.basic_v2(rec), '')
+        rec[16:20] = bytes.fromhex('1176aedd')
+        with self.assertRaises(waitprb.Invalid) as err:
+            waitprb.basic_v2(rec)
+        self.assertEqual(err.exception.code, 'WPRB_V2_REVISION')
+
+    def test_v2_evidence(self):
+        for case, version in [('wait-r1', b'2.3'), ('wait-r1-va:v2', b'2.4'), ('wait-r1-va2:v2', b'2.4')]:
+            with self.subTest(case=case):
+                _, files, screen = self.guest(case)
+                rec, _ = waitprb.session(files)
+                self.assertEqual(rec[58:60] + rec[111:112], version)
+                text = b'V2=' + version + b' (' + version.hex().upper().encode() + b')'
+                self.assertIn(b'BASIC=1.9 (312E390D) ' + text, screen)
+                self.assertIn(b'EVIDENCE BASIC=1.9 ' + text, files['WP00.LOG'])
+                self.assertIn('V2=' + version.decode(), '\n'.join(waitprb.table(files)))
+                self.reject(self.reseal(files, change=(111, ord('4' if version == b'2.3' else '3'))), 'V2_REVISION')
+                self.reject(self.reseal(files, change=(58, 0)), 'V2_REVISION')
+        for fault, text in [('v2', b'2.3 (322E33)'), ('bad-v2', b'??? (240D7F)')]:
+            _, files, screen = self.guest('wait-r2-h:' + fault)
+            self.assertIn(b'IDENT ERROR', screen)
+            self.assertIn(b'BASIC=1.9 (312E390D) V2=' + text, screen)
+            self.assertEqual(set(files), {'WPMEDIA.ID'})
 
     def test_r1_auto(self):
         for machine, suffix, name in [(1, '', b'PC-8801MA'), (2, '-mk', b'PC-8801mkII'),
@@ -231,6 +381,9 @@ class WaitTest(unittest.TestCase):
                 self.assertIn(b'MW (manual) ON' if machine == 1 else b'SW1-7 (manual) OFF', done)
             else:
                 self.assertNotIn(b'MANUAL MW', screen)
+            if machine != 1:
+                self.assertNotIn(b'V2=', screen)
+                self.reject(self.reseal(normal, change=(111, 1)), 'V2_REVISION')
             self.reject(self.reseal(normal, change=(84, 0)), 'AUTO')
             self.reject(self.reseal(normal, change=(60, rec[60] ^ 8)), 'FAMILY')
             self.reject(self.reseal(normal, change=(68, ord('7'))), 'REVISION')
