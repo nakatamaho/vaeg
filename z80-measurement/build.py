@@ -394,7 +394,7 @@ def check_lsx_log_limit(resident, symbols):
             raise FormatError('Z80DIAG_LSX_LIMIT_COMPARE', f'{name} must use an immediate operand')
 
 
-def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False, r2=False):
+def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False, r2=False, sound=False):
     r1 = r1 or r2  # shared hardware carrier
     assembler = validate_assembler(assembler)
     from zexbuild import BuildError, assemble_with_symbols, build_stock
@@ -417,6 +417,14 @@ def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False, r2=False):
     try:
         files = (source / 'files.asm').read_text(encoding='ascii')
         flags = (HERE / 'src' / 'ident' / 'flags.asm').read_text(encoding='ascii')
+        if sound:
+            resident, _ = assemble('sound', flags=flags)
+            auto, _ = assemble('autoexec', loader=pack(resident))
+            marker = b'M209 SOUND 00000000'
+            if len(resident) > 0x1800 or auto.count(marker) != 1:
+                raise FormatError('SOUND_LAYOUT', 'resident bounds or build ID')
+            tag = hashlib.sha256(auto).hexdigest()[:8].upper().encode()
+            return {'AUTOEXEC.COM': auto.replace(marker, marker[:-8] + tag)}
         snapshot = (source / 'snapshot.asm').read_text(encoding='ascii').replace(
             '    include "flags.asm"', flags)
         resident, resident_symbols = assemble('run', files=files, snapshot=snapshot, waitboot='')
@@ -528,6 +536,44 @@ def hardware_images(image, *, r2=False):
             raise FormatError('WAIT_SPACE', label)
         print(f'{label}: {pairs} pairs, clusters {pairs*7}/{free}, entries {pairs*2}/{slots}')
         yield label, disk.replace('WPMEDIA.ID', ticket[:20] + label.encode('ascii').ljust(4))
+
+
+SOUND_DIR = HERE.parent / 'tools/hardware/sound'
+SOUND_IMAGE = 'm209-sound.d88'
+
+
+def sound_disk(assembler, *, cached_only=False):
+    base = lsx_base(cached_only=cached_only)
+    files = base.files()
+    check_lsx_colour(files)
+    for name, page in (('LD88.BIN', 'ee'), ('LD8X.BIN', 'e4')):
+        if files[name].count(bytes.fromhex(f'3e 11 d3 40 32 b9 {page}')) != 1:
+            raise FormatError('SOUND_WK40', name)
+    return base.add({**lsx_programs(assembler, sound=True),
+                     'LSXLIC.TXT': lsx_input('LICENSE.TXT', cached_only=cached_only)})
+
+
+def sound_distribution(raw):
+    disk = LsxDisk(raw)
+    files = disk.files()
+    files['bootstrap (C0 H0 R1 and R10)'] = disk.read(0, 1) + disk.second_bootstrap
+    header = (HERE / 'README.md').read_text(encoding='utf-8').split('-->', 1)[0] + '-->\n'
+    listing = [header, '# M209 sound disk', '',
+               f'[LSX-Dodgers 1.67a]({LSX_RELEASE}), base image SHA-256 `{LSX_BASE_HASH}`.',
+               'Unallocated space and slack outside added files belong to that pinned release.', '',
+               '| Payload | Bytes | SHA-256 | Source | Licence |', '| --- | ---: | --- | --- | --- |']
+    for name, data in sorted(files.items()):
+        source = ('z80-measurement/src/lsx/{autoexec,loader,sound}.asm and src/ident/flags.asm | BSD-2-Clause'
+                  if name == 'AUTOEXEC.COM' else 'LSX | MIT')
+        listing.append(f'| `{name}` | {len(data)} | `{hashlib.sha256(data).hexdigest()}` | {source} |')
+    archive = SOUND_IMAGE + '.xz'
+    packed = lzma.compress(raw, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC64, preset=6)
+    if lzma.decompress(packed) != raw:
+        raise FormatError('SOUND_ROUNDTRIP', archive)
+    sums = ''.join(f'{hashlib.sha256(data).hexdigest()}  {name}\n'
+                   for data, name in ((raw, SOUND_IMAGE), (packed, archive)))
+    return {archive: packed, 'ALLOWED': (archive + '\n').encode(), 'SHA256SUMS': sums.encode(),
+            'LISTING.md': ('\n'.join(listing) + '\n').encode()}
 
 
 R1_DIR = HERE.parent / 'tools/hardware/waitprb'
@@ -977,13 +1023,14 @@ def main(argv=None):
     parser.add_argument('--output-dir', type=Path, default=HERE.parent.parent / 'z80diag-build')
     parser.add_argument('--assembler', help='path to z80asm 1.8 (default: search PATH)')
     parser.add_argument('--nasm', help='path to NASM (default: search PATH)')
-    parser.add_argument('--carrier', choices=('lsx', 'msdos4', 'waitprb', 'both', 'all', 'vaeg-clock-qa', 'waitprb-r1', 'waitprb-r2'), default='lsx')
+    parser.add_argument('--carrier', default='lsx', choices=(
+        'lsx', 'msdos4', 'waitprb', 'both', 'all', 'vaeg-clock-qa', 'waitprb-r1', 'waitprb-r2', 'sound'))
     parser.add_argument('--ndisasm', help='path to the DOS QA prerequisite ndisasm (default: PATH)')
     parser.add_argument('--check', action='store_true',
-                        help='verify images offline (use --carrier waitprb-r1 or waitprb-r2 for hardware archives)')
+                        help='verify images offline (hardware: --carrier waitprb-r1, waitprb-r2 or sound)')
     subs = parser.add_subparsers(dest='action')
     subs.add_parser('build', help='build the D88 (default action)')
-    subs.add_parser('listing', help='generate distributions out of tree (waitprb-r1/r2: XZ and manifests)')
+    subs.add_parser('listing', help='generate distributions out of tree (hardware: XZ and manifests)')
     extract = subs.add_parser('extract', help='verify and decode a record file or D88 result as JSON')
     extract.add_argument('image', type=Path)
     extract.add_argument('--record', choices=('ident', 'log', 'track'))
@@ -1063,7 +1110,8 @@ def main(argv=None):
                     return 77
                 if args.assembler is not None:
                     validate_assembler(args.assembler)
-            if args.check and not r1:
+            sound = args.carrier == 'sound'
+            if args.check and not (r1 or sound):
                 for tool in (args.nasm or 'nasm', args.ndisasm or 'ndisasm'):
                     if not shutil.which(tool):
                         print(f'NOT_RUN: required tool unavailable: {tool}', file=sys.stderr)
@@ -1071,14 +1119,18 @@ def main(argv=None):
                 if not dos_builder().DEFAULT_SOURCE.is_file():
                     print('NOT_RUN: pinned MS-DOS image is not cached', file=sys.stderr)
                     return 77
-            if r1:
+            if sound:
+                root, title = SOUND_DIR, 'M209 sound'
+                generated = sound_distribution(sound_disk(args.assembler, cached_only=args.check))
+            elif r1:
+                root, title = (R2_DIR, 'WAITPRB1-R2') if r2 else (R1_DIR, 'WAITPRB1-R1')
                 disk = build_lsx(args.assembler, cached_only=args.check, wait=True, r1=True, r2=r2)
                 generated = hardware_distribution(dict(hardware_images(disk, r2=r2)), r2=r2)
             else:
+                root, title = HERE / 'images', 'Z80DIAG and WAITPRB'
                 generated = distribution(args.assembler, args.nasm, cached_only=args.check)
             if args.check:
-                check_distribution(R2_DIR if r2 else R1_DIR if r1 else HERE / 'images', generated, readme=r1)
-                title = 'WAITPRB1-R2' if r2 else 'WAITPRB1-R1' if r1 else 'Z80DIAG and WAITPRB'
+                check_distribution(root, generated, readme=r1 or sound)
                 print(f'{title} images and manifests match a fresh build')
             else:
                 output = args.output_dir.resolve()
@@ -1093,18 +1145,22 @@ def main(argv=None):
         else:
             for carrier, name in (('lsx', LSX_IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME),
                                   ('waitprb', WAIT_IMAGE_NAME), ('waitprb-r1', R1_PREFIX),
-                                  ('waitprb-r2', R2_PREFIX), ('vaeg-clock-qa', 'vaeg-clock-qa.d88')):
+                                  ('waitprb-r2', R2_PREFIX), ('sound', SOUND_IMAGE),
+                                  ('vaeg-clock-qa', 'vaeg-clock-qa.d88')):
                 r2 = carrier == 'waitprb-r2'
                 r1 = r2 or carrier == 'waitprb-r1'
-                if r1 and args.carrier != carrier:
-                    continue
                 qa = carrier == 'vaeg-clock-qa'
-                if qa and args.carrier != carrier:
+                if (r1 or qa or carrier == 'sound') and args.carrier != carrier:
                     continue
                 if args.carrier not in (carrier, 'all') and not (args.carrier == 'both' and carrier != 'waitprb'):
                     continue
-                disk = (build_dos(args.assembler, args.nasm) if carrier == 'msdos4' else
-                        build_lsx(args.assembler, wait=qa or r1 or carrier == 'waitprb', clock_qa=qa, r1=r1, r2=r2))
+                if carrier == 'sound':
+                    disk = sound_disk(args.assembler)
+                elif carrier == 'msdos4':
+                    disk = build_dos(args.assembler, args.nasm)
+                else:
+                    disk = build_lsx(args.assembler, wait=qa or r1 or carrier == 'waitprb',
+                                     clock_qa=qa, r1=r1, r2=r2)
                 output = args.output_dir.resolve()
                 if output.is_relative_to(HERE.parent):
                     raise FormatError('Z80DIAG_LAYOUT', 'write generated D88 files out of tree')

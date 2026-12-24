@@ -2770,6 +2770,11 @@ if(VAEG_ENABLE_TESTS)
 
     add_test(NAME vaeg_z80diag_listing COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_listing.py")
+    add_test(NAME vaeg_m209_sound_rebuild COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/build.py" --carrier sound
+        --assembler "${VAEG_Z80ASM_EXECUTABLE}" --check)
+    set_tests_properties(vaeg_m209_sound_rebuild PROPERTIES
+        LABELS "romless;compatibility;host-only" TIMEOUT 30 SKIP_RETURN_CODE 77)
     foreach(round IN ITEMS r1 r2)
         string(TOUPPER "${round}" round_upper)
         add_test(NAME vaeg_waitprb_${round}_disks COMMAND "${Python3_EXECUTABLE}"

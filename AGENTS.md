@@ -198,6 +198,10 @@ mismatch fails.
   under `tools/hardware/waitprb/`, plus `vaeg_waitprb_r1_disks` for the
   operator-sheet hashes and round trips. A skipped rebuild or missing input
   is BLOCKED, never PASS. No hardware run is part of this build check.
+- M209 listening disk: repeat the WAITPRB build and `--check` commands
+  with `--carrier sound` and run `vaeg_m209_sound_rebuild`. Compare the
+  raw SHA-256 and the XZ and manifests in `tools/hardware/sound/`.
+  A skipped or missing rebuild is BLOCKED. Listening is not a build check.
 - Record in the relevant task or QA report the commit, the commands,
   their exit status and the SHA-256 of each produced image. Generated images stay outside Git
   except the distributable `.d88.xz` files already allowed.
@@ -383,6 +387,8 @@ Release notes may summarize the ledger but do not replace it.
   are allowed. Require raw and compressed SHA-256, reproducible XZ and
   byte-identical decompression to the source-built D88. No raw D88 or
   returned image is admitted there.
+  The same M209 distribution conditions apply to the single pristine
+  `tools/hardware/sound/m209-sound.d88.xz` in that directory's `ALLOWED`.
 - Treat private integration asset identities as sensitive. Tracked files must
   use neutral stable test identifiers; do not record private filenames,
   absolute paths, or hashes unless the maintainer explicitly authorizes that
