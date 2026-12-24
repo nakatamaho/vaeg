@@ -63,6 +63,23 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — VA compatible timing retained data history across IRET
+
+- **Symptom and scope:** in VA and VA2 V1/V2 mode a taken conditional
+  jump after a native excursion could still depend on the preceding
+  compatible RAM access. A fractional text wait could also carry over.
+- **Cause:** CALLN and trapped I/O returned before normal transfer cleanup.
+  Native interrupt entry only synchronized registers, and IRET resumed
+  without the bus reset used on fresh compatible entry.
+- **Correction:** clear the [VA region history and bus fraction](../agents/research/M209_r1_results.md#stage3a)
+  on native exit from compatible execution and on IRET, without changing
+  the separate M135 instruction fraction or the state format.
+- **Verification:** [instruction tests](../../tests/upd9002/main_cpu_roles.c)
+  compare a taken JP NZ after CALLN/IRET, IRQ/IRET and state load against
+  cold and uninterrupted controls, including the next VA2 text read.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [3061e4ec](https://github.com/nakatamaho/vaeg/commit/3061e4ec9e0bba939b357b37a2bdfe09df257b54).
+
 ### M209 — VA and VA2 V1/V2 timing treated graphics reads like RAM
 
 - **Symptom and scope:** high-speed compatible loops can read graphics
