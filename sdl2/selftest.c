@@ -5799,6 +5799,7 @@ static int test_beep_state_rebase(void) {
 	const char *problem = NULL;
 	UINT16 hz_pit;
 	UINT generators;
+	SINT32 pcm[64] = {0};
 
 	SPRINTF(path, "vaeg-selftest-%lu-beep.sts", (unsigned long)getpid());
 	soundmng_initialize();
@@ -5829,8 +5830,24 @@ static int test_beep_state_rebase(void) {
 	pccore_reset();
 	memoryva_pc8801 = TRUE;
 	memoryva_pc8001 = FALSE;
+	/* Leave a fractional rise pending in the filter on the old timeline. */
+	beep_setvol(2);
+	fbeep.events = 1;
+	fbeep.event[0].clock = 65536 + 32768;
+	fbeep.event[0].enable = fbeep.enable = 1;
+	beep_getpcm(&fbeep, pcm, 1);
 	if (problem == NULL && statsave_load(path) != STATFLAG_SUCCESS) {
 		problem = "M185_BEEP_STATE_LOAD";
+	}
+	if (!problem) {
+		beep_setvol(2);
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&fbeep, pcm, 32);
+		for (int i = 0; i < 64; i++) {
+			if (pcm[i]) {
+				problem = "M209_PORTSOUND_STATE_TAIL";
+			}
+		}
 	}
 	if (problem == NULL && (beep.clock != (SINT32)soundcfg.lastclock || beep.events != 0)) {
 		problem = "M185_BEEP_CLOCK_NOT_REBASED";
@@ -14352,6 +14369,116 @@ static int test_beep_clock_position(void) {
 	return problem ? fail("beep-clock-position", problem) : SUCCESS;
 }
 
+/* Compare a sync at sample 32 with uninterrupted synthesis. The sync can
+ * already know about edges in [32,33); subsequent clocks start at 32. */
+static int test_portsound_sync(void) {
+	enum { ONE = 65536, CUT = 32, N = 80 };
+	static const int offsets[] = {-ONE / 4, 0, 1, ONE / 4, ONE / 2, ONE - 1, ONE + ONE / 4};
+	const _BEEP saved_beep = beep, saved_fbeep = fbeep;
+	const BEEPCFG saved_cfg = beepcfg;
+	const char *problem = NULL;
+	SINT32 reference[2 * N], split[2 * N];
+	UINT i;
+
+	beep_setvol(2);
+	for (i = 0; i < sizeof(offsets) / sizeof(offsets[0]) && !problem; i++) {
+		const int edge = CUT * ONE + offsets[i];
+		const int times[] = {edge - 13 * ONE, edge, edge + 13 * ONE, edge + 26 * ONE};
+		int j, pass;
+
+		for (pass = 0; pass < 2; pass++) {
+			SINT32 *pcm = pass ? split : reference;
+			int start = 0, previous = 0;
+
+			ZeroMemory(pcm, sizeof(split));
+			ZeroMemory(&fbeep, sizeof(fbeep));
+			beep_portsound_reset();
+			for (j = 0; j < 4; j++) {
+				if (pass && !start && times[j] >= (CUT + 1) * ONE) {
+					beep_getpcm(&fbeep, pcm, CUT);
+					beep_eventreset();
+					start = CUT;
+					previous = CUT * ONE;
+				}
+				fbeep.enable ^= 1;
+				fbeep.event[fbeep.events].clock = times[j] - previous;
+				fbeep.event[fbeep.events++].enable = fbeep.enable;
+				previous = times[j];
+			}
+			beep_getpcm(&fbeep, pcm + 2 * start, N - start);
+		}
+		if (memcmp(reference, split, sizeof(split))) {
+			problem = "M209_PORTSOUND_SYNC_PCM";
+		}
+		/* The filter delays each midpoint by eight samples; output index
+		 * zero is the end of sample one. Check all four crossings. */
+		j = 0;
+		for (int k = 1; k < N && !problem; k++) {
+			const double a = split[2 * k - 2], b = split[2 * k];
+			if ((a < 1024) != (b < 1024)) {
+				const double at = k - 8 + (1024 - a) / (b - a);
+				if (j >= 4 || fabs(at - (double)times[j] / ONE) > 0.1) {
+					problem = "M209_PORTSOUND_SYNC_POSITION";
+				}
+				j++;
+			}
+		}
+		if (!problem && j != 4) {
+			problem = "M209_PORTSOUND_SYNC_COUNT";
+		}
+	}
+	/* Two edges in the remainder, then a distant rise in the same
+	 * recording request. A buffer boundary is not an event reset. */
+	for (int pass = 0; pass < 2 && !problem; pass++) {
+		SINT32 *pcm = pass ? split : reference;
+
+		ZeroMemory(pcm, sizeof(split));
+		ZeroMemory(&fbeep, sizeof(fbeep));
+		beep_portsound_reset();
+		fbeep.events = 3;
+		fbeep.event[0].clock = CUT * ONE + ONE / 4;
+		fbeep.event[0].enable = 1;
+		fbeep.event[1].clock = 3 * ONE / 4 - 1;
+		fbeep.event[2].clock = 24 * ONE;
+		fbeep.event[2].enable = fbeep.enable = 1;
+		if (pass) {
+			beep_getpcm(&fbeep, pcm, CUT);
+			if (fbeep.events != 1 || fbeep.lastenable) {
+				problem = "M209_PORTSOUND_SYNC_QUEUE";
+			}
+			beep_getpcm(&fbeep, pcm + 2 * CUT, N - CUT);
+		} else {
+			beep_getpcm(&fbeep, pcm, N);
+		}
+	}
+	if (!problem && (memcmp(reference, split, sizeof(split)) || split[2 * N - 2] != 2048)) {
+		problem = "M209_PORTSOUND_SYNC_CHUNK";
+	}
+	if (!problem) {
+		ZeroMemory(split, sizeof(split));
+		beep_setvol(1);
+		beep_getpcm(&fbeep, split, CUT);
+		if (split[2 * CUT - 2] != 1024) {
+			problem = "M209_PORTSOUND_VOLUME";
+		}
+		beep_setlevel(0);
+		beep_getpcm(&fbeep, split, CUT);
+		fbeep.enable = 0;
+		beep_eventreset(); /* low while muted */
+		beep_setvol(2);
+		ZeroMemory(split, sizeof(split));
+		beep_getpcm(&fbeep, split, CUT);
+		if (!problem && (split[0] || split[2 * CUT - 2])) {
+			problem = "M209_PORTSOUND_MUTE";
+		}
+	}
+	beep_portsound_reset();
+	beep = saved_beep;
+	fbeep = saved_fbeep;
+	beepcfg = saved_cfg;
+	return problem ? fail("portsound-sync", problem) : SUCCESS;
+}
+
 /*
  * M181: the port sound (40h bit 7) is synthesised as band-limited steps.
  * A square wave of 46.5 samples a period repeats every 93 samples: its own
@@ -15515,6 +15642,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88_portsound_bandlimit() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_portsound_sync() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_beep_clock_position() != SUCCESS) {

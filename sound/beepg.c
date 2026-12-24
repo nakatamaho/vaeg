@@ -286,56 +286,45 @@ static void portsound_edge(UINT pos, UINT fraction, SINT32 delta) {
 	portsound.tail = PORTSOUND_TAPS + 1;
 }
 
+static void portsound_set_target(UINT fraction, SINT32 target) {
+	if (target != portsound.target) {
+		portsound_edge(portsound.pos, fraction, target - portsound.target);
+		portsound.target = target;
+	}
+}
+
 static void portsound_generate(BEEP bp, SINT32 *pcm, UINT count) {
 	const SINT32 amplitude = (SINT32)((beepcfg.vol << 10) >> BEEPVOL_SHIFT);
-	const BPEVENT *bev;
-	SINT32 clock;
-	SINT32 remain;
-	int event;
+	BPEVENT *bev = bp->event;
+	SINT64 clock = bp->events ? bev->clock : 0;
 
-	if (!bp->events && !portsound.target && !portsound.tail) {
+	if (!bp->events && !bp->lastenable && !portsound.target && !portsound.tail) {
 		return;
 	}
 	if (!portsound_table_ready) {
 		portsound_table_init();
 	}
-	bev = bp->event;
-	if (bp->events) {
-		bp->events--;
-		clock = bev->clock;
-		event = bev->enable;
-		bev++;
-	} else {
-		clock = 0x40000000;
-		event = bp->lastenable;
-	}
-	do {
+	/* Reconcile a volume change or skipped playback with the logical level. */
+	portsound_set_target(0, bp->lastenable ? amplitude : 0);
+	for (;;) {
 		UINT out;
 
-		remain = (1 << 16);
-		while (remain >= clock) {
-			const SINT32 target = event ? amplitude : 0;
-
-			remain -= clock;
-			/* steps toward the absolute level, so that an event dropped
-			 * at the end of a split call or a volume change cannot leave
-			 * the level offset */
-			if (target != portsound.target) {
-				portsound_edge(portsound.pos, (UINT)((1 << 16) - remain),
-				               target - portsound.target);
-				portsound.target = target;
-			}
-			bp->lastenable = event;
-			if (bp->events) {
-				bp->events--;
-				clock = bev->clock;
-				event = bev->enable;
-				bev++;
-			} else {
-				clock = 0x40000000;
+		/* sound_sync advances lastclock by whole samples only. Schedule
+		 * the fractional remainder at the next pos before beep_eventreset
+		 * clears the queue, without advancing pos or draining the tail.
+		 * Even phase rounding can reach only pos+1 (TAPS+1 ring slots). */
+		while (bp->events && clock <= (1 << 16)) {
+			bp->lastenable = bev->enable;
+			portsound_set_target(clock > 0 ? (UINT)clock : 0, bev->enable ? amplitude : 0);
+			bev++;
+			if (--bp->events) {
+				clock += bev->clock;
 			}
 		}
-		clock -= remain;
+		if (!count) {
+			break;
+		}
+		clock -= 1 << 16;
 		/* every edge reaching this sample is known now */
 		out = (portsound.pos + 1 - PORTSOUND_HALF) & (PORTSOUND_RING - 1);
 		portsound.level += portsound.step[out];
@@ -348,12 +337,20 @@ static void portsound_generate(BEEP bp, SINT32 *pcm, UINT count) {
 			portsound.tail--;
 		}
 		pcm += 2;
-	} while (--count);
-	bp->lastenable = event;
-	bp->events = 0;
+		count--;
+	}
+	/* Recording may split a single sync into several buffers. Keep more
+	 * distant edges relative to the next buffer, not wrapped in the ring. */
+	if (bp->events) {
+		bev->clock = (SINT32)clock;
+		memmove(bp->event, bev, bp->events * sizeof(*bev));
+	}
 }
 
 void SOUNDCALL beep_getpcm(BEEP bp, SINT32 *pcm, UINT count) {
+	if (count && !beepcfg.vol && bp == &fbeep) {
+		beep_portsound_reset();
+	}
 	if ((count) && (beepcfg.vol)) {
 		if (bp == &fbeep) {
 			portsound_generate(bp, pcm, count);
