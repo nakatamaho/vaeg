@@ -63,6 +63,21 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — Port sound lost pairs of edges at sound syncs
+
+- **Symptom/scope:** intermittent clicks in the shared port 40h bit 7 path;
+  one half-period could last three times as long as expected.
+- **Cause:** the M181 filter discarded edges beyond the last whole sample.
+  The sync updated `lastenable` but not the filter target, so the next
+  transition back to that target produced no step either.
+- **Correction:** schedule fractional steps before the queue reset without
+  advancing the ring. Retain later events across recording chunks.
+- **Verification:** the [synthetic sync test](../../sdl2/selftest.c) failed
+  with `M209_PORTSOUND_SYNC_PCM` before the fix. Split and continuous PCM
+  now match, with all crossings within 0.1 sample. Full selftest passed.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [85821948](https://github.com/nakatamaho/vaeg/commit/8582194849aa35e338bc49538c3c9cfb921c0f87).
+
 ### M209 — VA compatible timing retained data history across IRET
 
 - **Symptom and scope:** in VA and VA2 V1/V2 mode a taken conditional
