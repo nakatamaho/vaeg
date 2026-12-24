@@ -588,7 +588,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 				// and FFEF bit 4 belong to the separate native interception path.
 				if (port >= upd9002_iotrap.ranges[range] &&
 				    port <= upd9002_iotrap.ranges[range + 2]) {
-					SyncToNative();
+					SyncForNativeExit();
 					upd9002_core_compat_iotrap(input ? 0x7c : 0x7d, pc);
 					counter_.SetRemainclock(CPU_REMCLOCK);
 					compat_trace(input ? "io-trap-in" : "io-trap-out", trace_slot, op0, op1);
@@ -601,7 +601,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			const std::uint8_t vector =
 			    static_cast<std::uint8_t>(upd9002_memoryread_nowait(code_address + 2));
 			Cpu().SetPC(static_cast<std::uint16_t>(pc + 3));
-			SyncToNative();
+			SyncForNativeExit();
 			upd9002_core_compat_calln(vector, static_cast<REG16>(pc + 3));
 			counter_.SetRemainclock(CPU_REMCLOCK);
 			compat_trace("calln", trace_slot, op0, op1);
@@ -609,7 +609,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		}
 		if (!main_upd780_active_ && (op0 == 0xed) && (op1 == 0xfd)) {
 			Cpu().SetPC(static_cast<std::uint16_t>(pc + 2));
-			SyncToNative();
+			SyncForNativeExit();
 			upd9002_core_compat_retem();
 			counter_.SetRemainclock(CPU_REMCLOCK);
 			compat_trace("retem", trace_slot, op0, op1);
@@ -686,7 +686,18 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		CPU_IP = state->pc;
 	}
 
+	void SyncForNativeExit() {
+		SyncToNative();
+		if (VaTiming()) {
+			ResetBusTiming();
+		}
+	}
+
 	void Resume() {
+		// IRET starts a new VA fetch stream, just like BRKEM.
+		if (VaTiming()) {
+			ResetBusTiming();
+		}
 		SetMemoryBases();
 		Z80CompatReg state = *Cpu().GetReg();
 		state.af = static_cast<std::uint16_t>((static_cast<std::uint16_t>(CPU_AL) << 8) |
@@ -1149,7 +1160,7 @@ void compat_step() {
 // resumed a core that was still halted (M118).
 void compat_sync_to_native() {
 	compat.LeaveHalt();
-	compat.SyncToNative();
+	compat.SyncForNativeExit();
 }
 void compat_leave() {
 }

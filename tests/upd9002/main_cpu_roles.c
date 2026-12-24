@@ -356,11 +356,7 @@ static int n80_crtc_dispatch_selftest(void) {
 }
 
 /* Independent instruction fixture, never copied from private guest software. */
-/* M209: execute 16 copies through the real bus, so fractional waits
- * are observed exactly. No display DMA; compare only the extra clocks. */
-static SINT32 memory_clocks(UINT8 opcode, UINT16 hl) {
-	SINT32 before;
-	UINT i;
+static void enter_memory_fixture(UINT8 opcode, UINT16 hl) {
 	memoryva_88_mode = 0;
 	upd9002_core_initialize();
 	upd9002_upd70008_register();
@@ -383,6 +379,14 @@ static SINT32 memory_clocks(UINT8 opcode, UINT16 hl) {
 	CPU_REMCLOCK = CPU_BASECLOCK = 100000;
 	upd9002_core_step();
 	memoryva_88_mode = 1;
+}
+
+/* M209: execute 16 copies through the real bus, so fractional waits
+ * are observed exactly. No display DMA; compare only the extra clocks. */
+static SINT32 memory_clocks(UINT8 opcode, UINT16 hl) {
+	SINT32 before;
+	UINT i;
+	enter_memory_fixture(opcode, hl);
 	before = CPU_REMCLOCK;
 	for (i = 0; i < 16; ++i)
 		upd9002_core_step();
@@ -393,6 +397,65 @@ static SINT32 step_clocks(void) {
 	const SINT32 before = CPU_REMCLOCK;
 	upd9002_core_step();
 	return before - CPU_REMCLOCK;
+}
+
+/* Even JP NZ to an odd target. LD DE,nn pads to the same PC as CALLN
+ * without changing the standard-speed instruction fraction. */
+static int va_history_selftest(void) {
+	enum { COLD, WARM, CALLN, IRQ, LOAD };
+	UINT8 blob[UPD9002_COMPAT_STATE_SIZE];
+	UINT va2, text, path;
+	for (va2 = 0; va2 < 2; ++va2) {
+		pccore.model_va = va2 ? PCMODEL_VA2 : PCMODEL_VA1;
+		for (text = 0; text < 2; ++text) {
+			for (path = COLD; path <= LOAD; ++path) {
+				UINT8 *code = mem + 0x19000;
+				SINT32 cost;
+				enter_memory_fixture(0, text ? 0xf000 : 0x6000);
+				STOREINTELWORD(mem + 0xe2 * 4, 0x200);
+				STOREINTELWORD(mem + 0xe2 * 4 + 2, 0x2000);
+				mem[0x20200] = 0xcf; /* IRET */
+				code[4] = 0xc2;
+				STOREINTELWORD(code + 5, 0x9009);
+				code[9] = 0x7e;
+				code[0] = path == COLD ? 0x7f : 0x7e; /* LD A,A or LD A,(HL) */
+				if (path == CALLN) {
+					code[1] = code[2] = 0xed;
+					code[3] = 0xe2;
+				} else {
+					code[1] = 0x11;
+				}
+				upd9002_core_step();
+				upd9002_core_step();
+				if (path == IRQ)
+					upd9002_core_interrupt(0xe2);
+				if (path == CALLN || path == IRQ) {
+					if (CPU_IP != 0x200 || CPU_COMPAT_MODE != UPD9002_COMPAT_NATIVE)
+						return FAILURE;
+					upd9002_core_step();
+				}
+				if (path == LOAD && (upd9002_core_compat_state_save(blob, sizeof(blob)) != SUCCESS ||
+				                     upd9002_core_compat_state_load(blob, sizeof(blob)) != SUCCESS))
+					return FAILURE;
+				if (CPU_IP != 0x9004 || CPU_COMPAT_MODE != UPD9002_COMPAT_UPD70008)
+					return FAILURE;
+				cost = step_clocks();
+				if (CPU_IP != 0x9009 || cost != (va2 ? (path == WARM ? 42 : 44)
+				                                     : (path == WARM && text ? 46 : 38))) {
+					fprintf(stderr, "M209_VA_HISTORY va2=%u text=%u path=%u cost=%d\n", va2, text,
+					        path, (int)cost);
+					return FAILURE;
+				}
+				/* VA2 text reads carry half a native clock. Only WARM keeps it.
+				 * The separate 10.625 T instruction carry survives IRET/load. */
+				if (va2 && text && step_clocks() != (path == COLD ? 20 : path == WARM ? 21 : 22)) {
+					fprintf(stderr, "M209_VA_BUS_FRACTION path=%u\n", path);
+					return FAILURE;
+				}
+			}
+		}
+	}
+	return SUCCESS;
 }
 
 /* MA 8 MHz MW ON: no fractional carry, even across boundaries. */
@@ -588,6 +651,11 @@ static int memory_wait_selftest(void) {
 	memoryva_pc8801 = FALSE;
 	memoryva_88_plane = 3;
 	memoryva_88_alu.gvam = 0;
+	tsp.sysp4vsync = sysportva.a = sysportva.port032 = 0;
+	if (va_history_selftest() != SUCCESS) {
+		fprintf(stderr, "M209_VA_HISTORY_TRANSITION\n");
+		result = FAILURE;
+	}
 	for (i = 0; i < 4; i++) {
 		SINT32 read, write;
 		tsp.sysp4vsync = 0;
