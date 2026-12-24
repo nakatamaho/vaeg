@@ -32,6 +32,7 @@
 #include "io/memctrlva.h"
 #include "io/upd9002_regs.h"
 #include "io/videova.h"
+#include "io/tsp.h"
 #include "io/n80_crtc.h"
 #include "io/upd3301.h"
 
@@ -480,7 +481,7 @@ static int memory_wait_selftest(void) {
 	const UINT8 saved_wait = np2cfg.n88_memory_wait, saved_clock = np2cfg.n88_clock;
 	const UINT8 saved_standard = np2cfg.v1v2_standard, saved_model = pccore.model_va;
 	const UINT8 saved31 = memoryva_88_port31, saved32 = sysportva.port032;
-	const UINT8 saved_plane = memoryva_88_plane;
+	const UINT8 saved_plane = memoryva_88_plane, saved_vrtc = tsp.sysp4vsync;
 	const UINT8 saved_gvam = memoryva_88_alu.gvam, saved_dic = memoryva_88_dic.enable;
 	static const struct {
 		UINT8 clock, standard, opcode;
@@ -589,19 +590,44 @@ static int memory_wait_selftest(void) {
 	memoryva_88_alu.gvam = 0;
 	for (i = 0; i < 4; i++) {
 		SINT32 read, write;
+		tsp.sysp4vsync = 0;
+		np2cfg.v1v2_standard = i >= 2; /* opposite pending speed */
 		pccore.model_va = i & 1 ? PCMODEL_VA2 : PCMODEL_VA1;
 		sysportva.a = i < 2 ? 0 : 0x20;
 		sysportva.port032 = 0x10;
 		read = memory_clocks(0x7e, 0xf000);
 		write = memory_clocks(0x77, 0xffff);
 		sysportva.port032 = 0;
-		if (memory_clocks(0x7e, 0xf000) - read != (i < 2 ? (i ? 14 : 48) : 187) ||
-		    memory_clocks(0x77, 0xffff) - write != (i < 2 ? (i ? 21 : 60) : 179) ||
+		if (read != (i < 2 ? (i ? 340 : 292) : 198) ||
+		    write != (i < 2 ? (i ? 332 : 288) : 200) ||
+		    memory_clocks(0x7e, 0xf000) - read != (i < 2 ? (i ? 8 : 0) : 208) ||
+		    memory_clocks(0x77, 0xffff) - write != (i < 2 ? (i ? 8 : 0) : 208) ||
 		    memory_clocks(0x7e, 0xefff) != read) {
-			fprintf(stderr, "M209_TEXT_CLOCKS case=%u\n", i);
+			fprintf(stderr, "M209_TEXT_CLOCKS case=%u read=%d write=%d\n", i, (int)read, (int)write);
+			result = FAILURE;
+		}
+		memoryva_88_plane = 0;
+		if (memory_clocks(0x7e, 0xc000) != read + (i < 2 ? 0 : 48) ||
+		    memory_clocks(0x77, 0xc000) != write || memory_clocks(0x7e, 0xb000) != read) {
+			fprintf(stderr, "M209_VA_PLANE case=%u\n", i);
+			result = FAILURE;
+		}
+		memoryva_88_plane = 3;
+		tsp.sysp4vsync = 0x20;
+		read = memory_clocks(0x7e, 0xb000);
+		if (read != (i < 2 ? (i ? 340 : 256) : 160) ||
+		    memory_clocks(0x7e, 0xf000) - read != (i < 2 ? (i ? 48 : 16) : 208) ||
+		    memory_clocks(0, 0) != (i < 2 ? 80 : 44)) {
+			fprintf(stderr, "M209_VA_VRTC case=%u read=%d\n", i, (int)read);
+			result = FAILURE;
+		}
+		memoryva_88_mode = 0;
+		if (step_clocks() != 1 || step_clocks() != 2) {
+			fprintf(stderr, "M209_VA_V3_COST case=%u\n", i);
 			result = FAILURE;
 		}
 	}
+	tsp.sysp4vsync = saved_vrtc;
 	pccore.realclock = saved_realclock;
 	memcpy(np2cfg.extra_machine, saved_machine, sizeof(saved_machine));
 	np2cfg.n88_memory_wait = saved_wait;
