@@ -51,6 +51,8 @@ void n80_crtc_bind(void);
 void n80_crtc_advance_machine(SINT32 machine_clocks);
 /* M180: machine clocks the main CPU waits for the bus at this moment,
  * pending_machine_clocks after the device's last advance. */
+BOOL n80_crtc_r2_timing(void);
+BOOL n80_crtc_vrtc(SINT32 pending_machine_clocks);
 UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks);
 /* M180: machine clocks a main-CPU memory access waits at this moment while
  * GVRAM is selected. */

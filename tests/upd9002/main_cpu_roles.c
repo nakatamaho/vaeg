@@ -394,8 +394,7 @@ static SINT32 step_clocks(void) {
 	return before - CPU_REMCLOCK;
 }
 
-/* MA 8 MHz NOP: 4 clocks + 13/16. The first NOP after each boundary
- * must cost 4, not 5, and the next must again consume the new carry. */
+/* MA 8 MHz MW ON: no fractional carry, even across boundaries. */
 static int wait_carry_selftest(void) {
 	UINT8 blob[UPD9002_COMPAT_STATE_SIZE];
 	strcpy(np2cfg.extra_machine, "PC-8801MA");
@@ -403,25 +402,25 @@ static int wait_carry_selftest(void) {
 	np2cfg.v1v2_standard = 0;
 	pccore_set_88_clock(TRUE);
 	pccore_set_88_memory_wait(TRUE);
-	if (memory_clocks(0x00, 0) != 77 || step_clocks() != 4 || step_clocks() != 5) {
+	if (memory_clocks(0x00, 0) != 96 || step_clocks() != 6 || step_clocks() != 6) {
 		fprintf(stderr, "M209_MW_CARRY_SETUP\n");
 		return FAILURE;
 	}
 	upd9002_core_compat_retem();
 	upd9002_core_brkem(0xe1);
-	if (step_clocks() != 4 || step_clocks() != 5) {
+	if (step_clocks() != 6 || step_clocks() != 6) {
 		fprintf(stderr, "M209_MW_CARRY_ENTER\n");
 		return FAILURE;
 	}
 	if (upd9002_core_compat_state_save(blob, sizeof(blob)) != SUCCESS ||
-	    upd9002_core_compat_state_load(blob, sizeof(blob)) != SUCCESS || step_clocks() != 4 ||
-	    step_clocks() != 5) {
+	    upd9002_core_compat_state_load(blob, sizeof(blob)) != SUCCESS || step_clocks() != 6 ||
+	    step_clocks() != 6) {
 		fprintf(stderr, "M209_MW_CARRY_LOAD\n");
 		return FAILURE;
 	}
 	np2cfg.v1v2_standard = 1;
 	pccore_set_88_clock(TRUE);
-	if (step_clocks() != 4 || step_clocks() != 5) {
+	if (step_clocks() != 6 || step_clocks() != 6) {
 		fprintf(stderr, "M209_MW_CARRY_MODE\n");
 		return FAILURE;
 	}
@@ -433,11 +432,44 @@ static int wait_carry_selftest(void) {
 	}
 	strcpy(np2cfg.extra_machine, "PC-8801MA");
 	pccore_set_88_memory_wait(TRUE);
-	if (step_clocks() != 4 || step_clocks() != 5) {
+	if (step_clocks() != 6 || step_clocks() != 6) {
 		fprintf(stderr, "M209_MW_CARRY_MODEL\n");
 		return FAILURE;
 	}
 	return SUCCESS;
+}
+
+/* One machine clock per CRTC tick. Check the V/D boundary, a full
+ * display interval and the stopped channel without instruction noise. */
+static int display_wait_selftest(void) {
+	const SINT32 hz = 3993600;
+	SINT32 sync, frame, expected, stalled;
+	int result = SUCCESS;
+	pccore.realclock = hz;
+	n80_crtc_reset();
+	upd3301_clock_configure(&n80_crtc, hz, 1);
+	n80_crtc.display_started = n80_crtc.dma_started = 1;
+	sync = (SINT32)(((UINT64)hz * upd3301_sync_us(&n80_crtc) + 999999) / 1000000);
+	frame = (SINT32)((UINT64)hz * upd3301_cycle_us(&n80_crtc) / 1000000);
+	if (!n80_crtc_r2_timing() || !n80_crtc_vrtc(sync - 1) || n80_crtc_vrtc(sync) ||
+	    n80_crtc_bus_stall(sync - 1) != 0) {
+		fprintf(stderr, "M209_VRTC_BOUNDARY\n");
+		result = FAILURE;
+	}
+	expected = pccore_88_standard() ? (frame - sync) * (pccore_88_clock4() ? 280 : 242) / 1000 : 0;
+	stalled = (SINT32)n80_crtc_bus_stall(frame);
+	if (stalled < expected || stalled > expected + 1) {
+		fprintf(stderr, "M209_DMA_SHARE expected=%d got=%d\n", (int)expected, (int)stalled);
+		result = FAILURE;
+	}
+	n80_crtc.dma_started = 0;
+	if (n80_crtc_bus_stall(2 * frame) != 0) {
+		fprintf(stderr, "M209_DMA_STOPPED\n");
+		result = FAILURE;
+	}
+	n80_crtc_reset();
+	pccore.realclock = 0;
+	return result;
 }
 
 static int memory_wait_selftest(void) {
@@ -452,13 +484,15 @@ static int memory_wait_selftest(void) {
 	const UINT8 saved_gvam = memoryva_88_alu.gvam, saved_dic = memoryva_88_dic.enable;
 	static const struct {
 		UINT8 clock, standard, opcode;
-		SINT32 extra;
-	} cases[] = {{PCCORE_88_CLOCK_4MHZ, 1, 0x00, 0},   /* M1 */
-	             {PCCORE_88_CLOCK_4MHZ, 1, 0x3e, 29},  /* immediate */
-	             {PCCORE_88_CLOCK_4MHZ, 0, 0x7e, 64},  /* read */
-	             {PCCORE_88_CLOCK_4MHZ, 0, 0x77, 32},  /* write */
-	             {PCCORE_88_CLOCK_8MHZ, 0, 0x77, 26},
-	             {PCCORE_88_CLOCK_8MHZ, 1, 0x7e, 26}};
+		SINT32 plain, off, on;
+	} cases[] = {{PCCORE_88_CLOCK_4MHZ, 1, 0x00, 128, 160, 160}, /* M1 */
+	             {PCCORE_88_CLOCK_4MHZ, 1, 0x3e, 224, 256, 288}, /* immediate */
+	             {PCCORE_88_CLOCK_4MHZ, 1, 0x77, 224, 256, 256},
+	             {PCCORE_88_CLOCK_4MHZ, 0, 0x7e, 224, 224, 288}, /* read */
+	             {PCCORE_88_CLOCK_4MHZ, 0, 0x77, 224, 224, 256}, /* write */
+	             {PCCORE_88_CLOCK_8MHZ, 0, 0x77, 112, 144, 176},
+	             {PCCORE_88_CLOCK_8MHZ, 0, 0x7e, 112, 144, 176},
+	             {PCCORE_88_CLOCK_8MHZ, 1, 0x7e, 112, 144, 176}};
 	UINT i;
 	int result = SUCCESS;
 	memcpy(saved_machine, np2cfg.extra_machine, sizeof(saved_machine));
@@ -478,12 +512,14 @@ static int memory_wait_selftest(void) {
 		np2cfg.n88_memory_wait = 0;
 		pccore_set_88_memory_wait(TRUE);
 		off = memory_clocks(cases[i].opcode, 0xb000);
+		if (display_wait_selftest() != SUCCESS)
+			result = FAILURE;
 		np2cfg.n88_memory_wait = 1;
 		for (j = 0; j < NELEMENTS(unmeasured); ++j) {
 			strcpy(np2cfg.extra_machine, unmeasured[j]);
 			pccore_set_88_memory_wait(TRUE);
 			if (pccore_88_memory_wait() != PCCORE_88_MEMWAIT_ON ||
-			    memory_clocks(cases[i].opcode, 0xb000) != off) {
+			    memory_clocks(cases[i].opcode, 0xb000) != cases[i].plain) {
 				fprintf(stderr, "M209_MW_UNMEASURED model=%s case=%u\n", unmeasured[j], i);
 				result = FAILURE;
 			}
@@ -494,19 +530,20 @@ static int memory_wait_selftest(void) {
 		on = memory_clocks(cases[i].opcode, 0xb000);
 		if (cases[i].clock == PCCORE_88_CLOCK_8MHZ) {
 			memoryva_88_plane = 0;
-			if (memory_clocks(cases[i].opcode, 0xc000) - off != 13 ||
+			if (memory_clocks(cases[i].opcode, 0xc000) != 192 ||
 			    memory_clocks(cases[i].opcode, 0xb000) != on) {
 				fprintf(stderr, "M209_MW_PLANE case=%u\n", i);
 				result = FAILURE;
 			}
 			memoryva_88_plane = 3;
 			sysportva.port032 = 0;
-			if (memory_clocks(cases[i].opcode, 0xf000) - off != (cases[i].standard ? 26 : 13)) {
+			if (memory_clocks(cases[i].opcode, 0xf000) !=
+			    (cases[i].standard || cases[i].opcode == 0x7e ? 176 : 160)) {
 				fprintf(stderr, "M209_MW_TEXT case=%u\n", i);
 				result = FAILURE;
 			}
 		}
-		if (on - off != cases[i].extra) {
+		if (off != cases[i].off || on != cases[i].on) {
 			fprintf(stderr, "M209_MW_CLOCKS case=%u extra=%d\n", i, (int)(on - off));
 			result = FAILURE;
 		}
@@ -516,25 +553,37 @@ static int memory_wait_selftest(void) {
 	pccore_set_88_memory_wait(FALSE);
 	pccore_set_88_clock(FALSE);
 	sysportva.a &= (UINT8)~0x20;
+	pccore_set_mkii_sw17(FALSE);
+	memoryva_88_port31 = 2;
+	if (memory_clocks(0x7e, 0x6000) != 256 || memory_clocks(0x00, 0) != 160) {
+		fprintf(stderr, "M209_MKII_OFF\n");
+		result = FAILURE;
+	}
+	if (display_wait_selftest() != SUCCESS)
+		result = FAILURE;
 	pccore_set_mkii_sw17(TRUE);
 	memoryva_88_port31 = 0;
-	if (memory_clocks(0x7e, 0x6000) != 224) {
+	if (memory_clocks(0x7e, 0x6000) != 256) {
 		fprintf(stderr, "M209_MKII_ROM\n");
 		result = FAILURE;
 	}
 	memoryva_88_port31 = 2;
-	if (memory_clocks(0x7e, 0x6000) != 252 || memory_clocks(0x7e, 0xb000) != 252 ||
-	    memory_clocks(0x77, 0xb000) != 224 || memory_clocks(0x3e, 0xb000) != 224) {
+	if (memory_clocks(0x7e, 0x6000) != 288 || memory_clocks(0x7e, 0xa000) != 256 ||
+	    memory_clocks(0x77, 0x6000) != 256 || memory_clocks(0x3e, 0xb000) != 256) {
 		fprintf(stderr, "M209_MKII_DATA_ONLY\n");
 		result = FAILURE;
 	}
 	memoryva_88_plane = 0;
 	memoryva_88_alu.gvam = 1; /* 32h is not a mkII GVAM control */
-	if (memory_clocks(0x7e, 0xc000) != 224 || memory_clocks(0x7e, 0xb000) != 252) {
+	if (memory_clocks(0x7e, 0xc000) != 256 || memory_clocks(0x7e, 0x6000) != 288) {
 		fprintf(stderr, "M209_MKII_PLANE\n");
 		result = FAILURE;
 	}
-	pccore_set_mkii_sw17(FALSE);
+	pccore_set_88_dip_ports(FALSE, 0, 0, 0, 0);
+	if (memory_clocks(0x00, 0) != 128) {
+		fprintf(stderr, "M209_MKII_INACTIVE\n");
+		result = FAILURE;
+	}
 	memoryva_pc8801 = FALSE;
 	memoryva_88_plane = 3;
 	memoryva_88_alu.gvam = 0;

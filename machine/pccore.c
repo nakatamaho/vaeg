@@ -257,9 +257,14 @@ BOOL pccore_88_standard(void) {
 	return (sysportva.a & 0x20) ? FALSE : TRUE;
 }
 
-static BOOL mkii_sw17;
+static BOOL mkii_sw17, mkii_timing;
+
+BOOL pccore_mkii_timing(void) {
+	return mkii_timing;
+}
 
 void pccore_set_mkii_sw17(BOOL on) {
+	mkii_timing = TRUE;
 	mkii_sw17 = on;
 }
 
@@ -268,7 +273,11 @@ BOOL pccore_mkii_sw17(void) {
 }
 
 static UINT8 pccore_88_memwait = PCCORE_88_MEMWAIT_NONE;
-static BOOL ma_memory_wait;
+static BOOL ma_timing;
+
+BOOL pccore_ma_timing(void) {
+	return ma_timing;
+}
 
 /* M198: called at reset, after the machine's ROMs are applied; the setting
  * is read then, as the setup item is on the machines that have it. */
@@ -276,13 +285,12 @@ void pccore_set_88_memory_wait(BOOL applicable) {
 	pccore_88_memwait = (UINT8)(!applicable              ? PCCORE_88_MEMWAIT_NONE
 	                            : np2cfg.n88_memory_wait ? PCCORE_88_MEMWAIT_ON
 	                                                     : PCCORE_88_MEMWAIT_OFF);
-	/* The setup item is shared, but only the MA has an R1 timing profile. */
-	ma_memory_wait = pccore_88_memwait == PCCORE_88_MEMWAIT_ON &&
-	                 !milstr_cmp(np2cfg.extra_machine, "PC-8801MA");
+	/* Latch the measured model even when the setup switch is OFF. */
+	ma_timing = applicable && !milstr_cmp(np2cfg.extra_machine, "PC-8801MA");
 }
 
 BOOL pccore_ma_memory_wait(void) {
-	return ma_memory_wait;
+	return ma_timing && pccore_88_memwait == PCCORE_88_MEMWAIT_ON;
 }
 
 UINT pccore_88_memory_wait(void) {
@@ -295,7 +303,8 @@ static UINT8 pccore_88_dip_value[2];
 
 void pccore_set_88_dip_ports(BOOL applicable, UINT8 mask30, UINT8 value30, UINT8 mask31,
                              UINT8 value31) {
-	pccore_set_mkii_sw17(FALSE); /* reset with the DIP bank, before applying model-specific bits */
+	/* Only the mkII subsequently applies SW1-7, including its OFF position. */
+	mkii_timing = mkii_sw17 = FALSE;
 	pccore_88_dip_applicable = applicable ? TRUE : FALSE;
 	pccore_88_dip_mask[0] = applicable ? mask30 : 0;
 	pccore_88_dip_value[0] = (UINT8)(value30 & pccore_88_dip_mask[0]);

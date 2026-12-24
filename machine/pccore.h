@@ -270,6 +270,8 @@ void pccore_set_88_dip_ports(BOOL applicable, UINT8 mask30, UINT8 value30, UINT8
 REG8 pccore_88_dip_port(UINT port, REG8 value);
 UINT pccore_88_memory_wait(void);
 BOOL pccore_ma_memory_wait(void);
+BOOL pccore_ma_timing(void);
+BOOL pccore_mkii_timing(void);
 void pccore_set_mkii_sw17(BOOL on);
 BOOL pccore_mkii_sw17(void);
 void pccore_slice_begin(void);

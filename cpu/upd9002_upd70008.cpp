@@ -823,7 +823,14 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		const UINT mask = N80DirectIO(static_cast<UINT8>(port), true) ? 0xff : 0xffff;
 		const UINT8 value = iocore_inp8(static_cast<UINT>(port & mask));
 		const SINT32 elapsed = before - CPU_REMCLOCK;
-		if (elapsed > 0) {
+		// R2: no VA I/O bus surcharge on these two inputs. Keep the
+		// device read and all its other bits; sample VRTC on the DMA clock.
+		if (main_upd780_active_ && n80_crtc_r2_timing() && (port == 0x40 || port == 0x31)) {
+			if (port == 0x40) {
+				const bool high = n80_crtc_vrtc(pccore_slice_elapsed(counter_.GetRemainclock()));
+				return (value & ~0x20u) | (high ? 0x20u : 0u);
+			}
+		} else if (elapsed > 0) {
 			counter_.past_native(elapsed);
 		}
 		return value;
@@ -841,8 +848,8 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
   private:
-	// M209: provisional R1 differential costs, in sixteenths of a native
-	// clock. Separate from the S display share and the M135 instruction cost.
+	// M209: R2 integer CPU T states on the uPD780C; only VA text still
+	// uses R1 sixteenths of a native clock. DMA is charged separately.
 	// Sample at instruction boundaries, including inactive modes. Equal
 	// costs on two different models or speeds do not imply shared carry.
 	enum class WaitProfile { Off, MkII, Ma4S, Ma4H, Ma8S, Ma8H, VaS, VaH, Va2S, Va2H };
@@ -861,10 +868,10 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		if (!memoryva_pc8801 || memoryva_pc8001) {
 			return WaitProfile::Off;
 		}
-		if (pccore_mkii_sw17()) {
+		if (pccore_mkii_timing()) {
 			return WaitProfile::MkII;
 		}
-		if (!pccore_ma_memory_wait()) {
+		if (!pccore_ma_timing()) {
 			return WaitProfile::Off;
 		}
 		if (pccore_88_clock4()) {
@@ -892,25 +899,31 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			}
 			return;
 		case WaitProfile::MkII:
-			if (!write && !Cpu().CodeRead() &&
-			    memoryva_n88_wait_region(address, FALSE) == N88_MAIN_RAM) {
-				counter_.WaitSixteenths(28);
+			// R at 6000h changes; RH at A000h and P at 9000h do not.
+			if (Cpu().OpcodeRead() ||
+			    (pccore_mkii_sw17() && !write && !Cpu().CodeRead() && address < 0x18000 &&
+			     memoryva_n88_wait_region(address, FALSE) == N88_MAIN_RAM)) {
+				counter_.past(1);
 			}
 			return;
 		case WaitProfile::Ma4S:
 		case WaitProfile::Ma4H: {
-			// Model the smaller S delta as overlap with an existing fetch wait.
-			const bool standard = wait_profile_ == WaitProfile::Ma4S;
-			if (!write && !(standard && Cpu().OpcodeRead())) {
-				counter_.WaitSixteenths(standard ? 29 : 32);
+			if (!write && (pccore_ma_memory_wait() ||
+			               (wait_profile_ == WaitProfile::Ma4S && Cpu().OpcodeRead()))) {
+				counter_.past(1);
 			}
 			return;
 		}
 		case WaitProfile::Ma8S:
 		case WaitProfile::Ma8H:
 			const UINT region = memoryva_n88_wait_region(address, write);
-			if (region != N88_GVRAM && region != N88_FAST_TEXT) {
-				counter_.WaitSixteenths(13);
+			// R1: fixed plane cost and asymmetric fast text, independent of MW.
+			if (region == N88_GVRAM) {
+				counter_.past(3);
+			} else if (region == N88_FAST_TEXT) {
+				counter_.past(write ? 1 : 2);
+			} else {
+				counter_.past(pccore_ma_memory_wait() ? 2 : 1);
 			}
 		}
 	}

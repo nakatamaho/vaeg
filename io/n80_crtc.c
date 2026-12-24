@@ -197,6 +197,32 @@ static uint64_t bus_slots(uint64_t phase, uint64_t slot, uint64_t count) {
 	return (n < count) ? n : count;
 }
 
+BOOL n80_crtc_r2_timing(void) {
+	return memoryva_88_mode && memoryva_pc8801 && !memoryva_pc8001 &&
+	       (pccore_mkii_timing() || pccore_ma_timing());
+}
+
+/* Use the same leading VRTC interval for IN 40h and DMA. */
+static uint64_t frame_phase(uint64_t pending, uint64_t cycle) {
+	return (pending + cycle - n80_crtc.clock_remaining % cycle) % cycle;
+}
+
+BOOL n80_crtc_vrtc(SINT32 pending_machine_clocks) {
+	uint64_t pending, cycle;
+	if (!upd3301_clock_valid(&n80_crtc) || !pccore.realclock)
+		return FALSE;
+	pending = pending_machine_clocks > 0 ? (uint64_t)pending_machine_clocks * N80_CRTC_CLOCK_HZ /
+	                                           pccore.realclock * 1000000u
+	                                     : 0;
+	cycle = (uint64_t)n80_crtc.clock_hz * upd3301_cycle_us(&n80_crtc);
+	return frame_phase(pending, cycle) < (uint64_t)n80_crtc.clock_hz * upd3301_sync_us(&n80_crtc);
+}
+
+/* Display time in [0,t), including whole frames. */
+static uint64_t display_time(uint64_t t, uint64_t cycle, uint64_t sync) {
+	return (t / cycle) * (cycle - sync) + (t % cycle > sync ? t % cycle - sync : 0);
+}
+
 UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
 	const UPD3301 *c = &n80_crtc;
 	uint64_t cycle;
@@ -221,6 +247,21 @@ UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
 	cycle = (uint64_t)c->clock_hz * upd3301_cycle_us(c);
 	if (!delta || !count || (cycle < count)) {
 		return 0;
+	}
+	if (n80_crtc_r2_timing()) {
+		/* R2 off/on throughput 1.39 and 1.32: DMA takes 1 - 1/ratio
+		 * of display time, including stalled cycles. No stopped share. */
+		const unsigned share = pccore_88_clock4() ? 280 : 242;
+		const uint64_t sync = (uint64_t)c->clock_hz * upd3301_sync_us(c);
+		uint64_t end, active;
+		if (!upd3301_display_active(c) || !pccore_88_standard())
+			return 0;
+		end = (delta / cycle + 1) * cycle + frame_phase(pending, cycle);
+		active = display_time(end, cycle, sync) - display_time(end - delta, cycle, sync);
+		n80_crtc_bus_carry += (active / 1000u) * share * pccore.realclock;
+		slots = n80_crtc_bus_carry / (1000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
+		n80_crtc_bus_carry %= 1000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
+		return (UINT32)slots;
 	}
 	slot = cycle / count;
 	/* The frame phase now; the device was advanced to the slice's start. */
