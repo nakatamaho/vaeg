@@ -117,6 +117,22 @@ HL=6000h のデータ読書き、RH/WH は A000h の同じ操作。入力は P �
   S の D の占有率は `1 − 1/比` から 4 MHz 28.0%、8 MHz 24.2% と近似する。
   転送バーストの個々の位置や別の画面設定での率は未確定。他機種に外挿しない。
 
+## テキスト DMA の実機聴取（2026-12-25）
+
+保守者が [m209-sound.d88](../../../tools/hardware/sound/README.md)（build `8A76085A`）を実機で聴いた結果。
+
+- mkII（V1S 4 MHz）と MA V1S では TONE 1（テキスト DMA 動作中）は濁り、TONE 2
+  （DMA 停止中）は澄んだ。MA V1S の報告は「すべての場合」で、4 MHz・8 MHz 別の内訳はない。
+- MA V1H では TONE 1 だけが 3 回鳴り、澄んでいた。MA の 8 MHz と V1H は手順上任意。
+- V1S で DMA 停止後に CRTC を再始動すると、mkII・MA とも画面が戻った。
+  MA-2（V1H）で画面が消えたままだった原因は依然未確定。
+
+vaeg のモデルでは、V1S の TONE 1 は表示期間だけ周期が延び、VRTC で元に戻るため、
+[15 kHz の垂直同期](../../modernization/pc8801-vram-notes.md)に合わせて約 55 Hz で変動する。
+V1S の TONE 2 と V1H の TONE 1 は周期が一定になる。聴取結果はこの予測と定性的に一致し、
+テキスト DMA の競合モデルを支持する。周期や追加 T の測定ではなく、係数の根拠は Q2 の測定にある。
+G209 の合格判定ではない。
+
 ## 再計算
 
 `python3 z80-measurement/analysis/waitprb.py <image>` で各組と区間を表示する。
