@@ -94,7 +94,7 @@ static void rategenerator(BEEP bp, SINT32 *pcm, UINT count) {
 					samp += (bp->cnt & 0x8000) ? 1 : -1;
 					bp->cnt += bp->hz;
 					samp *= vol;
-					samp = (samp << (10 - 2)) >> BEEPVOL_SHIFT;
+					samp = (samp * (1 << (10 - 2))) >> BEEPVOL_SHIFT;
 					pcm[0] += samp;
 					pcm[1] += samp;
 					pcm += 2;
@@ -186,7 +186,7 @@ static void rategenerator88(BEEP bp, SINT32 *pcm, UINT count) {
 			bp->cnt += bp->hz;
 		}
 		samp *= 2 * vol;
-		samp = (samp << (10 - 2)) >> BEEPVOL_SHIFT;
+		samp = (samp * (1 << (10 - 2))) >> BEEPVOL_SHIFT;
 		pcm[0] += samp;
 		pcm[1] += samp;
 		pcm += 2;
