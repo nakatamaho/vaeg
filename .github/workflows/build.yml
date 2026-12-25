@@ -206,7 +206,7 @@ jobs:
           vaeg_z80_compat_wrapper_default
           vaeg_z80_compat_wrapper_no_functional_test
           vaeg_z80_compat_role_zex_runner
-          vaeg_z80diag_guest
+          vaeg_z80diag_lsx_guest
           vaeg_cpm_runner
           vaeg_z80_compat_trace_reference
           vaeg_z80_compat_trace_repeat
@@ -279,7 +279,10 @@ jobs:
           export PATH="$(cygpath -u "${USERPROFILE}")/.cargo/bin:${PATH}"
           tools/release/build-mingw-static-librashader.sh
       - name: Configure
-        run: cmake --preset mingw-ci
+        run: |
+          # Host Python: MSYS2's own takes D:/ paths as relative ones.
+          python="$(ls /c/hostedtoolcache/windows/Python/3.*/x64/python3.exe | sort -V | tail -n 1)"
+          cmake --preset mingw-ci "-DPython3_EXECUTABLE=$(cygpath -m "${python}")"
       - name: Build
         run: cmake --build --preset mingw-ci
       - name: Smoke
@@ -363,7 +366,10 @@ jobs:
           export PATH="$(cygpath -u "${USERPROFILE}")/.cargo/bin:${PATH}"
           tools/release/build-mingw-static-librashader.sh
       - name: Configure
-        run: cmake --preset mingw-release
+        run: |
+          # Host Python: MSYS2's own takes D:/ paths as relative ones.
+          python="$(ls /c/hostedtoolcache/windows/Python/3.*/x64/python3.exe | sort -V | tail -n 1)"
+          cmake --preset mingw-release "-DPython3_EXECUTABLE=$(cygpath -m "${python}")"
       - name: Build
         run: cmake --build --preset mingw-release
       - name: Smoke

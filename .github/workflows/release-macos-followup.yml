@@ -125,6 +125,7 @@ jobs:
         run: >-
           PKG_CONFIG_PATH="$PWD/build/recording-sdk/stage/lib/pkgconfig"
           cmake --preset mingw-ci
+          -DPython3_EXECUTABLE="$(cygpath -m "$(ls /c/hostedtoolcache/windows/Python/3.*/x64/python3.exe | sort -V | tail -n 1)")"
           -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_STANDARD_REQUIRED=ON
           -DVAEG_ENABLE_RECORDING=ON -DVAEG_STATIC_FFMPEG=ON
           -DVAEG_PUBLIC_BUILD=ON -DVAEG_ENABLE_LOCAL_MP4_ENCODERS=OFF
