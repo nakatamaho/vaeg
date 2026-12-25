@@ -1284,6 +1284,10 @@ BYTE kbdmap_lookup(UINT scancode) {
 	return KBDMAP_NC;
 }
 
+static BOOL skip_tap_repeat(BOOL repeat) {
+	return repeat && memoryva_88_mode && !memoryva_pc8001 && keyboard_matrix_busy();
+}
+
 BOOL kbdmap_keydown(UINT scancode, SDL_Keycode keycode, UINT16 mod, BOOL repeat) {
 	BYTE data;
 	int role;
@@ -1351,6 +1355,9 @@ BOOL kbdmap_keydown(UINT scancode, SDL_Keycode keycode, UINT16 mod, BOOL repeat)
 	if (roman_active()) {
 		roman_char = roman_char_from_scancode(scancode);
 		if (roman_char != '\0') {
+			if (skip_tap_repeat(repeat)) {
+				return TRUE;
+			}
 			roman_feed_char(roman_char);
 			if (scancode < SDL_NUM_SCANCODES) {
 				roman_scancode_down[scancode] = TRUE;
@@ -1367,7 +1374,9 @@ BOOL kbdmap_keydown(UINT scancode, SDL_Keycode keycode, UINT16 mod, BOOL repeat)
 			                "roman-kana");
 			return TRUE;
 		}
-		romankana_flush(&roman_state, roman_emit, NULL);
+		if (!skip_tap_repeat(repeat)) {
+			romankana_flush(&roman_state, roman_emit, NULL);
+		}
 	}
 	if (resolve_us_keytop_action(scancode, mod, &action)) {
 		if (action.type == KBD_ACTION_PASS_THROUGH) {
@@ -1378,7 +1387,7 @@ BOOL kbdmap_keydown(UINT scancode, SDL_Keycode keycode, UINT16 mod, BOOL repeat)
 		}
 		if ((action.type == KBD_ACTION_GUEST_KEY) || (action.type == KBD_ACTION_GUEST_CHORD)) {
 			/* Do not stack auto-repeated taps faster than the matrix drains. */
-			if (repeat && memoryva_88_mode && !memoryva_pc8001 && keyboard_matrix_busy()) {
+			if (skip_tap_repeat(repeat)) {
 				return TRUE;
 			}
 			tap_action(&action);

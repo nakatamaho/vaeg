@@ -13420,6 +13420,38 @@ static const char *test_matrix_repeat(UINT phase) {
 	return NULL;
 }
 
+static const char *test_matrix_roman_repeat(UINT phase) {
+	UINT t;
+	const char *problem = NULL;
+
+	kbdmap_set_kana_input("roman");
+	kbdmap_keydown(SDL_SCANCODE_RALT, 0, 0, FALSE);
+	kbdmap_keyup(SDL_SCANCODE_RALT, 0, 0);
+	keyboard_matrix_finish_taps();
+	kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+	if (!keyboard_matrix_busy()) {
+		problem = "M209_MATRIX_ROMAN_PRESS";
+	}
+	for (t = 0; t < 90; t++) {
+		if (t >= 30 && !(t % 2)) {
+			kbdmap_keydown(SDL_SCANCODE_A, 0, 0, TRUE);
+		}
+		matrix_scan_frame();
+	}
+	kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+	for (t = 0; t < 2 * phase; t++) {
+		matrix_scan_frame();
+	}
+	if (!problem && keyboard_matrix_busy()) {
+		problem = "M209_MATRIX_ROMAN_REPEAT";
+	}
+	kbdmap_keydown(SDL_SCANCODE_RALT, 0, 0, FALSE);
+	kbdmap_keyup(SDL_SCANCODE_RALT, 0, 0);
+	kbdmap_set_kana_input("jis-kana");
+	keyboard_matrix_finish_taps();
+	return problem;
+}
+
 static const char *test_matrix_shifts(UINT phase) {
 	UINT side, t;
 
@@ -13560,6 +13592,9 @@ static const char *test_matrix_symbols(void) {
 		problem = test_matrix_shifts(phase);
 		if (!problem) {
 			problem = test_matrix_repeat(phase);
+		}
+		if (!problem) {
+			problem = test_matrix_roman_repeat(phase);
 		}
 		if (!problem) {
 			problem = test_matrix_scan_wait(phase);
