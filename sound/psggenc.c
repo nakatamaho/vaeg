@@ -102,7 +102,8 @@ void psggen_setreg(PSGGEN psg, REG8 reg, REG8 value) {
 		if (freq == 0) {
 			freq = 1;
 		}
-		psg->noise.freq = (psggencfg.base / freq) << PSGFREQPADBIT;
+		psg->noise.freq = psggencfg.base / freq;
+		psg->noise.freq <<= PSGFREQPADBIT;
 		break;
 
 	case 7:
