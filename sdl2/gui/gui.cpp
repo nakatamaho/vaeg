@@ -5137,7 +5137,7 @@ static void draw_advanced_settings_menu(void) {
 			sysmng_update(SYS_UPDATECFG);
 		}
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-			ImGui::SetTooltip(applicable ? "次のリセットで反映 (速さはまだ変わりません)"
+			ImGui::SetTooltip(applicable ? "次のリセットで反映 (速さが変わるのは PC-8801MA だけ)"
 			                             : "この機種の初期設定にはありません");
 		}
 	}
