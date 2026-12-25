@@ -202,6 +202,11 @@ mismatch fails.
   with `--carrier sound` and run `vaeg_m209_sound_rebuild`. Compare the
   raw SHA-256 and the XZ and manifests in `tools/hardware/sound/`.
   A skipped or missing rebuild is BLOCKED. Listening is not a build check.
+- TSP wide-sprite probe: `python3 -I demos/tsp-wide/build-d88.py --check
+  --output-dir <scratch>` builds the disk; it must match the committed
+  `demos/tsp-wide/tsp-wide-msdos4.d88.xz` and hold the photographed program.
+  Never drop or replace its hardware photographs
+  (`docs/modernization/tsp-wide-photos/`): the breakage is hard to reproduce.
 - Record in the relevant task or QA report the commit, the commands,
   their exit status and the SHA-256 of each produced image. Generated images stay outside Git
   except the distributable `.d88.xz` files already allowed.

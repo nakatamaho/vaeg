@@ -1019,6 +1019,15 @@ foreground high bit is only a hypothesis.
 - Open: on the VA2, 128-byte chunks written to TVRAM only while VB is set
   came to 2.0 a frame, where its VB length and TVRAM speed give 2.9 (vaeg).
 
+- `[MEAS]` The 300 above holds for images of 4 to 32 bytes a line. With a
+  96x96 16-colour sprite (96 bytes a line) as the last of the list, both
+  machines are correct up to a sum of 272 and wrong from 276; with it first,
+  280 is correct and 292 wrong. The front sprites are then missing or show
+  other data, and the wide image stops advancing on those lines, so that its
+  lower part is displaced ([`demos/tsp-wide`](../../demos/tsp-wide/README.md),
+  photographed on 2026-12-24, [photographs](tsp-wide-photos/README.md)). vaeg
+  does not model this: it leaves out the last sprites beyond 300.
+
 `[CONFLICT, M142]` The [later ten-screen receipt](../agents/reports/m142_tvram_vb_hardware.md)
 shows VA-label S=20 and long-blank X=86, unlike the historical VA S=86
 above. Do not generalize the older observation to SYNC-independent VA VB.
