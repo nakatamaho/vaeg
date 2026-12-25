@@ -63,6 +63,22 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — A missed matrix scan or an expiring tail could shorten a tap
+
+- **Symptom and cause:** In V1/V2 outside PC-8001, even a five-frame `:`
+  could be released after just one scan. A short ordinary key pressed near
+  the end of the 40-frame interval could also lose its minimum hold because
+  the empty FIFO ended pacing while the key was still waiting.
+- **Correction:** Keep the three/five-frame minimum and wait for reads of
+  the affected row in two distinct frames, capped at 15 frames per transition.
+  Keep pacing until both the delay and FIFO clear. Paste waits before sending
+  the next event rather than filling the FIFO.
+- **Verification:** [Matrix selftests](../../sdl2/selftest.c) reject the
+  previous behavior with `M209_MATRIX_SINGLE_SCAN` and `M209_MATRIX_TAIL_RELEASE`.
+  They also check unrelated rows, repeated reads, timeout and paste retry.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [7d0cc4d0](https://github.com/nakatamaho/vaeg/commit/7d0cc4d0b7d9455fa434f10ba661a14c639b0c56).
+
 ### M209 — Shift after paste and short keys after a synthetic tap
 
 - **Symptom and cause:** In V1/V2 outside PC-8001, US `"` could become `2`

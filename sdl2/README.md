@@ -940,7 +940,9 @@ horizontal guard cells, and collapses paired left/right HCCODE kanji cells.
 make/break input. The shortcut is Command+V on macOS and Control+V on
 Linux/Windows. Printable ASCII and CR/LF line breaks are supported; CRLF is
 one Return. Paste waits at least 20 ms between transitions. On the V1/V2
-matrix (except PC-8001), it also waits three guest frames, or five at 4 MHz.
+matrix (except PC-8001), paste also waits for the previous matrix transition
+and any queued keys to finish before sending the next event. The same scan
+and frame limits as for US symbols apply.
 Unsupported control characters and non-ASCII UTF-8 code points are skipped
 and counted in the Edit menu.
 
@@ -1176,10 +1178,13 @@ JIS physical maps host scancode position to PC-88VA physical key
 position. US keytop maps printable US punctuation keytops/chords to
 guest keys or guest Shift chords that produce the intended ASCII symbol.
 On the V1/V2 matrix (except PC-8001), US symbols and Roman-Kana use finite taps. Their
-transitions and keys waiting behind them share the same three/five-frame
-spacing. For 40 frames after the last synthetic transition, an ordinary
-key still starts immediately if the queue and spacing delay are clear,
-but a short press is stretched. Ordinary keys do not renew this interval.
+transitions and keys waiting behind them are spaced by at least three guest
+frames (five at 4 MHz). The guest must read the affected row in two distinct
+frames before the next transition, unless 15 frames elapse without those reads.
+For 40 frames after the last synthetic transition, an ordinary key still
+starts immediately if the queue and delay are clear, but a short press is
+stretched. Pacing continues until both the queue and the last transition's
+wait have cleared. Ordinary keys do not restart the 40-frame interval.
 A shifted symbol also checks guest Shift after paste releases all keys.
 Fast bursts can build up a delay; a full 64-event queue drains
 immediately, sacrificing spacing rather than losing releases.
