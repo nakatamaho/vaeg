@@ -267,6 +267,8 @@ static struct matrix_wait *matrix_wait_for(UINT8 data) {
 
 static void matrix_apply(UINT8 data) {
 	const UINT code = data & 0x7f;
+	const BOOL repeat = !matrix_paced && memoryva_88_mode && !memoryva_pc8001 && data < 0x70 &&
+	                    (matrix_held[code >> 3] & (1 << (code & 7)));
 	if (data & 0x80) {
 		matrix_held[code >> 3] &= (UINT8) ~(1 << (code & 7));
 	} else {
@@ -274,6 +276,9 @@ static void matrix_apply(UINT8 data) {
 		matrix_made_tick[code] = matrix_tick;
 	}
 	updatekeymap(data);
+	if (repeat) {
+		return; /* Renew the minimum hold, not the scan wait. */
+	}
 	/* With the other Shift down, row 8 did not change. */
 	if (matrix_paced && (code == 0x70 || code == 0x78) &&
 	    !(keybrd.keymap[14] & (code == 0x70 ? 8 : 4))) {

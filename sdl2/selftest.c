@@ -13655,6 +13655,39 @@ static const char *test_matrix_scan_wait(UINT phase) {
 	return NULL;
 }
 
+static const char *test_matrix_plain_repeat(void) {
+	/* Repeat before scanning, between scans (before the tick), or long after. */
+	for (UINT period = 0; period <= 4; period++) {
+		for (UINT stage = 0; stage < 3; stage++) {
+			const UINT first = period ? period - 1 : 4;
+			const UINT repeat = stage == 2 ? 30 : first;
+			const UINT ready = period ? 2 * period : 10;
+			const UINT release = ready > repeat + 2 ? ready : repeat + 2;
+			keyboard_resetsignal();
+			keyboard_send(0x1d);
+			for (UINT t = 0; t <= release; t++) {
+				if (t == repeat + 1) {
+					keyboard_send(0x9d);
+				}
+				if (matrix_a_down() != (t < release)) {
+					return "M209_MATRIX_PLAIN_REPEAT_RELEASE";
+				}
+				if (t == repeat && !stage) {
+					keyboard_send(0x1d);
+				}
+				if (period && (t + 1) % period == 0) {
+					iocore_inp8(2);
+				}
+				if (t == repeat && stage) {
+					keyboard_send(0x1d);
+				}
+				keyboard_matrix_tick();
+			}
+		}
+	}
+	return NULL;
+}
+
 static const char *test_matrix_short_press(void) {
 	for (UINT shift = 0; shift < 2; shift++) {
 		keyboard_resetsignal();
@@ -13760,7 +13793,10 @@ static const char *test_matrix_symbols(void) {
 		for (t = 0; t < phase; t++) {
 			keyboard_matrix_tick();
 		}
-		problem = test_matrix_short_press();
+		problem = test_matrix_plain_repeat();
+		if (!problem) {
+			problem = test_matrix_short_press();
+		}
 		if (!problem) {
 			problem = test_matrix_typing(phase);
 		}
