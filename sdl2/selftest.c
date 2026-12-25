@@ -13368,6 +13368,88 @@ static void matrix_scan_frame(void) {
 	keyboard_matrix_tick();
 }
 
+static const char *test_matrix_typing(UINT phase) {
+	UINT i, t;
+
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	keyboard_matrix_tap(FALSE);
+	for (i = 0; i < 12; i++) {
+		keyboard_send(0x70);
+		keyboard_send(0x1d);
+		keyboard_send(i & 1 ? 0xf0 : 0x9d);
+		keyboard_send(i & 1 ? 0x9d : 0xf0);
+		for (t = 0; t < 2 * phase + (i == 0); t++) {
+			matrix_scan_frame();
+		}
+		if (!matrix_a_down() || !matrix_shift_down()) {
+			return "M209_MATRIX_TYPING_CHORD";
+		}
+	}
+	for (t = 0; t < 3 * phase; t++) {
+		matrix_scan_frame();
+	}
+	if (keyboard_matrix_busy() || matrix_shift_down() || matrix_a_down()) {
+		return "M209_MATRIX_TYPING_DRAIN";
+	}
+	/* Reading Shift alone must not release A in the same chord. */
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	keyboard_matrix_tap(FALSE);
+	for (t = 0; t < 2 * phase; t++) {
+		matrix_scan_frame();
+	}
+	keyboard_send(0x70);
+	keyboard_send(0x1d);
+	if (!matrix_shift_down() || matrix_a_down()) {
+		return "M209_MATRIX_TYPING_SHIFT";
+	}
+	keyboard_send(0xf0);
+	keyboard_send(0x9d);
+	for (t = 0; t < phase; t++) {
+		(void)iocore_inp8(8);
+		keyboard_matrix_tick();
+	}
+	if (!matrix_a_down() || !matrix_shift_down()) {
+		return "M209_MATRIX_TYPING_ROW";
+	}
+	for (t = 0; t < phase + 2; t++) {
+		matrix_scan_frame();
+	}
+	if (matrix_a_down() || matrix_shift_down()) {
+		return "M209_MATRIX_TYPING_RELEASE";
+	}
+	for (t = 0; t < phase; t++) {
+		matrix_scan_frame();
+	}
+	keyboard_send(0x1d);
+	keyboard_send(0x70); /* Shift for the next symbol, before A is released. */
+	if (matrix_shift_down() || !matrix_a_down()) {
+		return "M209_MATRIX_TYPING_CASE";
+	}
+	keyboard_send(0x9d);
+	keyboard_send(0xf0);
+	keyboard_matrix_finish_taps();
+	/* One make applied and 65 changes behind it: overflow must leave
+	 * the remaining 32 presses visible, even without any more input. */
+	keyboard_matrix_tap(TRUE);
+	for (i = 0; i < 33; i++) {
+		keyboard_send(0x1d);
+		keyboard_send(0x9d);
+	}
+	keyboard_matrix_tap(FALSE);
+	for (t = 0; t < 65 * phase; t++) {
+		if (matrix_a_down() != !!((t / phase) & 1)) {
+			return "M209_MATRIX_TYPING_OVERFLOW";
+		}
+		matrix_scan_frame();
+	}
+	keyboard_matrix_finish_taps();
+	return NULL;
+}
+
 static const char *test_matrix_repeat(UINT phase) {
 	UINT t;
 
@@ -13589,7 +13671,10 @@ static const char *test_matrix_symbols(void) {
 		for (t = 0; t < phase; t++) {
 			keyboard_matrix_tick();
 		}
-		problem = test_matrix_shifts(phase);
+		problem = test_matrix_typing(phase);
+		if (!problem) {
+			problem = test_matrix_shifts(phase);
+		}
 		if (!problem) {
 			problem = test_matrix_repeat(phase);
 		}
