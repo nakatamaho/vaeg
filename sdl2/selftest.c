@@ -13360,6 +13360,107 @@ static BOOL matrix_shift_down(void) {
 	return (keybrd.keymap[0x08] & 0x40) == 0; /* derived SHIFT, 86h */
 }
 
+static const char *test_matrix_symbols(void) {
+	const NP2OSCFG saved = np2oscfg;
+	const UINT8 mode = memoryva_88_mode, input = sysportva.a;
+	const BOOL n80 = memoryva_pc8001;
+	const char *problem = NULL;
+	UINT phase, t, i;
+
+	memoryva_88_mode = 1;
+	memoryva_pc8001 = FALSE;
+	kbdmap_set_layout("us");
+	for (phase = 3; phase <= 5 && !problem; phase += 2) {
+		sysportva.a = (input & ~0x20) | (phase == 3 ? 0x20 : 0);
+		keyboard_resetsignal();
+		for (t = 0; t < phase; t++) {
+			keyboard_matrix_tick();
+		}
+		/* A finite '=' tap, then a short ordinary key behind it. */
+		kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+		for (t = 0; t < 6 * phase && !problem; t++) {
+			const BOOL minus = !(iocore_inp8(5) & 0x80);
+			if (minus != (t >= phase && t < 2 * phase) || matrix_shift_down() != (t < 3 * phase)) {
+				problem = "M209_US_PHASE";
+			} else if (matrix_a_down() != (t >= 4 * phase && t < 5 * phase)) {
+				problem = "M209_US_ORDER";
+			}
+			keyboard_matrix_tick();
+		}
+		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+		/* A physical minus and '=' use the same matrix position. */
+		kbdmap_keydown(SDL_SCANCODE_MINUS, 0, 0, FALSE);
+		kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_MINUS, 0, 0);
+		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+		for (t = 0; t < 6 * phase && !problem; t++) {
+			if (!(iocore_inp8(5) & 0x80) != (t < 2 * phase || (t >= 3 * phase && t < 4 * phase))) {
+				problem = "M209_US_REPRESS";
+			}
+			keyboard_matrix_tick();
+		}
+		for (i = 0; i < 6 && !problem; i++) {
+			const UINT sc = i == 5 ? SDL_SCANCODE_INSERT : SDL_SCANCODE_F6 + i;
+			kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+			kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+			kbdmap_keydown(sc, 0, 0, FALSE);
+			kbdmap_keyup(sc, 0, 0);
+			for (t = 0; t < 6 * phase && !problem; t++) {
+				if (t == 4 * phase && (iocore_inp8(8) & 0x40)) {
+					problem = "M209_DERIVED_SHIFT";
+				}
+				keyboard_matrix_tick();
+			}
+		}
+		for (i = 0; i < 4 && !problem; i++) {
+			kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+			kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+			kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+			kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+			if (i == 0) {
+				keyboard_reset();
+			} else if (i == 1) {
+				kbdmap_focus_lost();
+			} else if (i == 2) {
+				kbdmap_reset_frontend_state();
+			} else {
+				if (!kbdpaste_start_text("a")) {
+					problem = "M209_CANCEL_FIXTURE";
+				}
+				kbdpaste_cancel();
+			}
+			for (t = 0; t < 7 * phase && !problem; t++) {
+				if (matrix_shift_down() || matrix_a_down() || !(iocore_inp8(5) & 0x80)) {
+					problem = "M209_MATRIX_CANCEL";
+				}
+				keyboard_matrix_tick();
+			}
+		}
+		for (i = 0; i < 80 && !problem; i++) {
+			kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, i != 0);
+		}
+		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, TRUE);
+		kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+		for (t = 0; t < 500; t++) {
+			keyboard_matrix_tick();
+		}
+		if (!problem && (matrix_shift_down() || matrix_a_down() || !(iocore_inp8(5) & 0x80))) {
+			problem = "M209_MATRIX_DRAIN";
+		}
+	}
+	kbdmap_focus_lost();
+	np2oscfg = saved;
+	kbdmap_apply_config();
+	memoryva_88_mode = mode;
+	memoryva_pc8001 = n80;
+	sysportva.a = input;
+	return problem;
+}
+
 static int test_keyboard_matrix_pacing(void) {
 	const char *problem;
 
@@ -13436,6 +13537,9 @@ static int test_keyboard_matrix_pacing(void) {
 		if (matrix_a_down()) {
 			problem = "a release after two VRTCs was delayed";
 		}
+	}
+	if (!problem) {
+		problem = test_matrix_symbols();
 	}
 	pccore_term();
 	soundmng_deinitialize();
@@ -13837,6 +13941,7 @@ static int test_romankana(void) {
 }
 
 static int test_keyboard_paste_speed_pacing(void) {
+	const BOOL saved_n80 = memoryva_pc8001;
 	const UINT8 saved_mode = memoryva_88_mode;
 	const UINT8 saved_input = sysportva.a;
 	const UINT8 saved_preference = np2cfg.v1v2_standard;
@@ -13844,29 +13949,31 @@ static int test_keyboard_paste_speed_pacing(void) {
 	UINT mode;
 
 	/* The live/restored latch, not a pending menu choice, owns the interval. */
-	for (mode = 0; mode < 4 && problem == NULL; mode++) {
-		UINT expected = (mode == 3) ? 4 : 2;
+	for (mode = 0; mode < 6 && problem == NULL; mode++) {
+		static const UINT floors[] = {2, 2, 3, 5, 2, 4};
+		const UINT expected = floors[mode];
 		UINT frame;
 		UINT32 now = SDL_GetTicks() + 1000;
 
-		memoryva_88_mode = (mode & 2) ? 1 : 0;
+		memoryva_88_mode = mode >= 2;
+		memoryva_pc8001 = mode >= 4;
 		sysportva.a = (saved_input & ~0x20) | ((mode & 1) ? 0 : 0x20);
 		np2cfg.v1v2_standard = (mode & 1) ? 0 : 1;
-		if (kbdpaste_frames_per_event() != expected) {
+		if (kbdpaste_frames_per_event() != expected || kbdpaste_interval_ms() != 20) {
 			problem = "M132_PASTE_SPEED_POLICY";
 			break;
 		}
-		if (!kbdpaste_start_text("a")) {
+		if (!kbdpaste_start_text("CLS:PRINT \"RUNTIME SPEED QA\":PRINT \"QAEND0\"")) {
 			problem = "M132_PASTE_FIXTURE_START";
 			break;
 		}
-		/* One unshifted character has DOWN and UP phases. Host time alone
-		 * must not complete either phase before its guest-frame floor. */
-		for (frame = 1; frame <= expected * 2; frame++) {
+		/* 43 characters; each shifted one also has Shift make/break. */
+		const UINT end = expected * (43 + 36) * 2;
+		for (frame = 1; frame <= end; frame++) {
 			kbdpaste_frame();
 			now += kbdpaste_interval_ms();
 			kbdpaste_tick(now, TRUE);
-			if (kbdpaste_active() != (frame < expected * 2)) {
+			if (kbdpaste_active() != (frame < end)) {
 				problem = "M132_PASTE_PHASE_FRAME_FLOOR";
 				break;
 			}
@@ -13874,6 +13981,7 @@ static int test_keyboard_paste_speed_pacing(void) {
 		kbdpaste_cancel();
 	}
 	kbdpaste_cancel();
+	memoryva_pc8001 = saved_n80;
 	memoryva_88_mode = saved_mode;
 	sysportva.a = saved_input;
 	np2cfg.v1v2_standard = saved_preference;
@@ -15365,7 +15473,8 @@ int vaeg_selftest_run(void) {
 		return SUCCESS;
 	}
 	if (SDL_getenv("VAEG_SELFTEST_KEYBOARD_ONLY") != NULL) {
-		if (kbdmap_selftest() != SUCCESS || test_japanese_keys() != SUCCESS)
+		if (kbdmap_selftest() != SUCCESS || test_japanese_keys() != SUCCESS ||
+		    test_keyboard_matrix_pacing() != SUCCESS || test_keyboard_paste_speed_pacing() != SUCCESS)
 			return FAILURE;
 		return SUCCESS;
 	}

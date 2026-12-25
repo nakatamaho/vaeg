@@ -28,6 +28,7 @@
 #include "kbdmap.h"
 #include "kbdpaste.h"
 #include "machine/pccore.h"
+#include "iocore.h"
 #include "memoryva.h"
 
 enum {
@@ -36,8 +37,8 @@ enum {
 	 * Guest frames between two key events. The host time alone let a key's
 	 * release pass while the guest ran no frame (frames are run in bursts
 	 * to catch up), so the guest never saw it and a repeated character
-	 * ("100", "3000") lost its repeats. The base interval is for H/native;
-	 * S needs twice as many frames for the slower guest keyboard scan.
+	 * ("100", "3000") lost its repeats. Keep the original floors for
+	 * native input and the separate PC-8001 keyboard bridge.
 	 */
 	KBDPASTE_EVENT_FRAMES = 2,
 	KBDPASTE_STATUS_SIZE = 160
@@ -507,6 +508,9 @@ void kbdpaste_frame(void) {
 }
 
 UINT kbdpaste_frames_per_event(void) {
+	if (memoryva_88_mode && !memoryva_pc8001) {
+		return keyboard_matrix_phase_frames();
+	}
 	return KBDPASTE_EVENT_FRAMES * ((memoryva_88_mode && pccore_88_clock4()) ? 2 : 1);
 }
 

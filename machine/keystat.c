@@ -442,6 +442,7 @@ void keystat_allrelease(void) {
 	for (i = 0; i < 0x80; i++) {
 		keystat_releasekey(i);
 	}
+	keyboard_matrix_finish_taps();
 }
 
 REG8 keystat_getjoy(void) {

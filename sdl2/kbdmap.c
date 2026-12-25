@@ -28,6 +28,8 @@
 #include "np2.h"
 #include "textfile.h"
 #include "kbdinject.h"
+#include "machine/pccore.h"
+#include "iocore.h"
 #include "kbdmap.h"
 #include "romankana.h"
 #include "memoryva/memoryva.h"
@@ -727,6 +729,13 @@ static void restore_mirrored_shifts(const BOOL *saved) {
 static void tap_action(const KBD_ACTION *action) {
 	BOOL saved[2];
 
+	keyboard_matrix_tap(TRUE);
+	if (memoryva_88_mode && !memoryva_pc8001 && action->type == KBD_ACTION_GUEST_CHORD &&
+	    (guest_shift_down[0] || guest_shift_down[1])) {
+		kbdinject_press(action->key);
+		keyboard_matrix_tap(FALSE);
+		return;
+	}
 	release_mirrored_shifts(saved);
 	if (action->type == KBD_ACTION_GUEST_CHORD) {
 		kbdinject_keydown(action->modifier);
@@ -736,6 +745,7 @@ static void tap_action(const KBD_ACTION *action) {
 		kbdinject_press(action->key);
 	}
 	restore_mirrored_shifts(saved);
+	keyboard_matrix_tap(FALSE);
 }
 
 static void release_tenkey_overlay_keys(void) {
@@ -1153,6 +1163,7 @@ static BOOL roman_active(void) {
 }
 
 static void emit_kana_sequence(const KANASEQ *seq) {
+	keyboard_matrix_tap(TRUE);
 	if (seq->shift) {
 		kbdinject_keydown(0x70);
 	}
@@ -1170,6 +1181,7 @@ static void emit_kana_sequence(const KANASEQ *seq) {
 	default:
 		break;
 	}
+	keyboard_matrix_tap(FALSE);
 }
 
 static const KANASEQ *find_kana_sequence(const char *token) {
@@ -1537,6 +1549,7 @@ void kbdmap_focus_lost(void) {
 }
 
 void kbdmap_reset_frontend_state(void) {
+	keyboard_matrix_finish_taps();
 	kana_mirror = FALSE;
 	reset_transient_keys();
 }

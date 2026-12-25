@@ -5,6 +5,7 @@
 #include "iocore.h"
 #include "cmt.h"
 #include "machine/keystat.h"
+#include "memoryva.h"
 
 #if defined(SUPPORT_OPRECORD)
 #include "oprecord.h"
@@ -223,10 +224,23 @@ static void updatekeymap(UINT8 scancode) {
  */
 enum {
 	KB_MATRIX_QUEUE = 64,
-	KB_MATRIX_HOLD = 2
+	KB_MATRIX_HOLD = 2,
+	KB_MATRIX_TAP = 0x100,
+	KB_MATRIX_PACED = 0x200
 };
 
-static UINT8 matrix_queue[KB_MATRIX_QUEUE];
+static UINT16 matrix_queue[KB_MATRIX_QUEUE];
+static BOOL matrix_tap, matrix_paced;
+static UINT matrix_gap;
+
+UINT keyboard_matrix_phase_frames(void) {
+	return pccore_88_clock4() ? 5 : 3;
+}
+
+void keyboard_matrix_tap(BOOL active) {
+	matrix_tap = active && memoryva_88_mode && !memoryva_pc8001;
+}
+
 static UINT matrix_queued;
 static UINT8 matrix_tick;
 static UINT8 matrix_made_tick[0x80];
@@ -249,19 +263,63 @@ static void matrix_apply(UINT8 data) {
 		matrix_made_tick[code] = matrix_tick;
 	}
 	updatekeymap(data);
+	matrix_gap = keyboard_matrix_phase_frames();
 }
 
 static void matrix_flush(void) {
 	UINT i;
 	for (i = 0; i < matrix_queued; i++) {
-		matrix_apply(matrix_queue[i]);
+		matrix_apply((UINT8)matrix_queue[i]);
 	}
-	matrix_queued = 0;
+	matrix_queued = matrix_gap = 0;
+	matrix_paced = FALSE;
+}
+
+void keyboard_matrix_finish_taps(void) {
+	if (matrix_paced) {
+		matrix_flush();
+	}
+}
+
+/* BASIC needs two matching scans and a busy VRTC can skip one. A tap
+ * also needs a real up interval if a host key still holds its position. */
+static BOOL matrix_try(UINT16 event) {
+	const UINT8 data = (UINT8)event;
+	if (event & KB_MATRIX_PACED) {
+		if (matrix_gap) {
+			return FALSE;
+		}
+		if ((event & KB_MATRIX_TAP) && data < 0x70 &&
+		    (matrix_held[data >> 3] & (1 << (data & 7)))) {
+			matrix_apply(data | 0x80);
+			return FALSE;
+		}
+	} else if (matrix_release_waits(data)) {
+		return FALSE;
+	}
+	matrix_apply(data);
+	return TRUE;
 }
 
 static void matrix_send(UINT8 data) {
-	if ((matrix_queued == 0) && !matrix_release_waits(data)) {
-		matrix_apply(data);
+	UINT16 event = data;
+	if (matrix_tap) {
+		event |= KB_MATRIX_TAP;
+		matrix_paced = TRUE;
+	}
+	if (matrix_paced) {
+		event |= KB_MATRIX_PACED;
+	}
+	/* A mirrored Shift and the tap's opposite adjustment can still be
+	 * pending together. Their net Shift state is already visible. */
+	if (matrix_queued && (data & 0x7f) == 0x70) {
+		const UINT16 last = matrix_queue[matrix_queued - 1];
+		if (((event | last) & KB_MATRIX_TAP) && (UINT8)last == (data ^ 0x80)) {
+			matrix_queued--;
+			return;
+		}
+	}
+	if (!matrix_queued && matrix_try(event)) {
 		return;
 	}
 	if (matrix_queued >= KB_MATRIX_QUEUE) {
@@ -269,21 +327,23 @@ static void matrix_send(UINT8 data) {
 		matrix_apply(data);
 		return;
 	}
-	matrix_queue[matrix_queued++] = data;
+	matrix_queue[matrix_queued++] = event;
 }
 
 void keyboard_matrix_tick(void) {
 	UINT done;
 
 	matrix_tick++;
+	if (matrix_gap && !--matrix_gap && !matrix_queued) {
+		matrix_paced = FALSE;
+	}
 	for (done = 0; done < matrix_queued; done++) {
-		if (matrix_release_waits(matrix_queue[done])) {
+		if (!matrix_try(matrix_queue[done])) {
 			break;
 		}
-		matrix_apply(matrix_queue[done]);
 	}
 	if (done) {
-		memmove(matrix_queue, matrix_queue + done, matrix_queued - done);
+		memmove(matrix_queue, matrix_queue + done, (matrix_queued - done) * sizeof(*matrix_queue));
 		matrix_queued -= done;
 	}
 }
@@ -407,6 +467,7 @@ void keyboard_bind(void) {
 void keyboard_resetsignal(void) {
 	int i;
 
+	keyboard_matrix_finish_taps();
 	for (i = 0; i < KB_MAP; i++) {
 		keybrd.keymap[i] = 0xff;
 	}
