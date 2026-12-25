@@ -437,8 +437,8 @@ void keystat_releasekey(REG8 key) {
 }
 
 BOOL keystat_shift_down(void) {
-	/* Both Shift keys map to 70h, including transitions still in the FIFO. */
-	return keystat.ref[0x70] != NKEYREF_NC;
+	/* Row 8 combines left and right; ref includes pending transitions. */
+	return keystat.ref[0x70] != NKEYREF_NC || keystat.ref[0x58] != NKEYREF_NC;
 }
 
 void keystat_allrelease(void) {

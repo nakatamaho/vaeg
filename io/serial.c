@@ -270,6 +270,11 @@ static void matrix_apply(UINT8 data) {
 		matrix_made_tick[code] = matrix_tick;
 	}
 	updatekeymap(data);
+	/* With the other Shift down, row 8 did not change. */
+	if (matrix_paced && (code == 0x70 || code == 0x78) &&
+	    !(keybrd.keymap[14] & (code == 0x70 ? 8 : 4))) {
+		return;
+	}
 	matrix_gap = keyboard_matrix_phase_frames();
 	if (matrix_paced) {
 		/* Track the row BASIC scans, including the aliases in updatekeymap. */
@@ -327,21 +332,39 @@ static BOOL matrix_try(UINT16 event) {
 	return TRUE;
 }
 
+/* A pending break turns the next make into a new press, not a repeat. */
+static BOOL matrix_unchanged(UINT8 data) {
+	const UINT pos = scantomap[data & 0x7f];
+	UINT i = matrix_queued;
+	while (i) {
+		const UINT8 pending = (UINT8)matrix_queue[--i];
+		if (scantomap[pending & 0x7f] == pos) {
+			return !((pending ^ data) & 0x80);
+		}
+	}
+	return !!(keybrd.keymap[pos >> 4] & (1 << (pos & 7))) == !!(data & 0x80);
+}
+
 static void matrix_send(UINT8 data) {
 	UINT16 event = data;
 	if (matrix_tap) {
 		event |= KB_MATRIX_TAP;
 		matrix_paced = TRUE;
+	} else if (matrix_paced && matrix_unchanged(data)) {
+		return;
 	}
 	if (matrix_paced) {
 		event |= KB_MATRIX_PACED;
 	}
 	/* A mirrored Shift and the tap's opposite adjustment can still be
 	 * pending together. Their net Shift state is already visible. */
-	if (matrix_queued && (data & 0x7f) == 0x70) {
-		const UINT16 last = matrix_queue[matrix_queued - 1];
-		if (((event | last) & KB_MATRIX_TAP) && (UINT8)last == (data ^ 0x80)) {
-			matrix_queued--;
+	if (matrix_queued && ((data & 0x7f) == 0x70 || (data & 0x7f) == 0x78)) {
+		UINT i = matrix_queued - 1;
+		if (i && (UINT8)matrix_queue[i] == (data ^ 0x88)) {
+			i--; /* Both sides were adjusted together. */
+		}
+		if (((event | matrix_queue[i]) & KB_MATRIX_TAP) && (UINT8)matrix_queue[i] == (data ^ 0x80)) {
+			matrix_queue[i] = matrix_queue[--matrix_queued];
 			return;
 		}
 	}

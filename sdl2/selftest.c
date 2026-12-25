@@ -13368,6 +13368,108 @@ static void matrix_scan_frame(void) {
 	keyboard_matrix_tick();
 }
 
+static const char *test_matrix_repeat(UINT phase) {
+	UINT t;
+
+	kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+	kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+	kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+	for (t = 0; t < 10 * phase; t++) {
+		if (!(t % 2)) {
+			kbdmap_keydown(SDL_SCANCODE_A, 0, 0, TRUE);
+		}
+		matrix_scan_frame();
+	}
+	if (!matrix_a_down() || keyboard_matrix_busy()) {
+		return "M209_MATRIX_REPEAT_BUSY";
+	}
+	kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+	if (matrix_a_down()) {
+		return "M209_MATRIX_REPEAT_RELEASE";
+	}
+	keyboard_matrix_finish_taps();
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x1d);
+	keyboard_matrix_tap(FALSE);
+	keyboard_send(0x9d);
+	keyboard_send(0x9d);
+	keyboard_send(0x1d); /* A queued break makes this a new press. */
+	keyboard_send(0x9d);
+	for (t = 0; t <= 3 * phase; t++) {
+		if (matrix_a_down() != (t < phase || (t >= 2 * phase && t < 3 * phase))) {
+			return "M209_MATRIX_PROJECTED_PRESS";
+		}
+		matrix_scan_frame();
+	}
+	keyboard_matrix_finish_taps();
+	kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+	for (t = 0; t < 20 * phase; t++) {
+		if (!(t % 2)) {
+			kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, TRUE);
+		}
+		matrix_scan_frame();
+	}
+	kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+	for (t = 0; t < 4 * phase; t++) {
+		matrix_scan_frame();
+	}
+	if (keyboard_matrix_busy() || matrix_shift_down() || !(iocore_inp8(5) & 0x80)) {
+		return "M209_MATRIX_REPEAT_TAP";
+	}
+	keyboard_matrix_finish_taps();
+	return NULL;
+}
+
+static const char *test_matrix_shifts(UINT phase) {
+	UINT side, t;
+
+	for (side = 1; side <= 3; side++) {
+		if (side & 1) {
+			kbdmap_keydown(SDL_SCANCODE_LSHIFT, 0, KMOD_LSHIFT, FALSE);
+		}
+		if (side & 2) {
+			kbdmap_keydown(SDL_SCANCODE_RSHIFT, 0, KMOD_RSHIFT, FALSE);
+		}
+		for (t = 0; t < phase; t++) {
+			matrix_scan_frame();
+		}
+		kbdmap_keydown(SDL_SCANCODE_APOSTROPHE, 0, KMOD_SHIFT, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_APOSTROPHE, 0, KMOD_SHIFT);
+		if (!matrix_shift_down() || (iocore_inp8(6) & 4)) {
+			return "M209_MATRIX_SHIFT_CHORD";
+		}
+		kbdmap_keydown(SDL_SCANCODE_SEMICOLON, 0, KMOD_SHIFT, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_SEMICOLON, 0, KMOD_SHIFT);
+		for (t = 0; t < 6 * phase; t++) {
+			const BOOL colon = !(iocore_inp8(7) & 4);
+			if (colon != (t >= 3 * phase && t < 4 * phase) || (colon && matrix_shift_down())) {
+				return "M209_MATRIX_SHIFT_SUSPEND";
+			}
+			matrix_scan_frame();
+		}
+		if ((~keybrd.keymap[14] & 12) != (side << 2)) {
+			return "M209_MATRIX_SHIFT_RESTORE";
+		}
+		/* Release the physical shifts while both restores are pending. */
+		kbdmap_keydown(SDL_SCANCODE_SEMICOLON, 0, KMOD_SHIFT, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_SEMICOLON, 0, KMOD_SHIFT);
+		if (side & 1) {
+			kbdmap_keyup(SDL_SCANCODE_LSHIFT, 0, 0);
+		}
+		if (side & 2) {
+			kbdmap_keyup(SDL_SCANCODE_RSHIFT, 0, 0);
+		}
+		for (t = 0; t < 3 * phase; t++) {
+			matrix_scan_frame();
+		}
+		if (matrix_shift_down() || keyboard_matrix_busy()) {
+			return "M209_MATRIX_SHIFT_RELEASE";
+		}
+		keyboard_matrix_finish_taps();
+	}
+	return NULL;
+}
+
 static const char *test_matrix_scan_wait(UINT phase) {
 	UINT t;
 
@@ -13455,7 +13557,13 @@ static const char *test_matrix_symbols(void) {
 		for (t = 0; t < phase; t++) {
 			keyboard_matrix_tick();
 		}
-		problem = test_matrix_scan_wait(phase);
+		problem = test_matrix_shifts(phase);
+		if (!problem) {
+			problem = test_matrix_repeat(phase);
+		}
+		if (!problem) {
+			problem = test_matrix_scan_wait(phase);
+		}
 		if (problem) {
 			break;
 		}

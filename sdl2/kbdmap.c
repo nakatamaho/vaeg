@@ -1377,6 +1377,10 @@ BOOL kbdmap_keydown(UINT scancode, SDL_Keycode keycode, UINT16 mod, BOOL repeat)
 			return TRUE;
 		}
 		if ((action.type == KBD_ACTION_GUEST_KEY) || (action.type == KBD_ACTION_GUEST_CHORD)) {
+			/* Do not stack auto-repeated taps faster than the matrix drains. */
+			if (repeat && memoryva_88_mode && !memoryva_pc8001 && keyboard_matrix_busy()) {
+				return TRUE;
+			}
 			tap_action(&action);
 			if (scancode < SDL_NUM_SCANCODES) {
 				us_action_down[scancode] = TRUE;
