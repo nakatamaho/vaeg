@@ -63,6 +63,21 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — Short matrix taps could lose shifted text
+
+- **Symptom and cause:** V1/V2 punctuation and paste could lose characters.
+  With the added text RAM waits, Shift processing can skip a VRTC scan,
+  leaving only one of two required samples. Hardware time for the mixed
+  instruction sequence remains unmeasured.
+- **Correction:** space synthetic taps, keys queued behind them and paste by
+  three frames (five at 4 MHz), excluding PC-8001. Keep ordinary idle input
+  timing and the V3 FIFO unchanged.
+- **Verification:** [matrix and paste selftests](../../sdl2/selftest.c)
+  reject the old timing with `M209_US_PHASE` and `M132_PASTE_SPEED_POLICY`;
+  check same-key separation, derived Shift, cancellation and overflow.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [1ef578cd](https://github.com/nakatamaho/vaeg/commit/1ef578cdf08b1d86ee9f781eb16c79166865e424).
+
 ### M209 — Port sound lost pairs of edges at sound syncs
 
 - **Symptom/scope:** intermittent clicks in the shared port 40h bit 7 path;

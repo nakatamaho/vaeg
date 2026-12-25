@@ -939,9 +939,10 @@ horizontal guard cells, and collapses paired left/right HCCODE kanji cells.
 `編集 -> 貼り付け` sends host clipboard text to the guest as paced keyboard
 make/break input. The shortcut is Command+V on macOS and Control+V on
 Linux/Windows. Printable ASCII and CR/LF line breaks are supported; CRLF is
-one Return. Each make or break transition is separated by 20 ms. Unsupported
-control characters and non-ASCII UTF-8 code points are skipped and counted in
-the Edit menu.
+one Return. Paste waits at least 20 ms between transitions. On the V1/V2
+matrix (except PC-8001), it also waits three guest frames, or five at 4 MHz.
+Unsupported control characters and non-ASCII UTF-8 code points are skipped
+and counted in the Edit menu.
 
 The queue finishes an in-flight key release, then pauses while Dear ImGui
 captures keyboard/text input or a modal is open. Reset, state load, focus
@@ -1174,6 +1175,10 @@ The Key menu exposes:
 JIS physical maps host scancode position to PC-88VA physical key
 position. US keytop maps printable US punctuation keytops/chords to
 guest keys or guest Shift chords that produce the intended ASCII symbol.
+On the V1/V2 matrix (except PC-8001), US symbols and Roman-Kana use finite taps. Their
+transitions and keys waiting behind them share the same three/five-frame
+spacing. Fast bursts can build up a delay; a full 64-event queue drains
+immediately, sacrificing spacing rather than losing releases.
 In US mode, Right Ctrl sends the guest 全角 (ZENKAKU/FULLWIDTH) key and
 is not a host Ctrl shortcut modifier; Left Ctrl remains guest CTRL.
 Left Alt is GRPH, Right Alt is KANA, and Application is 変換. The existing
