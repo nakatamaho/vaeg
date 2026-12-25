@@ -1178,8 +1178,12 @@ The Key menu exposes:
 JIS physical maps host scancode position to PC-88VA physical key
 position. US keytop maps printable US punctuation keytops/chords to
 guest keys or guest Shift chords that produce the intended ASCII symbol.
-In V1/V2 (except PC-8001), US symbols, Roman-Kana and paste share one queue
-with following keystrokes. A symbol reuses either guest Shift or temporarily
+In V1/V2 (except PC-8001), an ordinary short press stays down for at least
+two frames and until its row is read in two distinct frames, at most ten
+frames from key-down. This extra wait does not block unrelated presses.
+Re-presses, Shift and letters, and synthetic input retain their order.
+Shift alone or with arrows needs no extra hold.
+US symbols, Roman-Kana and paste share one queue with following keystrokes. A symbol reuses either guest Shift or temporarily
 releases and restores the held sides. For 40 frames after a synthetic change
 and until pending work finishes, ordinary keys can share scans. Each key waits
 for its own row to be read in two different frames before reversing state.
@@ -1187,7 +1191,10 @@ The minimum is three frames (five at 4 MHz, two for ordinary keys catching up
 at 4 MHz); each wait times out after 15 frames. Redundant events add no delay.
 While busy, host repeats cannot trigger US symbol taps or advance or flush
 Roman-Kana input. Initial presses still count. A full 64-event queue forces
-only the oldest change through. Fast typing can still lag or lose characters.
+only the oldest change through. Sustained symbol-heavy typing at eight or
+more characters per second can lag or lose characters. Shift can stick if
+the GUI takes the release, and leaving Roman-Kana with a lone `n` pending
+does not always commit it.
 In US mode, Right Ctrl sends the guest 全角 (ZENKAKU/FULLWIDTH) key and
 is not a host Ctrl shortcut modifier; Left Ctrl remains guest CTRL.
 Left Alt is GRPH, Right Alt is KANA, and Application is 変換. The existing
