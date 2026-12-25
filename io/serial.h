@@ -52,6 +52,7 @@ void keyboard_send_frame_scheduled(REG8 data);
 /* Called at each VRTC start, before the VRTC interrupt (key-matrix pacing). */
 void keyboard_matrix_tick(void);
 UINT keyboard_matrix_phase_frames(void);
+BOOL keyboard_matrix_busy(void);
 void keyboard_matrix_tap(BOOL active);
 void keyboard_matrix_finish_taps(void);
 

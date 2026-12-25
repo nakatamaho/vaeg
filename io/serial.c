@@ -226,13 +226,20 @@ enum {
 	KB_MATRIX_QUEUE = 64,
 	KB_MATRIX_HOLD = 2,
 	KB_MATRIX_TAIL = 40,
+	KB_MATRIX_TIMEOUT = 15,
 	KB_MATRIX_TAP = 0x100,
 	KB_MATRIX_PACED = 0x200
 };
 
 static UINT16 matrix_queue[KB_MATRIX_QUEUE];
 static BOOL matrix_tap, matrix_paced;
-static UINT matrix_gap, matrix_tail;
+static UINT matrix_queued, matrix_gap, matrix_tail;
+static UINT matrix_timeout, matrix_row, matrix_scans;
+static BOOL matrix_read;
+
+BOOL keyboard_matrix_busy(void) {
+	return matrix_queued || matrix_gap;
+}
 
 UINT keyboard_matrix_phase_frames(void) {
 	return pccore_88_clock4() ? 5 : 3;
@@ -242,7 +249,6 @@ void keyboard_matrix_tap(BOOL active) {
 	matrix_tap = active && memoryva_88_mode && !memoryva_pc8001;
 }
 
-static UINT matrix_queued;
 static UINT8 matrix_tick;
 static UINT8 matrix_made_tick[0x80];
 static UINT8 matrix_held[0x80 / 8];
@@ -265,6 +271,20 @@ static void matrix_apply(UINT8 data) {
 	}
 	updatekeymap(data);
 	matrix_gap = keyboard_matrix_phase_frames();
+	if (matrix_paced) {
+		/* Track the row BASIC scans, including the aliases in updatekeymap. */
+		const UINT pos = scantomap[code];
+		matrix_row = pos >> 4;
+		if (pos >= 0xc0 && pos <= 0xc7) {
+			matrix_row = pos < 0xc5 ? 9 : 8; /* F6-F10 or BS/INS/DEL */
+		} else if (pos >= 0xe0 && pos <= 0xe3) {
+			matrix_row = pos < 0xe2 ? 1 : 8; /* Return or Shift */
+		} else if (pos == 0xd0 || pos == 0xd1 || matrix_row == 0xf) {
+			matrix_row = 9; /* Space or F1-F5 */
+		}
+		matrix_timeout = KB_MATRIX_TIMEOUT;
+		matrix_scans = matrix_read = 0;
+	}
 }
 
 static void matrix_flush(void) {
@@ -272,7 +292,8 @@ static void matrix_flush(void) {
 	for (i = 0; i < matrix_queued; i++) {
 		matrix_apply((UINT8)matrix_queue[i]);
 	}
-	matrix_queued = matrix_gap = matrix_tail = 0;
+	matrix_queued = matrix_gap = matrix_tail = matrix_timeout = 0;
+	matrix_row = matrix_scans = matrix_read = 0;
 	matrix_paced = FALSE;
 }
 
@@ -339,13 +360,20 @@ void keyboard_matrix_tick(void) {
 	UINT done;
 
 	matrix_tick++;
-	if (matrix_gap) {
+	if (matrix_timeout) {
+		matrix_timeout--;
+		if (matrix_read && ++matrix_scans == 2) {
+			matrix_timeout = 0;
+		}
+		matrix_read = FALSE;
+	}
+	if (matrix_gap && (matrix_gap > 1 || !matrix_timeout)) {
 		matrix_gap--;
 	}
 	if (matrix_tail) {
 		matrix_tail--;
 	}
-	if (!matrix_tail && !matrix_queued) {
+	if (!matrix_tail && !keyboard_matrix_busy()) {
 		matrix_paced = FALSE;
 	}
 	for (done = 0; done < matrix_queued; done++) {
@@ -412,6 +440,9 @@ static REG8 IOINPCALL keyboard_i41(UINT port) {
 }
 
 static REG8 IOINPCALL keyboardva_i000(UINT port) {
+	if (matrix_timeout && port == matrix_row) {
+		matrix_read = TRUE;
+	}
 	if ((port == 0x0d) && memctrlva_pc_key_hidden()) {
 		return (REG8)(keybrd.keymap[port] | 0x04); /* M203: PC released */
 	}

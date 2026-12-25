@@ -13360,6 +13360,85 @@ static BOOL matrix_shift_down(void) {
 	return (keybrd.keymap[0x08] & 0x40) == 0; /* derived SHIFT, 86h */
 }
 
+static void matrix_scan_frame(void) {
+	UINT row;
+	for (row = 0; row < 12; row++) {
+		(void)iocore_inp8(row);
+	}
+	keyboard_matrix_tick();
+}
+
+static const char *test_matrix_scan_wait(UINT phase) {
+	UINT t;
+
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x27); /* ':' */
+	keyboard_send(0xa7);
+	keyboard_matrix_tap(FALSE);
+	for (t = 0; t < phase; t++) {
+		(void)iocore_inp8(8);
+		if (t == phase - 1) {
+			(void)iocore_inp8(7);
+			(void)iocore_inp8(7);
+		}
+		keyboard_matrix_tick();
+	}
+	if (iocore_inp8(7) & 4) {
+		return "M209_MATRIX_SINGLE_SCAN";
+	}
+	keyboard_matrix_tick();
+	if (!(iocore_inp8(7) & 4)) {
+		return "M209_MATRIX_SECOND_SCAN";
+	}
+	for (t = 0; t < 39; t++) {
+		matrix_scan_frame();
+	}
+	keyboard_send(0x1d);
+	matrix_scan_frame();
+	keyboard_send(0x9d);
+	for (t = 1; t <= phase; t++) {
+		if (matrix_a_down() != (t < phase)) {
+			return "M209_MATRIX_TAIL_RELEASE";
+		}
+		matrix_scan_frame();
+	}
+	keyboard_matrix_finish_taps();
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	keyboard_matrix_tap(FALSE);
+	for (t = 0; t < 15; t++) {
+		if (!matrix_a_down()) {
+			return "M209_MATRIX_EARLY_TIMEOUT";
+		}
+		keyboard_matrix_tick();
+	}
+	if (matrix_a_down()) {
+		return "M209_MATRIX_TIMEOUT";
+	}
+	keyboard_matrix_finish_taps();
+	/* The frame-only sender must retry, not enqueue or skip the delayed break. */
+	if (!kbdpaste_start_debug_text("a")) {
+		return "M209_MATRIX_PASTE_FIXTURE";
+	}
+	for (t = 0; t <= 2 * phase; t++) {
+		keyboard_matrix_tick();
+		kbdpaste_frame();
+	}
+	if (!kbdpaste_active() || !matrix_a_down()) {
+		return "M209_MATRIX_PASTE_BACKPRESSURE";
+	}
+	for (t = 0; t < 2; t++) {
+		matrix_scan_frame();
+		kbdpaste_frame();
+	}
+	if (kbdpaste_active() || matrix_a_down()) {
+		return "M209_MATRIX_PASTE_RETRY";
+	}
+	keyboard_matrix_finish_taps();
+	return NULL;
+}
+
 static const char *test_matrix_symbols(void) {
 	const NP2OSCFG saved = np2oscfg;
 	const UINT8 mode = memoryva_88_mode, input = sysportva.a;
@@ -13376,13 +13455,17 @@ static const char *test_matrix_symbols(void) {
 		for (t = 0; t < phase; t++) {
 			keyboard_matrix_tick();
 		}
+		problem = test_matrix_scan_wait(phase);
+		if (problem) {
+			break;
+		}
 		/* Paste releases the guest Shift even if the host still holds it. */
 		kbdmap_keydown(SDL_SCANCODE_LSHIFT, 0, KMOD_LSHIFT, FALSE);
 		if (!kbdpaste_start_text("a")) {
 			problem = "M209_SHIFT_PASTE_FIXTURE";
 		}
 		for (t = 0; t < 40; t++) {
-			keyboard_matrix_tick();
+			matrix_scan_frame();
 			kbdpaste_frame();
 			kbdpaste_tick(SDL_GetTicks() + 1000 + t * 30, FALSE);
 		}
@@ -13392,7 +13475,7 @@ static const char *test_matrix_symbols(void) {
 		kbdmap_keydown(SDL_SCANCODE_APOSTROPHE, 0, KMOD_LSHIFT, FALSE);
 		kbdmap_keyup(SDL_SCANCODE_APOSTROPHE, 0, KMOD_LSHIFT);
 		for (t = 0; t < phase; t++) {
-			keyboard_matrix_tick();
+			matrix_scan_frame();
 		}
 		if (!problem && ((iocore_inp8(6) & 4) || !matrix_shift_down())) {
 			problem = "M209_SHIFT_AFTER_PASTE";
@@ -13410,14 +13493,14 @@ static const char *test_matrix_symbols(void) {
 			} else if (matrix_a_down() != (t >= 4 * phase && t < 5 * phase)) {
 				problem = "M209_US_ORDER";
 			}
-			keyboard_matrix_tick();
+			matrix_scan_frame();
 		}
 		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
 		/* Empty FIFO at frame 20: start immediately but stretch a short key. */
 		kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
 		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
 		for (t = 0; t < 20; t++) {
-			keyboard_matrix_tick();
+			matrix_scan_frame();
 		}
 		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
 		for (t = 0; t <= 42 && !problem; t++) {
@@ -13432,7 +13515,7 @@ static const char *test_matrix_symbols(void) {
 			if (matrix_a_down() != (t < phase || (t >= 36 && t < 38))) {
 				problem = "M209_MATRIX_TAIL";
 			}
-			keyboard_matrix_tick();
+			matrix_scan_frame();
 		}
 		/* A physical minus and '=' use the same matrix position. */
 		kbdmap_keydown(SDL_SCANCODE_MINUS, 0, 0, FALSE);
@@ -13443,7 +13526,7 @@ static const char *test_matrix_symbols(void) {
 			if (!(iocore_inp8(5) & 0x80) != (t < 2 * phase || (t >= 3 * phase && t < 4 * phase))) {
 				problem = "M209_US_REPRESS";
 			}
-			keyboard_matrix_tick();
+			matrix_scan_frame();
 		}
 		for (i = 0; i < 6 && !problem; i++) {
 			const UINT sc = i == 5 ? SDL_SCANCODE_INSERT : SDL_SCANCODE_F6 + i;
@@ -13455,7 +13538,7 @@ static const char *test_matrix_symbols(void) {
 				if (t == 4 * phase && (iocore_inp8(8) & 0x40)) {
 					problem = "M209_DERIVED_SHIFT";
 				}
-				keyboard_matrix_tick();
+				matrix_scan_frame();
 			}
 		}
 		for (i = 0; i < 4 && !problem; i++) {
@@ -13489,7 +13572,8 @@ static const char *test_matrix_symbols(void) {
 		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
 		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, TRUE);
 		kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
-		for (t = 0; t < 500; t++) {
+		/* A full FIFO drains even without scans, at worst one timeout per entry. */
+		for (t = 0; t < 65 * 15; t++) {
 			keyboard_matrix_tick();
 		}
 		if (!problem && (matrix_shift_down() || matrix_a_down() || !(iocore_inp8(5) & 0x80))) {
@@ -13504,6 +13588,8 @@ static const char *test_matrix_symbols(void) {
 	sysportva.a = input;
 	return problem;
 }
+
+static int test_keyboard_paste_speed_pacing(void);
 
 static int test_keyboard_matrix_pacing(void) {
 	const char *problem;
@@ -13584,6 +13670,9 @@ static int test_keyboard_matrix_pacing(void) {
 	}
 	if (!problem) {
 		problem = test_matrix_symbols();
+	}
+	if (!problem && test_keyboard_paste_speed_pacing() != SUCCESS) {
+		problem = "paste pacing failed";
 	}
 	pccore_term();
 	soundmng_deinitialize();
@@ -14007,6 +14096,10 @@ static int test_keyboard_paste_speed_pacing(void) {
 			problem = "M132_PASTE_SPEED_POLICY";
 			break;
 		}
+		/* Do not carry a preceding mode's last transition into the timed run. */
+		for (frame = 0; frame < 5; frame++) {
+			matrix_scan_frame();
+		}
 		if (!kbdpaste_start_text("CLS:PRINT \"RUNTIME SPEED QA\":PRINT \"QAEND0\"")) {
 			problem = "M132_PASTE_FIXTURE_START";
 			break;
@@ -14014,6 +14107,7 @@ static int test_keyboard_paste_speed_pacing(void) {
 		/* 43 characters; each shifted one also has Shift make/break. */
 		const UINT end = expected * (43 + 36) * 2;
 		for (frame = 1; frame <= end; frame++) {
+			matrix_scan_frame();
 			kbdpaste_frame();
 			now += kbdpaste_interval_ms();
 			kbdpaste_tick(now, TRUE);
@@ -14045,7 +14139,7 @@ static int test_keyboard_mapping(void) {
 	if (kbdmap_selftest() != SUCCESS) {
 		return (fail("keyboard-map", "mapping lookup/persistence failed"));
 	}
-	if (test_romankana() != SUCCESS || test_keyboard_paste_speed_pacing() != SUCCESS) {
+	if (test_romankana() != SUCCESS) {
 		return (FAILURE);
 	}
 	for (index = 0; index < 95; index++) {
@@ -15518,7 +15612,7 @@ int vaeg_selftest_run(void) {
 	}
 	if (SDL_getenv("VAEG_SELFTEST_KEYBOARD_ONLY") != NULL) {
 		if (kbdmap_selftest() != SUCCESS || test_japanese_keys() != SUCCESS ||
-		    test_keyboard_matrix_pacing() != SUCCESS || test_keyboard_paste_speed_pacing() != SUCCESS)
+		    test_keyboard_matrix_pacing() != SUCCESS)
 			return FAILURE;
 		return SUCCESS;
 	}
