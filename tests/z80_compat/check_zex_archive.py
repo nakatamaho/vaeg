@@ -93,6 +93,8 @@ SOURCE_ARCHIVE_PATCHES = {
         "95cd9170f4f7e3f31eb72fc6c15a2c80f44a03aa6f427f35253975e23aa37378",
     "docs/agents/reports/upd9002_instruction_fetch_flag.patch":
         "424541f9d1136f7c0984363c549806ad41f4d17ca430294748c1778d6751125d",
+    "docs/agents/reports/m208_upd780c_upd70008_scf_ccf.patch":
+        "4e76530e1614ed0c60522ad89124bb45ffd149ff188800ab5112b7b490779adb",
 }
 DIAG_DIR = "z80-measurement/images/"
 # Pin the published images and manifests independently of the archive.
