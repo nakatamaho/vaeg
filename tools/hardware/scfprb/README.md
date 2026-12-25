@@ -47,7 +47,7 @@ V1/V2, bit 6 H/S) and IN 6Eh (bit 7 the clock, 1 = 4 MHz, FH and later).
 
 Assemble `scfprobe.asm` (any Z80 assembler; the binary is 244 bytes, byte
 sum 34319 as line 40 of the BASIC program checks) and put the bytes in the
-DATA lines of `SCFPRB.BAS.txt` (16 bytes a line). For the hardware runs the
+DATA lines of `scfprb.bas.txt` (16 bytes a line). For the hardware runs the
 program was saved as the ASCII file `SCFPRB` on a copy of an N88-BASIC
 system disk, with `RUN"SCFPRB"` as the disk's start-up text (track 37,
 sector 13: byte 1 the file count, then the text), so that it runs at boot.
