@@ -1185,8 +1185,9 @@ read in two different frames, with a minimum delay of three frames (five
 at 4 MHz) and a maximum of 15 per change. Ordinary keys get the same
 protection for 40 frames after the last synthetic change and until pending
 work finishes. They start immediately when idle and do not extend the window.
-Redundant presses and releases add no delay. US symbol repeats are skipped
-while busy. Fast typing can still build up a delay; a full 64-event queue
+Redundant presses and releases add no delay. While the matrix is busy, host
+repeats cannot trigger US symbol taps or advance or flush Roman-Kana input.
+Initial presses still count. Fast typing can still build up a delay; a full 64-event queue
 drains immediately, sacrificing spacing to preserve releases.
 In US mode, Right Ctrl sends the guest 全角 (ZENKAKU/FULLWIDTH) key and
 is not a host Ctrl shortcut modifier; Left Ctrl remains guest CTRL.
