@@ -30,8 +30,8 @@ before merge. The candidate is
 [f5c12250](https://github.com/nakatamaho/vaeg/commit/f5c122508f26f8ccac0cc49fe2416e984f75d02a).
 [G209](../tasks/M209_wait_tuning.md) awaits the maintainer's decision.
 This report covers source changes, builds, synthetic checks and the limits
-of the automation. It does not assign a pass to either campaign. Publication
-of input-dependent results requires separate approval of the exact wording.
+of the automation. It does not assign a pass to either campaign as a whole.
+Results by revision are [listed below](#campaign-results-by-revision).
 
 | Check | Result and boundary |
 | --- | --- |
@@ -98,3 +98,18 @@ as a direct measure of emulated instruction timing.
 The maintainer must decide whether to resolve or explicitly defer outstanding
 checks. Neither a build nor a reference comparison accepts G209, establishes
 B1 clock independence, or authorizes a merge or release.
+
+## Campaign results by revision
+
+| Check | Revision, result and boundary |
+| --- | --- |
+| Demo builds and payloads | 4ff32c01 **PASS**: nine compressed round trips, eight FAT file trees, whole self-booting SGP image. Both all-demos boot variants, CP/M prerequisites, utility FDD and two SASI builds passed. Retained, not rebuilt at f5c12250. |
+| Diagnostic builds | 4ff32c01 **PASS**: Z80DIAG LSX and MS-DOS 4.0, legacy WAITPRB, six R1, three R2 and one sound image. Build and check commands exited 0; raw images, manifests and applicable XZ checks matched. Retained. |
+| Guest media | 4ff32c01 **PASS** 40/40. Retained only the self-starting SGP menu at frame 900. All 39 scripted cases ran again at 7b493afe and f5c12250, **PASS** 39/39 each. At f5c12250: 17 drawing contracts per OS, MANDEL first-row iterations 1/3/2 and red rows 14 to 25, four utility directory listings. All worker and validator exits 0. |
+| BASIC | 7b493afe and f5c12250 **PASS** 15/15: mkII V1S, MA V1S/V1H/V2 at both clocks, VA and VA2 V1/V2 at both speeds. Same paste, 6 × 7 = 42, rectangle, diagonal and completion text. At f5c12250 seven matched at frame 2450; eight were still typing. Longer observation with identical input gave 14 exact final matches overall and one blinking cursor cell on mkII. |
+| Presenter | 367e8a1f **FAIL** for paste and typing. At 7b493afe paste recovered, but all 32 standard typing cases still failed. At f5c12250 **PASS** for the formerly failing single case at 100 ms per character, no retry. Separate same-worker evidence: 3/3 standard captures and 32/32 matrix cases with the expected TVRAM. All 32 matched both the 7b493afe paste DRAFT and M203 DRAFT. Both comparisons returned 2, **BLOCKED** for approval. |
+| Speed and state | 7b493afe retained: state round trips **PASS**. Two 10-case speed captures and two interleaved c24ab0db controls completed. F11 and No Wait transitions worked; transcribed guest/draw ratios **FAIL**. Narrow F11 and No Wait also missed on the control. Normal-width F11 missed once only on the candidate (14.000 then 14.947; required 14.5–17.5), cause unresolved. |
+| Gate and clock | 7b493afe retained: **FAIL** for the V1H assumption on a V2H start, stale cancel coordinate and obsolete 16 MHz preset. OCR-dependent steps **BLOCKED**; unreached steps **NOT_RUN**. The clock matrix timed out once; its only retry reached the OCR block, as did the control. |
+| Generated audio | 367e8a1f full matrix; 7b493afe four representative configurations and seven tone conditions rechecked, retained at f5c12250. **PASS** for BEEP near 2397 Hz and port-tone continuity. Against c24ab0db, long tone half-cycles fell from 321 to zero. V1S tone 1 slowed during display; tone 2 and V1H tone 1 stayed nearly constant. VA V2H PLAY was 439.22 Hz; decay crossings remain inconclusive. V2 CMD SOUND was silent on both revisions (**FAIL**, pre-existing); pitch and unsupported V1 commands **BLOCKED**. |
+
+The guest checks use isolated copies and guest pixels or text memory, not presenter evidence. The virtual X11 checks use mapped clients. Neither the timing exceptions nor the missing approvals are treated as passes.
