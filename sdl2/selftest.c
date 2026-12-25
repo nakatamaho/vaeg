@@ -13655,6 +13655,95 @@ static const char *test_matrix_scan_wait(UINT phase) {
 	return NULL;
 }
 
+static const char *test_matrix_short_press(void) {
+	for (UINT shift = 0; shift < 2; shift++) {
+		keyboard_resetsignal();
+		if (shift) {
+			keyboard_send(0x70);
+		}
+		keyboard_send(0x1d); /* A, scanned only in frames 0 and 2 */
+		matrix_scan_frame();
+		keyboard_send(0x9d);
+		if (shift) {
+			keyboard_send(0xf0);
+		}
+		keyboard_matrix_tick();
+		keyboard_send(0x2d); /* B */
+		if (iocore_inp8(2) != (shift ? 0xfd : 0xf9) || matrix_shift_down() != shift) {
+			return "M209_MATRIX_SHORT_ORDER";
+		}
+		keyboard_matrix_tick();
+		if (iocore_inp8(2) != 0xfb || matrix_shift_down()) {
+			return "M209_MATRIX_SHORT_RELEASE";
+		}
+		keyboard_send(0xad);
+		for (UINT t = 0; t < 10; t++) {
+			keyboard_matrix_tick();
+		}
+	}
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	for (UINT t = 0; t < 10; t++) {
+		if (t == 2) {
+			keyboard_send(0x1d);
+			keyboard_send(0x9d);
+			keyboard_send(0x2d);
+		}
+		if ((keybrd.keymap[2] & 6) != (t < 2 ? 4 : 0)) {
+			return "M209_MATRIX_SHORT_INDEPENDENT";
+		}
+		keyboard_matrix_tick();
+	}
+	matrix_scan_frame();
+	if (!matrix_a_down()) {
+		return "M209_MATRIX_SHORT_REPRESS";
+	}
+	matrix_scan_frame();
+	if (matrix_a_down()) {
+		return "M209_MATRIX_SHORT_TIMEOUT";
+	}
+	keyboard_send(0xad);
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	for (UINT t = 0; t < 10; t++) {
+		if (!matrix_a_down()) {
+			return "M209_MATRIX_SHORT_EARLY";
+		}
+		keyboard_matrix_tick();
+	}
+	if (matrix_a_down()) {
+		return "M209_MATRIX_SHORT_UNREAD";
+	}
+	keyboard_send(0x70);
+	keyboard_send(0x3c); /* Right must not delay Shift. */
+	keyboard_send(0xf0);
+	keyboard_matrix_tick();
+	keyboard_matrix_tick();
+	if (matrix_shift_down()) {
+		return "M209_MATRIX_SHORT_BUTTON";
+	}
+	keyboard_send(0xbc);
+	keyboard_reset();
+	if (!(keybrd.keymap[8] & 4)) {
+		return "M209_MATRIX_SHORT_RESET";
+	}
+	for (UINT i = 0; i < 2; i++) {
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+		keyboard_matrix_tick();
+		keyboard_matrix_tick();
+		if (i) {
+			kbdmap_reset_frontend_state();
+		} else {
+			kbdmap_focus_lost();
+		}
+		if (matrix_a_down()) {
+			return "M209_MATRIX_SHORT_CANCEL";
+		}
+	}
+	return NULL;
+}
+
 static const char *test_matrix_symbols(void) {
 	const NP2OSCFG saved = np2oscfg;
 	const UINT8 mode = memoryva_88_mode, input = sysportva.a;
@@ -13671,7 +13760,10 @@ static const char *test_matrix_symbols(void) {
 		for (t = 0; t < phase; t++) {
 			keyboard_matrix_tick();
 		}
-		problem = test_matrix_typing(phase);
+		problem = test_matrix_short_press();
+		if (!problem) {
+			problem = test_matrix_typing(phase);
+		}
 		if (!problem) {
 			problem = test_matrix_shifts(phase);
 		}
