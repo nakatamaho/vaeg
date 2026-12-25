@@ -63,51 +63,26 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
-### M209 — A missed matrix scan or an expiring tail could shorten a tap
+### M209 — Missing characters and late key releases after synthetic input
 
-- **Symptom and cause:** In V1/V2 outside PC-8001, even a five-frame `:`
-  could be released after just one scan. A short ordinary key pressed near
-  the end of the 40-frame interval could also lose its minimum hold because
-  the empty FIFO ended pacing while the key was still waiting.
-- **Correction:** Keep the three/five-frame minimum and wait for reads of
-  the affected row in two distinct frames, capped at 15 frames per transition.
-  Keep pacing until both the delay and FIFO clear. Paste waits before sending
-  the next event rather than filling the FIFO.
-- **Verification:** [Matrix selftests](../../sdl2/selftest.c) reject the
-  previous behavior with `M209_MATRIX_SINGLE_SCAN` and `M209_MATRIX_TAIL_RELEASE`.
-  They also check unrelated rows, repeated reads, timeout and paste retry.
-- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
-  [7d0cc4d0](https://github.com/nakatamaho/vaeg/commit/7d0cc4d0b7d9455fa434f10ba661a14c639b0c56).
-
-### M209 — Shift after paste and short keys after a synthetic tap
-
-- **Symptom and cause:** In V1/V2 outside PC-8001, US `"` could become `2`
-  because paste released guest Shift but the shortcut trusted the host
-  mirror. Pacing also ended one phase after the last tap, so a subsequent
-  three-frame press could get only one matching scan at 4 MHz.
-- **Correction:** Check the guest Shift reference before omitting Shift.
-  Keep the same FIFO paced for 40 frames after the last applied synthetic
-  transition and while queued. Ordinary keys do not extend the interval.
-- **Verification:** [Matrix selftests](../../sdl2/selftest.c) reject the
-  previous behavior with `M209_SHIFT_AFTER_PASTE` and `M209_MATRIX_TAIL`
-  and check immediate onset, minimum hold and return to ordinary timing.
-- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
-  [9a274722](https://github.com/nakatamaho/vaeg/commit/9a274722e82d03301d657e95ace512821a2e4f5d).
-
-### M209 — Short matrix taps could lose shifted text
-
-- **Symptom and cause:** V1/V2 punctuation and paste could lose characters.
-  With the added text RAM waits, Shift processing can skip a VRTC scan,
-  leaving only one of two required samples. Hardware time for the mixed
-  instruction sequence remains unmeasured.
-- **Correction:** space synthetic taps, keys queued behind them and paste by
-  three frames (five at 4 MHz), excluding PC-8001. Keep ordinary idle input
-  timing and the V3 FIFO unchanged.
-- **Verification:** [matrix and paste selftests](../../sdl2/selftest.c)
-  reject the old timing with `M209_US_PHASE` and `M132_PASTE_SPEED_POLICY`;
-  check same-key separation, derived Shift, cancellation and overflow.
-- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
-  [1ef578cd](https://github.com/nakatamaho/vaeg/commit/1ef578cdf08b1d86ee9f781eb16c79166865e424).
+- **Symptom and cause:** In V1/V2 outside PC-8001, Shift processing can skip
+  a VRTC scan, leaving a short tap or following key with only one sample.
+  Counting repeated makes as changes delayed releases. Checking only left
+  Shift added unnecessary transitions for right Shift and could fill the FIFO.
+- **Correction:** Pace synthetic input and following keys for two distinct
+  scan frames (minimum three frames, five at 4 MHz; maximum 15 per change).
+  Protect following keys for 40 frames after a tap and finish outstanding waits. Paste
+  waits its turn. Ignore redundant ordinary events against the projected
+  matrix, skip busy US repeats and use both guest Shift references, not just
+  the host state. Rapid bursts can still exhaust the 64-event FIFO.
+- **Verification:** [Matrix and paste selftests](../../sdl2/selftest.c) cover
+  scan counts, timeout, short releases, paste retry, a queued break followed
+  by a new make, repeat drain and both Shift keys alone and together.
+- **Milestone/task/commits:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [taps](https://github.com/nakatamaho/vaeg/commit/1ef578cdf08b1d86ee9f781eb16c79166865e424),
+  [following keys](https://github.com/nakatamaho/vaeg/commit/9a274722e82d03301d657e95ace512821a2e4f5d),
+  [scans](https://github.com/nakatamaho/vaeg/commit/7d0cc4d0b7d9455fa434f10ba661a14c639b0c56),
+  [repeats and Shift](https://github.com/nakatamaho/vaeg/commit/c9af5cdf95ab79d8a1f31ae8dbe0f3886f751168).
 
 ### M209 — Port sound lost pairs of edges at sound syncs
 

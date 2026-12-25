@@ -942,7 +942,8 @@ Linux/Windows. Printable ASCII and CR/LF line breaks are supported; CRLF is
 one Return. Paste waits at least 20 ms between transitions. On the V1/V2
 matrix (except PC-8001), paste also waits for the previous matrix transition
 and any queued keys to finish before sending the next event. The same scan
-and frame limits as for US symbols apply.
+and frame limits as for US symbols apply. Typing during paste can interleave
+characters or pick up a temporary Shift; let the paste finish first.
 Unsupported control characters and non-ASCII UTF-8 code points are skipped
 and counted in the Edit menu.
 
@@ -1177,17 +1178,16 @@ The Key menu exposes:
 JIS physical maps host scancode position to PC-88VA physical key
 position. US keytop maps printable US punctuation keytops/chords to
 guest keys or guest Shift chords that produce the intended ASCII symbol.
-On the V1/V2 matrix (except PC-8001), US symbols and Roman-Kana use finite taps. Their
-transitions and keys waiting behind them are spaced by at least three guest
-frames (five at 4 MHz). The guest must read the affected row in two distinct
-frames before the next transition, unless 15 frames elapse without those reads.
-For 40 frames after the last synthetic transition, an ordinary key still
-starts immediately if the queue and delay are clear, but a short press is
-stretched. Pacing continues until both the queue and the last transition's
-wait have cleared. Ordinary keys do not restart the 40-frame interval.
-A shifted symbol also checks guest Shift after paste releases all keys.
-Fast bursts can build up a delay; a full 64-event queue drains
-immediately, sacrificing spacing rather than losing releases.
+In V1/V2 (except PC-8001), US symbols, Roman-Kana and paste share one queue
+with following keystrokes. A symbol reuses either guest Shift or temporarily
+releases and restores the held sides. Each change waits for its row to be
+read in two different frames, with a minimum delay of three frames (five
+at 4 MHz) and a maximum of 15 per change. Ordinary keys get the same
+protection for 40 frames after the last synthetic change and until pending
+work finishes. They start immediately when idle and do not extend the window.
+Redundant presses and releases add no delay. US symbol repeats are skipped
+while busy. Fast typing can still build up a delay; a full 64-event queue
+drains immediately, sacrificing spacing to preserve releases.
 In US mode, Right Ctrl sends the guest 全角 (ZENKAKU/FULLWIDTH) key and
 is not a host Ctrl shortcut modifier; Left Ctrl remains guest CTRL.
 Left Alt is GRPH, Right Alt is KANA, and Application is 変換. The existing
