@@ -15681,6 +15681,29 @@ static UINT64 memory_wait_bus_frame(UINT64 frame) {
 	return total;
 }
 
+/* These tests read ports, so they need a built port map. */
+static int test_88_ports(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	int result = FAILURE;
+
+	soundmng_initialize();
+	commng_initialize();
+	pccore_init();
+	pccore_reset();
+	if (test_88_clock_switch() == SUCCESS && test_88_dip_switches() == SUCCESS &&
+	    test_88_pc_key_hidden() == SUCCESS) {
+		result = SUCCESS;
+	}
+	pccore_term();
+	soundmng_deinitialize();
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return result;
+}
+
 static int test_88_memory_wait(void) {
 	static const char *const with_item[] = {"PC-8801FH", "PC-8801MH",  "PC-8801FA",  "PC-8801MA",
 	                                        "PC-8801FE", "PC-8801MA2", "PC-8801FE2", "PC-8801MC",
@@ -16229,13 +16252,7 @@ int vaeg_selftest_run(void) {
 		if (test_88_v1s_text_ram() != SUCCESS) {
 			return FAILURE;
 		}
-		if (test_88_clock_switch() != SUCCESS) {
-			return FAILURE;
-		}
-		if (test_88_dip_switches() != SUCCESS) {
-			return FAILURE;
-		}
-		if (test_88_pc_key_hidden() != SUCCESS) {
+		if (test_88_ports() != SUCCESS) {
 			return FAILURE;
 		}
 		if (test_n88_main_text_after_blank() != SUCCESS) {
