@@ -70,9 +70,13 @@ land.
   Counting repeated makes as changes delayed releases. Checking only left
   Shift added unnecessary transitions for right Shift and could fill the FIFO.
   Roman-Kana processed host repeats before the US symbol check, queuing
-  kana that continued to appear long after key release.
-- **Correction:** Pace synthetic input and following keys for two distinct
-  scan frames (minimum three frames, five at 4 MHz; maximum 15 per change).
+  kana that continued to appear long after key release. Serializing every
+  ordinary chord transition after a tap could exhaust the FIFO and flush
+  unread characters.
+- **Correction:** Keep synthetic changes ordered and let ordinary keys share
+  scan frames. Require two scanned frames per key, with a 15-frame timeout.
+  Keep Shift stable through letter scans, share it across consecutive capitals
+  and force only the oldest event on overflow.
   Protect following keys for 40 frames after a tap and finish outstanding waits. Paste
   waits its turn. Ignore redundant ordinary events against the projected
   matrix and use both guest Shift references, not just the host state.
@@ -81,13 +85,15 @@ land.
 - **Verification:** [Matrix and paste selftests](../../sdl2/selftest.c) cover
   scan counts, timeout, short releases, paste retry, a queued break followed
   by a new make, repeat drain (including a held Roman-Kana vowel) and both
-  Shift keys alone and together.
+  Shift keys alone and together. `test_matrix_typing` checks both release
+  orders, independent row waits and overflow.
 - **Milestone/task/commits:** [M209](../agents/tasks/M209_wait_tuning.md),
   [taps](https://github.com/nakatamaho/vaeg/commit/1ef578cdf08b1d86ee9f781eb16c79166865e424),
   [following keys](https://github.com/nakatamaho/vaeg/commit/9a274722e82d03301d657e95ace512821a2e4f5d),
   [scans](https://github.com/nakatamaho/vaeg/commit/7d0cc4d0b7d9455fa434f10ba661a14c639b0c56),
   [repeats and Shift](https://github.com/nakatamaho/vaeg/commit/c9af5cdf95ab79d8a1f31ae8dbe0f3886f751168),
-  [Roman-Kana repeats](https://github.com/nakatamaho/vaeg/commit/a57dd82c5f24fc362fa818469bca5f08de25a06e).
+  [Roman-Kana repeats](https://github.com/nakatamaho/vaeg/commit/a57dd82c5f24fc362fa818469bca5f08de25a06e),
+  [ordinary chords](https://github.com/nakatamaho/vaeg/commit/025603b06f46389d1f2d30032a6933ee6a9e2a7e).
 
 ### M209 — Port sound lost pairs of edges at sound syncs
 

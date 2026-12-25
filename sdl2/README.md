@@ -1180,15 +1180,14 @@ position. US keytop maps printable US punctuation keytops/chords to
 guest keys or guest Shift chords that produce the intended ASCII symbol.
 In V1/V2 (except PC-8001), US symbols, Roman-Kana and paste share one queue
 with following keystrokes. A symbol reuses either guest Shift or temporarily
-releases and restores the held sides. Each change waits for its row to be
-read in two different frames, with a minimum delay of three frames (five
-at 4 MHz) and a maximum of 15 per change. Ordinary keys get the same
-protection for 40 frames after the last synthetic change and until pending
-work finishes. They start immediately when idle and do not extend the window.
-Redundant presses and releases add no delay. While the matrix is busy, host
-repeats cannot trigger US symbol taps or advance or flush Roman-Kana input.
-Initial presses still count. Fast typing can still build up a delay; a full 64-event queue
-drains immediately, sacrificing spacing to preserve releases.
+releases and restores the held sides. For 40 frames after a synthetic change
+and until pending work finishes, ordinary keys can share scans. Each key waits
+for its own row to be read in two different frames before reversing state.
+The minimum is three frames (five at 4 MHz, two for ordinary keys catching up
+at 4 MHz); each wait times out after 15 frames. Redundant events add no delay.
+While busy, host repeats cannot trigger US symbol taps or advance or flush
+Roman-Kana input. Initial presses still count. A full 64-event queue forces
+only the oldest change through. Fast typing can still lag or lose characters.
 In US mode, Right Ctrl sends the guest 全角 (ZENKAKU/FULLWIDTH) key and
 is not a host Ctrl shortcut modifier; Left Ctrl remains guest CTRL.
 Left Alt is GRPH, Right Alt is KANA, and Application is 変換. The existing
