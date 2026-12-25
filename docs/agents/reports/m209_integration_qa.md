@@ -28,7 +28,7 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 On 2026-12-25 the maintainer explicitly requested **both full campaigns**
 before merge. The candidate is
 [f5c12250](https://github.com/nakatamaho/vaeg/commit/f5c122508f26f8ccac0cc49fe2416e984f75d02a).
-[G209](../tasks/M209_wait_tuning.md) awaits the maintainer's decision.
+[G209](../tasks/M209_wait_tuning.md) passed on 2026-12-26 (maintainer).
 This report covers source changes, builds, synthetic checks and the limits
 of the automation. It does not assign a pass to either campaign as a whole.
 Results by revision are [listed below](#campaign-results-by-revision).
@@ -95,9 +95,10 @@ presets need review. Guest and draw rates have different sampling windows;
 a ratio outside the specified range must not be silently accepted or used
 as a direct measure of emulated instruction timing.
 
-The maintainer must decide whether to resolve or explicitly defer outstanding
-checks. Neither a build nor a reference comparison accepts G209, establishes
-B1 clock independence, or authorizes a merge or release.
+On 2026-12-26 the maintainer
+[deferred the outstanding checks](../tasks/M209_wait_tuning.md); none of them
+is a pass. Neither a build nor a reference comparison establishes B1 clock
+independence.
 
 ## Campaign results by revision
 

@@ -23,7 +23,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M209 — ウェイトの調整（メイン CPU の速さ）
 
-Status: **IN_PROGRESS; stage 2 conditional waits; B1 open; G209 human gate PENDING.**
+Status: **DONE.** G209 human gate passed (maintainer, 2026-12-26, build f5c12250).
+The wait coefficients stay provisional; B1 (Q1) is unresolved and carried over.
 Branch: `milestone/m209-wait-tuning`（main `c24ab0db` から）; commit prefix `M209:`.
 
 ## きっかけ
@@ -444,6 +445,12 @@ Docker なし）でクリーンビルドする。静的リンクした `vaeg.exe
 起動と簡単な操作を確認してもらい、**G209 の合否を待つ。** 統合 QA の未完項目は、
 マージ前に解消するか保守者の明示的な保留判断を得る。
 
+**合格（保守者、2026-12-26、Windows 版 f5c12250、SHA-256
+`24166a23ab1aeb519194f1a45182640d87c11b72c3246133df691d56d7ccdb70`）。**
+ポート音の雑音の解消、BEEP、記号を含む入力、長押しと右 Shift、貼り付け、V3 と OS の
+起動、VA のデモ、VA・VA2 の V1/V2 の速さ、F11 の早送りを確認した。以後の変更は文書と、
+main の TSP プローブの取り込みだけ。
+
 ## 統合 QA の未完項目（保守者の判断 2026-12-26）
 
 次の扱いでマージを妨げない。いずれも PASS とはせず、
@@ -451,7 +458,7 @@ Docker なし）でクリーンビルドする。静的リンクした `vaeg.exe
 
 - 画面の参照画像は未承認のまま保留とする。
 - 標準幅 F11 の描画比が 2 回中 1 回範囲外になった件は、保守者が G209 で F11 を使って
-  違和感がなければ保留とする。
+  違和感がなければ保留とする。G209 で問題なしとされ、保留とした。
 - VA の V2 で `CMD SOUND` が無音の件（M209 以前から）は、別の課題とする。
 - OCR がない、または初期モード・メニュー座標・クロックの前提が古いため完了しない
   自動試験は、別の課題とする。
