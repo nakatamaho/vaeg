@@ -13376,6 +13376,29 @@ static const char *test_matrix_symbols(void) {
 		for (t = 0; t < phase; t++) {
 			keyboard_matrix_tick();
 		}
+		/* Paste releases the guest Shift even if the host still holds it. */
+		kbdmap_keydown(SDL_SCANCODE_LSHIFT, 0, KMOD_LSHIFT, FALSE);
+		if (!kbdpaste_start_text("a")) {
+			problem = "M209_SHIFT_PASTE_FIXTURE";
+		}
+		for (t = 0; t < 40; t++) {
+			keyboard_matrix_tick();
+			kbdpaste_frame();
+			kbdpaste_tick(SDL_GetTicks() + 1000 + t * 30, FALSE);
+		}
+		if (!problem && (kbdpaste_active() || matrix_shift_down())) {
+			problem = "M209_SHIFT_PASTE_RELEASE";
+		}
+		kbdmap_keydown(SDL_SCANCODE_APOSTROPHE, 0, KMOD_LSHIFT, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_APOSTROPHE, 0, KMOD_LSHIFT);
+		for (t = 0; t < phase; t++) {
+			keyboard_matrix_tick();
+		}
+		if (!problem && ((iocore_inp8(6) & 4) || !matrix_shift_down())) {
+			problem = "M209_SHIFT_AFTER_PASTE";
+		}
+		kbdmap_keyup(SDL_SCANCODE_LSHIFT, 0, 0);
+		kbdmap_focus_lost();
 		/* A finite '=' tap, then a short ordinary key behind it. */
 		kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
 		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
@@ -13390,6 +13413,27 @@ static const char *test_matrix_symbols(void) {
 			keyboard_matrix_tick();
 		}
 		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+		/* Empty FIFO at frame 20: start immediately but stretch a short key. */
+		kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+		for (t = 0; t < 20; t++) {
+			keyboard_matrix_tick();
+		}
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+		for (t = 0; t <= 42 && !problem; t++) {
+			if (t == 3) {
+				kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+			}
+			/* The ordinary key must not renew the tail. */
+			if (t == 36) {
+				kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+				kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+			}
+			if (matrix_a_down() != (t < phase || (t >= 36 && t < 38))) {
+				problem = "M209_MATRIX_TAIL";
+			}
+			keyboard_matrix_tick();
+		}
 		/* A physical minus and '=' use the same matrix position. */
 		kbdmap_keydown(SDL_SCANCODE_MINUS, 0, 0, FALSE);
 		kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);

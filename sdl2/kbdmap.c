@@ -28,6 +28,7 @@
 #include "np2.h"
 #include "textfile.h"
 #include "kbdinject.h"
+#include "machine/keystat.h"
 #include "machine/pccore.h"
 #include "iocore.h"
 #include "kbdmap.h"
@@ -731,7 +732,7 @@ static void tap_action(const KBD_ACTION *action) {
 
 	keyboard_matrix_tap(TRUE);
 	if (memoryva_88_mode && !memoryva_pc8001 && action->type == KBD_ACTION_GUEST_CHORD &&
-	    (guest_shift_down[0] || guest_shift_down[1])) {
+	    (guest_shift_down[0] || guest_shift_down[1]) && keystat_shift_down()) {
 		kbdinject_press(action->key);
 		keyboard_matrix_tap(FALSE);
 		return;

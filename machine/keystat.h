@@ -186,6 +186,7 @@ void keystat_ctrlsend(REG8 dat);
 
 void keystat_keydown(REG8 ref);
 void keystat_keyup(REG8 ref);
+BOOL keystat_shift_down(void);
 void keystat_allrelease(void);
 void keystat_releaseref(REG8 ref);
 void keystat_releasekey(REG8 key);

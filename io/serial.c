@@ -225,13 +225,14 @@ static void updatekeymap(UINT8 scancode) {
 enum {
 	KB_MATRIX_QUEUE = 64,
 	KB_MATRIX_HOLD = 2,
+	KB_MATRIX_TAIL = 40,
 	KB_MATRIX_TAP = 0x100,
 	KB_MATRIX_PACED = 0x200
 };
 
 static UINT16 matrix_queue[KB_MATRIX_QUEUE];
 static BOOL matrix_tap, matrix_paced;
-static UINT matrix_gap;
+static UINT matrix_gap, matrix_tail;
 
 UINT keyboard_matrix_phase_frames(void) {
 	return pccore_88_clock4() ? 5 : 3;
@@ -271,7 +272,7 @@ static void matrix_flush(void) {
 	for (i = 0; i < matrix_queued; i++) {
 		matrix_apply((UINT8)matrix_queue[i]);
 	}
-	matrix_queued = matrix_gap = 0;
+	matrix_queued = matrix_gap = matrix_tail = 0;
 	matrix_paced = FALSE;
 }
 
@@ -288,6 +289,10 @@ static BOOL matrix_try(UINT16 event) {
 	if (event & KB_MATRIX_PACED) {
 		if (matrix_gap) {
 			return FALSE;
+		}
+		/* Only applied tap transitions renew protection for the next short key. */
+		if (event & KB_MATRIX_TAP) {
+			matrix_tail = KB_MATRIX_TAIL;
 		}
 		if ((event & KB_MATRIX_TAP) && data < 0x70 &&
 		    (matrix_held[data >> 3] & (1 << (data & 7)))) {
@@ -334,7 +339,13 @@ void keyboard_matrix_tick(void) {
 	UINT done;
 
 	matrix_tick++;
-	if (matrix_gap && !--matrix_gap && !matrix_queued) {
+	if (matrix_gap) {
+		matrix_gap--;
+	}
+	if (matrix_tail) {
+		matrix_tail--;
+	}
+	if (!matrix_tail && !matrix_queued) {
 		matrix_paced = FALSE;
 	}
 	for (done = 0; done < matrix_queued; done++) {
