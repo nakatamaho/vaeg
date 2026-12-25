@@ -1177,7 +1177,11 @@ position. US keytop maps printable US punctuation keytops/chords to
 guest keys or guest Shift chords that produce the intended ASCII symbol.
 On the V1/V2 matrix (except PC-8001), US symbols and Roman-Kana use finite taps. Their
 transitions and keys waiting behind them share the same three/five-frame
-spacing. Fast bursts can build up a delay; a full 64-event queue drains
+spacing. For 40 frames after the last synthetic transition, an ordinary
+key still starts immediately if the queue and spacing delay are clear,
+but a short press is stretched. Ordinary keys do not renew this interval.
+A shifted symbol also checks guest Shift after paste releases all keys.
+Fast bursts can build up a delay; a full 64-event queue drains
 immediately, sacrificing spacing rather than losing releases.
 In US mode, Right Ctrl sends the guest 全角 (ZENKAKU/FULLWIDTH) key and
 is not a host Ctrl shortcut modifier; Left Ctrl remains guest CTRL.

@@ -63,6 +63,21 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — Shift after paste and short keys after a synthetic tap
+
+- **Symptom and cause:** In V1/V2 outside PC-8001, US `"` could become `2`
+  because paste released guest Shift but the shortcut trusted the host
+  mirror. Pacing also ended one phase after the last tap, so a subsequent
+  three-frame press could get only one matching scan at 4 MHz.
+- **Correction:** Check the guest Shift reference before omitting Shift.
+  Keep the same FIFO paced for 40 frames after the last applied synthetic
+  transition and while queued. Ordinary keys do not extend the interval.
+- **Verification:** [Matrix selftests](../../sdl2/selftest.c) reject the
+  previous behavior with `M209_SHIFT_AFTER_PASTE` and `M209_MATRIX_TAIL`
+  and check immediate onset, minimum hold and return to ordinary timing.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [9a274722](https://github.com/nakatamaho/vaeg/commit/9a274722e82d03301d657e95ace512821a2e4f5d).
+
 ### M209 — Short matrix taps could lose shifted text
 
 - **Symptom and cause:** V1/V2 punctuation and paste could lose characters.
