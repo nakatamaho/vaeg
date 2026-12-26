@@ -122,9 +122,8 @@ covers the commits since Rel.20261206 through M209. The main topics:
   V1/V2 text, colour, port, disk and cassette fixes.
 
 Packages: Windows x64 (`vaeg-20261226-m209-windows-x64.zip`), Linux x86_64
-(`vaeg-20261226-m209-linux-x86_64.tar.gz`). The macOS arm64 package
-(`vaeg-20261226-m209-macos-arm64.tar.gz`) is not available yet and will be
-added to the same release once built and tested. See
+(`vaeg-20261226-m209-linux-x86_64.tar.gz`) and macOS arm64
+(`vaeg-20261226-m209-macos-arm64.tar.gz`). See
 [Rel.20261226 changes](CHANGES.20261226.md) for the complete release notes.
 
 ### 2026-12-06 - Rel.20261206
