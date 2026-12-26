@@ -455,26 +455,6 @@ static BOOL sgp_blt_mode_valid(UINT16 bltmode, const _SGP_BLOCK *src, const _SGP
 }
 
 /*
- * A 1-bpp source expanded to a 16-bpp destination with TP=1 and OP=6 (XOR)
- * stores the colour itself: the old destination does not take part. The
- * graphics BIOS draws a two-colour PUT of a font pattern with two such
- * BITBLTs (mode 0106h: the inverted pattern in the background colour, then
- * the pattern in the foreground colour). A commercial PC-88VA game does this
- * repeatedly at one place without clearing it, and reads each glyph back; the
- * machine shows clean glyphs, while S XOR D leaves every glyph combined with
- * the ones before it. Other operations, TP values and destination formats
- * have no such evidence and keep the documented operation.
- */
-static UINT16 sgp_effective_blt_mode(UINT16 bltmode, const _SGP_BLOCK *src,
-                                     const _SGP_BLOCK *dest) {
-	if ((src->scrnmode == 0) && (dest->scrnmode == 3) &&
-	    ((bltmode & (SGP_BLTMODE_TP | SGP_BLTMODE_OP)) == 0x0106)) {
-		return ((bltmode & ~SGP_BLTMODE_OP) | 0x0005);
-	}
-	return (bltmode);
-}
-
-/*
  * M128: negative source pitches whose low two bits are 10b (FFF2h, and
  * FFF6h, the -8 pitch a VA port of an arcade game used for Y-flipped
  * 16x16 4bpp sprites), and FFF0h, do not step through the source on the
@@ -730,6 +710,19 @@ static void write_dest(void) {
 #endif
 }
 
+/*
+ * M211: a 1-bpp source expanded with TP=1 takes the old destination as zero
+ * in the operation, for all sixteen operations, at 4, 8 and 16 bpp, in main
+ * RAM and GVRAM, for BITBLT and PATBLT alike: SGPROP reads 0000 SSSS ~S~S~S~S
+ * FFFF for operations 0 to F on a PC-88VA and a PC-88VA2. Pixels whose source
+ * bit is zero keep the destination, and TP=0 uses it as documented.
+ */
+static BOOL sgp_expansion_ignores_dest(UINT16 bltmode, const _SGP_BLOCK *src,
+                                       const _SGP_BLOCK *dest) {
+	return (src->scrnmode == 0) && (dest->scrnmode != 0) &&
+	       ((bltmode & SGP_BLTMODE_TP) == 0x0100);
+}
+
 static void write_dest2(void) {
 	UINT16 dat;
 	UINT16 dest;
@@ -744,7 +737,12 @@ static void write_dest2(void) {
 		datmask &= ~zeromask(dest, sgp.dest.scrnmode);
 		break;
 	}
-	dat = logicalop(sgp.newval, dest, &datmask);
+	if (sgp_expansion_ignores_dest(sgp.bltmode, &sgp.src, &sgp.dest)) {
+		UINT16 opmask = 0xffff;
+		dat = logicalop(sgp.newval, 0, &opmask) & opmask; /* OP=3 (D) stores 0 */
+	} else {
+		dat = logicalop(sgp.newval, dest, &datmask);
+	}
 
 	dat = (dest & ~datmask) | (dat & datmask);
 	dat = SWAPWORD(dat);
@@ -901,7 +899,6 @@ static void cmd_bitblt(void) {
 	if (!sgp_blt_mode_valid(sgp.bltmode, &sgp.src, &sgp.dest)) {
 		TRACEOUT(("SGP: bitblt: reserved or unsupported mode combination: %04x", sgp.bltmode));
 	}
-	sgp.bltmode = sgp_effective_blt_mode(sgp.bltmode, &sgp.src, &sgp.dest);
 
 	// BITBLT ignores the width and height from SET DESTINATION;
 	// the SET SOURCE dimensions determine the transfer extent.
@@ -933,7 +930,6 @@ static void cmd_patblt(void) {
 	if (!sgp_blt_mode_valid(sgp.bltmode, &sgp.src, &sgp.dest)) {
 		TRACEOUT(("SGP: patblt: reserved or unsupported mode combination: %04x", sgp.bltmode));
 	}
-	sgp.bltmode = sgp_effective_blt_mode(sgp.bltmode, &sgp.src, &sgp.dest);
 
 	init_block(&sgp.src);
 	init_block(&sgp.dest);
@@ -1868,6 +1864,59 @@ static BOOL scan_result_matches(BOOL left, UINT16 width, UINT32 address, int dot
 	return ((sgp.dest.width == width) && (sgp.dest.address == address) && (sgp.dest.dot == dot));
 }
 
+static BYTE hex_pair(char digit) {
+	const BYTE value = (BYTE)((digit <= '9') ? (digit - '0') : (digit - 'A' + 10));
+	return (BYTE)(value * 0x11);
+}
+
+/* S=3 and D=5 as in tools/hardware/sgprop: a 1-bpp pattern F0F0h expanded
+ * over one line, checked at the first set and the first clear source bit. */
+static BOOL sgp_expansion_matches_hardware(void) {
+	static const char set_bit[2][17] = {"0145236789CDABEF", "00003333CCCCFFFF"};
+	static const char clear_bit[2][17] = {"00550055AAFFAAFF", "5555555555555555"};
+	const UINT32 source = 0x3100, target = 0x3200;
+	BYTE saved[0x140];
+	int depth, tp, op, i;
+	BOOL ok = TRUE;
+
+	CopyMemory(saved, mem + source, sizeof(saved));
+	STOREINTELWORD(mem + source, 0xf0f0);
+	for (depth = 1; depth <= 3; depth++) {
+		for (tp = 0; tp < 2; tp++) {
+			for (op = 0; op < 16; op++) {
+				FillMemory(mem + target, 0x40, 0x55);
+				ZeroMemory(&sgp.src, sizeof(sgp.src));
+				ZeroMemory(&sgp.dest, sizeof(sgp.dest));
+				sgp.src.width = sgp.dest.width = 16;
+				sgp.src.height = sgp.dest.height = 1;
+				sgp.src.fbw = 4;
+				sgp.dest.fbw = 64;
+				sgp.src.address = source;
+				sgp.dest.address = target;
+				sgp.dest.scrnmode = depth;
+				sgp.color = 0x3333;
+				sgp.bltmode = (UINT16)((tp << 8) | op);
+				init_block(&sgp.src);
+				init_block(&sgp.dest);
+				init_src_line();
+				init_dest_line();
+				sgp.func = FUNC_EXEC_BITBLT;
+				for (i = 0; (i < 64) && (sgp.func == FUNC_EXEC_BITBLT); i++) {
+					exec_bitblt();
+				}
+				if ((mem[target] != hex_pair(set_bit[tp][op])) ||
+				    (mem[target + (1 << depth)] != hex_pair(clear_bit[tp][op]))) {
+					fprintf(stderr, "M211_SGP_EXPANSION depth=%d tp=%d op=%X got=%02x/%02x\n",
+					        depth, tp, (unsigned)op, mem[target], mem[target + (1 << depth)]);
+					ok = FALSE;
+				}
+			}
+		}
+	}
+	CopyMemory(mem + source, saved, sizeof(saved));
+	return ok;
+}
+
 BOOL sgp_manual_commands_selftest(void) {
 	static const UINT16 rop_expected[16] = {0x0000, 0x0303, 0x3030, 0x0000, 0x0c0c, 0x0f0f,
 	                                        0x3c3c, 0x3f3f, 0xc0c0, 0xc3c3, 0xf0f0, 0xf3f3,
@@ -1985,21 +2034,8 @@ BOOL sgp_manual_commands_selftest(void) {
 		goto restore;
 	}
 
-	/* Only 1bpp to 16bpp with TP=1 and OP=6 stores the colour instead of XOR. */
-	block.scrnmode = 0;
-	sgp.dest.scrnmode = 3;
-	if ((sgp_effective_blt_mode(0x0106, &block, &sgp.dest) != 0x0105) ||
-	    (sgp_effective_blt_mode(0x0006, &block, &sgp.dest) != 0x0006) ||
-	    (sgp_effective_blt_mode(0x0107, &block, &sgp.dest) != 0x0107)) {
-		goto restore;
-	}
-	sgp.dest.scrnmode = 1;
-	if (sgp_effective_blt_mode(0x0106, &block, &sgp.dest) != 0x0106) {
-		goto restore;
-	}
-	block.scrnmode = 3;
-	sgp.dest.scrnmode = 3;
-	if (sgp_effective_blt_mode(0x0106, &block, &sgp.dest) != 0x0106) {
+	/* M211: the TP=1 rows SGPROP read from a PC-88VA and a PC-88VA2. */
+	if (!sgp_expansion_matches_hardware()) {
 		goto restore;
 	}
 
