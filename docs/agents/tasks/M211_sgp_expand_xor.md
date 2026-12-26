@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M211 — SGP の 1bpp からの色展開（TP=1）
 
-Status: **G211 PENDING。**
+Status: **G211 PASSED（保守者、2026-12-26、Windows 版 fec9e91a）。**
 Branch: `milestone/m211-sgp-expand-op6`（main `bb2ade68` から）; commit prefix `M211:`.
 保守者の指示（2026-12-26）で M210 より先に行う。
 
@@ -63,4 +63,8 @@ Branch: `milestone/m211-sgp-expand-op6`（main `bb2ade68` から）; commit pref
 
 G211: 保守者が MinGW ビルドで標準の確認（V3 起動、VA デモ、OS）を行う。報告のゲームは
 手元にないため、報告者にも確認を頼む。
-メディア／デモの回帰と画面の自動テスト: NOT_RUN。
+メディア／デモの回帰と画面の自動テスト: NOT_RUN（保守者の判断で省略、2026-12-26）。
+
+**合格（保守者、2026-12-26、Windows 版 fec9e91a、SHA-256
+`46cb44124020130726bf9d9290f0262e321e33b77b27dd8322624ea7a03501a9`）。**
+報告のゲームでの確認は、報告者の返事を待つ。
