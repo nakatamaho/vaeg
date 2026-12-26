@@ -21,7 +21,7 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 
-# M211 — SGP の 1bpp→16bpp 色展開（TP=1、OP=6）
+# M211 — SGP の 1bpp からの色展開（TP=1）
 
 Status: **G211 PENDING。**
 Branch: `milestone/m211-sgp-expand-op6`（main `bb2ade68` から）; commit prefix `M211:`.
@@ -41,17 +41,23 @@ Branch: `milestone/m211-sgp-expand-op6`（main `bb2ade68` から）; commit pref
   元に戻して文字色で描く。どちらも BITBLT `0106h`、転送元 1bpp、転送先 16bpp。
 - `[エミュレータ]` 黒字白地に続けて同じ場所へ白字黒地を描くと、修正前は全面が同じ値に
   なり、修正後は文字が残る。VA と VA2 で同じ。
-- `[UNKNOWN]` 実機の SGP がほかの演算、TP=0、4bpp・8bpp でも転送先を見ないかどうか。
+- `[実機]` SGPROP を VA と VA2 で実行（保守者、2026-12-26）。両機の表は同じ。
+  TP=1 の色展開は、転送先を 0 とみなして演算する。16 種類の演算、4・8・16bpp、
+  メインRAM と GVRAM、BITBLT と PATBLT（16bpp）のすべてで同じ。TP=0 は資料どおり。
+- `[UNKNOWN]` 同じ色数どうしの TP=1、色 0 の TP=1、LINE の TP=1。SGPROP2 で調べる。
 
 ## 変更
 
-- 報告者のパッチどおり、1bpp→16bpp、TP=1、OP=6 だけ OP=5 として扱う
-  （`io/sgp.c`、`sgp_effective_blt_mode()`、BITBLT と PATBLT）。
+- 1bpp→4・8・16bpp、TP=1 の演算で、転送先を 0 として扱う（`io/sgp.c`、`write_dest2()`）。
+  最初は報告者のパッチ（16bpp の OP=6 だけ）を採ったが、実測に合わせて置き換えた。
+- セルフテストに実機の表を入れた。エミュレータの SGPROP の結果ファイルは、VA、VA2 とも
+  実機のものと全バイト一致。
 - `VAEG_SGP_SCAN_TRACE` に BITBLT のモードと色を出す。
 - `tools/hardware/sgprop/`: 報告者の SGPROP に、結果のファイル保存と PATBLT の行を追加。
+  続きを調べる SGPROP2 を追加。
 
 ## Gate
 
 G211: 保守者が MinGW ビルドで標準の確認（V3 起動、VA デモ、OS）を行う。報告のゲームは
-手元にないため、報告者にも確認を頼む。SGPROP の実機測定は、できれば VA と VA2 で行う。
+手元にないため、報告者にも確認を頼む。SGPROP2 の実機測定は別途でよい。
 メディア／デモの回帰と画面の自動テスト: NOT_RUN。

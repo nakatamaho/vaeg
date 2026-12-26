@@ -37,10 +37,15 @@ for source bits that are one, operations 0 to F from the left; the second is
 for zero bits. `F000:FFFE=` is FFFF on the VA, FFFE on the VA2 and VA3, FFFD on
 a VA with the version-up board.
 
-By the manual, every `bit=1` row reads `0145236789CDABEF`. The seventh digit is
-operation 6 (XOR): 6 is S xor D, 3 is the colour alone. vaeg gives 3 in the
-16-bpp TP=1 rows and the manual's digits elsewhere (M211). A different digit
-from a machine shows where vaeg is still wrong.
+By the manual, every `bit=1` row reads `0145236789CDABEF`. A PC-88VA and a
+PC-88VA2 gave that for TP=0 and `00003333CCCCFFFF` for TP=1, that is, the
+operation with D taken as zero, in every row (2026-12-26). vaeg gives the same
+file since M211.
 
-Written by ume-3 for [issue #99](https://github.com/nakatamaho/vaeg/issues/99);
-the result file and the PATBLT rows were added here.
+`SGPROP2.COM` (`nasm -f bin -o SGPROP2.COM sgprop2.asm`, result in
+`SGPROP2.TXT`) asks the same of transfers between equal formats, of colour 0
+and of LINE, with TP=0, 1 and 2, in main RAM only. No machine has run it yet.
+
+SGPROP was written by ume-3 for
+[issue #99](https://github.com/nakatamaho/vaeg/issues/99); the result file and
+the PATBLT rows were added here. SGPROP2 is based on it.

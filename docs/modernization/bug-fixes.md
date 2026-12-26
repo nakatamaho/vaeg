@@ -63,34 +63,30 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
-### M211 — SGP 1-bpp expansion to 16 bpp combined the old destination in XOR mode
+### M211 — SGP 1-bpp expansion with TP=1 combined the old destination
 
 - **Symptom/scope:** in 320x200 65536-colour mode, glyphs a commercial
   PC-88VA game draws one after another in a work area, reads back and
   composes on its picture came out as checkered blocks of every glyph so
-  far; the machine shows clean text.
-- **Cause (inferred from the machine's picture, the SGP not yet measured):**
-  the graphics BIOS draws a two-colour XOR PUT (`AL=21h`) of a font
-  pattern as two 1-bpp to 16-bpp BITBLTs in mode 0106h (TP=1, OP=6), first
-  the inverted pattern in the background colour, then the pattern in the
-  foreground colour. `io/sgp.c` combined the colour with the old destination
-  (S XOR D). The game draws black on white and then white on black at the
-  same place without clearing it, which under S XOR D ends in one uniform
-  value, so the machine's picture cannot come from it.
-- **Correction:** for a 1-bpp source, a 16-bpp destination, TP=1 and OP=6
-  the colour is stored as with OP=5. Zero source bits are still skipped.
-  Other operations, TP values and formats keep the documented operation;
-  they have not been measured.
-- **Verification:** the reporter compared the white text of a PC-88VA3 capture
-  with the emulator's guest frame: every compared pixel agreed. Without the
-  game, the same INT 87h calls on the VA and VA2 models left one uniform
-  colour before and two clean glyphs after. The SGP manual command self-test
-  covers the affected and the neighbouring modes.
+  far; a PC-88VA3 shows clean text.
+- **Demonstrated cause:** expanding a 1-bpp source with TP=1, the SGP takes
+  the old destination as zero in all sixteen operations, at 4, 8 and 16 bpp,
+  in main RAM and GVRAM, for BITBLT and PATBLT. SGPROP measured this on a
+  PC-88VA and a PC-88VA2 with the same result. `io/sgp.c` used the real
+  destination. The game draws with the graphics BIOS's XOR PUT (`AL=21h`),
+  which becomes two such BITBLTs in mode 0106h.
+- **Correction:** `write_dest2()` passes zero as the destination of the
+  operation in this case; OP=3 (D) then stores zero. Zero source bits still
+  leave the destination alone, and TP=0 is unchanged.
+- **Verification:** the emulator's SGPROP result files on the VA and VA2 models
+  are byte-identical to the machines'. The self-test holds the measured table
+  (three depths, TP=0 and 1, sixteen operations). The same INT 87h calls left
+  one uniform colour before and clean glyphs after.
 - **Report/task/commit:** [issue #99](https://github.com/nakatamaho/vaeg/issues/99)
-  by ume-3, who found it and sent the patch;
+  by ume-3, who found the cause and wrote SGPROP;
   [M211 task](../agents/tasks/M211_sgp_expand_xor.md);
-  [SGP notes, section 10.3](upd92017-sgp.md#103-1-bpp-expansion-to-16-bpp-with-tp1-and-op6);
-  [cb5f6dc9](https://github.com/nakatamaho/vaeg/commit/cb5f6dc91addfe4240be75eebfa9ee71477a2474).
+  [SGP notes, section 10.3](upd92017-sgp.md#103-1-bpp-expansion-with-tp1);
+  [77a33e19](https://github.com/nakatamaho/vaeg/commit/77a33e19d5a31b691f90b017450dc7623c58a218).
 
 ### M209 — Missing short keystrokes and late releases after synthetic input
 

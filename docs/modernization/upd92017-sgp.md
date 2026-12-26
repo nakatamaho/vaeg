@@ -647,26 +647,32 @@ Current vaeg implements this same order. Focused tests must still cover the raw
 ROP nibble, source word, initial destination, and partial-word masks so a
 future refactor cannot silently reorder the table.
 
-### 10.3 1-bpp expansion to 16 bpp with TP=1 and OP=6
+### 10.3 1-bpp expansion with TP=1
 
-A BITBLT that expands a 1-bpp source to 16 bpp in mode `0106h` stores the
-`SET_COLOR` value where the source bit is one, although OP=6 is `S ^ D` in
-the table above; a zero source bit leaves the destination alone.
+**[MEASURED]** (PC-88VA and PC-88VA2, SGPROP, 2026-12-26, identical tables.)
+With the colour S=3 and the old destination D=5, operations 0 to F give:
 
-The evidence is indirect ([issue #99](https://github.com/nakatamaho/vaeg/issues/99)).
-The graphics BIOS uses two such BITBLTs for a two-colour PUT of a font
-pattern with the XOR condition (`INT 87h`, `AH=19h`, `AL=21h`), on the VA and
-VA2 ROMs alike. A commercial game repeats that PUT at one
-place in GVRAM without clearing it, in two opposite colour pairs, and reads
-the result back each time. With `S ^ D` the second PUT would always leave
-one uniform value, but a PC-88VA3 shows correct glyphs. The emulator run
-used the ROM set of a PC-88VA3, so both ran the same graphics BIOS.
+| TP | source bit 1 | source bit 0 |
+|---:|---|---|
+| 0 | `0145236789CDABEF` | `00550055AAFFAAFF` |
+| 1 | `00003333CCCCFFFF` | `5555555555555555` |
 
-This shows only this combination. Whether the old destination is also
-ignored by other operations, with TP=0 or 2, or for 4- and 8-bpp
-destinations is **[UNKNOWN]**; vaeg keeps the table for them. PATBLT follows
-BITBLT here, as the manual says it does. `tools/hardware/sgprop/` tabulates
-all of these on a machine.
+With TP=0 the table of section 10.2 holds. With TP=1 the operation takes the
+old destination as zero: XOR and OR store the colour, AND stores 0, and OP=3
+stores 0 instead of leaving D. A zero source bit leaves the destination
+alone. This is the same at 4, 8 and 16 bpp, in main RAM and GVRAM, and, at
+16 bpp, for PATBLT.
+
+The graphics BIOS uses it: a two-colour PUT of a font pattern with the XOR
+condition (`INT 87h`, `AH=19h`, `AL=21h`) is two BITBLTs in mode `0106h`, the
+inverted pattern in the background colour and the pattern in the foreground
+colour ([issue #99](https://github.com/nakatamaho/vaeg/issues/99)).
+
+**[UNKNOWN]** Whether TP=1 does the same between equal formats, and what TP=1
+does with a zero colour, are not measured; vaeg uses the real destination and
+stores the zero. For LINE with TP=1 vaeg already ignores the destination,
+also unmeasured. `tools/hardware/sgprop/` holds SGPROP and a second probe,
+SGPROP2, for these.
 
 ## 11. BITBLT (`0007h`)
 
