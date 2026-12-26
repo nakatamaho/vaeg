@@ -36,15 +36,16 @@ The waits apply to the PC-8801 family models other than the VA (the plain
 PC-8801 and the other models started from `extra/`, see
 [PC-8801 machines](pc8801-machines.md)) **at S (4 MHz)**, and, since
 [M184](../agents/tasks/M184_n80_wait.md), to the PC-8001mkII/SR (4 MHz, no
-H/S input). The N-BASIC mode of a PC-8801 and the PC-8001 mode then run the
-same model.
+H/S input). Since [M210](../agents/tasks/M210_n80_mkii_wait.md) the bus waits
+of the PC-8001mkII/SR are those M209 measured on the PC-8801mkII; see
+[below](#pc-8001mkii-and-mkiisr-m210).
 
 | Machine and mode | Bus waits | GVRAM wait |
 |---|---|---|
 | PC-8801 family (not the VA), S | yes | yes |
 | PC-8801 family (not the VA), H (8 MHz) | none | none |
 | PC-88VA / VA2 / VA3, every mode (V1/V2 S or H, V3) | none | none |
-| PC-8001mkII / SR (N, N80, N80SR) | yes (M184) | yes (M184) |
+| PC-8001mkII / SR (N, N80, N80SR) | those of the PC-8801mkII (M210) | yes (M184) |
 | PC-8001 (model 0, firmware path, no independent CRTC) | none | none |
 
 The code checks, in `BusWaitsApply` of the main-CPU bridge
@@ -69,6 +70,38 @@ waits in VRTC would make such tones warble at the frame rate, and a burst
 at the start of each character row would roughen them.
 
 Function: `n80_crtc_bus_stall()` in `io/n80_crtc.c`.
+
+## PC-8001mkII and mkIISR (M210)
+
+`[INFERRED]` No PC-8001 was measured. In N, N80 and N80SR modes these two
+models borrow the timing M209 measured on the PC-8801mkII, whose N-BASIC mode
+(`NEW ON 1`) uses it as well:
+
+| Item | Value |
+|---|---|
+| Opcode fetch (M1) | 1 extra clock |
+| Text DMA | 28% of the display period, none in VRTC |
+| Text stopped | none |
+| IN 40h bit 5 (VRTC) | follows the same CRTC frame as the text DMA |
+
+The PC-8801mkII's SW1-7 does not apply. The GVRAM wait below is unchanged.
+The plain PC-8001 (model 0) still takes no wait.
+
+One BASIC loop, `10 A=A+1:B=A*2:LOCATE 0,9:PRINT A:GOTO 10`, passes in 1200
+frames of vaeg at 15 kHz:
+
+| Machine and mode | Before | M210 |
+|---|---|---|
+| PC-8801mkII, N (`NEW ON 1`) | 1058 | 1058 |
+| PC-8001mkII, N | 1103 | 1056 |
+| PC-8001mkII, N80 | 1046 | 1002 |
+| PC-8001mkIISR, N | 1102 | 1057 |
+| PC-8001mkIISR, N80 | 1046 | 1002 |
+| PC-8001mkIISR, N80SR | 1131 | 1084 |
+| PC-8001, N | 1511 | 1511 |
+
+The machines' BASIC ROMs differ in version, so only the N rows compare
+directly.
 
 ## GVRAM wait
 
@@ -131,7 +164,11 @@ frame rate about 22 dB below every harmonic, heard as a muddy tone.
 
 - selftest `88-bus-share`: one frame takes 27%, half a frame half of it
   wherever it starts, 16% with the DMA stopped and with the CRTC stopped,
-  nothing on the VA.
+  nothing on the VA; on the PC-8001mkII 28% of the display period and
+  nothing once stopped.
+- ctest `vaeg_upd9002_brkem_upd70008`: the M1 wait and the text DMA of the
+  PC-8001mkII/SR at either value of the VA's speed input, none on the
+  PC-8001.
 - selftest `88-gvram-wait`: 30 clocks in the display period at 15 kHz, 16
   at 24 kHz, 3 in VRTC, none with the graphics off.
 - selftest `88-beep`: 0/1 on the PC-8801, symmetric on the VA,

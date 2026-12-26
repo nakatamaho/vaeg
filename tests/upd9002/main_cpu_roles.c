@@ -520,7 +520,9 @@ static int display_wait_selftest(void) {
 		fprintf(stderr, "M209_VRTC_BOUNDARY\n");
 		result = FAILURE;
 	}
-	expected = pccore_88_standard() ? (frame - sync) * (pccore_88_clock4() ? 280 : 242) / 1000 : 0;
+	expected = memoryva_pc8001        ? (frame - sync) * 280 / 1000
+	           : pccore_88_standard() ? (frame - sync) * (pccore_88_clock4() ? 280 : 242) / 1000
+	                                  : 0;
 	stalled = (SINT32)n80_crtc_bus_stall(frame);
 	if (stalled < expected || stalled > expected + 1) {
 		fprintf(stderr, "M209_DMA_SHARE expected=%d got=%d\n", (int)expected, (int)stalled);
@@ -533,6 +535,48 @@ static int display_wait_selftest(void) {
 	}
 	n80_crtc_reset();
 	pccore.realclock = 0;
+	return result;
+}
+
+/* M210: the PC-8001mkII/SR take the PC-8801mkII's waits in every mode, at
+ * their 4 MHz and whatever the VA's speed input says; the plain PC-8001
+ * takes none. Costs are compared, so the two CPU clock scales cancel. */
+static int n80_wait_selftest(void) {
+	const _MEMORYN80 saved = memoryn80;
+	const UINT8 saved_a = sysportva.a;
+	SINT32 plain[2], cost[2];
+	UINT model, speed;
+	int result = SUCCESS;
+	memoryva_pc8801 = FALSE;
+	memoryva_pc8001 = TRUE;
+	memoryn80.port31 = memoryn80.port33 = 0;
+	memoryva_88_plane = 3; /* the fixture's code is in the N80 GVRAM window */
+	memoryva_88_alu.gvam = 0;
+	for (speed = 0; speed < 2; speed++) {
+		sysportva.a = speed ? 0x20 : 0;
+		memoryn80.model = 0;
+		plain[0] = memory_clocks(0x00, 0);
+		plain[1] = memory_clocks(0x77, 0xc000);
+		for (model = 1; model <= 2; model++) {
+			memoryn80.model = (UINT8)model;
+			cost[0] = memory_clocks(0x00, 0);
+			cost[1] = memory_clocks(0x77, 0xc000);
+			/* 16 NOPs of 4 T become 5 T, 16 writes of 7 T become 8 T. */
+			if (cost[0] * 4 != plain[0] * 5 || cost[1] * 7 != plain[1] * 8) {
+				fprintf(stderr, "M210_N80_M1 model=%u speed=%u nop=%d/%d write=%d/%d\n", model,
+				        speed, (int)cost[0], (int)plain[0], (int)cost[1], (int)plain[1]);
+				result = FAILURE;
+			}
+			if (display_wait_selftest() != SUCCESS) {
+				fprintf(stderr, "M210_N80_DISPLAY model=%u speed=%u\n", model, speed);
+				result = FAILURE;
+			}
+		}
+	}
+	memoryn80 = saved;
+	sysportva.a = saved_a;
+	memoryva_pc8001 = FALSE;
+	memoryva_pc8801 = TRUE;
 	return result;
 }
 
@@ -648,6 +692,8 @@ static int memory_wait_selftest(void) {
 		fprintf(stderr, "M209_MKII_INACTIVE\n");
 		result = FAILURE;
 	}
+	if (n80_wait_selftest() != SUCCESS)
+		result = FAILURE;
 	memoryva_pc8801 = FALSE;
 	memoryva_88_plane = 3;
 	memoryva_88_alu.gvam = 0;

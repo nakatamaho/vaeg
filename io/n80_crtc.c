@@ -197,8 +197,13 @@ static uint64_t bus_slots(uint64_t phase, uint64_t slot, uint64_t count) {
 	return (n < count) ? n : count;
 }
 
+/* M210: the PC-8001mkII/SR borrow the measured PC-8801mkII timing
+ * (inferred: no PC-8001 was measured). They have no H/S or clock input. */
 BOOL n80_crtc_r2_timing(void) {
-	return memoryva_88_mode && memoryva_pc8801 && !memoryva_pc8001 &&
+	if (memoryva_pc8001) {
+		return n80_crtc_active();
+	}
+	return memoryva_88_mode && memoryva_pc8801 &&
 	       (pccore_mkii_timing() || pccore_ma_timing());
 }
 
@@ -251,10 +256,10 @@ UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
 	if (n80_crtc_r2_timing()) {
 		/* R2 off/on throughput 1.39 and 1.32: DMA takes 1 - 1/ratio
 		 * of display time, including stalled cycles. No stopped share. */
-		const unsigned share = pccore_88_clock4() ? 280 : 242;
+		const unsigned share = (memoryva_pc8001 || pccore_88_clock4()) ? 280 : 242;
 		const uint64_t sync = (uint64_t)c->clock_hz * upd3301_sync_us(c);
 		uint64_t end, active;
-		if (!upd3301_display_active(c) || !pccore_88_standard())
+		if (!upd3301_display_active(c) || (!memoryva_pc8001 && !pccore_88_standard()))
 			return 0;
 		end = (delta / cycle + 1) * cycle + frame_phase(pending, cycle);
 		active = display_time(end, cycle, sync) - display_time(end - delta, cycle, sync);

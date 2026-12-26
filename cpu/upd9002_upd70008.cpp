@@ -897,7 +897,11 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			}
 			return WaitProfile::Off;
 		}
-		if (!memoryva_pc8801 || memoryva_pc8001) {
+		if (memoryva_pc8001) {
+			// M210: the PC-8001mkII/SR borrow the mkII's M1 wait (inferred).
+			return n80_crtc_active() ? WaitProfile::MkII : WaitProfile::Off;
+		}
+		if (!memoryva_pc8801) {
 			return WaitProfile::Off;
 		}
 		if (pccore_mkii_timing()) {
