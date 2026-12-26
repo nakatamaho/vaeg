@@ -111,9 +111,10 @@ running state at once as the newest of five quick saves (`quick1.sav` to
 is dropped, and a failed save leaves the five unchanged) and Shift+F12
 load the newest. A second press within one second is ignored. A notice
 appears at the top right; nothing stops. Before a quick load the running
-state is kept as `quickundo.sav`. 状態 > クイックセーブ lists the five
-(newest first), loads any of them, saves, and returns to the state before
-the last quick load.
+state is kept as `quickundo.sav`. 状態 > クイックセーブ saves and 状態 >
+クイックロード loads the newest, whatever F12 is assigned to. 状態 >
+クイックロードの一覧 lists the five (newest first), loads any of them, and
+returns to the state before the last quick load.
 
 Multi-image D88 (M120): a D88 file may hold several disks back to back.
 Opening or dropping one into FDD1 mounts its first disk there and its
@@ -159,8 +160,8 @@ else `states/common/`; the name is the image's file name (Japanese kept) and the
 hash tells equal names in different directories apart. The 保存 and 読み込み
 lists show each slot's date and its thumbnail on hover; 一覧… shows the ten
 thumbnails; 名前を付けて保存… saves `<name>.sav` in the same directory; and
-ファイルから読み込み… opens any state under `states/`. State files of
-earlier builds may be refused.
+ファイルから読み込み… opens any state under `states/` and closes once a state
+is loaded. State files of earlier builds may be refused.
 
 Tape (V1/V2 BASIC, a vaeg extension: the VA itself has no cassette)
 loads a raw `.cmt` or `.t88` tape image, or the first such image inside a
