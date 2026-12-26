@@ -436,12 +436,18 @@ void keystat_releasekey(REG8 key) {
 	}
 }
 
+BOOL keystat_shift_down(void) {
+	/* Row 8 combines left and right; ref includes pending transitions. */
+	return keystat.ref[0x70] != NKEYREF_NC || keystat.ref[0x58] != NKEYREF_NC;
+}
+
 void keystat_allrelease(void) {
 	REG8 i;
 
 	for (i = 0; i < 0x80; i++) {
 		keystat_releasekey(i);
 	}
+	keyboard_matrix_finish_taps();
 }
 
 REG8 keystat_getjoy(void) {

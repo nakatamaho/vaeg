@@ -25,8 +25,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The original self-booting carrier is no longer distributed. Its sources
 and development tests remain; it is not a distribution
-or a CTest target. The LSX-Dodgers carrier targets the PC-8801mkIISR and
-later in N88-V2 mode. The MS-DOS carrier targets PC-88VA and PC-88VA2 in V3.
+or a CTest target. The LSX-Dodgers carrier targets the PC-8801mkII and
+later in N88-V1/V2 modes. The MS-DOS carrier targets PC-88VA and PC-88VA2 in V3.
 
 ## Build and run (LSX)
 
@@ -41,66 +41,120 @@ python3 z80-measurement/build.py extract ../z80diag-build/returned.d88 --table
 
 From a CMake build directory outside the checkout configured with z80asm
 1.8, `cmake --build <dir> --target z80diag_lsx` runs the same LSX build and
-writes `<dir>/z80diag/z80diag-lsx.d88` (LSX-Dodgers 1.64 with the M203 V1
-patch, ZEXALL, ZEXDOC and the Z80DIAG autorun). The target is not part of
+writes `<dir>/z80diag/z80diag-lsx.d88` (stock LSX-Dodgers 1.67a,
+ZEXALL, ZEXDOC and the Z80DIAG autorun). The target is not part of
 the default build because the first run may download the pinned release.
 
-`lsx` is the default carrier; `both` and `all` build LSX and MS-DOS 4.0.
+`lsx` is the default carrier; `both` builds the two Z80DIAG images. `all`
+also builds the separate WAITPRB diagnostic carrier described below.
 `--assembler PATH` overrides the assembler search. `--check` builds and
-compares both images and all manifests offline. It also needs NASM and
+compares all three images and all manifests offline. It also needs NASM and
 ndisasm. Missing prerequisites give `NOT_RUN` (exit 77); a hash or version
-mismatch is an error, not a skip. `listing` generates both images and their
+mismatch is an error, not a skip. `listing` generates all images and their
 manifests outside the checkout (`--output-dir DIR`). Update the pinned hashes
 in [`check_zex_archive.py`](../tests/z80_compat/check_zex_archive.py) when the
 built distribution changes. `extract` needs no assembler.
 
-The LSX builder checks the pinned public 1.64 ZIP, member image and MIT
+### WAITPRB1-R1 — round-one hardware diagnostics
+
+Use the [six labelled XZ images and operator sheet](../tools/hardware/waitprb/README.md)
+for build `1176AEDD`, not the generic carrier below. With `--carrier waitprb-r1`,
+`build` writes raw operator copies, `listing` writes the compressed distribution
+and manifests, and `--check` rebuilds and compares them offline. R1 is separate
+from `--carrier all` and is diagnostic only, not B1 acceptance.
+
+### WAITPRB 1 — incomplete diagnostic, not for hardware
+
+```sh
+python3 z80-measurement/build.py --carrier waitprb --output-dir ../probe build
+python3 z80-measurement/analysis/waitprb.py ../probe/output.d88 --extract ../probe/raw
+python3 z80-measurement/analysis/waitprb.py ../probe/output.d88 --compare ../probe/other.d88
+python3 z80-measurement/analysis/waitprb.py --before ../probe/runs
+python3 z80-measurement/analysis/waitbudget.py
+```
+
+Use only a fresh writable scratch copy of `waitprb-lsx.d88` per synthetic
+session. At the first menu Enter or timeout loads WAITPRB; `1`, `2`, `A`
+retain their ZEX meanings. At the **second** prompt choose `1` MA, `2` mkII,
+`3` VA or `4` VA2. For MA/mkII enter `0` off or `1` on (manual MW or SW1-7,
+respectively). Never infer the switch from a loop count. DIAG-02 checks the
+four-byte revision, repeats the mode/clock reads and checks the extension
+signature on VA/VA2. Their MW setting remains unknown. The screen uses hex
+except for the decimal WP
+file number. The final prompt returns with a key. On SAVE_ERROR preserve
+the RAM and both files; never overwrite or remove either one.
+
+To bind the single-volume diagnostic to a copy, use
+`analysis/waitprb.py images/waitprb-lsx.d88 --ticket HEX16 NEW_IMAGE`
+with Python 3, a distinct nonzero 16-hex-digit identifier from an external
+log and a new path outside the checkout. The ticket replaces the untrusted
+date as the session ID; a zero ticket disables resend. On a transfer failure
+with successful close and flush only, note the old WP number, do **not**
+change disks, then press uppercase `R` to resend the sealed pair under new
+names. Record the new number as well. Two retries per boot at most; a ticket
+mismatch stops the probe. The internal WP number stays unchanged. Automatic
+extraction rejects the damaged original or mismatched physical number:
+retain the mapping for separate recovery. This is not multi-volume support.
+
+This build cannot produce a B1 pass. It emits an incomplete prefix with
+clock/IRQ blockers and, where permitted, raw DI counters, not calibrated
+measurements. `--compare` juxtaposes corresponding rows without awarding a
+pass. The reader expects one diagnostic session; an incomplete pair, bad CRC,
+wrong order, missing diagnostic book or inconsistent summary is an error.
+`--extract` writes the original pairs without editing. `--before` inventories
+one build under `01/run.d88` through `22/run.d88` with the worker exit code
+in each adjacent `exit` file (decimal, 124 for timeout). 13 is the shared
+mkII baseline, not an independent switch test. A sealed contiguous prefix
+is marked PREFIX, not accepted for extraction or comparison. Never combine
+books from different sessions to fill a gap. See the
+[design and implementation limits](../docs/agents/research/M209_waitprb_design.md).
+
+`build.py --carrier vaeg-clock-qa --output-dir ../probe build` is a separate,
+**emulator-only** Timer A fixture, excluded from `all` and distributions.
+Never use it on hardware. It assumes a disposable cold boot with exclusive
+access to the virtual sound board and no previous timer state to recover.
+For MA/VA/VA2 it stops after the first book, trying five 64-frame samples
+per divider (32, 64, 128 ticks), stopping on the first device error. It
+leaves the timers stopped, not restored to an arbitrary previous state.
+`analysis/waitprb.py` reports the raw differences, not qualified clocks.
+A zero sample error does not establish an independent oscillator or a local
+worst-case poll bound. The mkII path never dispatches this fixture.
+
+### LSX layout
+
+The LSX builder checks the pinned public 1.67a ZIP, member image and MIT
 licence hashes. Missing items are downloaded to `lsx-dodgers/` under the
 shared utility cache (`VAEG_CACHE_DIR` overrides the cache root). The
 bootstrap, directory prefix (including deleted entries), allocated FAT
-entries and original data sectors are preserved, except those of
-`LD88.BIN`, which the M203 patch rewrites in place. Additions append in
+entries and original data sectors are preserved. Additions append in
 never-used root slots and allocate consecutive clusters above the
 release's highest occupied cluster. The original release uses the PC-88-specific DPB, not a
 standard FAT boot-sector BPB: 40 cylinders, two heads, nine 512-byte
-sectors per track except C0H0, where R1 and the extra R10 are 256-byte
-bootstrap sectors. The additional R10 is outside the FAT logical-sector
+sectors per track except C0H0, where R1 is a 256-byte IPL and the last
+sector, R10, is a 512-byte bootstrap. The additional R10 is outside the FAT logical-sector
 sequence. See the generated [listing](images/LISTING.md). Generation
 requires identical FAT copies. Readback validates the primary FAT and
 its live directory entries because LSX can leave the secondary FAT stale.
 
 Boot a writable copy in drive 1 in N88-V2, V1H or V1S mode. LSX-Dodgers
-1.64 runs `AUTOEXEC.COM` automatically. The released system selects
-colour CRTC attributes but writes `03h` to port `30h` (bit 1 selects
-monochrome), followed by its copy WK30 at `EEBEh`, an address specific to
-the pinned release. The builder requires the matching initialization
-sequence exactly once in `LD88.BIN`, the IPL's preferred system file.
+1.67a runs `AUTOEXEC.COM` automatically. The second bootstrap tests for
+high-speed text RAM. With it, `LD88.BIN` selects colour (port `30h` = `01h`,
+CRTC `53h`, attribute `E8h`), including on VA/VA2. Without it, `LD8X.BIN`
+selects monochrome (`03h`, `13h`, `00h`). Both use `F3C8h` for the screen,
+so GETL can read the input line there. Neither system file is patched.
 
-The builder then patches `LD88.BIN` (M203, `src/lsx/v1s.asm`), checking
-every byte it replaces. The released system keeps its console code
-(`F000h`) and screen (`F3C8h`) in the high-speed text RAM selected by
-port `32h` TMODE, over system code and buffers in main RAM at the same
-addresses. A PC-8801 in V1S has no high-speed text RAM, so the release
-stops there. The patched initialization moves the console code to
-`CD10h` in every mode, below the stack that INIT and the command
-processor use from `D107h` down until they start AUTOEXEC, and, when a
-write through TMODE 0 reaches main RAM, puts the screen at `C158h`. It
-selects the text colour to match: with the high-speed RAM, colour (`01h`
-to port `30h`, CRTC attribute mode `53h`, attribute `E8h`), so machines
-whose text attribute decoding follows bit 1 display the colour
-attributes as text; without it, monochrome (`03h`, `13h`, `00h`). On a
-PC-8801MA in V1S, colour text from this boot stayed black on the machine
-for a reason not found (M203); monochrome text is shown. The BDOS jump
-at `(0006h)`, the exclusive TPA limit, is then at `C155h` instead of
-`CD0Dh`; the release had it at `D906h`. The addresses to relocate come
-from the upstream listing `88.LST`, which matches the pinned binary. The
-command processor sizes its load buffer for that first program from the
-boot stack, so an `AUTOEXEC.COM` larger than about 48 KiB could
-overwrite the BDOS jump and the screen; this carrier's is about 2 KiB.
+The builder checks both systems against the upstream `88.LST` and `8X.LST`
+initialization sequences. The JP operand at `0006h` is the exclusive TPA
+limit: `D906h` for LD88 and `C906h` for LD8X. The CCP starts the stack
+there and pushes the return address below it. AUTOEXEC enables VRTC for
+keyboard scanning before the first prompt, updating WKE6 at `EEB8h` or
+`E4B8h` respectively. Both systems initialize WK31 to `22h`.
 
-AUTOEXEC also enables the
-VRTC keyboard interrupt before the first prompt would normally do so;
-the builder checks the corresponding port `E6h` and WKE6 sequence.
+For R1 returns, `analysis/waitprb.py` also accepts the earlier layout with
+a 256-byte R10 after R1. A LOG without a REC followed by a retry at book 1
+produces a warning. The decoder excludes that LOG and any incomplete prefix
+of the retried cell. Only an orphan LOG may contain a sector marked with a
+CRC error; metadata, committed pairs and all other sectors remain strict.
 
 AUTOEXEC prints the same identification as `ZDIDENT`: F, raw IN
 30h/31h/32h/40h/6Eh, the ROM version field, and a CPU family hint
@@ -173,8 +227,8 @@ for interpretation.
 
 Records from M203 on (record version 7) add three fields, also shown on
 the identification screen as `HS RAM`, `LOOP` and `CLOCK`. `HS RAM` is
-`yes` when the patched INIT found high-speed text RAM (its BDOS jump at
-`0006h` points to CD0Dh) and `no` without it (C155h), as on a PC-8801 in
+`yes` when the IPL found high-speed text RAM (the BDOS jump at
+`0006h` points to D906h) and `no` without it (C906h), as on a PC-8801 in
 V1S; anything else is `?`. `Loop` is the number of passes of a fixed
 58-state loop over one VRTC period with interrupts off, which reflects
 the effective CPU speed including the cycles the text DMA takes; it is

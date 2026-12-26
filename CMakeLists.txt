@@ -2773,6 +2773,28 @@ if(VAEG_ENABLE_TESTS)
 
     add_test(NAME vaeg_z80diag_listing COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_listing.py")
+    add_test(NAME vaeg_m209_sound_rebuild COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/build.py" --carrier sound
+        --assembler "${VAEG_Z80ASM_EXECUTABLE}" --check)
+    set_tests_properties(vaeg_m209_sound_rebuild PROPERTIES
+        LABELS "romless;compatibility;host-only" TIMEOUT 30 SKIP_RETURN_CODE 77)
+    foreach(round IN ITEMS r1 r2)
+        string(TOUPPER "${round}" round_upper)
+        add_test(NAME vaeg_waitprb_${round}_disks COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_waitprb_disks.py" "${round_upper}Disks")
+        if(z80asm_1_8_available)
+            add_test(NAME vaeg_waitprb_${round}_rebuild COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/build.py" --carrier waitprb-${round}
+                --assembler "${VAEG_Z80ASM_EXECUTABLE}" --check)
+        else()
+            add_test(NAME vaeg_waitprb_${round}_rebuild COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/qa/z80_role_probes.py" skip
+                --reason "z80asm 1.8 unavailable; WAITPRB1-${round_upper} rebuild NOT_RUN")
+        endif()
+        set_tests_properties(vaeg_waitprb_${round}_disks vaeg_waitprb_${round}_rebuild PROPERTIES
+            LABELS "romless;compatibility;host-only" TIMEOUT 30)
+        set_tests_properties(vaeg_waitprb_${round}_rebuild PROPERTIES SKIP_RETURN_CODE 77)
+    endforeach()
     if(z80diag_dos_tools_available)
         add_test(NAME vaeg_z80diag_check COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/build.py" --check
@@ -2818,6 +2840,10 @@ if(VAEG_ENABLE_TESTS)
         if(VAEG_WERROR)
             target_compile_options(vaeg_z80diag_lsx_guest PRIVATE -Werror)
         endif()
+        add_test(NAME vaeg_waitprb_guest COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_waitprb.py"
+            --assembler "${VAEG_Z80ASM_EXECUTABLE}" --guest "$<TARGET_FILE:vaeg_z80diag_lsx_guest>")
+        set_tests_properties(vaeg_waitprb_guest PROPERTIES TIMEOUT 90 LABELS "romless;compatibility;host-only")
         add_test(NAME vaeg_z80diag_lsx_guest COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/z80-measurement/tests/test_lsx.py"
             --assembler "${VAEG_Z80ASM_EXECUTABLE}" --guest "$<TARGET_FILE:vaeg_z80diag_lsx_guest>")
@@ -2830,7 +2856,7 @@ if(VAEG_ENABLE_TESTS)
         LABELS "romless;compatibility;host-only" TIMEOUT 30)
 
     # M203: `cmake --build <dir> --target z80diag_lsx` builds the LSX-Dodgers
-    # carrier (V1S patch, ZEXALL/ZEXDOC, Z80DIAG) into <dir>/z80diag/. Not in
+    # carrier (stock V1S support, ZEXALL/ZEXDOC, Z80DIAG) into <dir>/z80diag/. Not in
     # ALL: the first build may download the pinned LSX-Dodgers release into
     # the shared cache. The build directory must lie outside the checkout.
     if(z80asm_1_8_available)

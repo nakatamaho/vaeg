@@ -31,6 +31,7 @@
 #include "io/sysportva.h"
 #include "memoryva/memoryva.h"
 #include "io/n80_crtc.h"
+#include "io/tsp.h"
 #include "cpu/upd9002_upd70008.h"
 #include "cpu/upd9002_upd70008_core_config.h"
 #include "cpu/upd780/upd780_core_config.h"
@@ -406,6 +407,18 @@ class CompatCounter final : public IClockCounter {
 		fraction_ = 0;
 	}
 
+	void ResetWaitFraction() {
+		wait_fraction_ = 0;
+	}
+
+	void WaitSixteenths(unsigned ticks) {
+		wait_fraction_ += ticks;
+		if (wait_fraction_ >= 16) {
+			past_native(wait_fraction_ / 16);
+			wait_fraction_ %= 16;
+		}
+	}
+
 	void EndMeasured(bool use_core, std::uint32_t cost) {
 		measured_ = false;
 		if (use_core) {
@@ -440,6 +453,7 @@ class CompatCounter final : public IClockCounter {
 	bool measured_ = false;
 	std::int32_t core_cycles_ = 0;
 	std::uint32_t fraction_ = 0;
+	unsigned wait_fraction_ = 0;
 };
 
 class CompatClock final : public IClock {
@@ -463,6 +477,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		have_compatible_state_ = false;
 		counter_.SetRemainclock(0);
 		counter_.ResetFraction(); // (the measured costs' carried fraction, M135)
+		ResetBusTiming();
 	}
 
 	// Shared by Enter() and StateLoad() so that a state loaded before the
@@ -506,6 +521,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
 	void Enter() {
+		ResetBusTiming();
 		if (!initialized_) {
 			if (!InitializeCore()) {
 				return;
@@ -541,6 +557,11 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		if (!initialized_) {
 			return;
 		}
+		const WaitProfile profile = CurrentWaitProfile();
+		if (profile != wait_profile_) {
+			ResetBusTiming();
+			wait_profile_ = profile;
+		}
 		counter_.SetRemainclock(CPU_REMCLOCK);
 		const std::uint16_t pc = static_cast<std::uint16_t>(Cpu().GetPC());
 		const std::uint32_t code_address = (CPU_CS << 4) + pc;
@@ -567,7 +588,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 				// and FFEF bit 4 belong to the separate native interception path.
 				if (port >= upd9002_iotrap.ranges[range] &&
 				    port <= upd9002_iotrap.ranges[range + 2]) {
-					SyncToNative();
+					SyncForNativeExit();
 					upd9002_core_compat_iotrap(input ? 0x7c : 0x7d, pc);
 					counter_.SetRemainclock(CPU_REMCLOCK);
 					compat_trace(input ? "io-trap-in" : "io-trap-out", trace_slot, op0, op1);
@@ -580,7 +601,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			const std::uint8_t vector =
 			    static_cast<std::uint8_t>(upd9002_memoryread_nowait(code_address + 2));
 			Cpu().SetPC(static_cast<std::uint16_t>(pc + 3));
-			SyncToNative();
+			SyncForNativeExit();
 			upd9002_core_compat_calln(vector, static_cast<REG16>(pc + 3));
 			counter_.SetRemainclock(CPU_REMCLOCK);
 			compat_trace("calln", trace_slot, op0, op1);
@@ -588,7 +609,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		}
 		if (!main_upd780_active_ && (op0 == 0xed) && (op1 == 0xfd)) {
 			Cpu().SetPC(static_cast<std::uint16_t>(pc + 2));
-			SyncToNative();
+			SyncForNativeExit();
 			upd9002_core_compat_retem();
 			counter_.SetRemainclock(CPU_REMCLOCK);
 			compat_trace("retem", trace_slot, op0, op1);
@@ -617,6 +638,23 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			const std::uint16_t next = static_cast<std::uint16_t>(pc + cost.length);
 			if (static_cast<std::uint16_t>(Cpu().GetPC()) == next) {
 				clocks = cost.not_taken;
+			}
+		}
+		if (VaTiming()) {
+			if (!acknowledged_ && !halted &&
+			    memoryva_n88_wait_region(code_address, FALSE) == N88_MAIN_RAM) {
+				if (op0 == 0xdb && op1 == 0x40) {
+					// IN 40h: the device already charged two native clocks.
+					use_core = false;
+					clocks = VaHigh() ? (tsp.sysp4vsync ? C(12) : C(13.625))
+					                  : (tsp.sysp4vsync ? C(10) : C(9));
+				} else if (!use_core) {
+					clocks = VaCost(op0, pc, clocks);
+				}
+			}
+			if (acknowledged_ || halted ||
+			    (!cost.fallback && Cpu().GetPC() != static_cast<UINT16>(pc + cost.length))) {
+				va_data_ = N88_OTHER;
 			}
 		}
 		counter_.EndMeasured(use_core, clocks);
@@ -648,7 +686,18 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		CPU_IP = state->pc;
 	}
 
+	void SyncForNativeExit() {
+		SyncToNative();
+		if (VaTiming()) {
+			ResetBusTiming();
+		}
+	}
+
 	void Resume() {
+		// IRET starts a new VA fetch stream, just like BRKEM.
+		if (VaTiming()) {
+			ResetBusTiming();
+		}
 		SetMemoryBases();
 		Z80CompatReg state = *Cpu().GetReg();
 		state.af = static_cast<std::uint16_t>((static_cast<std::uint16_t>(CPU_AL) << 8) |
@@ -716,6 +765,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		if (!Cpu().LoadStatus(buffer)) {
 			return FAILURE;
 		}
+		ResetBusTiming();
 		SetMemoryBases();
 		have_compatible_state_ = true;
 		// The UPD9ALT section precedes this blob in a state file and marks
@@ -761,6 +811,9 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		const std::uint32_t value = upd9002_memoryread(address & CPU_ADRSMASK);
 		const SINT32 elapsed = before - CPU_REMCLOCK;
 		const bool shared = SharesBusCycle(address & CPU_ADRSMASK, false);
+		if (!shared) {
+			MemoryWait(address & CPU_ADRSMASK, false);
+		}
 		if (elapsed > 0) {
 			CPU_REMCLOCK = before;
 			if (!shared) {
@@ -777,6 +830,9 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		upd9002_memorywrite(address & CPU_ADRSMASK, static_cast<UINT8>(data));
 		const SINT32 elapsed = before - CPU_REMCLOCK;
 		const bool shared = SharesBusCycle(address & CPU_ADRSMASK, true);
+		if (!shared) {
+			MemoryWait(address & CPU_ADRSMASK, true);
+		}
 		if (elapsed > 0) {
 			CPU_REMCLOCK = before;
 			if (!shared) {
@@ -796,7 +852,14 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		const UINT mask = N80DirectIO(static_cast<UINT8>(port), true) ? 0xff : 0xffff;
 		const UINT8 value = iocore_inp8(static_cast<UINT>(port & mask));
 		const SINT32 elapsed = before - CPU_REMCLOCK;
-		if (elapsed > 0) {
+		// R2: no VA I/O bus surcharge on these two inputs. Keep the
+		// device read and all its other bits; sample VRTC on the DMA clock.
+		if (main_upd780_active_ && n80_crtc_r2_timing() && (port == 0x40 || port == 0x31)) {
+			if (port == 0x40) {
+				const bool high = n80_crtc_vrtc(pccore_slice_elapsed(counter_.GetRemainclock()));
+				return (value & ~0x20u) | (high ? 0x20u : 0u);
+			}
+		} else if (elapsed > 0) {
 			counter_.past_native(elapsed);
 		}
 		return value;
@@ -814,15 +877,175 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
   private:
+	// M209: R2 integer CPU T states on the uPD780C; VA region increments
+	// use sixteenths of a native clock. DMA is charged separately.
+	// Sample at instruction boundaries, including inactive modes. Equal
+	// costs on two different models or speeds do not imply shared carry.
+	enum class WaitProfile { Off, MkII, Ma4S, Ma4H, Ma8S, Ma8H, VaS, VaH, Va2S, Va2H };
+	WaitProfile wait_profile_ = WaitProfile::Off;
+
+	WaitProfile CurrentWaitProfile() const {
+		if (!memoryva_88_mode) {
+			return WaitProfile::Off;
+		}
+		if (!main_upd780_active_) {
+			if (pccore.model_va == PCMODEL_VA1) {
+				return pccore_88_standard() ? WaitProfile::VaS : WaitProfile::VaH;
+			}
+			if (pccore.model_va == PCMODEL_VA2) {
+				return pccore_88_standard() ? WaitProfile::Va2S : WaitProfile::Va2H;
+			}
+			return WaitProfile::Off;
+		}
+		if (!memoryva_pc8801 || memoryva_pc8001) {
+			return WaitProfile::Off;
+		}
+		if (pccore_mkii_timing()) {
+			return WaitProfile::MkII;
+		}
+		if (!pccore_ma_timing()) {
+			return WaitProfile::Off;
+		}
+		if (pccore_88_clock4()) {
+			return pccore_88_standard() ? WaitProfile::Ma4S : WaitProfile::Ma4H;
+		}
+		return pccore_88_standard() ? WaitProfile::Ma8S : WaitProfile::Ma8H;
+	}
+
+	// Approximate prefetch overlap by the last data bus used since a
+	// control transfer. Cold on entry/restore, like fractional bus waits.
+	UINT va_data_ = N88_OTHER;
+
+	void ResetBusTiming() {
+		counter_.ResetWaitFraction();
+		va_data_ = N88_OTHER;
+	}
+
+	bool VaHigh() const {
+		return wait_profile_ == WaitProfile::VaH || wait_profile_ == WaitProfile::Va2H;
+	}
+
+	bool VaTiming() const {
+		return VaHigh() || wait_profile_ == WaitProfile::VaS || wait_profile_ == WaitProfile::Va2S;
+	}
+
+	// R1 effective compatible T, replacing (not augmenting) M135. Word fetch
+	// and execution overlap: an odd conditional transfer and an odd restart
+	// are distinct from a data access. No extra wait per instruction byte.
+	std::uint32_t VaCost(std::uint8_t op, std::uint16_t pc, std::uint32_t clocks) {
+		const bool high = VaHigh();
+		const bool va = wait_profile_ == WaitProfile::VaS || wait_profile_ == WaitProfile::VaH;
+		const bool blank = tsp.sysp4vsync != 0;
+		if (op == 0) {
+			return high ? C(2.75) : C(2.5);
+		}
+		if ((op & 0xc7) == 0xc2 && clocks == kJp) {
+			// Taken JP cc: effective refill, including display-period delay.
+			const bool odd = (pc & 1) != 0;
+			const bool restart = (Cpu().GetPC() & 1) != 0;
+			if (high) {
+				const auto base = blank ? (va ? C(13.5) : C(14.5)) : C(14.375);
+				const auto refill = va_data_ == N88_OTHER ? C(3) : C(1);
+				return base + (odd ? C(3) : 0) + (restart ? refill : 0);
+			}
+			const auto base = blank ? (va ? C(14.25) : C(17)) : (va ? C(17.75) : C(19));
+			if (!va && va_data_ == N88_OTHER) {
+				return base - (odd ? C(3) : 0) + (restart ? C(3) : 0);
+			}
+			const auto refill = va && va_data_ == N88_FAST_TEXT ? C(6) : C(1.5);
+			return base - (odd ? C(6.5) : 0) + (restart ? refill : 0);
+		}
+		// Infer short register operations and immediate words in native
+		// bus slots at S; at H allow the same fetch increment as NOP.
+		if ((op >= 0x40 && op < 0xc0 && (op & 7) != 6 && (op & 0xf8) != 0x70) ||
+		    ((op & 0xc6) == 0x04 && (op & 0x38) != 0x30)) {
+			return high ? clocks + C(0.75) : C(2);
+		}
+		if ((op & 0xcf) == 0x01 && !high) {
+			return C(4);
+		}
+		if (last_data_ == kNoAddress || va_data_ == N88_OTHER) {
+			return clocks;
+		}
+		const auto read = high ? (blank ? C(10) : C(12.375))
+		                       : (va ? (blank ? C(8) : C(9.125)) : C(10.625));
+		const auto write = high ? C(12.5) : (va ? (blank ? C(8) : C(9)) : C(10.375));
+		if ((op & 0xc7) == 0x46 || (op & 0xc7) == 0x86) {
+			return read;
+		}
+		if ((op & 0xf8) == 0x70 || op == 0x02 || op == 0x12) {
+			return write;
+		}
+		if (op == 0x34 || op == 0x35) {
+			// Two data cycles. Retain M135's one native bus slot of
+			// overlap at H; at S the ALU occupies the saved fetch slot.
+			return read + write - (high ? C(4) : 0);
+		}
+		return clocks;
+	}
+
+	void MemoryWait(std::uint32_t address, bool write) {
+		switch (wait_profile_) {
+		case WaitProfile::Off:
+			return;
+		case WaitProfile::VaS:
+		case WaitProfile::VaH:
+		case WaitProfile::Va2S:
+		case WaitProfile::Va2H:
+			if (Cpu().CodeRead()) {
+				// R1 did not execute from text RAM. Keep the stage 1 fetch estimate.
+				if (address >= 0x1f000 && memoryva_n88_wait_region(address, FALSE) == N88_FAST_TEXT) {
+					counter_.WaitSixteenths(VaHigh() ? 187 : (wait_profile_ == WaitProfile::VaS ? 48 : 14));
+				}
+			} else {
+				va_data_ = memoryva_n88_wait_region(address, write);
+				if (va_data_ == N88_FAST_TEXT) {
+					if (VaHigh()) {
+						counter_.past_native(13);
+					} else if (wait_profile_ == WaitProfile::VaS) {
+						counter_.past_native(tsp.sysp4vsync ? 1 : 0);
+					} else {
+						counter_.WaitSixteenths(tsp.sysp4vsync ? 48 : 8);
+					}
+				} else if (va_data_ == N88_GVRAM && VaHigh() && !write) {
+					counter_.past_native(3);
+				}
+			}
+			return;
+		case WaitProfile::MkII:
+			// R at 6000h changes; RH at A000h and P at 9000h do not.
+			if (Cpu().OpcodeRead() ||
+			    (pccore_mkii_sw17() && !write && !Cpu().CodeRead() && address < 0x18000 &&
+			     memoryva_n88_wait_region(address, FALSE) == N88_MAIN_RAM)) {
+				counter_.past(1);
+			}
+			return;
+		case WaitProfile::Ma4S:
+		case WaitProfile::Ma4H: {
+			if (!write && (pccore_ma_memory_wait() ||
+			               (wait_profile_ == WaitProfile::Ma4S && Cpu().OpcodeRead()))) {
+				counter_.past(1);
+			}
+			return;
+		}
+		case WaitProfile::Ma8S:
+		case WaitProfile::Ma8H:
+			const UINT region = memoryva_n88_wait_region(address, write);
+			// R1: fixed plane cost and asymmetric fast text, independent of MW.
+			if (region == N88_GVRAM) {
+				counter_.past(3);
+			} else if (region == N88_FAST_TEXT) {
+				counter_.past(write ? 1 : 2);
+			} else {
+				counter_.past(pccore_ma_memory_wait() ? 2 : 1);
+			}
+		}
+	}
+
 	// M184: the machines the M180 bus and GVRAM waits apply to: a PC-8801
 	// family machine at S (not the VA), and the PC-8001mkII/SR, which run the
 	// same CRTC at 4 MHz with no H/S input (the plain PC-8001 has no
 	// independent CRTC route yet).
-	// M198: the FH-and-later setup item メモリーウエイト is available here as
-	// pccore_88_memory_wait() (NONE/OFF/ON, latched at reset). TODO(phase B
-	// of the Z80 accuracy and wait plan, B2): charge the wait it stands for
-	// once measured. Until then it changes neither which machines wait nor
-	// by how much.
 	bool BusWaitsApply() const {
 		if (!main_upd780_active_) {
 			return false;
@@ -937,7 +1160,7 @@ void compat_step() {
 // resumed a core that was still halted (M118).
 void compat_sync_to_native() {
 	compat.LeaveHalt();
-	compat.SyncToNative();
+	compat.SyncForNativeExit();
 }
 void compat_leave() {
 }

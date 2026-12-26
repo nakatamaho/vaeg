@@ -28,6 +28,9 @@
 #include "np2.h"
 #include "textfile.h"
 #include "kbdinject.h"
+#include "machine/keystat.h"
+#include "machine/pccore.h"
+#include "iocore.h"
 #include "kbdmap.h"
 #include "romankana.h"
 #include "memoryva/memoryva.h"
@@ -727,6 +730,13 @@ static void restore_mirrored_shifts(const BOOL *saved) {
 static void tap_action(const KBD_ACTION *action) {
 	BOOL saved[2];
 
+	keyboard_matrix_tap(TRUE);
+	if (memoryva_88_mode && !memoryva_pc8001 && action->type == KBD_ACTION_GUEST_CHORD &&
+	    (guest_shift_down[0] || guest_shift_down[1]) && keystat_shift_down()) {
+		kbdinject_press(action->key);
+		keyboard_matrix_tap(FALSE);
+		return;
+	}
 	release_mirrored_shifts(saved);
 	if (action->type == KBD_ACTION_GUEST_CHORD) {
 		kbdinject_keydown(action->modifier);
@@ -736,6 +746,7 @@ static void tap_action(const KBD_ACTION *action) {
 		kbdinject_press(action->key);
 	}
 	restore_mirrored_shifts(saved);
+	keyboard_matrix_tap(FALSE);
 }
 
 static void release_tenkey_overlay_keys(void) {
@@ -1153,6 +1164,7 @@ static BOOL roman_active(void) {
 }
 
 static void emit_kana_sequence(const KANASEQ *seq) {
+	keyboard_matrix_tap(TRUE);
 	if (seq->shift) {
 		kbdinject_keydown(0x70);
 	}
@@ -1170,6 +1182,7 @@ static void emit_kana_sequence(const KANASEQ *seq) {
 	default:
 		break;
 	}
+	keyboard_matrix_tap(FALSE);
 }
 
 static const KANASEQ *find_kana_sequence(const char *token) {
@@ -1271,6 +1284,10 @@ BYTE kbdmap_lookup(UINT scancode) {
 	return KBDMAP_NC;
 }
 
+static BOOL skip_tap_repeat(BOOL repeat) {
+	return repeat && memoryva_88_mode && !memoryva_pc8001 && keyboard_matrix_busy();
+}
+
 BOOL kbdmap_keydown(UINT scancode, SDL_Keycode keycode, UINT16 mod, BOOL repeat) {
 	BYTE data;
 	int role;
@@ -1338,6 +1355,9 @@ BOOL kbdmap_keydown(UINT scancode, SDL_Keycode keycode, UINT16 mod, BOOL repeat)
 	if (roman_active()) {
 		roman_char = roman_char_from_scancode(scancode);
 		if (roman_char != '\0') {
+			if (skip_tap_repeat(repeat)) {
+				return TRUE;
+			}
 			roman_feed_char(roman_char);
 			if (scancode < SDL_NUM_SCANCODES) {
 				roman_scancode_down[scancode] = TRUE;
@@ -1354,7 +1374,9 @@ BOOL kbdmap_keydown(UINT scancode, SDL_Keycode keycode, UINT16 mod, BOOL repeat)
 			                "roman-kana");
 			return TRUE;
 		}
-		romankana_flush(&roman_state, roman_emit, NULL);
+		if (!skip_tap_repeat(repeat)) {
+			romankana_flush(&roman_state, roman_emit, NULL);
+		}
 	}
 	if (resolve_us_keytop_action(scancode, mod, &action)) {
 		if (action.type == KBD_ACTION_PASS_THROUGH) {
@@ -1364,6 +1386,10 @@ BOOL kbdmap_keydown(UINT scancode, SDL_Keycode keycode, UINT16 mod, BOOL repeat)
 			return TRUE;
 		}
 		if ((action.type == KBD_ACTION_GUEST_KEY) || (action.type == KBD_ACTION_GUEST_CHORD)) {
+			/* Do not stack auto-repeated taps faster than the matrix drains. */
+			if (skip_tap_repeat(repeat)) {
+				return TRUE;
+			}
 			tap_action(&action);
 			if (scancode < SDL_NUM_SCANCODES) {
 				us_action_down[scancode] = TRUE;
@@ -1537,6 +1563,7 @@ void kbdmap_focus_lost(void) {
 }
 
 void kbdmap_reset_frontend_state(void) {
+	keyboard_matrix_finish_taps();
 	kana_mirror = FALSE;
 	reset_transient_keys();
 }

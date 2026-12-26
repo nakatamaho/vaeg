@@ -697,14 +697,18 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 				    set_error(error, error_size, "--extra-machine requires a model name", value));
 			}
 			options->extra_machine = value;
-		} else if (!strcmp(argument, "--n88-memory-wait")) {
+		} else if (!strcmp(argument, "--n88-memory-wait") || !strcmp(argument, "--mkii-sw1-7")) {
+			const BOOL mkii = !strcmp(argument, "--mkii-sw1-7");
+			UINT *setting = mkii ? &options->mkii_sw17 : &options->n88_memory_wait;
 			value = option_value(argc, argv, &position, argument, error, error_size);
 			if ((value != NULL) && name_equal(value, "on")) {
-				options->n88_memory_wait = VAEG_CLI_MEMORY_WAIT_ON;
+				*setting = VAEG_CLI_MEMORY_WAIT_ON;
 			} else if ((value != NULL) && name_equal(value, "off")) {
-				options->n88_memory_wait = VAEG_CLI_MEMORY_WAIT_OFF;
+				*setting = VAEG_CLI_MEMORY_WAIT_OFF;
 			} else {
-				return set_error(error, error_size, "--n88-memory-wait accepts on or off", value);
+				const char *message = mkii ? "--mkii-sw1-7 accepts on or off"
+				                           : "--n88-memory-wait accepts on or off";
+				return set_error(error, error_size, message, value);
 			}
 		} else if (!strcmp(argument, "--n88-mode")) {
 			value = option_value(argc, argv, &position, argument, error, error_size);

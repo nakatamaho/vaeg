@@ -200,6 +200,7 @@ typedef struct {
 	BOOL hostdrv_write;
 	const char *roms_path;
 	const char *extra_machine; /* M113: --extra-machine model directory */
+	UINT mkii_sw17;            /* M209: VAEG_CLI_MEMORY_WAIT_* */
 	UINT n88_memory_wait;      /* M198: VAEG_CLI_MEMORY_WAIT_* */
 	UINT n88_mode;             /* M203: VAEG_CLI_N88_MODE_* */
 	UINT n88_clock;            /* M203: --n88-clock, 0 unset, 4 or 8 (MHz) */

@@ -65,7 +65,7 @@ the pinned SDL2 release recorded in ADR-0006.
 
 | Area | Options |
 |------|---------|
-| Machine | `--model va|va2`, `--n88-memory-wait on|off` (PC-8801 FH/MH and later and PC-98DO: the setup item メモリーウエイト, read at reset, no timing effect yet) |
+| Machine | `--model va|va2`, `--n88-memory-wait on|off` (PC-8801 FH/MH and later and PC-98DO: the setup item メモリーウエイト), `--mkii-sw1-7 on|off` (PC-8801mkII: main RAM data read wait). Both overrides are session-only and latched at reset. |
 | Sound | `--fmbackend np2|ymfm`, `--fmsound opn|opna`, `--ymfm-fidelity minimum|medium|maximum`, `--samplerate 11025|22050|44100`, `--soundbuffer 40..1000`, `--mute` |
 | Media | `--fdd1 path|none`, `--fdd2 path|none`, `--fdd1-image N`, `--fdd2-image N` (disk N, from 1, of a D88 file holding several disks), `--sasi1 path|none`, `--sasi2 path|none`, `--scsi0 path|none` through `--scsi6 path|none`, `--hostfat-dir path`, `--roms path` |
 | Persistence | `--cfg path`, `--no-cfg`, `--bkupmem path`, `--no-bkupmem` |
@@ -939,9 +939,13 @@ horizontal guard cells, and collapses paired left/right HCCODE kanji cells.
 `編集 -> 貼り付け` sends host clipboard text to the guest as paced keyboard
 make/break input. The shortcut is Command+V on macOS and Control+V on
 Linux/Windows. Printable ASCII and CR/LF line breaks are supported; CRLF is
-one Return. Each make or break transition is separated by 20 ms. Unsupported
-control characters and non-ASCII UTF-8 code points are skipped and counted in
-the Edit menu.
+one Return. Paste waits at least 20 ms between transitions. On the V1/V2
+matrix (except PC-8001), paste also waits for the previous matrix transition
+and any queued keys to finish before sending the next event. The same scan
+and frame limits as for US symbols apply. Typing during paste can interleave
+characters or pick up a temporary Shift; let the paste finish first.
+Unsupported control characters and non-ASCII UTF-8 code points are skipped
+and counted in the Edit menu.
 
 The queue finishes an in-flight key release, then pauses while Dear ImGui
 captures keyboard/text input or a modal is open. Reset, state load, focus
@@ -1174,6 +1178,23 @@ The Key menu exposes:
 JIS physical maps host scancode position to PC-88VA physical key
 position. US keytop maps printable US punctuation keytops/chords to
 guest keys or guest Shift chords that produce the intended ASCII symbol.
+In V1/V2 (except PC-8001), an ordinary short press stays down for at least
+two frames and until its row is read in two distinct frames, at most ten
+frames from key-down. This extra wait does not block unrelated presses.
+Re-presses, Shift and letters, and synthetic input retain their order.
+Shift alone or with arrows needs no extra hold.
+US symbols, Roman-Kana and paste share one queue with following keystrokes. A symbol reuses either guest Shift or temporarily
+releases and restores the held sides. For 40 frames after a synthetic change
+and until pending work finishes, ordinary keys can share scans. Each key waits
+for its own row to be read in two different frames before reversing state.
+The minimum is three frames (five at 4 MHz, two for ordinary keys catching up
+at 4 MHz); each wait times out after 15 frames. Redundant events add no delay.
+While busy, host repeats cannot trigger US symbol taps or advance or flush
+Roman-Kana input. Initial presses still count. A full 64-event queue forces
+only the oldest change through. Sustained symbol-heavy typing at eight or
+more characters per second can lag or lose characters. Shift can stick if
+the GUI takes the release, and leaving Roman-Kana with a lone `n` pending
+does not always commit it.
 In US mode, Right Ctrl sends the guest 全角 (ZENKAKU/FULLWIDTH) key and
 is not a host Ctrl shortcut modifier; Left Ctrl remains guest CTRL.
 Left Alt is GRPH, Right Alt is KANA, and Application is 変換. The existing

@@ -81,6 +81,8 @@ remains a useful historical reference.
   pinned [MIT-licensed SuzukiPlan Z80 emulator](https://github.com/suzukiplan/z80);
   the former Z80 core with unclear licensing is no longer part of the active
   tree; `BRKEM2` starts the V1/V2 modes;
+- printing to PDF through an emulated NEC PC-PR201 printer;
+- DIP switches of the PC-8001mkII to PC-8801mkIIMR and the PC-88VA;
 - optional on-screen graphics and text-sprite diagnostics;
 - state save slots with thumbnails, a front-panel lamp bar, and a screen
   turned 90 degrees right;
@@ -98,6 +100,28 @@ remains a useful historical reference.
 - a greatly reduced PC-98-only codebase.
 
 ## News
+
+### 2026-12-26 - Rel.20261226
+
+[Rel.20261226](https://github.com/nakatamaho/vaeg/releases/tag/rel-20261226)
+covers the commits since Rel.20261206 through M209. The main topics:
+
+- **V1/V2 speed closer to the machines.** Memory, display and I/O waits of
+  the PC-8801mkII, PC-8801MA, PC-88VA and PC-88VA2 come from timing loops
+  measured on those machines. The values are provisional.
+- **Keys are no longer dropped in V1/V2** with short presses, symbols on a
+  US keyboard, Roman-Kana input and paste, and sound made through port 40h
+  no longer clicks.
+- **DIP switches** of the PC-8001mkII to PC-8801mkIIMR and the PC-88VA,
+  **PDF printing** through an emulated NEC PC-PR201, and **archives with
+  three or more disks**.
+- PC-8801 mode names per model, V1H on the PC-8801mkIISR to MR, and many
+  V1/V2 text, colour, port, disk and cassette fixes.
+
+Packages: Windows x64 (`vaeg-20261226-m209-windows-x64.zip`), Linux x86_64
+(`vaeg-20261226-m209-linux-x86_64.tar.gz`) and macOS arm64
+(`vaeg-20261226-m209-macos-arm64.tar.gz`). See
+[Rel.20261226 changes](CHANGES.20261226.md) for the complete release notes.
 
 ### 2026-12-06 - Rel.20261206
 

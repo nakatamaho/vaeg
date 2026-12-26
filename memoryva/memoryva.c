@@ -1069,6 +1069,29 @@ static BOOL n88_monitor_selected(UINT32 address) {
 	return (memoryva_88_port31 & 0x04) && (address >= 0x16000);
 }
 
+UINT memoryva_n88_wait_region(UINT32 address, BOOL write) {
+	if (!memoryva_88_mode || address < 0x10000 || address >= 0x20000 ||
+	    (!write && n88_dic_selected(address))) {
+		return N88_OTHER;
+	}
+	/* The mkII has a plane selector but no GVAM switch. A write to the
+	 * bridge's 32h latch must not turn a 5Ch cycle into a RAM wait. */
+	if ((pccore_mkii_sw17() && memoryva_88_plane < 3 && n88_gvram_aperture(address)) ||
+	    n88_gvram_ex_selected(address) || n88_gvram_selected(address)) {
+		return N88_GVRAM;
+	}
+	if (n88_tvram_selected(address)) {
+		return N88_FAST_TEXT;
+	}
+	if (n88_ram_window_selected(address)) {
+		return N88_MAIN_RAM;
+	}
+	if (n88_eram_selected(address, write ? 0x10 : 0x01) || (!write && n88_rom_selected(address))) {
+		return N88_OTHER;
+	}
+	return N88_MAIN_RAM;
+}
+
 REG8 MEMCALL upd9002_memoryread_va(UINT32 address) {
 	if (n88_dic_selected(address)) {
 		return n88_dic_read(address);

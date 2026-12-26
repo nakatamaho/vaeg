@@ -256,8 +256,7 @@ BOOL pccore_88_clock4(void);
 BOOL pccore_88_clock4_setting(void);
 /* M198: the memory-wait setting of the running PC-8801 machine, latched at
  * reset: NONE when the machine has no such setup item (the VA, the PC-8001
- * family and the PC-8801 models before the FH). It has no timing effect
- * yet: the wait it stands for comes with the measured wait model. */
+ * family and the PC-8801 models before the FH). */
 enum {
 	PCCORE_88_MEMWAIT_NONE = 0,
 	PCCORE_88_MEMWAIT_OFF = 1,
@@ -270,6 +269,11 @@ void pccore_set_88_dip_ports(BOOL applicable, UINT8 mask30, UINT8 value30, UINT8
                              UINT8 value31);
 REG8 pccore_88_dip_port(UINT port, REG8 value);
 UINT pccore_88_memory_wait(void);
+BOOL pccore_ma_memory_wait(void);
+BOOL pccore_ma_timing(void);
+BOOL pccore_mkii_timing(void);
+void pccore_set_mkii_sw17(BOOL on);
+BOOL pccore_mkii_sw17(void);
 void pccore_slice_begin(void);
 SINT32 pccore_slice_elapsed(SINT32 remclock);
 UINT64 pccore_compat_clocks(UINT32 clocks, BOOL native_wait);

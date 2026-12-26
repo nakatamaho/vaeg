@@ -23,8 +23,8 @@
 
     ; 0100h..7FFFh child (stock ZEX uses SP from (0006h));
     ; 8000h..A3FFh record, A800h launch stack, AF00h BDOS trampoline
-    ; and stack below it, B000h resident; the patched LSX 1.64 TPA ends
-    ; at C155h without high-speed text RAM (V1S), else at CD0Dh.
+    ; and stack below it, B000h resident; stock LSX 1.67a TPA ends
+    ; at C906h without high-speed text RAM (LD8X), else at D906h.
     org 0b000h
 log: equ 8000h
 log_size: equ 2400h
@@ -423,6 +423,7 @@ limit_low_compare:
     cp limit_lo
     ret
 automatic:
+    include "waitboot.asm"
     call capture
     call show_ident
     ld de,menu_msg

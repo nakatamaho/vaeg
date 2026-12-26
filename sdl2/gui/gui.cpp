@@ -5128,7 +5128,7 @@ static void draw_advanced_settings_menu(void) {
 	}
 	draw_td2_drive_count_menu();
 	// M198: the setup item メモリーウエイト of the PC-8801 FH and later
-	// models, read at the next reset; it has no timing effect yet.
+	// models, read at the next reset by the M209 wait model.
 	{
 		const bool applicable = extrarom_memory_wait_item(np2cfg.extra_machine) != FALSE;
 		if (ImGui::MenuItem("メモリーウエイト (FH 以降・PC-98DO)", nullptr,
@@ -5137,7 +5137,7 @@ static void draw_advanced_settings_menu(void) {
 			sysmng_update(SYS_UPDATECFG);
 		}
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-			ImGui::SetTooltip(applicable ? "次のリセットで反映 (速さはまだ変わりません)"
+			ImGui::SetTooltip(applicable ? "次のリセットで反映 (速さが変わるのは PC-8801MA だけ)"
 			                             : "この機種の初期設定にはありません");
 		}
 	}

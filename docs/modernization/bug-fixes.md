@@ -63,6 +63,242 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M209 — Missing short keystrokes and late releases after synthetic input
+
+- **Symptom and cause:** In V1/V2 outside PC-8001, Shift processing can skip
+  a VRTC scan, leaving a short tap or following key with only one sample.
+  Counting repeated makes as changes delayed releases. Checking only left
+  Shift added unnecessary transitions for right Shift and could fill the FIFO.
+  Roman-Kana processed host repeats before the US symbol check, queuing
+  kana that continued to appear long after key release. Serializing every
+  ordinary chord transition after a tap could exhaust the FIFO and flush
+  unread characters. Even without synthetic input, the two-tick minimum
+  could expire before a second scan.
+- **Correction:** For ordinary short presses, defer release per key until two
+  ticks and two distinct scanned frames, capped at ten ticks from make.
+  Independent presses can pass a pending re-press; Shift and letters stay
+  ordered. Synthetic changes and their tail retain the 15-frame timeout.
+  Keep Shift stable through letter scans, share it across consecutive capitals
+  and force only the oldest event on overflow.
+  Protect following keys for 40 frames after a tap and finish outstanding waits. Paste
+  waits its turn. Ignore redundant ordinary events against the projected
+  matrix and use both guest Shift references, not just the host state.
+  While busy, skip host repeats before US taps and before feeding or flushing
+  Roman-Kana. The maintainer accepted the extra short-release wait and
+  the remaining lag or loss on sustained symbol-heavy lines at 8+ chars/s.
+  GUI-captured releases can leave Shift down; a lone Roman-Kana `n` may
+  remain uncommitted.
+- **Verification:** [Matrix and paste selftests](../../sdl2/selftest.c) cover
+  scan counts, timeout, short releases, paste retry, a queued break followed
+  by a new make, repeat drain (including a held Roman-Kana vowel) and both
+  Shift keys alone and together. `test_matrix_typing` checks both release
+  orders, independent row waits and overflow. `test_matrix_short_press`
+  covers skipped scans, re-presses, independent makes and cancellation.
+- **Milestone/task/commits:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [taps](https://github.com/nakatamaho/vaeg/commit/1ef578cdf08b1d86ee9f781eb16c79166865e424),
+  [following keys](https://github.com/nakatamaho/vaeg/commit/9a274722e82d03301d657e95ace512821a2e4f5d),
+  [scans](https://github.com/nakatamaho/vaeg/commit/7d0cc4d0b7d9455fa434f10ba661a14c639b0c56),
+  [repeats and Shift](https://github.com/nakatamaho/vaeg/commit/c9af5cdf95ab79d8a1f31ae8dbe0f3886f751168),
+  [Roman-Kana repeats](https://github.com/nakatamaho/vaeg/commit/a57dd82c5f24fc362fa818469bca5f08de25a06e),
+  [ordinary chords](https://github.com/nakatamaho/vaeg/commit/025603b06f46389d1f2d30032a6933ee6a9e2a7e),
+  [short releases](https://github.com/nakatamaho/vaeg/commit/c1e3fe6cf0a5f5444cc45b58d4273835dfc39ce8).
+
+### M209 — Port sound lost pairs of edges at sound syncs
+
+- **Symptom/scope:** intermittent clicks in the shared port 40h bit 7 path;
+  one half-period could last three times as long as expected.
+- **Cause:** the M181 filter discarded edges beyond the last whole sample.
+  The sync updated `lastenable` but not the filter target, so the next
+  transition back to that target produced no step either.
+- **Correction:** schedule fractional steps before the queue reset without
+  advancing the ring. Retain later events across recording chunks.
+- **Verification:** the [synthetic sync test](../../sdl2/selftest.c) failed
+  with `M209_PORTSOUND_SYNC_PCM` before the fix. Split and continuous PCM
+  now match, with all crossings within 0.1 sample. Full selftest passed.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [85821948](https://github.com/nakatamaho/vaeg/commit/8582194849aa35e338bc49538c3c9cfb921c0f87).
+
+### M209 — VA compatible timing retained data history across IRET
+
+- **Symptom and scope:** in VA and VA2 V1/V2 mode a taken conditional
+  jump after a native excursion could still depend on the preceding
+  compatible RAM access. A fractional text wait could also carry over.
+- **Cause:** CALLN and trapped I/O returned before normal transfer cleanup.
+  Native interrupt entry only synchronized registers, and IRET resumed
+  without the bus reset used on fresh compatible entry.
+- **Correction:** clear the [VA region history and bus fraction](../agents/research/M209_r1_results.md#stage3a)
+  on native exit from compatible execution and on IRET, without changing
+  the separate M135 instruction fraction or the state format.
+- **Verification:** [instruction tests](../../tests/upd9002/main_cpu_roles.c)
+  compare a taken JP NZ after CALLN/IRET, IRQ/IRET and state load against
+  cold and uninterrupted controls, including the next VA2 text read.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [3061e4ec](https://github.com/nakatamaho/vaeg/commit/3061e4ec9e0bba939b357b37a2bdfe09df257b54).
+
+### M209 — VA and VA2 V1/V2 timing treated graphics reads like RAM
+
+- **Symptom and scope:** high-speed compatible loops can read graphics
+  memory too quickly. Standard-speed main RAM timing also fails to
+  distinguish the VA from the VA2.
+- **Cause:** the bridge used the same M135 instruction costs on both
+  machines, scaled uniformly for H/S. Only fast text had a region
+  increment; a selected graphics read cost the same as a RAM read.
+- **Correction:** apply [provisional instruction and bus costs](../agents/research/M209_r1_results.md#stage3a)
+  to V1/V2 only. Distinguish a mapped graphics read from a write or a
+  plane selection alone. The prefetch overlap and mixed-instruction
+  costs remain estimates, not a cycle-exact model.
+- **Verification:** [adapter tests](../../tests/upd9002/main_cpu_roles.c)
+  check RAM, mapped text, graphics and retrace costs, pending versus
+  applied speed and exclusion of V3. Native instruction timing is unchanged.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [08de6e2e](https://github.com/nakatamaho/vaeg/commit/08de6e2ee84d9ac39b571aba76c448d884fabf9b).
+
+### M209 — Incorrect 88-mode display contention and access costs
+
+- **Symptom and scope:** PC-8801mkII and PC-8801MA loops lost time even
+  during vertical retrace or with text DMA stopped. The switch deltas
+  also depended on the wrong access types and address ranges.
+- **Cause:** the old bus model charged a frame-wide share even with DMA
+  off. IN 40h used the VA latch rather than the DMA clock. IN 31h and
+  40h inherited a native bus charge; the provisional fractions did not
+  represent the fixed fetch cost or distinguish lower and upper mkII RAM.
+- **Correction:** use the [conditional access table and display share](../agents/research/M209_r2_results.md)
+  only for the two reset-latched models. Preserve other profiles and the
+  VA text carry. The mkII 8000h split remains a working hypothesis.
+- **Verification:** [adapter tests](../../tests/upd9002/main_cpu_roles.c)
+  check absolute instruction clocks, model exclusions, switch and mapping
+  changes, retrace boundaries and stopped DMA.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [4a8d5ef3](https://github.com/nakatamaho/vaeg/commit/4a8d5ef38c937a5a89768e97338e14fc4808a73b).
+
+### M209 — Missing memory wait differences in 88 compatibility mode
+
+- **Symptom and cause:** changing the PC-8801MA setup memory wait did
+  not affect execution time. The CPU bridge used the S display stall but
+  never consulted the setup latch. The mkII SW1-7 bit was inactive, and
+  VA/VA2 compatible accesses lacked a separate fast-text RAM cost.
+- **Correction:** apply [provisional stage 1 deltas](../agents/research/M209_r1_results.md#stage1)
+  to memory cycles independently of display contention. Restrict SW1-7
+  to main RAM data reads and VA text waits to actual mapped bus cycles.
+  The first implementation mistook the shared setup latch for an MA
+  timing profile, slowing eight unmeasured models. Latch MA eligibility
+  separately at reset. Clearing bus carry only at reset also let a prior
+  fraction add a clock after re-entry, direct state load or a profile
+  change. Clear it at each boundary independently of M135 costs.
+  Absolute speeds and the physical fetch/read/write split remain open.
+- **Verification:** [synthetic bridge tests](../../tests/upd9002/main_cpu_roles.c)
+  compare cycle totals across clock, switch, address and mapping changes,
+  check all eight exclusions and cross boundaries with nonzero carry;
+  [CLI](../../tests/n88/memory_wait_cli.c) and [selftests](../../sdl2/selftest.c)
+  cover independent selection, persistence and reset latching.
+- **Milestone/task/commits:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [29db7468](https://github.com/nakatamaho/vaeg/commit/29db746887f2ed2871f70afaab5e0881cdd862e2),
+  [0cefc4a3](https://github.com/nakatamaho/vaeg/commit/0cefc4a3a9102d36ce947c2caffef2e0d23f8db3),
+  [d43e09d8](https://github.com/nakatamaho/vaeg/commit/d43e09d89a0991ba7688dd7e662d740391083884),
+  [d4e8363a](https://github.com/nakatamaho/vaeg/commit/d4e8363af8e2df22e06c8ccc318d54e3c61ecbf6).
+
+### M209 — WAITPRB R2 did not restart the text display
+
+- **Symptom and scope:** the mkII could remain blank instead of showing
+  DONE. The MA V1S/V1H probes share the same R2 display recovery path.
+- **Cause and correction:** `CF8BD840` rearmed the 8257 but never issued
+  Start Display to the CRTC. This cannot restart a stopped display. The
+  precise hardware trigger, including a possible underrun, remains open.
+  `B51EC800` samples port 51h, restores the channel, masks interrupts at
+  the CRTC, enables DMA and starts display before leaving DI. See the
+  [recovery contract](../agents/research/M209_r2_design.md#lsx-と画面の復帰条件).
+- **Verification:** the [guest port trace](../../tests/z80_compat/z80diag_lsx_guest.cpp)
+  checks every stop through Start Display before BDOS or HALT, including
+  [timeout, verification and save failures](../../z80-measurement/tests/test_waitprb.py).
+  Physical display recovery still needs confirmation.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [397b9852](https://github.com/nakatamaho/vaeg/commit/397b9852180419452c9c539ea559394140b8eabc).
+
+### M209 — WAITPRB R2 could halt with text DMA stopped or lose interrupt enables
+
+- **Symptom and cause:** in R2 `62638E6E`, either failed RAM restore
+  comparison jumped to the fatal halt before restarting channel 2. INT2
+  cleanup also wrote 02h even though AUTOEXEC preserves other WKE6 bits.
+- **Correction:** defer both comparisons' fatal exits until after the DMA
+  restart. Preserve IM2 and the LSX vector table, and restore I and both
+  saved E4/E6 values. See the [R2 design](../agents/research/M209_r2_design.md).
+- **Verification:** the [guest tests](../../z80-measurement/tests/test_waitprb.py)
+  inject each lost write and a stalled retrace, check the restart sequence,
+  and exercise both work pages with non-default masks, timeout and unexpected
+  interrupt vectors.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [8a31a87d](https://github.com/nakatamaho/vaeg/commit/8a31a87dde3f809f67fb9d228e4f67432ecbfa55).
+
+### M209 — WAITPRB R1 rejected reverse-order cells
+
+- **Symptom and cause:** a complete set could fail `WPRB_CELL_ORDER` because
+  the decoder imposed ascending cell IDs in addition to physical slot order.
+- **Correction and verification:** accept either acquisition order while
+  preserving label membership, uniqueness, slot and book checks. The
+  [session test](../../z80-measurement/tests/test_waitprb.py) covers both
+  orders and rejects duplicate and foreign cells.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [b1080274](https://github.com/nakatamaho/vaeg/commit/b10802740db366ff3bce8c9906deb844e1a4f589).
+
+### M209 — WAITPRB R1 could replace DONE with SAVE_ERROR
+
+- **Symptom and cause:** after a successful save, resuming after HALT
+  branched to the failure panel unconditionally. The wake source is unknown.
+- **Correction and verification:** loop back to DI on all R1 terminal paths.
+  The [archive test](../../z80-measurement/tests/test_waitprb_disks.py)
+  checks the relative target and reconstructs the prior COM digest by
+  reversing only the displacement and build tags.
+- **Milestone/task/commit:** [M209](../agents/tasks/M209_wait_tuning.md),
+  [569e53d9](https://github.com/nakatamaho/vaeg/commit/569e53d926738d265bad56b399b6d19a6adbbdb0).
+
+### M209 — WAITPRB TR/TW sampled the hidden page in LD88 modes
+
+- **Symptom/scope:** R1 TR/TW addressed F3C8h but sampled main RAM on
+  MA V1H/V2 and VA/VA2 instead of the displayed high-speed text RAM.
+- **Demonstrated cause:** LD88 BDOS selects main RAM with port 32h bit 4;
+  the probe set HL without changing the CPU window.
+- **Correction:** select high-speed RAM under DI before sample setup, restore
+  the byte and port before EI, and identify the backing in the group and
+  decoder. Leave MA V1S on main RAM and mkII inapplicable.
+- **Verification:** the [synthetic guest](../../tests/z80_compat/z80diag_lsx_guest.cpp)
+  checks the mapping at text reads/writes and restoration on BDOS calls;
+  [decoder tests](../../z80-measurement/tests/test_waitprb.py) reject
+  inconsistent RAM and saved-port fields.
+- **Milestone/task/commit:** [M209 task](../agents/tasks/M209_wait_tuning.md),
+  [e0bac83f](https://github.com/nakatamaho/vaeg/commit/e0bac83f3f017d89d14830f7f63edd64cd29aa81).
+
+### M209 — WAITPRB recovery could discard unrelated orphan logs
+
+- **Symptom/scope:** an orphan at the start of an R1 return or after a
+  completed cell could be silently excluded from validation.
+- **Demonstrated cause:** a following book 1 was sufficient even without
+  an incomplete prefix; the orphan summary was not checked.
+- **Correction:** require a verified incomplete prefix, check the next LOG
+  and require a same-cell restart. Distinguish the narrowly defined
+  [torn-sector case](../agents/research/M209_waitprb_design.md#r1)
+  with an explicit unverifiable-header warning. Never merge attempts.
+- **Verification:** [synthetic retry tests](../../z80-measurement/tests/test_waitprb.py)
+  cover every ordinary orphan position and reject invalid placement,
+  length, identity, slot, rows, totals, footer, stale tail and restart.
+- **Milestone/task/commit:** [M209 task](../agents/tasks/M209_wait_tuning.md),
+  [24db73ae](https://github.com/nakatamaho/vaeg/commit/24db73ae12c6dbd3d92bd386f3555efd088ea901).
+
+### M209 — A failed WAITPRB save hid later complete R1 sessions
+
+- **Symptom/scope:** the host decoder rejected an entire R1 return when a
+  LOG without a matching REC separated an incomplete attempt from a retry.
+- **Demonstrated cause:** the parser required a clean D88 status before
+  checking sector ownership, and the session splitter required a pair in
+  every slot, even before a restart at book 1.
+- **Correction:** warn about the orphan and any CRC status confined to its
+  data sectors. Validate and exclude the incomplete prefix only on a retry
+  of that cell. Keep allocation, committed pair and session checks strict.
+- **Verification:** the [synthetic retry test](../../z80-measurement/tests/test_waitprb.py)
+  checks recovery with and without a CRC flag and rejects the same flag on
+  a committed log (`Z80DIAG_LSX_CRC`).
+- **Milestone/task/commit:** [M209 task](../agents/tasks/M209_wait_tuning.md),
+  [af62c76e](https://github.com/nakatamaho/vaeg/commit/af62c76e0a0d822a4544b297194a4baef2b148e8).
+
 ### M208 — PC-8801 colours wrong with the factory DIP switches (M207)
 
 - **Symptom/scope:** on the PC-8801 (V1) ZENON and DOOR DOOR showed no red

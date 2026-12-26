@@ -36,7 +36,7 @@ capture:
     ld (snapshot+2+4),a
 
     ; All callers and their stacks are above the switched window.
-    ; IN 31h reports switches, not the OUT latch: use LSX 1.64 WK31.
+    ; IN 31h reports switches, not the OUT latch: both INITs set WK31 to 22h.
     ; 32h bits 0-1 select the extension bank only when enabled by 71h;
     ; disable all active-low extension selects, except for the one read of
     ; extension bank 0 below, which also clears 32h bits 0-1 until restored.
@@ -49,7 +49,8 @@ capture:
     push af
     ld a,0ffh
     out (71h),a
-    ld a,(0eebfh)
+    ld a,22h
+    nop                   ; keep the mapping sequence the same length
     push af
     and 0f9h
     out (31h),a
@@ -86,14 +87,18 @@ capture:
     ld a,(rom_bytes+4)
     ld (snapshot+20),a
     ei
-    ; M203: high-speed text RAM as the patched INIT found it. Its JP BDOS
-    ; at (0006h) is at CD0Dh with that RAM and at C155h without it.
-    ld a,(7)
+    ; Check the full JP BDOS operand: D906h (LD88) or C906h (LD8X).
+    ld hl,(6)
+    ld b,0ffh
+    ld a,l
+    cp 6
+    jr nz,fast_known
+    ld a,h
     ld b,1
-    cp 0cdh
+    cp 0d9h
     jr z,fast_known
     dec b
-    cp 0c1h
+    cp 0c9h
     jr z,fast_known
     dec b
 fast_known:

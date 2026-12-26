@@ -102,8 +102,9 @@ generates with the CP/MVA installer.") is replaced by:
 - Assembled ZEX programs and ZEX-derived programs may be stored on the
   **free diagnostic disks** and those disk images may be tracked and
   published. The free diagnostic disks are:
-  - the LSX-Dodgers 1.64 PC-88 disk for N88-V2 (2026-12-07 extension;
-    the original standalone carrier is withdrawn), whose system files
+  - the LSX-Dodgers PC-88 disk for N88-V1/V2 (2026-12-07 extension;
+    pin updated to 1.67a in M209 on 2026-12-22; the original standalone
+    carrier is withdrawn), whose system files
     are from the pinned MIT release under the AGENTS.md exception;
   - the MS-DOS 4.0 disk for V3 (the compatible mode entered with `BRKEM`),
     whose system files are those of the FreeDOS-88VA `msdos4-va.2` release

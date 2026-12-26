@@ -121,24 +121,12 @@ class FatTest(unittest.TestCase):
                 raise
             self.skipTest('pinned release cache missing')
         old = base.files()
-        system = old.pop('LD88.BIN')
         self.assertEqual({name: self.files[name] for name in old}, old)
-        # M203: LD88.BIN differs only where the system patch places code,
-        # hooks and relocated console-code addresses.
-        allowed = set(range(build.LSX_PATCH_START, build.LSX_PATCH_END))
-        for address, size in ((0xd11b, 6), (0xd121, 3), (0xd124, 3), (0xd13f, 3), (0xd14d, 4),
-                              (0xd17b, 3), (0xd1a9, 4), (0xd267, 3), (0xdeda, 4)):
-            allowed.update(range(address, address + size))
-        for address in build.LSX_VRAM_WORDS:
-            allowed.update((address, address + 1))
-        changed = {build.LSX_SYSTEM_ORIGIN + i for i, (a, b) in
-                   enumerate(zip(system, self.files['LD88.BIN'])) if a != b}
-        self.assertEqual(len(system), len(self.files['LD88.BIN']))
-        self.assertTrue(changed and changed <= allowed)
+        self.assertEqual(len(self.disk.second_bootstrap), 512)
         high = max(c for c in range(2, base.LIMIT) if base.fat_get(c))
         prefix = max(p for p in range(0, len(base.root), 32) if base.root[p]) + 32
         self.assertEqual(self.disk.root[:prefix], base.root[:prefix])
-        self.assertIn(0xe5, base.root[:prefix:32])
+        self.assertEqual(prefix, 32 * len(old))  # no holes in the 1.67a root
         self.assertEqual(self.disk.root[prefix:prefix + 11], b'AUTOEXECCOM')
         new = [c for c in range(2, base.LIMIT) if base.fat_get(c) != self.disk.fat_get(c)]
         cursor = high + 1
@@ -159,68 +147,21 @@ class FatTest(unittest.TestCase):
         self.assertEqual(self.disk.fat, base.fat)
         self.assertEqual(self.disk.mirror, self.disk.read(self.disk.FAT, 2))
         self.assertEqual(self.disk.second_bootstrap, base.second_bootstrap)
-        ld88 = set()
-        for slot in range(0, len(base.root), 32):
-            if base.root[slot:slot + 11] == b'LD88    BIN':
-                cluster = struct.unpack_from('<H', base.root, slot + 26)[0]
-                while 2 <= cluster < base.LIMIT:
-                    ld88.add(cluster)
-                    cluster = base.fat_get(cluster)
-        self.assertTrue(ld88)
         for sector in range(len(base.sectors)):
-            if sector == 0 or sector >= base.DATA and (sector - 8) // 2 not in set(new) | ld88:
+            if sector == 0 or sector >= base.DATA and (sector - 8) // 2 not in new:
                 self.assertEqual(self.disk.read(sector, 1), base.read(sector, 1), sector)
 
-    def test_system_patch(self):
-        try:
-            system = build.lsx_base(cached_only=True).files()['LD88.BIN']
-        except build.FormatError as error:
-            if error.code != 'Z80DIAG_CACHE_MISSING':
-                raise
-            self.skipTest('pinned release cache missing')
-        code = bytes(range(1, 75))
-        symbols = {'detect': 0xd87f, 'scrtop': 0xd8a4, 'bdostop': 0xd8b0, 'newscr': 0xc158,
-                   'newcode': 0xcd10, 'scrattr': 0xd8c0, 'mode30': 0xd8c9, 'crtcattr': 0xd8d5}
-        patched = build.apply_lsx_patch(system, code, symbols)
-        at = lambda data, address, n: bytes(data[address - 0xd0f9:address - 0xd0f9 + n])
-        self.assertEqual(at(patched, 0xd87f, len(code)), code)
-        self.assertEqual(at(patched, 0xd11b, 6), bytes.fromhex('cd7fd8000000'))
-        # Both the screen clear and the DMA address/TVRAMTOP take scrtop.
-        self.assertEqual(at(patched, 0xd121, 3), bytes.fromhex('cda4d8'))
-        self.assertEqual(at(patched, 0xd17b, 3), bytes.fromhex('cda4d8'))
-        self.assertEqual(at(patched, 0xd13f, 3), bytes.fromhex('1110cd'))
-        self.assertEqual(at(patched, 0xd124, 3), bytes.fromhex('cdc0d8'))
-        self.assertEqual(at(patched, 0xd14d, 4), bytes.fromhex('cdc9d800'))
-        self.assertEqual(at(patched, 0xd1a9, 4), bytes.fromhex('cdd5d800'))
-        self.assertEqual(at(patched, 0xd267, 3), bytes.fromhex('cdb0d8'))
-        # GETL reads the command line back at LD B,H, not at H OR 30h.
-        self.assertEqual(at(patched, 0xdeda, 4), bytes.fromhex('44000000'))
-        # JP Z,CTRL1E (F0C1h) at the start of the console code, CTRLTB's first entry.
-        self.assertEqual(at(patched, 0xd334, 2), (0xf0c1 - 0xf000 + 0xcd10).to_bytes(2, 'little'))
-        self.assertEqual(at(patched, 0xef80, 2), (0xf09f - 0xf000 + 0xcd10).to_bytes(2, 'little'))
-        for address, mutation in ((0xd335, 0x20), (0xd11c, 1), (0xd8c0, 1), (0xd14e, 1),
-                                  (0xd125, 1), (0xd1aa, 1), (0xdedb, 1)):
-            changed = bytearray(system)
-            changed[address - 0xd0f9] ^= mutation
-            with self.subTest(address=hex(address)), self.assertRaises(build.FormatError) as error:
-                build.apply_lsx_patch(bytes(changed), code, symbols)
-            self.assertEqual(error.exception.code, 'Z80DIAG_LSX_PATCH_SIGNATURE')
-        for bad_code, bad_symbols in ((bytes(0x88), symbols), (code, symbols | {'detect': 0xd880})):
-            with self.subTest(size=len(bad_code), detect=hex(bad_symbols['detect'])), \
-                    self.assertRaises(build.FormatError) as error:
-                build.apply_lsx_patch(system, bad_code, bad_symbols)
-            self.assertEqual(error.exception.code, 'Z80DIAG_LAYOUT')
-
-    def test_colour_signature(self):
-        sig = bytes.fromhex('3e 03 d3 30 32 be ee')
-        irq = bytes.fromhex('3a b8 ee f6 02 d3 e6 32 b8 ee')
-        wk31 = bytes.fromhex('3e 22 d3 31 32 bf ee')
-        build.check_lsx_colour({'LD88.BIN': sig + wk31 + irq})
-        for binary, code in ((sig[1:] + wk31 + irq, 'COLOUR'), (sig * 2 + wk31 + irq, 'COLOUR'),
-                             (sig + wk31 + irq[1:], 'KEYBOARD'), (sig + wk31[1:] + irq, 'WK31')):
-            with self.subTest(binary=binary), self.assertRaises(build.FormatError) as error:
-                build.check_lsx_colour({'LD88.BIN': binary})
-            self.assertEqual(error.exception.code, f'Z80DIAG_LSX_{code}_SIGNATURE')
+    def test_system_signatures(self):
+        build.check_lsx_colour(self.files)
+        for name in ('LD88.BIN', 'LD8X.BIN'):
+            for code, pattern in [('COLOUR', 'd3 30 c9'), ('SCREEN', '21 c8 f3 22 b4'),
+                                  ('WK31', '3e 22 d3 31'),
+                                  ('KEYBOARD', 'f6 02 d3 e6 32 b8'), ('BDOS', '32 05 00 22 06 00')]:
+                changed = bytearray(self.files[name])
+                changed[changed.index(bytes.fromhex(pattern))] ^= 1
+                with self.assertRaises(build.FormatError) as err:
+                    build.check_lsx_colour(self.files | {name: changed})
+                self.assertEqual(err.exception.code, f'Z80DIAG_LSX_{code}_SIGNATURE')
 
     def test_duplicate_number(self):
         added = {'ZD00.REC': run_record(b'A'), 'ZD00.LOG': b'A', 'ZD01.REC': run_record(b'B'),
@@ -538,7 +479,7 @@ def guest_tests(assembler, guest):
                 assert all(entry['flags'] == 255 and entry['port_32'] == 0x67 for entry in records)
                 guest_contract(all(entry['version'] == 8 and entry['rom'] == '9.87' for entry in records),
                                'ROM_RECORD', case)
-                # The guest's TPA vector (D905h) is neither patched value;
+                # The guest's TPA vector (D905h) is neither stock value;
                 # its VRTC toggles every three reads unless flat.
                 guest_contract(all(entry['fast_ram'] is None and entry['clock'] == (26, 12, 15, 14, 22, 5) and
                                    entry['ext_7377'] == 0x19 and
@@ -587,7 +528,7 @@ def guest_tests(assembler, guest):
     with tempfile.TemporaryDirectory(prefix='z80diag-lsx-guest-') as tmp:
         binary = Path(tmp) / 'no-rom.com'
         code = programs['ZDIDENT.COM']
-        switch = bytes.fromhex('3a bf ee f5 e6 f9 d3 31')
+        switch = bytes.fromhex('3e 22 00 f5 e6 f9 d3 31')
         assert code.count(switch) == 1
         binary.write_bytes(code.replace(switch, switch[:-2] + b'\0\0'))
         bad = subprocess.run([guest, str(binary), tmp, 'ident'], capture_output=True)

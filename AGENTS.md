@@ -154,6 +154,8 @@ maintainer explicitly requests it, not automatically at a milestone or release:
   payloads on the committed `demos/disks/*.d88.xz` are byte-identical to the
   fresh build; if a source change alters a payload, rebuild the affected
   distribution, all-demos and all-demos-msdos4 disks in the same milestone;
+- rebuild the six M209 WAITPRB1-R1 hardware disks and compare their raw
+  hashes, XZ companions and manifests as specified in the media campaign below;
 - start every program of the all-demos disk in vaeg (PC-Engine and MS-DOS
   4.0) and confirm it draws, and run `MANDEL.BAS` from N88-BASIC;
 - record the result in the relevant task or QA report.
@@ -188,6 +190,18 @@ mismatch fails.
   all-demos-msdos4 and self-booting SGP disks build, and their payloads are
   byte-identical to the committed `demos/disks/*.d88.xz` (see "Demos stay
   buildable").
+- WAITPRB1-R1 (M209, 2026-12-22): run `python3 z80-measurement/build.py
+  --assembler <z80asm-1.8> --carrier waitprb-r1 --output-dir <scratch> build`
+  to generate six raw D88s and populate the pinned public LSX cache. Run
+  `python3 z80-measurement/build.py --assembler <z80asm-1.8> --carrier
+  waitprb-r1 --check` to rebuild and compare all six XZ files and manifests
+  under `tools/hardware/waitprb/`, plus `vaeg_waitprb_r1_disks` for the
+  operator-sheet hashes and round trips. A skipped rebuild or missing input
+  is BLOCKED, never PASS. No hardware run is part of this build check.
+- M209 listening disk: repeat the WAITPRB build and `--check` commands
+  with `--carrier sound` and run `vaeg_m209_sound_rebuild`. Compare the
+  raw SHA-256 and the XZ and manifests in `tools/hardware/sound/`.
+  A skipped or missing rebuild is BLOCKED. Listening is not a build check.
 - TSP wide-sprite probe: `python3 -I demos/tsp-wide/build-d88.py --check
   --output-dir <scratch>` builds the disk; it must match the committed
   `demos/tsp-wide/tsp-wide-msdos4.d88.xz` and hold the photographed program.
@@ -225,7 +239,7 @@ useful handoff artifacts during cleanup.
 
 The media/demo campaign also rebuilds the Z80DIAG carriers from the
 evaluated candidate (maintainer, M203, 2026-12-15): the LSX-Dodgers carrier
-with the V1 patch, ZEXALL, ZEXDOC and Z80DIAG, and the MS-DOS 4.0 carrier.
+with stock V1 support, ZEXALL, ZEXDOC and Z80DIAG, and the MS-DOS 4.0 carrier.
 Run `python3 z80-measurement/build.py --assembler <z80asm 1.8> --check`
 (both images and manifests must match the committed ones) and
 `build.py --carrier all --output-dir <scratch> build`, and record both
@@ -365,10 +379,21 @@ Release notes may summarize the ledger but do not replace it.
   source-built, freely distributable files (ADR-0015 Amendment 1 for the
   ZEX programs; the M106 exception for the MS-DOS 4.0 system files).
   A maintainer-approved extension (2026-12-07) admits the pinned MIT
-  LSX-Dodgers 1.64 PC-88 release system and files in this same directory
+  LSX-Dodgers 1.67a PC-88 release (M209 update, 2026-12-22) in this same directory
   and allow-list, with ZIP, member image and upstream licence verified by
   SHA-256 and the licence included as `LSXLIC.TXT`. No other raw D88 is
   tracked, and a disk returned from a machine is not tracked as an image.
+  A separate maintainer approval (M209, 2026-12-22) extends the distribution
+  and pinned MIT LSX-Dodgers 1.67a exception only to the six pristine
+  WAITPRB1-R1 `.d88.xz` files in `tools/hardware/waitprb/ALLOWED`, stored in
+  that directory. The same ZIP, member and licence pins and on-disk
+  `LSXLIC.TXT` are required. List every payload and its source/licence;
+  only the pinned system and freely distributable source-built additions
+  are allowed. Require raw and compressed SHA-256, reproducible XZ and
+  byte-identical decompression to the source-built D88. No raw D88 or
+  returned image is admitted there.
+  The same M209 distribution conditions apply to the single pristine
+  `tools/hardware/sound/m209-sound.d88.xz` in that directory's `ALLOWED`.
 - Treat private integration asset identities as sensitive. Tracked files must
   use neutral stable test identifiers; do not record private filenames,
   absolute paths, or hashes unless the maintainer explicitly authorizes that

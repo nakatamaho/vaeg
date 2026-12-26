@@ -29,6 +29,7 @@ import hashlib
 import html
 import importlib.util
 import json
+import lzma
 from pathlib import Path
 import re
 import shutil
@@ -48,14 +49,15 @@ sys.path.insert(0, str(HERE))
 from lsx_fat import Disk as LsxDisk, FatError
 
 LSX_IMAGE_NAME = 'z80diag-lsx.d88'
-LSX_RELEASE = 'https://github.com/tablacus/LSX-Dodgers/releases/tag/1.64'
+WAIT_IMAGE_NAME = 'waitprb-lsx.d88'
+LSX_RELEASE = 'https://github.com/tablacus/LSX-Dodgers/releases/tag/1.67a'
 LSX_INPUTS = {
-    'ldsys_164.zip': ('https://github.com/tablacus/LSX-Dodgers/releases/download/1.64/ldsys_164.zip',
-                      'aac651785125b11e0e9b5f8019dc12e0c086b2cf2ec6b1ad1da9ad7d1b3ccbbc'),
-    'LICENSE.TXT': ('https://raw.githubusercontent.com/tablacus/LSX-Dodgers/1.64/LICENSE.TXT',
+    'ldsys_167a.zip': ('https://github.com/tablacus/LSX-Dodgers/releases/download/1.67a/ldsys_167a.zip',
+                       'deeb24ca441d8cbac71376169c4ad2f0305143551d40869b2cedb33d73933c97'),
+    'LICENSE.TXT': ('https://raw.githubusercontent.com/tablacus/LSX-Dodgers/1.67a/LICENSE.TXT',
                     'e4d7b5b935fe03c91eb20b08cceabed49ec44c6f40da3049c9ef9a6cf9c0bd3b'),
 }
-LSX_BASE_HASH = '2053e814ca4a8e8272673900289eb09c58344b6b5bf209a44df32b353a35cd4c'
+LSX_BASE_HASH = '3b0a1856832c47de3df3857c5d444ae129a6f3602b8a439459a482ba1a650ccd'
 DOS_IMAGE_NAME = 'z80diag-msdos4.d88'
 HEADER_SIZE = 0x2b0
 SECTOR_SIZE = 256
@@ -392,7 +394,8 @@ def check_lsx_log_limit(resident, symbols):
             raise FormatError('Z80DIAG_LSX_LIMIT_COMPARE', f'{name} must use an immediate operand')
 
 
-def lsx_programs(assembler):
+def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False, r2=False, sound=False):
+    r1 = r1 or r2  # shared hardware carrier
     assembler = validate_assembler(assembler)
     from zexbuild import BuildError, assemble_with_symbols, build_stock
     source = HERE / 'src' / 'lsx'
@@ -414,128 +417,80 @@ def lsx_programs(assembler):
     try:
         files = (source / 'files.asm').read_text(encoding='ascii')
         flags = (HERE / 'src' / 'ident' / 'flags.asm').read_text(encoding='ascii')
+        if sound:
+            resident, _ = assemble('sound', flags=flags)
+            auto, _ = assemble('autoexec', loader=pack(resident))
+            marker = b'M209 SOUND 00000000'
+            if len(resident) > 0x1800 or auto.count(marker) != 1:
+                raise FormatError('SOUND_LAYOUT', 'resident bounds or build ID')
+            tag = hashlib.sha256(auto).hexdigest()[:8].upper().encode()
+            return {'AUTOEXEC.COM': auto.replace(marker, marker[:-8] + tag)}
         snapshot = (source / 'snapshot.asm').read_text(encoding='ascii').replace(
             '    include "flags.asm"', flags)
-        resident, resident_symbols = assemble('run', files=files, snapshot=snapshot)
+        resident, resident_symbols = assemble('run', files=files, snapshot=snapshot, waitboot='')
         check_lsx_log_limit(resident, resident_symbols)
         loader = pack(resident)
         runner, _ = assemble_with_symbols('org 100h\nxor a\n' + loader, assembler, 'loader')
         auto, _ = assemble('autoexec', loader=loader)
         ident_resident, symbols = assemble('ident', snapshot=snapshot)
         ident, _ = assemble_with_symbols('org 100h\n' + pack(ident_resident), assembler, 'ident_loader')
-        stock = {f'{name.upper()}.COM': build_stock(name, assembler) for name in PROGRAM_CYLINDERS}
+        stock = {} if r1 else {f'{name.upper()}.COM': build_stock(name, assembler) for name in PROGRAM_CYLINDERS}
     except BuildError as error:
         raise FormatError(f'Z80DIAG_{error.code}', str(error)) from error
     offset = symbols['title_hash'] - 0xb000
     placeholder = b'Z80DIAG LSX  00000000'
     tag = hashlib.sha256(auto + ident + runner + b''.join(stock.values())).hexdigest()[:8].upper().encode('ascii')
+    # LD8X has the smaller TPA. Leave at least 256 bytes below its
+    # BDOS vector for the initial stack, as loader.asm does at runtime.
     if (ident_resident[offset:offset + 8] != b'00000000' or
-            0xb100 + max(len(resident), len(ident_resident)) > 0xc155 or
-            not 0xb000 <= resident_symbols['title_hash'] < 0xd905 or
+            0xb100 + max(len(resident), len(ident_resident)) > 0xc906 or
+            not 0xb000 <= resident_symbols['title_hash'] <= 0xb000 + len(resident) - 8 or
+            any(0x100 + len(program) > 0x8000 for program in stock.values()) or
             any(p.count(placeholder) != 1 for p in (auto, ident, runner)) or
-            not auto.startswith(bytes.fromhex('3a b8 ee f6 02 d3 e6 32 b8 ee'))):
+            not auto.startswith(bytes.fromhex('21 b8 e4 3a 07 00 fe c9 28 02 26 ee 7e f6 02 d3 e6 77'))):
         raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX VRTC step, title or resident bounds')
     title = placeholder[:-8] + tag
-    return {'AUTOEXEC.COM': auto.replace(placeholder, title), **stock,
-            'ZDRUN.COM': runner.replace(placeholder, title),
-            'ZDIDENT.COM': ident.replace(placeholder, title)}
+    programs = {'AUTOEXEC.COM': auto.replace(placeholder, title), **stock,
+                'ZDRUN.COM': runner.replace(placeholder, title),
+                'ZDIDENT.COM': ident.replace(placeholder, title)}
+    if wait:
+        from waitplan import probe
+        try:
+            com, ticket = probe(assembler, assemble_with_symbols, files, flags, clock_qa=clock_qa, r1=r1, r2=r2)
+            boot = f'r1: equ {int(r1)}\nwp_length: equ {len(com)}\n' + (source / 'waitboot.asm').read_text('ascii')
+            resident, symbols = assemble('run', files=files, snapshot=snapshot, waitboot=boot)
+            check_lsx_log_limit(resident, symbols)
+            if len(resident) > 0xef0:
+                raise FormatError('WAIT_LAYOUT', 'loader overlaps BFF0h stack reserve')
+            auto, _ = assemble('autoexec', loader=pack(resident))
+        except (BuildError, ValueError) as error:
+            raise FormatError('WAIT_LAYOUT', str(error)) from error
+        if r1:
+            programs = {}
+            ticket += b'MA-1'
+        programs.update({'AUTOEXEC.COM': auto.replace(placeholder, title),
+                         'WAITPRB.COM': com, 'WPMEDIA.ID': ticket})
+    return programs
 
 
 def check_lsx_colour(files):
-    # The PC-88 IPL selects LD88.BIN first (LD.BIN is the fallback).
-    system = files.get('LD88.BIN', b'')
-    if system.count(bytes.fromhex('3e 03 d3 30 32 be ee')) != 1:
-        raise FormatError('Z80DIAG_LSX_COLOUR_SIGNATURE', 'LD88.BIN must initialise port 30h and WK30 exactly once')
-    if system.count(bytes.fromhex('3e 22 d3 31 32 bf ee')) != 1:
-        raise FormatError('Z80DIAG_LSX_WK31_SIGNATURE', 'LD88.BIN must initialise port 31h and WK31 exactly once')
-    if system.count(bytes.fromhex('3a b8 ee f6 02 d3 e6 32 b8 ee')) != 1:
-        raise FormatError('Z80DIAG_LSX_KEYBOARD_SIGNATURE', 'LD88.BIN must enable VRTC in port E6h and WKE6 exactly once')
-
-
-# M203: LD88.BIN patch for PC-8801 V1S (no high-speed text RAM) and for the
-# PC-88VA/VA2 text attributes. File offsets are LD88.BIN offsets plus the load
-# origin D0F9h. The console code (AT_VRAM, D330h-D61Fh in the file) is
-# assembled for F000h in the high-speed RAM; it moves to main RAM at CD10h in
-# every mode, below the stack. The words to relocate were read from the upstream listing
-# 88.LST (tablacus/LSX-Dodgers 676336b1, release 1.64), which matches the
-# pinned binary byte for byte: absolute operands inside AT_VRAM that name its
-# own labels, operands elsewhere that name them, and the 32 CTRLTB entries.
-LSX_SYSTEM_ORIGIN = 0xd0f9
-LSX_VRAM_SOURCE = 0xd330
-LSX_VRAM_SIZE = 0x2f0
-LSX_VRAM_TARGET = 0xcd10
-LSX_VRAM_WORDS = (0xd334, 0xd339, 0xd33e, 0xd343, 0xd34c, 0xd351, 0xd356, 0xd35b, 0xd360,
-                  0xd365, 0xd39a, 0xd3d1, 0xd40c, 0xd47a, 0xd49f, 0xd4a6, 0xd4e2,
-                  0xde41, 0xde47, 0xde4a, 0xde51, 0xde7f, 0xde82, 0xdf3d, 0xdf44, 0xdf4b,
-                  0xeed7, *range(0xef80, 0xefc0, 2))
-# INIT and AUTOEXEC use the stack from D107h down to D0D3h in vaeg; keep
-# the moved code out of D000h-D106h.
-LSX_STACK_FLOOR = 0xd000
-LSX_PATCH_START = 0xd87f
-LSX_PATCH_END = 0xd906  # INIT padding up to BDOS, zero in the release
-
-
-def patch_lsx_system(system, assembler):
-    """Return LD88.BIN with the M203 patch assembled from src/lsx/v1s.asm."""
-    from zexbuild import BuildError, assemble_with_symbols
-    try:
-        code, symbols = assemble_with_symbols(
-            (HERE / 'src' / 'lsx' / 'v1s.asm').read_text(encoding='ascii'), assembler, 'v1s')
-    except BuildError as error:
-        raise FormatError(f'Z80DIAG_{error.code}', str(error)) from error
-    return apply_lsx_patch(system, code, symbols)
-
-
-def apply_lsx_patch(system, code, symbols):
-    """Place the patch code and hooks, checking every stock byte replaced."""
-    patched = bytearray(system)
-
-    def put(address, old, new):
-        offset = address - LSX_SYSTEM_ORIGIN
-        if offset < 0 or bytes(patched[offset:offset + len(old)]) != old or len(new) != len(old):
-            raise FormatError('Z80DIAG_LSX_PATCH_SIGNATURE', f'unexpected LD88.BIN bytes at {address:04X}h')
-        patched[offset:offset + len(new)] = new
-
-    def call(name):
-        return bytes([0xcd, symbols[name] & 255, symbols[name] >> 8])
-
-    if (not {'detect', 'scrtop', 'bdostop', 'newscr', 'scrattr', 'mode30', 'crtcattr'} <= set(symbols) or
-            symbols['detect'] != LSX_PATCH_START or
-            symbols.get('newcode') != LSX_VRAM_TARGET or
-            LSX_VRAM_TARGET + LSX_VRAM_SIZE > LSX_STACK_FLOOR or
-            LSX_PATCH_START + len(code) > LSX_PATCH_END or
-            symbols['newscr'] + 120 * 25 > LSX_VRAM_TARGET):
-        raise FormatError('Z80DIAG_LAYOUT', 'invalid LSX patch layout')
-    put(LSX_PATCH_START, bytes(len(code)), code)
-    put(0xd11b, bytes.fromhex('db32e6efd332'), call('detect') + bytes(3))
-    put(0xd121, bytes.fromhex('21c8f3'), call('scrtop'))
-    put(0xd124, bytes.fromhex('11e880'), call('scrattr'))
-    put(0xd13c, bytes.fromhex('2130d3') + bytes.fromhex('1100f0') + bytes.fromhex('01f002'),
-        bytes.fromhex('2130d3') + bytes([0x11, LSX_VRAM_TARGET & 255, LSX_VRAM_TARGET >> 8]) +
-        bytes.fromhex('01f002'))
-    # Colour with high-speed RAM (VA/VA2 attributes as text, issue #95),
-    # monochrome without it (PC-8801 at S); WK30 follows. Screen clear
-    # attribute (D124h) and CRTC attribute mode (D1A9h) match.
-    put(0xd14d, bytes.fromhex('3e03d330'), call('mode30') + bytes(1))
-    put(0xd1a9, bytes.fromhex('3e53d350'), call('crtcattr') + bytes(1))
-    put(0xd17b, bytes.fromhex('21c8f3'), call('scrtop'))
-    put(0xd267, bytes.fromhex('2106d9'), call('bdostop'))
-    # GETL reads the command line back from the screen at H OR 30h, which only
-    # leaves F3C8h-FFFFh unchanged; LD B,H reads the screen at C158h too.
-    put(0xdeda, bytes.fromhex('7cf63047'), bytes.fromhex('44000000'))
-    for address in LSX_VRAM_WORDS:
-        offset = address - LSX_SYSTEM_ORIGIN
-        word = patched[offset] | patched[offset + 1] << 8
-        if not 0xf000 <= word < 0xf000 + LSX_VRAM_SIZE:
-            raise FormatError('Z80DIAG_LSX_PATCH_SIGNATURE', f'no console-code address at {address:04X}h')
-        word += LSX_VRAM_TARGET - 0xf000
-        patched[offset:offset + 2] = bytes([word & 255, word >> 8])
-    return bytes(patched)
+    # 88.LST / 8X.LST: MODE30, WK30/31, WBOOT1 and JP BDOS setup.
+    for name, page, bdos, mode, colour in (
+            ('LD88.BIN', 'ee', 'd9', 'ea d1', '3a b3 ee e6 01 3e 01 20 02 3e 03 d3 30 c9'),
+            ('LD8X.BIN', 'e4', 'c9', 'b2 c2', '3e 03 d3 30 c9')):
+        system = files.get(name, b'')
+        for code, pattern in (('COLOUR', colour), ('COLOUR', f'cd {mode} 32 be {page}'),
+                              ('SCREEN', f'21 c8 f3 22 b4 {page}'),
+                              ('WK31', f'3e 22 d3 31 32 bf {page}'),
+                              ('KEYBOARD', f'3a b8 {page} f6 02 d3 e6 32 b8 {page}'),
+                              ('BDOS', f'21 06 {bdos} 32 05 00 22 06 00')):
+            if system.count(bytes.fromhex(pattern)) != 1:
+                raise FormatError(f'Z80DIAG_LSX_{code}_SIGNATURE', f'{name}: expected one {code} signature')
 
 
 def lsx_base(*, cached_only):
     import io
-    packed = lsx_input('ldsys_164.zip', cached_only=cached_only)
+    packed = lsx_input('ldsys_167a.zip', cached_only=cached_only)
     with zipfile.ZipFile(io.BytesIO(packed)) as archive:
         base = archive.read('ldsys.d88')
     if hashlib.sha256(base).hexdigest() != LSX_BASE_HASH:
@@ -543,19 +498,148 @@ def lsx_base(*, cached_only):
     return LsxDisk(base)
 
 
-def build_lsx(assembler=None, *, cached_only=False):
+def build_lsx(assembler=None, *, cached_only=False, wait=False, clock_qa=False, r1=False, r2=False):
+    r1 = r1 or r2
     base = lsx_base(cached_only=cached_only)
     check_lsx_colour(base.files())
-    system = patch_lsx_system(base.files()['LD88.BIN'], validate_assembler(assembler))
-    base = LsxDisk(base.replace('LD88.BIN', system))
     licence = lsx_input('LICENSE.TXT', cached_only=cached_only)
-    payload = {**lsx_programs(assembler),
-               'ZEXGPL.TXT': (HERE.parent / 'external/zex/LICENSE.txt').read_bytes(),
-               'ZEXSRC.TXT': NOTICE.replace(b'Build the self-booting disk', b'Build the LSX disk')
-                                  .replace(b'--carrier v1v2 build', b'--carrier lsx build'),
-               'LSXLIC.TXT': licence,
-               'README.TXT': (HERE / 'src/lsx/readme.txt').read_bytes()}
-    return base.add(payload)
+    payload = lsx_programs(assembler, wait=wait, clock_qa=clock_qa, r1=r1, r2=r2)
+    readme = (HERE / 'src/lsx/readme.txt').read_bytes()
+    if r1:
+        readme = readme.split(b'Z80DIAG for')[0] + (
+            (b'WAITPRB1-R2' if r2 else b'WAITPRB1-R1') + b' diagnostic only. Boot a writable copy in drive 1.\n'
+            b'Stock LSX-Dodgers 1.67a: see LSXLIC.TXT.\n'
+            b'Return the whole disk including WPMEDIA.ID and every WPnn pair.\n')
+    else:
+        payload['ZEXGPL.TXT'] = (HERE.parent / 'external/zex/LICENSE.txt').read_bytes()
+        payload['ZEXSRC.TXT'] = NOTICE.replace(b'Build the self-booting disk', b'Build the LSX disk').replace(
+            b'--carrier v1v2 build', b'--carrier lsx build')
+    additions = {**payload, 'LSXLIC.TXT': licence, 'README.TXT': readme}
+    if r1 and set(additions) != {'WAITPRB.COM', 'AUTOEXEC.COM', 'WPMEDIA.ID', 'README.TXT', 'LSXLIC.TXT'}:
+        raise FormatError('WAIT_R2_PAYLOAD' if r2 else 'WAIT_R1_PAYLOAD',
+                          'unexpected additions to the pinned LSX release')
+    return base.add(additions)
+
+
+def hardware_images(image, *, r2=False):
+    from waitplan import R1_DISKS, R2_DISKS, r1_books, r2_books
+    disks, books = (R2_DISKS, r2_books) if r2 else (R1_DISKS, r1_books)
+    disk = LsxDisk(image)
+    ticket = disk.files()['WPMEDIA.ID']
+    free = sum(not disk.fat_get(c) for c in range(2, disk.LIMIT))
+    slots = sum(b in (0, 0xe5) for b in disk.root[::32])
+    for label, cells in disks.items():
+        pairs = len(cells) * len(books(label == 'MKII'))
+        # Six ordinary groups or one timer group, two sets of 5+2 attempts.
+        if (512 + max(6 * 48, 96) * 14 > 6142 or pairs > 100 or
+                pairs * 7 > free or pairs * 2 > slots):
+            raise FormatError('WAIT_SPACE', label)
+        print(f'{label}: {pairs} pairs, clusters {pairs*7}/{free}, entries {pairs*2}/{slots}')
+        yield label, disk.replace('WPMEDIA.ID', ticket[:20] + label.encode('ascii').ljust(4))
+
+
+SOUND_DIR = HERE.parent / 'tools/hardware/sound'
+SOUND_IMAGE = 'm209-sound.d88'
+
+
+def sound_disk(assembler, *, cached_only=False):
+    base = lsx_base(cached_only=cached_only)
+    files = base.files()
+    check_lsx_colour(files)
+    for name, page in (('LD88.BIN', 'ee'), ('LD8X.BIN', 'e4')):
+        if files[name].count(bytes.fromhex(f'3e 11 d3 40 32 b9 {page}')) != 1:
+            raise FormatError('SOUND_WK40', name)
+    return base.add({**lsx_programs(assembler, sound=True),
+                     'LSXLIC.TXT': lsx_input('LICENSE.TXT', cached_only=cached_only)})
+
+
+def sound_distribution(raw):
+    disk = LsxDisk(raw)
+    files = disk.files()
+    files['bootstrap (C0 H0 R1 and R10)'] = disk.read(0, 1) + disk.second_bootstrap
+    header = (HERE / 'README.md').read_text(encoding='utf-8').split('-->', 1)[0] + '-->\n'
+    listing = [header, '# M209 sound disk', '',
+               f'[LSX-Dodgers 1.67a]({LSX_RELEASE}), base image SHA-256 `{LSX_BASE_HASH}`.',
+               'Unallocated space and slack outside added files belong to that pinned release.', '',
+               '| Payload | Bytes | SHA-256 | Source | Licence |', '| --- | ---: | --- | --- | --- |']
+    for name, data in sorted(files.items()):
+        source = ('z80-measurement/src/lsx/{autoexec,loader,sound}.asm and src/ident/flags.asm | BSD-2-Clause'
+                  if name == 'AUTOEXEC.COM' else 'LSX | MIT')
+        listing.append(f'| `{name}` | {len(data)} | `{hashlib.sha256(data).hexdigest()}` | {source} |')
+    archive = SOUND_IMAGE + '.xz'
+    packed = lzma.compress(raw, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC64, preset=6)
+    if lzma.decompress(packed) != raw:
+        raise FormatError('SOUND_ROUNDTRIP', archive)
+    sums = ''.join(f'{hashlib.sha256(data).hexdigest()}  {name}\n'
+                   for data, name in ((raw, SOUND_IMAGE), (packed, archive)))
+    return {archive: packed, 'ALLOWED': (archive + '\n').encode(), 'SHA256SUMS': sums.encode(),
+            'LISTING.md': ('\n'.join(listing) + '\n').encode()}
+
+
+R1_DIR = HERE.parent / 'tools/hardware/waitprb'
+R1_PREFIX = 'm209-waitprb-r1'
+R2_DIR = R1_DIR / 'r2'
+R2_PREFIX = 'm209-waitprb-r2'
+
+
+def hardware_distribution(images, *, r2=False):
+    """Describe the common FAT contents once and each disk's unique ticket separately."""
+    from waitplan import R1_DISKS, R2_BUILD, R2_DISKS
+    disks = R2_DISKS if r2 else R1_DISKS
+    version = 'R2' if r2 else 'R1'
+    if images.keys() != disks.keys():
+        raise FormatError(f'WAIT_{version}_SET', f'expected exactly the {version} labels')
+    sources = {'AUTOEXEC.COM': 'src/lsx/, src/ident/flags.asm',
+               'WAITPRB.COM': 'waitplan.py, src/lsx/, src/ident/flags.asm',
+               'README.TXT': 'src/lsx/readme.txt, build.py'}
+    header = (HERE / 'README.md').read_text(encoding='utf-8').split('-->', 1)[0] + '-->\n'
+    build_id = R2_BUILD if r2 else '1176AEDD'
+    listing = [header, f'# WAITPRB1-{version} {build_id}', '',
+               f'Generated by `z80-measurement/build.py --carrier waitprb-{version.lower()} listing`.',
+               'Source paths are relative to `z80-measurement/`. Only `WPMEDIA.ID` varies.', '',
+               '| Disk | WPMEDIA.ID bytes | SHA-256 | Source | Licence |',
+               '| --- | ---: | --- | --- | --- |']
+    output, sums = {}, []
+    common = None
+    for label in disks:
+        raw = images[label]
+        disk = LsxDisk(raw)
+        files = disk.files()
+        ticket = files.pop('WPMEDIA.ID', None)
+        expected = b'WPM2' + bytes.fromhex(build_id + ' 01000100') + bytes(8) + label.encode().ljust(4)
+        if ticket != expected:
+            raise FormatError(f'WAIT_{version}_TICKET', label)
+        if hashlib.sha256(files.get('LSXLIC.TXT', b'')).hexdigest() != LSX_INPUTS['LICENSE.TXT'][1]:
+            raise FormatError(f'WAIT_{version}_LICENCE', label)
+        files['bootstrap (C0 H0 R1 and R10)'] = disk.read(0, 1) + disk.second_bootstrap
+        if common is None:
+            common = files
+        elif common != files:
+            raise FormatError(f'WAIT_{version}_PAYLOAD', label)
+        name = f'{R2_PREFIX if r2 else R1_PREFIX}-{label}.d88'
+        archive = name.lower() + '.xz'
+        packed = lzma.compress(raw, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC64, preset=6)
+        output[archive] = packed
+        sums.extend([f'{hashlib.sha256(raw).hexdigest()}  {name}',
+                     f'{hashlib.sha256(packed).hexdigest()}  {archive}'])
+        listing.append(f'| [{label}]({archive}) | {len(ticket)} | `{hashlib.sha256(ticket).hexdigest()}` '
+                       '| waitplan.py, build.py | BSD-2-Clause |')
+    listing.extend(['', '## Common bootstrap and FAT root files', '',
+                    f'LSX: [LSX-Dodgers 1.67a]({LSX_RELEASE}), base image SHA-256 `{LSX_BASE_HASH}`.',
+                    'Unallocated space and slack outside added files belong to that pinned release.', '',
+                    '| Payload | Bytes | SHA-256 | Source | Licence |', '| --- | ---: | --- | --- | --- |'])
+    for name, data in sorted(common.items()):
+        licence = 'BSD-2-Clause' if name in sources else 'MIT'
+        listing.append(f'| `{name}` | {len(data)} | `{hashlib.sha256(data).hexdigest()}` '
+                       f'| {sources.get(name, "LSX")} | {licence} |')
+    return {**output, 'ALLOWED': ''.join(f'{name}\n' for name in output).encode(),
+            'SHA256SUMS': ('\n'.join(sums) + '\n').encode(),
+            'LISTING.md': ('\n'.join(listing) + '\n').encode()}
+
+
+# Preserve the R1 helpers used by existing build and inspection scripts.
+r1_images = hardware_images
+r1_distribution = hardware_distribution
 
 
 def is_lsx(disk):
@@ -850,19 +934,27 @@ def distribution(assembler, nasm, *, cached_only):
         fat.append((name, f'FAT root: `{name}`', data, source, licence))
     lsx = build_lsx(assembler, cached_only=cached_only)
     lsx_disk = LsxDisk(lsx)
-    upstream = f'[LSX-Dodgers 1.64]({LSX_RELEASE})'
+    upstream = f'[LSX-Dodgers 1.67a]({LSX_RELEASE})'
     lsx_origins = {**origins, 'ZEXALL.COM': origins['ZEXALL.CIM'],
                    'ZEXDOC.COM': origins['ZEXDOC.CIM'],
                    'AUTOEXEC.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
                    'ZDRUN.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
                    'ZDIDENT.COM': ('`src/lsx/`, `src/ident/flags.asm`', bsd),
-                   'README.TXT': ('`src/lsx/readme.txt`', bsd),
-                   'LD88.BIN': (f'{upstream}, patched by `src/lsx/v1s.asm`', f'MIT; patch {bsd}')}
+                   'README.TXT': ('`src/lsx/readme.txt`', bsd)}
     lsx_fat = [('bootstrap', 'C0 H0 R1 and R10', lsx_disk.read(0, 1) + lsx_disk.second_bootstrap, upstream, 'MIT')]
     for name, data in sorted(lsx_disk.files().items()):
         source, licence = lsx_origins.get(name, (upstream, 'MIT'))
         lsx_fat.append((name, f'FAT root: `{name}`', data, source, licence))
-    return distribution_files([(LSX_IMAGE_NAME, lsx, lsx_fat), (DOS_IMAGE_NAME, dos, fat)])
+    wait = build_lsx(assembler, cached_only=cached_only, wait=True)
+    wait_files = LsxDisk(wait).files()
+    wait_fat = [lsx_fat[0]]
+    for name, data in sorted(wait_files.items()):
+        source, licence = lsx_origins.get(name, (upstream, 'MIT'))
+        if name in ('WAITPRB.COM', 'WPMEDIA.ID'):
+            source, licence = '`src/lsx/`, `src/ident/flags.asm`, `waitplan.py`', bsd
+        wait_fat.append((name, f'FAT root: `{name}`', data, source, licence))
+    return distribution_files([(LSX_IMAGE_NAME, lsx, lsx_fat), (DOS_IMAGE_NAME, dos, fat),
+                               (WAIT_IMAGE_NAME, wait, wait_fat)])
 
 
 def distribution_files(carriers):
@@ -886,12 +978,12 @@ def distribution_files(carriers):
         add_sum(name, image)
         listing.extend(['', f'## [{name}]({name})', '',
                         f'D88 image: {len(image):,} bytes.', '']
-                       + (['The pinned LSX-Dodgers 1.64 release image is kept as published',
-                           'outside the added files: its deleted directory entries, its',
+                       + (['The pinned LSX-Dodgers 1.67a release image is kept as published',
+                           'outside the added files: its original directory entries, its',
                            'unallocated clusters and its file slack are carried unchanged',
                            '(maintainer decision, 2026-12-08). They belong to that release',
                            'image, which is pinned by hash, and are not listed as payloads.',
-                           ''] if name == LSX_IMAGE_NAME else [])
+                           ''] if name in (LSX_IMAGE_NAME, WAIT_IMAGE_NAME) else [])
                        + ['| Payload | Location | Bytes | Source | Licence |',
                         '| --- | --- | ---: | --- | --- |'])
         for key, location, data, source, licence in payloads:
@@ -902,11 +994,18 @@ def distribution_files(carriers):
             'LISTING.md': ('\n'.join(listing) + '\n').encode('utf-8')}
 
 
-def check_distribution(reference, generated):
+def check_distribution(reference, generated, *, readme=False):
     entries = {path.name: path for path in reference.iterdir()}
+    # Only the independently validated R2 subtree shares the R1 directory.
+    if reference == R1_DIR and R2_DIR.is_dir() and not R2_DIR.is_symlink():
+        del entries['r2']
     for path in entries.values():
         if path.is_symlink() or not path.is_file():
             raise FormatError('Z80DIAG_DISTRIBUTION_EXTRA', f'{path.name} is not a regular file')
+    if readme:
+        if 'README.md' not in entries:
+            raise FormatError('Z80DIAG_DISTRIBUTION_EXTRA', 'missing README.md')
+        del entries['README.md']
     if entries.keys() != generated.keys():
         missing = sorted(generated.keys() - entries.keys())
         extra = sorted(entries.keys() - generated.keys())
@@ -924,12 +1023,14 @@ def main(argv=None):
     parser.add_argument('--output-dir', type=Path, default=HERE.parent.parent / 'z80diag-build')
     parser.add_argument('--assembler', help='path to z80asm 1.8 (default: search PATH)')
     parser.add_argument('--nasm', help='path to NASM (default: search PATH)')
-    parser.add_argument('--carrier', choices=('lsx', 'msdos4', 'both', 'all'), default='lsx')
+    parser.add_argument('--carrier', default='lsx', choices=(
+        'lsx', 'msdos4', 'waitprb', 'both', 'all', 'vaeg-clock-qa', 'waitprb-r1', 'waitprb-r2', 'sound'))
     parser.add_argument('--ndisasm', help='path to the DOS QA prerequisite ndisasm (default: PATH)')
-    parser.add_argument('--check', action='store_true', help='verify both distributions, offline')
+    parser.add_argument('--check', action='store_true',
+                        help='verify images offline (hardware: --carrier waitprb-r1, waitprb-r2 or sound)')
     subs = parser.add_subparsers(dest='action')
     subs.add_parser('build', help='build the D88 (default action)')
-    subs.add_parser('listing', help='generate both images and their manifests out of tree')
+    subs.add_parser('listing', help='generate distributions out of tree (hardware: XZ and manifests)')
     extract = subs.add_parser('extract', help='verify and decode a record file or D88 result as JSON')
     extract.add_argument('image', type=Path)
     extract.add_argument('--record', choices=('ident', 'log', 'track'))
@@ -1000,6 +1101,8 @@ def main(argv=None):
                 args.output.write_text(text + '\n', encoding='utf-8')
             print(text)
         elif args.check or args.action == 'listing':
+            r2 = args.carrier == 'waitprb-r2'
+            r1 = r2 or args.carrier == 'waitprb-r1'
             if args.check:
                 assembler = args.assembler or 'z80asm'
                 if not shutil.which(assembler):
@@ -1007,6 +1110,8 @@ def main(argv=None):
                     return 77
                 if args.assembler is not None:
                     validate_assembler(args.assembler)
+            sound = args.carrier == 'sound'
+            if args.check and not (r1 or sound):
                 for tool in (args.nasm or 'nasm', args.ndisasm or 'ndisasm'):
                     if not shutil.which(tool):
                         print(f'NOT_RUN: required tool unavailable: {tool}', file=sys.stderr)
@@ -1014,10 +1119,19 @@ def main(argv=None):
                 if not dos_builder().DEFAULT_SOURCE.is_file():
                     print('NOT_RUN: pinned MS-DOS image is not cached', file=sys.stderr)
                     return 77
-            generated = distribution(args.assembler, args.nasm, cached_only=args.check)
+            if sound:
+                root, title = SOUND_DIR, 'M209 sound'
+                generated = sound_distribution(sound_disk(args.assembler, cached_only=args.check))
+            elif r1:
+                root, title = (R2_DIR, 'WAITPRB1-R2') if r2 else (R1_DIR, 'WAITPRB1-R1')
+                disk = build_lsx(args.assembler, cached_only=args.check, wait=True, r1=True, r2=r2)
+                generated = hardware_distribution(dict(hardware_images(disk, r2=r2)), r2=r2)
+            else:
+                root, title = HERE / 'images', 'Z80DIAG and WAITPRB'
+                generated = distribution(args.assembler, args.nasm, cached_only=args.check)
             if args.check:
-                check_distribution(HERE / 'images', generated)
-                print('Both Z80DIAG images and manifests match a fresh build')
+                check_distribution(root, generated, readme=r1 or sound)
+                print(f'{title} images and manifests match a fresh build')
             else:
                 output = args.output_dir.resolve()
                 if output.is_relative_to(HERE.parent):
@@ -1029,18 +1143,33 @@ def main(argv=None):
                         raise FormatError('Z80DIAG_LAYOUT', 'write generated files out of tree')
                     path.write_bytes(data)
         else:
-            for carrier, name in (('lsx', LSX_IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME)):
-                if args.carrier not in (carrier, 'both', 'all'):
+            for carrier, name in (('lsx', LSX_IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME),
+                                  ('waitprb', WAIT_IMAGE_NAME), ('waitprb-r1', R1_PREFIX),
+                                  ('waitprb-r2', R2_PREFIX), ('sound', SOUND_IMAGE),
+                                  ('vaeg-clock-qa', 'vaeg-clock-qa.d88')):
+                r2 = carrier == 'waitprb-r2'
+                r1 = r2 or carrier == 'waitprb-r1'
+                qa = carrier == 'vaeg-clock-qa'
+                if (r1 or qa or carrier == 'sound') and args.carrier != carrier:
                     continue
-                disk = (build_lsx(args.assembler) if carrier == 'lsx' else
-                        build_dos(args.assembler, args.nasm))
+                if args.carrier not in (carrier, 'all') and not (args.carrier == 'both' and carrier != 'waitprb'):
+                    continue
+                if carrier == 'sound':
+                    disk = sound_disk(args.assembler)
+                elif carrier == 'msdos4':
+                    disk = build_dos(args.assembler, args.nasm)
+                else:
+                    disk = build_lsx(args.assembler, wait=qa or r1 or carrier == 'waitprb',
+                                     clock_qa=qa, r1=r1, r2=r2)
                 output = args.output_dir.resolve()
                 if output.is_relative_to(HERE.parent):
                     raise FormatError('Z80DIAG_LAYOUT', 'write generated D88 files out of tree')
                 output.mkdir(parents=True, exist_ok=True)
-                path = output / name
-                path.write_bytes(disk)
-                print(f'{path}  {hashlib.sha256(disk).hexdigest()}')
+                images = hardware_images(disk, r2=r2) if r1 else [(None, disk)]
+                for label, data in images:
+                    path = output / (f'{name}-{label}.d88' if label else name)
+                    path.write_bytes(data)
+                    print(f'{path}  {hashlib.sha256(data).hexdigest()}')
     except (FormatError, FatError) as error:
         if error.code == 'Z80DIAG_CACHE_MISSING':
             print(f'NOT_RUN: {error}', file=sys.stderr)

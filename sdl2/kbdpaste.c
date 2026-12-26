@@ -28,6 +28,7 @@
 #include "kbdmap.h"
 #include "kbdpaste.h"
 #include "machine/pccore.h"
+#include "iocore.h"
 #include "memoryva.h"
 
 enum {
@@ -36,8 +37,8 @@ enum {
 	 * Guest frames between two key events. The host time alone let a key's
 	 * release pass while the guest ran no frame (frames are run in bursts
 	 * to catch up), so the guest never saw it and a repeated character
-	 * ("100", "3000") lost its repeats. The base interval is for H/native;
-	 * S needs twice as many frames for the slower guest keyboard scan.
+	 * ("100", "3000") lost its repeats. Keep the original floors for
+	 * native input and the separate PC-8001 keyboard bridge.
 	 */
 	KBDPASTE_EVENT_FRAMES = 2,
 	KBDPASTE_STATUS_SIZE = 160
@@ -407,31 +408,17 @@ BOOL kbdpaste_start_debug_text(const char *text) {
 	return kbdpaste_start(text, TRUE, TRUE);
 }
 
-static void kbdpaste_advance(UINT32 now, BOOL paused) {
+static void kbdpaste_send(UINT32 now, BOOL paused) {
 	KBDPASTE_ACTION *action = &paste.actions[paste.index];
-	BOOL cleanup_only = FALSE;
-	if (paused) {
-		if (paste.phase == KBDPASTE_PHASE_KEY_UP) {
-			kbdinject_keyup(action->guest_code);
-			paste.key_down = FALSE;
-			paste.phase = action->shift ? KBDPASTE_PHASE_SHIFT_UP : KBDPASTE_PHASE_IDLE;
-			cleanup_only = TRUE;
-		} else if (paste.phase == KBDPASTE_PHASE_SHIFT_UP) {
-			kbdinject_keyup(role_code(KBDROLE_SHIFTL));
-			paste.shift_down = FALSE;
-			paste.phase = KBDPASTE_PHASE_IDLE;
-			cleanup_only = TRUE;
-		} else if ((paste.phase == KBDPASTE_PHASE_KEY_DOWN) && paste.shift_down) {
-			kbdinject_keyup(role_code(KBDROLE_SHIFTL));
-			paste.shift_down = FALSE;
-			paste.phase = KBDPASTE_PHASE_SHIFT_DOWN;
-			paste.next_tick = now + KBDPASTE_EVENT_INTERVAL_MS;
-			return;
-		} else {
-			return;
-		}
+	/* While paused, unwind a partial chord or finish its normal releases. */
+	if (paused && paste.phase == KBDPASTE_PHASE_KEY_DOWN && paste.shift_down) {
+		kbdinject_keyup(role_code(KBDROLE_SHIFTL));
+		paste.shift_down = FALSE;
+		paste.phase = KBDPASTE_PHASE_SHIFT_DOWN;
+		paste.next_tick = now + KBDPASTE_EVENT_INTERVAL_MS;
+		return;
 	}
-	if (!cleanup_only) {
+	if (!paused || paste.phase == KBDPASTE_PHASE_KEY_UP || paste.phase == KBDPASTE_PHASE_SHIFT_UP) {
 		switch (paste.phase) {
 		case KBDPASTE_PHASE_SHIFT_DOWN:
 			kbdinject_keydown(role_code(KBDROLE_SHIFTL));
@@ -460,6 +447,8 @@ static void kbdpaste_advance(UINT32 now, BOOL paused) {
 		default:
 			break;
 		}
+	} else {
+		return;
 	}
 	if (paste.phase == KBDPASTE_PHASE_IDLE) {
 		paste.index++;
@@ -486,6 +475,15 @@ static void kbdpaste_advance(UINT32 now, BOOL paused) {
 	paste.frames = 0;
 }
 
+static void kbdpaste_advance(UINT32 now, BOOL paused) {
+	if (memoryva_88_mode && !memoryva_pc8001 && keyboard_matrix_busy()) {
+		return;
+	}
+	keyboard_matrix_tap(TRUE);
+	kbdpaste_send(now, paused);
+	keyboard_matrix_tap(FALSE);
+}
+
 void kbdpaste_tick(UINT32 now, BOOL paused) {
 	if ((paste.actions == NULL) || paste.frame_only || ((SINT32)(now - paste.next_tick) < 0)) {
 		return;
@@ -498,8 +496,10 @@ void kbdpaste_tick(UINT32 now, BOOL paused) {
 
 /* Called after every guest frame, before the debug script's frame actions. */
 void kbdpaste_frame(void) {
-	if ((paste.actions != NULL) && (paste.frames < kbdpaste_frames_per_event())) {
-		paste.frames++;
+	if (paste.actions != NULL) {
+		if (paste.frames < kbdpaste_frames_per_event()) {
+			paste.frames++;
+		}
 		if (paste.frame_only && (paste.frames >= kbdpaste_frames_per_event())) {
 			kbdpaste_advance(0, FALSE);
 		}
@@ -507,6 +507,9 @@ void kbdpaste_frame(void) {
 }
 
 UINT kbdpaste_frames_per_event(void) {
+	if (memoryva_88_mode && !memoryva_pc8001) {
+		return keyboard_matrix_phase_frames();
+	}
 	return KBDPASTE_EVENT_FRAMES * ((memoryva_88_mode && pccore_88_clock4()) ? 2 : 1);
 }
 

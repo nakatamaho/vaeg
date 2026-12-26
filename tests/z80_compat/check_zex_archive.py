@@ -93,17 +93,20 @@ SOURCE_ARCHIVE_PATCHES = {
         "95cd9170f4f7e3f31eb72fc6c15a2c80f44a03aa6f427f35253975e23aa37378",
     "docs/agents/reports/upd9002_instruction_fetch_flag.patch":
         "424541f9d1136f7c0984363c549806ad41f4d17ca430294748c1778d6751125d",
+    "docs/agents/reports/m208_upd780c_upd70008_scf_ccf.patch":
+        "4e76530e1614ed0c60522ad89124bb45ffd149ff188800ab5112b7b490779adb",
 }
 DIAG_DIR = "z80-measurement/images/"
 # Pin the published images and manifests independently of the archive.
 DIAG_IMAGES = {
-    "z80diag-lsx.d88": "a510d0909fab6d49373d5556a812c84e397109959c57b3742b1d70f03f1f25c1",
+    "z80diag-lsx.d88": "1d2fe5b2c90b6c6939ea6805e4fe915372006fa1359d8053cf7b16aa76991b83",
     "z80diag-msdos4.d88": "9ddb25b25acf8a472e8719fefcf407682f91192ca121bc40e412b27d3a2a229d",
+    "waitprb-lsx.d88": "d94dcd8d4058ee5f69502a0f66186dca164d6e7387eef5349f9d2e2cd2126c55",
 }
 DIAG_MANIFESTS = {
-    "ALLOWED": "5681e5f216b7f1cf0df3d3cddb4ea758d5814dce2175d3498da509a77be270a2",
-    "SHA256SUMS": "5b9b15d3f1da5d9e93c56483c589c61e90696db63bf25aa8adc24e1a6077f910",
-    "LISTING.md": "788638b21d883707f779ea8fd4176ba17b04ec9bd5d4633a7aa4f20bdaf3b2ab",
+    "ALLOWED": "321380d2bcc946781c391d33e0f47957dfbf9650ae997d2039679990b32a457d",
+    "SHA256SUMS": "a11a33b555fb00770cdc2396e2e708ab3094620fad0779f5743efba9ab5ed47f",
+    "LISTING.md": "8620c330cc47db3d5022c9aa2c1284006bd180da0880f9b0f40bafc873f651f5",
 }
 DIAG_MANIFEST_CODES = {
     "ALLOWED": "DIAG_ALLOWLIST",

@@ -5,6 +5,7 @@
 #include "iocore.h"
 #include "cmt.h"
 #include "machine/keystat.h"
+#include "memoryva.h"
 
 #if defined(SUPPORT_OPRECORD)
 #include "oprecord.h"
@@ -212,22 +213,41 @@ static void updatekeymap(UINT8 scancode) {
 	    (keybrd.keymap[0x09] & 0xc1) | ((keybrd.keymap[0x0c] << 1) & keybrd.keymap[0x0f] & 0x3e);
 }
 
-/*
- * Key-matrix pacing. V1/V2 software reads the matrix (ports 00h-0Eh) once
- * per VRTC, but the frontend can press and release a key within one host
- * event (US-layout taps and chords). A release is therefore applied only
- * after the key has been visible across KB_MATRIX_HOLD VRTC boundaries;
- * later events wait behind it so the order is kept. Events that need no
- * delay are applied at once, as before. The FIFO to the keyboard
- * controller (V3) is not affected. Transient input state, not saved.
- */
+/* BASIC needs two matching scans, but a busy VRTC may skip scans.
+ * Matrix pacing is transient and independent of the V3 controller FIFO. */
 enum {
 	KB_MATRIX_QUEUE = 64,
-	KB_MATRIX_HOLD = 2
+	KB_MATRIX_HOLD = 2,
+	KB_MATRIX_TAIL = 40,
+	KB_MATRIX_SHORT = 10, /* Longest two-scan interval at 4 MHz. */
+	KB_MATRIX_SPACE = 0x34,
+	KB_MATRIX_TIMEOUT = 15,
+	KB_MATRIX_TAP = 0x100,
+	KB_MATRIX_PACED = 0x200
 };
 
-static UINT8 matrix_queue[KB_MATRIX_QUEUE];
-static UINT matrix_queued;
+static UINT16 matrix_queue[KB_MATRIX_QUEUE];
+static BOOL matrix_tap, matrix_paced;
+static UINT matrix_queued, matrix_gap, matrix_tail;
+static struct matrix_wait {
+	UINT8 row, gap, timeout, scans, pending;
+	UINT reads;
+} matrix_waits[0x80];
+static UINT matrix_reads[16];
+static BOOL matrix_barrier;
+
+BOOL keyboard_matrix_busy(void) {
+	return matrix_queued || matrix_gap;
+}
+
+UINT keyboard_matrix_phase_frames(void) {
+	return pccore_88_clock4() ? 5 : 3;
+}
+
+void keyboard_matrix_tap(BOOL active) {
+	matrix_tap = active && memoryva_88_mode && !memoryva_pc8001;
+}
+
 static UINT8 matrix_tick;
 static UINT8 matrix_made_tick[0x80];
 static UINT8 matrix_held[0x80 / 8];
@@ -240,8 +260,15 @@ static BOOL matrix_release_waits(UINT8 data) {
 
 static void updatekeymap(UINT8 scancode);
 
+static struct matrix_wait *matrix_wait_for(UINT8 data) {
+	const UINT code = data & 0x7f;
+	return &matrix_waits[code == 0x78 ? 0x70 : code]; /* shared Shift */
+}
+
 static void matrix_apply(UINT8 data) {
 	const UINT code = data & 0x7f;
+	const BOOL repeat = !matrix_paced && memoryva_88_mode && !memoryva_pc8001 && data < 0x70 &&
+	                    (matrix_held[code >> 3] & (1 << (code & 7)));
 	if (data & 0x80) {
 		matrix_held[code >> 3] &= (UINT8) ~(1 << (code & 7));
 	} else {
@@ -249,43 +276,213 @@ static void matrix_apply(UINT8 data) {
 		matrix_made_tick[code] = matrix_tick;
 	}
 	updatekeymap(data);
+	if (repeat) {
+		return; /* Renew the minimum hold, not the scan wait. */
+	}
+	/* With the other Shift down, row 8 did not change. */
+	if (matrix_paced && (code == 0x70 || code == 0x78) &&
+	    !(keybrd.keymap[14] & (code == 0x70 ? 8 : 4))) {
+		return;
+	}
+	matrix_gap = keyboard_matrix_phase_frames();
+	if (matrix_paced || (memoryva_88_mode && !memoryva_pc8001 && data < 0x70)) {
+		/* Track the row BASIC scans, including the aliases in updatekeymap. */
+		struct matrix_wait *wait = matrix_wait_for(data);
+		const UINT pos = scantomap[code];
+		UINT row = pos >> 4;
+		if (pos >= 0xc0 && pos <= 0xc7) {
+			row = pos < 0xc5 ? 9 : 8; /* F6-F10 or BS/INS/DEL */
+		} else if (pos >= 0xe0 && pos <= 0xe3) {
+			row = pos < 0xe2 ? 1 : 8; /* Return or Shift */
+		} else if (pos == 0xd0 || pos == 0xd1 || row == 0xf) {
+			row = 9; /* Space or F1-F5 */
+		}
+		wait->row = row;
+		/* Two chords behind at 4 MHz: catch up on ordinary keys only. */
+		wait->gap = !matrix_paced || (!matrix_barrier && matrix_queued >= 8 && pccore_88_clock4())
+		                ? KB_MATRIX_HOLD : matrix_gap;
+		wait->timeout = matrix_paced ? KB_MATRIX_TIMEOUT : KB_MATRIX_SHORT;
+		wait->reads = matrix_reads[row];
+		wait->scans = 0;
+	}
 }
 
 static void matrix_flush(void) {
 	UINT i;
-	for (i = 0; i < matrix_queued; i++) {
-		matrix_apply(matrix_queue[i]);
+	for (i = 0; i < 0x70; i++) {
+		if (matrix_waits[i].pending) {
+			matrix_apply(i | 0x80);
+		}
 	}
-	matrix_queued = 0;
+	for (i = 0; i < matrix_queued; i++) {
+		matrix_apply((UINT8)matrix_queue[i]);
+	}
+	matrix_queued = matrix_gap = matrix_tail = 0;
+	memset(matrix_waits, 0, sizeof(matrix_waits));
+	matrix_paced = matrix_barrier = FALSE;
+}
+
+void keyboard_matrix_finish_taps(void) {
+	if (matrix_paced || (memoryva_88_mode && !memoryva_pc8001)) {
+		matrix_flush();
+	}
+}
+
+static BOOL matrix_try(UINT16 event, UINT prior) {
+	const UINT8 data = (UINT8)event;
+	const BOOL shift = (data & 0x77) == 0x70;
+	const BOOL plain = !(event & KB_MATRIX_PACED) && memoryva_88_mode && !memoryva_pc8001;
+	/* Independent ordinary keys may pass a blocked re-press. */
+	while (prior) {
+		const UINT16 prev = matrix_queue[--prior];
+		const BOOL prev_shift = (prev & 0x77) == 0x70;
+		if (!plain || (prev & KB_MATRIX_PACED) || !((prev ^ data) & 0x7f) ||
+		    (shift && (prev & 0x7f) < KB_MATRIX_SPACE) ||
+		    (prev_shift && (shift || (data & 0x7f) < KB_MATRIX_SPACE))) {
+			return FALSE;
+		}
+	}
+	/* Do not change an unread letter's case. Arrows are not letters. */
+	for (UINT i = 0; shift && i < (plain ? KB_MATRIX_SPACE : 0x70); i++) {
+		if (matrix_waits[i].gap && (matrix_held[i >> 3] & (1 << (i & 7)))) {
+			return FALSE;
+		}
+	}
+	if (event & KB_MATRIX_PACED) {
+		/* Ordinary chord members share scans; taps still serialize both ways. */
+		const BOOL tap = (event & KB_MATRIX_TAP) != 0;
+		if ((tap || matrix_barrier) ? matrix_gap : matrix_wait_for(data)->gap) {
+			return FALSE;
+		}
+		/* Shift and the letter can straddle a scan. Show Shift first. */
+		if (data < 0x70 && matrix_waits[0x70].gap && !matrix_waits[0x70].scans) {
+			return FALSE;
+		}
+		matrix_barrier = tap || (shift && (data & 0x80));
+		if (tap) {
+			matrix_tail = KB_MATRIX_TAIL;
+		}
+		if (tap && data < 0x70 && (matrix_held[data >> 3] & (1 << (data & 7)))) {
+			matrix_apply(data | 0x80);
+			return FALSE;
+		}
+	} else if (matrix_release_waits(data)) {
+		return FALSE;
+	} else if (plain && (data & 0x7f) < 0x70) {
+		struct matrix_wait *wait = matrix_wait_for(data);
+		if (wait->pending) {
+			return FALSE;
+		}
+		/* Keep the extra break wait off the FIFO head. */
+		if ((data & 0x80) && wait->gap) {
+			wait->pending = TRUE;
+			return TRUE;
+		}
+	}
+	matrix_apply(data);
+	return TRUE;
+}
+
+/* A pending break turns the next make into a new press, not a repeat. */
+static BOOL matrix_unchanged(UINT8 data) {
+	const UINT pos = scantomap[data & 0x7f];
+	UINT i = matrix_queued;
+	while (i) {
+		const UINT8 pending = (UINT8)matrix_queue[--i];
+		if (scantomap[pending & 0x7f] == pos) {
+			return !((pending ^ data) & 0x80);
+		}
+	}
+	if (matrix_wait_for(data)->pending) {
+		return (data & 0x80) != 0;
+	}
+	return !!(keybrd.keymap[pos >> 4] & (1 << (pos & 7))) == !!(data & 0x80);
 }
 
 static void matrix_send(UINT8 data) {
-	if ((matrix_queued == 0) && !matrix_release_waits(data)) {
-		matrix_apply(data);
+	UINT16 event = data;
+	if (matrix_tap) {
+		event |= KB_MATRIX_TAP;
+		matrix_paced = TRUE;
+	} else if (matrix_paced && matrix_unchanged(data)) {
+		return;
+	}
+	if (matrix_paced) {
+		event |= KB_MATRIX_PACED;
+	}
+	/* A mirrored Shift and the tap's opposite adjustment can still be
+	 * pending together. Their net Shift state is already visible. */
+	if (matrix_queued && ((data & 0x7f) == 0x70 || (data & 0x7f) == 0x78)) {
+		UINT i = matrix_queued - 1;
+		/* Consecutive capitals may have a letter break between Shift up/down. */
+		if (i && data < 0x80 && matrix_queue[i] >= (KB_MATRIX_PACED | 0x80) &&
+		    matrix_queue[i] < (KB_MATRIX_PACED | 0xf0) && matrix_queue[i - 1] == (event | 0x80)) {
+			i--;
+		} else if (i && (UINT8)matrix_queue[i] == (data ^ 0x88)) {
+			i--; /* Both sides were adjusted together. */
+		}
+		if ((UINT8)matrix_queue[i] == (data ^ 0x80) &&
+		    (((event | matrix_queue[i]) & KB_MATRIX_TAP) || (matrix_paced && data < 0x80))) {
+			matrix_queue[i] = matrix_queue[--matrix_queued];
+			return;
+		}
+	}
+	if (matrix_try(event, matrix_queued)) {
 		return;
 	}
 	if (matrix_queued >= KB_MATRIX_QUEUE) {
-		matrix_flush(); /* never lose an event; give up pacing instead */
-		matrix_apply(data);
-		return;
+		if (!matrix_paced) {
+			matrix_flush();
+			matrix_apply(data);
+			return;
+		}
+		/* Force only the oldest change; keep pacing the rest. */
+		matrix_apply((UINT8)matrix_queue[0]);
+		matrix_barrier = TRUE;
+		memmove(matrix_queue, matrix_queue + 1, --matrix_queued * sizeof(*matrix_queue));
 	}
-	matrix_queue[matrix_queued++] = data;
+	matrix_queue[matrix_queued++] = event;
 }
 
 void keyboard_matrix_tick(void) {
-	UINT done;
+	UINT done, kept = 0;
 
 	matrix_tick++;
-	for (done = 0; done < matrix_queued; done++) {
-		if (matrix_release_waits(matrix_queue[done])) {
-			break;
+	if (matrix_gap) {
+		matrix_gap--;
+		for (done = 0; done < 0x80; done++) {
+			struct matrix_wait *wait = &matrix_waits[done];
+			if (!wait->gap) {
+				continue;
+			}
+			if (wait->reads != matrix_reads[wait->row]) {
+				wait->reads = matrix_reads[wait->row];
+				wait->scans++;
+			}
+			if (!--wait->timeout || wait->gap > 1 || wait->scans >= 2) {
+				wait->gap--;
+			}
+			if (!wait->gap && wait->pending) {
+				wait->pending = FALSE;
+				matrix_apply(done | 0x80);
+			}
+			if (matrix_gap < wait->gap) {
+				matrix_gap = wait->gap;
+			}
 		}
-		matrix_apply(matrix_queue[done]);
 	}
-	if (done) {
-		memmove(matrix_queue, matrix_queue + done, matrix_queued - done);
-		matrix_queued -= done;
+	if (matrix_tail) {
+		matrix_tail--;
 	}
+	if (!matrix_tail && !keyboard_matrix_busy()) {
+		matrix_paced = FALSE;
+	}
+	for (done = 0; done < matrix_queued; done++) {
+		if (!matrix_try(matrix_queue[done], kept)) {
+			matrix_queue[kept++] = matrix_queue[done];
+		}
+	}
+	matrix_queued = kept;
 }
 
 static REG8 convertmodeldependent(REG8 data) {
@@ -341,6 +538,7 @@ static REG8 IOINPCALL keyboard_i41(UINT port) {
 }
 
 static REG8 IOINPCALL keyboardva_i000(UINT port) {
+	matrix_reads[port]++;
 	if ((port == 0x0d) && memctrlva_pc_key_hidden()) {
 		return (REG8)(keybrd.keymap[port] | 0x04); /* M203: PC released */
 	}
@@ -407,6 +605,7 @@ void keyboard_bind(void) {
 void keyboard_resetsignal(void) {
 	int i;
 
+	keyboard_matrix_finish_taps();
 	for (i = 0; i < KB_MAP; i++) {
 		keybrd.keymap[i] = 0xff;
 	}

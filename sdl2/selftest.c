@@ -3022,15 +3022,23 @@ static int test_persistence_controls(void) {
 			detail = "M144A_N80_BOOT_CONFIG";
 	}
 	np2cfg.n80_basic_mode = saved_n80_basic;
-	/* M198: the FH-and-later setup item メモリーウエイト. */
+	/* M209: the mkII switch is saved independently of the M198 setup item. */
+	const DIPSW_MODEL *mk2 = dipsw_model("PC-8801mkII");
+	const UINT32 saved_mkii = dipsw_stored(mk2);
 	for (UINT8 wait = 0; wait < 2; wait++) {
+		const UINT32 bits = dipsw_factory(mk2) | (wait ? 0 : DIPSW_MKII_SW17);
+		dipsw_set(mk2, bits);
 		np2cfg.n88_memory_wait = wait;
 		initsave();
+		dipsw_set(mk2, DIPSW_UNSET);
 		np2cfg.n88_memory_wait = (UINT8)!wait;
 		initload();
 		if (np2cfg.n88_memory_wait != wait)
 			detail = "M198_MEMWAIT_CONFIG";
+		if (dipsw_stored(mk2) != bits)
+			detail = "M209_MKII_CONFIG";
 	}
+	dipsw_set(mk2, saved_mkii);
 	np2cfg.n88_memory_wait = saved_memory_wait;
 	/* Requested defaults must not replace explicit ON/OFF selections. */
 	for (UINT8 pcg = 0; pcg < 2; pcg++) {
@@ -5791,6 +5799,7 @@ static int test_beep_state_rebase(void) {
 	const char *problem = NULL;
 	UINT16 hz_pit;
 	UINT generators;
+	SINT32 pcm[64] = {0};
 
 	SPRINTF(path, "vaeg-selftest-%lu-beep.sts", (unsigned long)getpid());
 	soundmng_initialize();
@@ -5821,8 +5830,24 @@ static int test_beep_state_rebase(void) {
 	pccore_reset();
 	memoryva_pc8801 = TRUE;
 	memoryva_pc8001 = FALSE;
+	/* Leave a fractional rise pending in the filter on the old timeline. */
+	beep_setvol(2);
+	fbeep.events = 1;
+	fbeep.event[0].clock = 65536 + 32768;
+	fbeep.event[0].enable = fbeep.enable = 1;
+	beep_getpcm(&fbeep, pcm, 1);
 	if (problem == NULL && statsave_load(path) != STATFLAG_SUCCESS) {
 		problem = "M185_BEEP_STATE_LOAD";
+	}
+	if (!problem) {
+		beep_setvol(2);
+		ZeroMemory(pcm, sizeof(pcm));
+		beep_getpcm(&fbeep, pcm, 32);
+		for (int i = 0; i < 64; i++) {
+			if (pcm[i]) {
+				problem = "M209_PORTSOUND_STATE_TAIL";
+			}
+		}
 	}
 	if (problem == NULL && (beep.clock != (SINT32)soundcfg.lastclock || beep.events != 0)) {
 		problem = "M185_BEEP_CLOCK_NOT_REBASED";
@@ -13335,6 +13360,593 @@ static BOOL matrix_shift_down(void) {
 	return (keybrd.keymap[0x08] & 0x40) == 0; /* derived SHIFT, 86h */
 }
 
+static void matrix_scan_frame(void) {
+	UINT row;
+	for (row = 0; row < 12; row++) {
+		(void)iocore_inp8(row);
+	}
+	keyboard_matrix_tick();
+}
+
+static const char *test_matrix_typing(UINT phase) {
+	UINT i, t;
+
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	keyboard_matrix_tap(FALSE);
+	for (i = 0; i < 12; i++) {
+		keyboard_send(0x70);
+		keyboard_send(0x1d);
+		keyboard_send(i & 1 ? 0xf0 : 0x9d);
+		keyboard_send(i & 1 ? 0x9d : 0xf0);
+		for (t = 0; t < 2 * phase + (i == 0); t++) {
+			matrix_scan_frame();
+		}
+		if (!matrix_a_down() || !matrix_shift_down()) {
+			return "M209_MATRIX_TYPING_CHORD";
+		}
+	}
+	for (t = 0; t < 3 * phase; t++) {
+		matrix_scan_frame();
+	}
+	if (keyboard_matrix_busy() || matrix_shift_down() || matrix_a_down()) {
+		return "M209_MATRIX_TYPING_DRAIN";
+	}
+	/* Reading Shift alone must not release A in the same chord. */
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	keyboard_matrix_tap(FALSE);
+	for (t = 0; t < 2 * phase; t++) {
+		matrix_scan_frame();
+	}
+	keyboard_send(0x70);
+	keyboard_send(0x1d);
+	if (!matrix_shift_down() || matrix_a_down()) {
+		return "M209_MATRIX_TYPING_SHIFT";
+	}
+	keyboard_send(0xf0);
+	keyboard_send(0x9d);
+	for (t = 0; t < phase; t++) {
+		(void)iocore_inp8(8);
+		keyboard_matrix_tick();
+	}
+	if (!matrix_a_down() || !matrix_shift_down()) {
+		return "M209_MATRIX_TYPING_ROW";
+	}
+	for (t = 0; t < phase + 2; t++) {
+		matrix_scan_frame();
+	}
+	if (matrix_a_down() || matrix_shift_down()) {
+		return "M209_MATRIX_TYPING_RELEASE";
+	}
+	for (t = 0; t < phase; t++) {
+		matrix_scan_frame();
+	}
+	keyboard_send(0x1d);
+	keyboard_send(0x70); /* Shift for the next symbol, before A is released. */
+	if (matrix_shift_down() || !matrix_a_down()) {
+		return "M209_MATRIX_TYPING_CASE";
+	}
+	keyboard_send(0x9d);
+	keyboard_send(0xf0);
+	keyboard_matrix_finish_taps();
+	/* One make applied and 65 changes behind it: overflow must leave
+	 * the remaining 32 presses visible, even without any more input. */
+	keyboard_matrix_tap(TRUE);
+	for (i = 0; i < 33; i++) {
+		keyboard_send(0x1d);
+		keyboard_send(0x9d);
+	}
+	keyboard_matrix_tap(FALSE);
+	for (t = 0; t < 65 * phase; t++) {
+		if (matrix_a_down() != !!((t / phase) & 1)) {
+			return "M209_MATRIX_TYPING_OVERFLOW";
+		}
+		matrix_scan_frame();
+	}
+	keyboard_matrix_finish_taps();
+	return NULL;
+}
+
+static const char *test_matrix_repeat(UINT phase) {
+	UINT t;
+
+	kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+	kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+	kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+	for (t = 0; t < 10 * phase; t++) {
+		if (!(t % 2)) {
+			kbdmap_keydown(SDL_SCANCODE_A, 0, 0, TRUE);
+		}
+		matrix_scan_frame();
+	}
+	if (!matrix_a_down() || keyboard_matrix_busy()) {
+		return "M209_MATRIX_REPEAT_BUSY";
+	}
+	kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+	if (matrix_a_down()) {
+		return "M209_MATRIX_REPEAT_RELEASE";
+	}
+	keyboard_matrix_finish_taps();
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x1d);
+	keyboard_matrix_tap(FALSE);
+	keyboard_send(0x9d);
+	keyboard_send(0x9d);
+	keyboard_send(0x1d); /* A queued break makes this a new press. */
+	keyboard_send(0x9d);
+	for (t = 0; t <= 3 * phase; t++) {
+		if (matrix_a_down() != (t < phase || (t >= 2 * phase && t < 3 * phase))) {
+			return "M209_MATRIX_PROJECTED_PRESS";
+		}
+		matrix_scan_frame();
+	}
+	keyboard_matrix_finish_taps();
+	kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+	for (t = 0; t < 20 * phase; t++) {
+		if (!(t % 2)) {
+			kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, TRUE);
+		}
+		matrix_scan_frame();
+	}
+	kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+	for (t = 0; t < 4 * phase; t++) {
+		matrix_scan_frame();
+	}
+	if (keyboard_matrix_busy() || matrix_shift_down() || !(iocore_inp8(5) & 0x80)) {
+		return "M209_MATRIX_REPEAT_TAP";
+	}
+	keyboard_matrix_finish_taps();
+	return NULL;
+}
+
+static const char *test_matrix_roman_repeat(UINT phase) {
+	UINT t;
+	const char *problem = NULL;
+
+	kbdmap_set_kana_input("roman");
+	kbdmap_keydown(SDL_SCANCODE_RALT, 0, 0, FALSE);
+	kbdmap_keyup(SDL_SCANCODE_RALT, 0, 0);
+	keyboard_matrix_finish_taps();
+	kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+	if (!keyboard_matrix_busy()) {
+		problem = "M209_MATRIX_ROMAN_PRESS";
+	}
+	for (t = 0; t < 90; t++) {
+		if (t >= 30 && !(t % 2)) {
+			kbdmap_keydown(SDL_SCANCODE_A, 0, 0, TRUE);
+		}
+		matrix_scan_frame();
+	}
+	kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+	for (t = 0; t < 2 * phase; t++) {
+		matrix_scan_frame();
+	}
+	if (!problem && keyboard_matrix_busy()) {
+		problem = "M209_MATRIX_ROMAN_REPEAT";
+	}
+	kbdmap_keydown(SDL_SCANCODE_RALT, 0, 0, FALSE);
+	kbdmap_keyup(SDL_SCANCODE_RALT, 0, 0);
+	kbdmap_set_kana_input("jis-kana");
+	keyboard_matrix_finish_taps();
+	return problem;
+}
+
+static const char *test_matrix_shifts(UINT phase) {
+	UINT side, t;
+
+	for (side = 1; side <= 3; side++) {
+		if (side & 1) {
+			kbdmap_keydown(SDL_SCANCODE_LSHIFT, 0, KMOD_LSHIFT, FALSE);
+		}
+		if (side & 2) {
+			kbdmap_keydown(SDL_SCANCODE_RSHIFT, 0, KMOD_RSHIFT, FALSE);
+		}
+		for (t = 0; t < phase; t++) {
+			matrix_scan_frame();
+		}
+		kbdmap_keydown(SDL_SCANCODE_APOSTROPHE, 0, KMOD_SHIFT, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_APOSTROPHE, 0, KMOD_SHIFT);
+		if (!matrix_shift_down() || (iocore_inp8(6) & 4)) {
+			return "M209_MATRIX_SHIFT_CHORD";
+		}
+		kbdmap_keydown(SDL_SCANCODE_SEMICOLON, 0, KMOD_SHIFT, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_SEMICOLON, 0, KMOD_SHIFT);
+		for (t = 0; t < 6 * phase; t++) {
+			const BOOL colon = !(iocore_inp8(7) & 4);
+			if (colon != (t >= 3 * phase && t < 4 * phase) || (colon && matrix_shift_down())) {
+				return "M209_MATRIX_SHIFT_SUSPEND";
+			}
+			matrix_scan_frame();
+		}
+		if ((~keybrd.keymap[14] & 12) != (side << 2)) {
+			return "M209_MATRIX_SHIFT_RESTORE";
+		}
+		/* Release the physical shifts while both restores are pending. */
+		kbdmap_keydown(SDL_SCANCODE_SEMICOLON, 0, KMOD_SHIFT, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_SEMICOLON, 0, KMOD_SHIFT);
+		if (side & 1) {
+			kbdmap_keyup(SDL_SCANCODE_LSHIFT, 0, 0);
+		}
+		if (side & 2) {
+			kbdmap_keyup(SDL_SCANCODE_RSHIFT, 0, 0);
+		}
+		for (t = 0; t < 3 * phase; t++) {
+			matrix_scan_frame();
+		}
+		if (matrix_shift_down() || keyboard_matrix_busy()) {
+			return "M209_MATRIX_SHIFT_RELEASE";
+		}
+		keyboard_matrix_finish_taps();
+	}
+	return NULL;
+}
+
+static const char *test_matrix_scan_wait(UINT phase) {
+	UINT t;
+
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x27); /* ':' */
+	keyboard_send(0xa7);
+	keyboard_matrix_tap(FALSE);
+	for (t = 0; t < phase; t++) {
+		(void)iocore_inp8(8);
+		if (t == phase - 1) {
+			(void)iocore_inp8(7);
+			(void)iocore_inp8(7);
+		}
+		keyboard_matrix_tick();
+	}
+	if (iocore_inp8(7) & 4) {
+		return "M209_MATRIX_SINGLE_SCAN";
+	}
+	keyboard_matrix_tick();
+	if (!(iocore_inp8(7) & 4)) {
+		return "M209_MATRIX_SECOND_SCAN";
+	}
+	for (t = 0; t < 39; t++) {
+		matrix_scan_frame();
+	}
+	keyboard_send(0x1d);
+	matrix_scan_frame();
+	keyboard_send(0x9d);
+	for (t = 1; t <= phase; t++) {
+		if (matrix_a_down() != (t < phase)) {
+			return "M209_MATRIX_TAIL_RELEASE";
+		}
+		matrix_scan_frame();
+	}
+	keyboard_matrix_finish_taps();
+	keyboard_matrix_tap(TRUE);
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	keyboard_matrix_tap(FALSE);
+	for (t = 0; t < 15; t++) {
+		if (!matrix_a_down()) {
+			return "M209_MATRIX_EARLY_TIMEOUT";
+		}
+		keyboard_matrix_tick();
+	}
+	if (matrix_a_down()) {
+		return "M209_MATRIX_TIMEOUT";
+	}
+	keyboard_matrix_finish_taps();
+	/* The frame-only sender must retry, not enqueue or skip the delayed break. */
+	if (!kbdpaste_start_debug_text("a")) {
+		return "M209_MATRIX_PASTE_FIXTURE";
+	}
+	for (t = 0; t <= 2 * phase; t++) {
+		keyboard_matrix_tick();
+		kbdpaste_frame();
+	}
+	if (!kbdpaste_active() || !matrix_a_down()) {
+		return "M209_MATRIX_PASTE_BACKPRESSURE";
+	}
+	for (t = 0; t < 2; t++) {
+		matrix_scan_frame();
+		kbdpaste_frame();
+	}
+	if (kbdpaste_active() || matrix_a_down()) {
+		return "M209_MATRIX_PASTE_RETRY";
+	}
+	keyboard_matrix_finish_taps();
+	return NULL;
+}
+
+static const char *test_matrix_plain_repeat(void) {
+	/* Repeat before scanning, between scans (before the tick), or long after. */
+	for (UINT period = 0; period <= 4; period++) {
+		for (UINT stage = 0; stage < 3; stage++) {
+			const UINT first = period ? period - 1 : 4;
+			const UINT repeat = stage == 2 ? 30 : first;
+			const UINT ready = period ? 2 * period : 10;
+			const UINT release = ready > repeat + 2 ? ready : repeat + 2;
+			keyboard_resetsignal();
+			keyboard_send(0x1d);
+			for (UINT t = 0; t <= release; t++) {
+				if (t == repeat + 1) {
+					keyboard_send(0x9d);
+				}
+				if (matrix_a_down() != (t < release)) {
+					return "M209_MATRIX_PLAIN_REPEAT_RELEASE";
+				}
+				if (t == repeat && !stage) {
+					keyboard_send(0x1d);
+				}
+				if (period && (t + 1) % period == 0) {
+					iocore_inp8(2);
+				}
+				if (t == repeat && stage) {
+					keyboard_send(0x1d);
+				}
+				keyboard_matrix_tick();
+			}
+		}
+	}
+	return NULL;
+}
+
+static const char *test_matrix_short_press(void) {
+	for (UINT shift = 0; shift < 2; shift++) {
+		keyboard_resetsignal();
+		if (shift) {
+			keyboard_send(0x70);
+		}
+		keyboard_send(0x1d); /* A, scanned only in frames 0 and 2 */
+		matrix_scan_frame();
+		keyboard_send(0x9d);
+		if (shift) {
+			keyboard_send(0xf0);
+		}
+		keyboard_matrix_tick();
+		keyboard_send(0x2d); /* B */
+		if (iocore_inp8(2) != (shift ? 0xfd : 0xf9) || matrix_shift_down() != shift) {
+			return "M209_MATRIX_SHORT_ORDER";
+		}
+		keyboard_matrix_tick();
+		if (iocore_inp8(2) != 0xfb || matrix_shift_down()) {
+			return "M209_MATRIX_SHORT_RELEASE";
+		}
+		keyboard_send(0xad);
+		for (UINT t = 0; t < 10; t++) {
+			keyboard_matrix_tick();
+		}
+	}
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	for (UINT t = 0; t < 10; t++) {
+		if (t == 2) {
+			keyboard_send(0x1d);
+			keyboard_send(0x9d);
+			keyboard_send(0x2d);
+		}
+		if ((keybrd.keymap[2] & 6) != (t < 2 ? 4 : 0)) {
+			return "M209_MATRIX_SHORT_INDEPENDENT";
+		}
+		keyboard_matrix_tick();
+	}
+	matrix_scan_frame();
+	if (!matrix_a_down()) {
+		return "M209_MATRIX_SHORT_REPRESS";
+	}
+	matrix_scan_frame();
+	if (matrix_a_down()) {
+		return "M209_MATRIX_SHORT_TIMEOUT";
+	}
+	keyboard_send(0xad);
+	keyboard_send(0x1d);
+	keyboard_send(0x9d);
+	for (UINT t = 0; t < 10; t++) {
+		if (!matrix_a_down()) {
+			return "M209_MATRIX_SHORT_EARLY";
+		}
+		keyboard_matrix_tick();
+	}
+	if (matrix_a_down()) {
+		return "M209_MATRIX_SHORT_UNREAD";
+	}
+	keyboard_send(0x70);
+	keyboard_send(0x3c); /* Right must not delay Shift. */
+	keyboard_send(0xf0);
+	keyboard_matrix_tick();
+	keyboard_matrix_tick();
+	if (matrix_shift_down()) {
+		return "M209_MATRIX_SHORT_BUTTON";
+	}
+	keyboard_send(0xbc);
+	keyboard_reset();
+	if (!(keybrd.keymap[8] & 4)) {
+		return "M209_MATRIX_SHORT_RESET";
+	}
+	for (UINT i = 0; i < 2; i++) {
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+		keyboard_matrix_tick();
+		keyboard_matrix_tick();
+		if (i) {
+			kbdmap_reset_frontend_state();
+		} else {
+			kbdmap_focus_lost();
+		}
+		if (matrix_a_down()) {
+			return "M209_MATRIX_SHORT_CANCEL";
+		}
+	}
+	return NULL;
+}
+
+static const char *test_matrix_symbols(void) {
+	const NP2OSCFG saved = np2oscfg;
+	const UINT8 mode = memoryva_88_mode, input = sysportva.a;
+	const BOOL n80 = memoryva_pc8001;
+	const char *problem = NULL;
+	UINT phase, t, i;
+
+	memoryva_88_mode = 1;
+	memoryva_pc8001 = FALSE;
+	kbdmap_set_layout("us");
+	for (phase = 3; phase <= 5 && !problem; phase += 2) {
+		sysportva.a = (input & ~0x20) | (phase == 3 ? 0x20 : 0);
+		keyboard_resetsignal();
+		for (t = 0; t < phase; t++) {
+			keyboard_matrix_tick();
+		}
+		problem = test_matrix_plain_repeat();
+		if (!problem) {
+			problem = test_matrix_short_press();
+		}
+		if (!problem) {
+			problem = test_matrix_typing(phase);
+		}
+		if (!problem) {
+			problem = test_matrix_shifts(phase);
+		}
+		if (!problem) {
+			problem = test_matrix_repeat(phase);
+		}
+		if (!problem) {
+			problem = test_matrix_roman_repeat(phase);
+		}
+		if (!problem) {
+			problem = test_matrix_scan_wait(phase);
+		}
+		if (problem) {
+			break;
+		}
+		/* Paste releases the guest Shift even if the host still holds it. */
+		kbdmap_keydown(SDL_SCANCODE_LSHIFT, 0, KMOD_LSHIFT, FALSE);
+		if (!kbdpaste_start_text("a")) {
+			problem = "M209_SHIFT_PASTE_FIXTURE";
+		}
+		for (t = 0; t < 40; t++) {
+			matrix_scan_frame();
+			kbdpaste_frame();
+			kbdpaste_tick(SDL_GetTicks() + 1000 + t * 30, FALSE);
+		}
+		if (!problem && (kbdpaste_active() || matrix_shift_down())) {
+			problem = "M209_SHIFT_PASTE_RELEASE";
+		}
+		kbdmap_keydown(SDL_SCANCODE_APOSTROPHE, 0, KMOD_LSHIFT, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_APOSTROPHE, 0, KMOD_LSHIFT);
+		for (t = 0; t < phase; t++) {
+			matrix_scan_frame();
+		}
+		if (!problem && ((iocore_inp8(6) & 4) || !matrix_shift_down())) {
+			problem = "M209_SHIFT_AFTER_PASTE";
+		}
+		kbdmap_keyup(SDL_SCANCODE_LSHIFT, 0, 0);
+		kbdmap_focus_lost();
+		/* A finite '=' tap, then a short ordinary key behind it. */
+		kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+		for (t = 0; t < 6 * phase && !problem; t++) {
+			const BOOL minus = !(iocore_inp8(5) & 0x80);
+			if (minus != (t >= phase && t < 2 * phase) || matrix_shift_down() != (t < 3 * phase)) {
+				problem = "M209_US_PHASE";
+			} else if (matrix_a_down() != (t >= 4 * phase && t < 5 * phase)) {
+				problem = "M209_US_ORDER";
+			}
+			matrix_scan_frame();
+		}
+		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+		/* Empty FIFO at frame 20: start immediately but stretch a short key. */
+		kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+		for (t = 0; t < 20; t++) {
+			matrix_scan_frame();
+		}
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+		for (t = 0; t <= 42 && !problem; t++) {
+			if (t == 3) {
+				kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+			}
+			/* The ordinary key must not renew the tail. */
+			if (t == 36) {
+				kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+				kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+			}
+			if (matrix_a_down() != (t < phase || (t >= 36 && t < 38))) {
+				problem = "M209_MATRIX_TAIL";
+			}
+			matrix_scan_frame();
+		}
+		/* A physical minus and '=' use the same matrix position. */
+		kbdmap_keydown(SDL_SCANCODE_MINUS, 0, 0, FALSE);
+		kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+		kbdmap_keyup(SDL_SCANCODE_MINUS, 0, 0);
+		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+		for (t = 0; t < 6 * phase && !problem; t++) {
+			if (!(iocore_inp8(5) & 0x80) != (t < 2 * phase || (t >= 3 * phase && t < 4 * phase))) {
+				problem = "M209_US_REPRESS";
+			}
+			matrix_scan_frame();
+		}
+		for (i = 0; i < 6 && !problem; i++) {
+			const UINT sc = i == 5 ? SDL_SCANCODE_INSERT : SDL_SCANCODE_F6 + i;
+			kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+			kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+			kbdmap_keydown(sc, 0, 0, FALSE);
+			kbdmap_keyup(sc, 0, 0);
+			for (t = 0; t < 6 * phase && !problem; t++) {
+				if (t == 4 * phase && (iocore_inp8(8) & 0x40)) {
+					problem = "M209_DERIVED_SHIFT";
+				}
+				matrix_scan_frame();
+			}
+		}
+		for (i = 0; i < 4 && !problem; i++) {
+			kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, FALSE);
+			kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+			kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+			kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+			if (i == 0) {
+				keyboard_reset();
+			} else if (i == 1) {
+				kbdmap_focus_lost();
+			} else if (i == 2) {
+				kbdmap_reset_frontend_state();
+			} else {
+				if (!kbdpaste_start_text("a")) {
+					problem = "M209_CANCEL_FIXTURE";
+				}
+				kbdpaste_cancel();
+			}
+			for (t = 0; t < 7 * phase && !problem; t++) {
+				if (matrix_shift_down() || matrix_a_down() || !(iocore_inp8(5) & 0x80)) {
+					problem = "M209_MATRIX_CANCEL";
+				}
+				keyboard_matrix_tick();
+			}
+		}
+		for (i = 0; i < 80 && !problem; i++) {
+			kbdmap_keydown(SDL_SCANCODE_EQUALS, 0, 0, i != 0);
+		}
+		kbdmap_keyup(SDL_SCANCODE_EQUALS, 0, 0);
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, FALSE);
+		kbdmap_keydown(SDL_SCANCODE_A, 0, 0, TRUE);
+		kbdmap_keyup(SDL_SCANCODE_A, 0, 0);
+		/* A full FIFO drains even without scans, at worst one timeout per entry. */
+		for (t = 0; t < 65 * 15; t++) {
+			keyboard_matrix_tick();
+		}
+		if (!problem && (matrix_shift_down() || matrix_a_down() || !(iocore_inp8(5) & 0x80))) {
+			problem = "M209_MATRIX_DRAIN";
+		}
+	}
+	kbdmap_focus_lost();
+	np2oscfg = saved;
+	kbdmap_apply_config();
+	memoryva_88_mode = mode;
+	memoryva_pc8001 = n80;
+	sysportva.a = input;
+	return problem;
+}
+
+static int test_keyboard_paste_speed_pacing(void);
+
 static int test_keyboard_matrix_pacing(void) {
 	const char *problem;
 
@@ -13411,6 +14023,12 @@ static int test_keyboard_matrix_pacing(void) {
 		if (matrix_a_down()) {
 			problem = "a release after two VRTCs was delayed";
 		}
+	}
+	if (!problem) {
+		problem = test_matrix_symbols();
+	}
+	if (!problem && test_keyboard_paste_speed_pacing() != SUCCESS) {
+		problem = "paste pacing failed";
 	}
 	pccore_term();
 	soundmng_deinitialize();
@@ -13812,6 +14430,7 @@ static int test_romankana(void) {
 }
 
 static int test_keyboard_paste_speed_pacing(void) {
+	const BOOL saved_n80 = memoryva_pc8001;
 	const UINT8 saved_mode = memoryva_88_mode;
 	const UINT8 saved_input = sysportva.a;
 	const UINT8 saved_preference = np2cfg.v1v2_standard;
@@ -13819,29 +14438,36 @@ static int test_keyboard_paste_speed_pacing(void) {
 	UINT mode;
 
 	/* The live/restored latch, not a pending menu choice, owns the interval. */
-	for (mode = 0; mode < 4 && problem == NULL; mode++) {
-		UINT expected = (mode == 3) ? 4 : 2;
+	for (mode = 0; mode < 6 && problem == NULL; mode++) {
+		static const UINT floors[] = {2, 2, 3, 5, 2, 4};
+		const UINT expected = floors[mode];
 		UINT frame;
 		UINT32 now = SDL_GetTicks() + 1000;
 
-		memoryva_88_mode = (mode & 2) ? 1 : 0;
+		memoryva_88_mode = mode >= 2;
+		memoryva_pc8001 = mode >= 4;
 		sysportva.a = (saved_input & ~0x20) | ((mode & 1) ? 0 : 0x20);
 		np2cfg.v1v2_standard = (mode & 1) ? 0 : 1;
-		if (kbdpaste_frames_per_event() != expected) {
+		if (kbdpaste_frames_per_event() != expected || kbdpaste_interval_ms() != 20) {
 			problem = "M132_PASTE_SPEED_POLICY";
 			break;
 		}
-		if (!kbdpaste_start_text("a")) {
+		/* Do not carry a preceding mode's last transition into the timed run. */
+		for (frame = 0; frame < 5; frame++) {
+			matrix_scan_frame();
+		}
+		if (!kbdpaste_start_text("CLS:PRINT \"RUNTIME SPEED QA\":PRINT \"QAEND0\"")) {
 			problem = "M132_PASTE_FIXTURE_START";
 			break;
 		}
-		/* One unshifted character has DOWN and UP phases. Host time alone
-		 * must not complete either phase before its guest-frame floor. */
-		for (frame = 1; frame <= expected * 2; frame++) {
+		/* 43 characters; each shifted one also has Shift make/break. */
+		const UINT end = expected * (43 + 36) * 2;
+		for (frame = 1; frame <= end; frame++) {
+			matrix_scan_frame();
 			kbdpaste_frame();
 			now += kbdpaste_interval_ms();
 			kbdpaste_tick(now, TRUE);
-			if (kbdpaste_active() != (frame < expected * 2)) {
+			if (kbdpaste_active() != (frame < end)) {
 				problem = "M132_PASTE_PHASE_FRAME_FLOOR";
 				break;
 			}
@@ -13849,6 +14475,7 @@ static int test_keyboard_paste_speed_pacing(void) {
 		kbdpaste_cancel();
 	}
 	kbdpaste_cancel();
+	memoryva_pc8001 = saved_n80;
 	memoryva_88_mode = saved_mode;
 	sysportva.a = saved_input;
 	np2cfg.v1v2_standard = saved_preference;
@@ -13868,7 +14495,7 @@ static int test_keyboard_mapping(void) {
 	if (kbdmap_selftest() != SUCCESS) {
 		return (fail("keyboard-map", "mapping lookup/persistence failed"));
 	}
-	if (test_romankana() != SUCCESS || test_keyboard_paste_speed_pacing() != SUCCESS) {
+	if (test_romankana() != SUCCESS) {
 		return (FAILURE);
 	}
 	for (index = 0; index < 95; index++) {
@@ -14342,6 +14969,116 @@ static int test_beep_clock_position(void) {
 	beepcfg.rate = saved_rate;
 	pccore.realclock = saved_clock;
 	return problem ? fail("beep-clock-position", problem) : SUCCESS;
+}
+
+/* Compare a sync at sample 32 with uninterrupted synthesis. The sync can
+ * already know about edges in [32,33); subsequent clocks start at 32. */
+static int test_portsound_sync(void) {
+	enum { ONE = 65536, CUT = 32, N = 80 };
+	static const int offsets[] = {-ONE / 4, 0, 1, ONE / 4, ONE / 2, ONE - 1, ONE + ONE / 4};
+	const _BEEP saved_beep = beep, saved_fbeep = fbeep;
+	const BEEPCFG saved_cfg = beepcfg;
+	const char *problem = NULL;
+	SINT32 reference[2 * N], split[2 * N];
+	UINT i;
+
+	beep_setvol(2);
+	for (i = 0; i < sizeof(offsets) / sizeof(offsets[0]) && !problem; i++) {
+		const int edge = CUT * ONE + offsets[i];
+		const int times[] = {edge - 13 * ONE, edge, edge + 13 * ONE, edge + 26 * ONE};
+		int j, pass;
+
+		for (pass = 0; pass < 2; pass++) {
+			SINT32 *pcm = pass ? split : reference;
+			int start = 0, previous = 0;
+
+			ZeroMemory(pcm, sizeof(split));
+			ZeroMemory(&fbeep, sizeof(fbeep));
+			beep_portsound_reset();
+			for (j = 0; j < 4; j++) {
+				if (pass && !start && times[j] >= (CUT + 1) * ONE) {
+					beep_getpcm(&fbeep, pcm, CUT);
+					beep_eventreset();
+					start = CUT;
+					previous = CUT * ONE;
+				}
+				fbeep.enable ^= 1;
+				fbeep.event[fbeep.events].clock = times[j] - previous;
+				fbeep.event[fbeep.events++].enable = fbeep.enable;
+				previous = times[j];
+			}
+			beep_getpcm(&fbeep, pcm + 2 * start, N - start);
+		}
+		if (memcmp(reference, split, sizeof(split))) {
+			problem = "M209_PORTSOUND_SYNC_PCM";
+		}
+		/* The filter delays each midpoint by eight samples; output index
+		 * zero is the end of sample one. Check all four crossings. */
+		j = 0;
+		for (int k = 1; k < N && !problem; k++) {
+			const double a = split[2 * k - 2], b = split[2 * k];
+			if ((a < 1024) != (b < 1024)) {
+				const double at = k - 8 + (1024 - a) / (b - a);
+				if (j >= 4 || fabs(at - (double)times[j] / ONE) > 0.1) {
+					problem = "M209_PORTSOUND_SYNC_POSITION";
+				}
+				j++;
+			}
+		}
+		if (!problem && j != 4) {
+			problem = "M209_PORTSOUND_SYNC_COUNT";
+		}
+	}
+	/* Two edges in the remainder, then a distant rise in the same
+	 * recording request. A buffer boundary is not an event reset. */
+	for (int pass = 0; pass < 2 && !problem; pass++) {
+		SINT32 *pcm = pass ? split : reference;
+
+		ZeroMemory(pcm, sizeof(split));
+		ZeroMemory(&fbeep, sizeof(fbeep));
+		beep_portsound_reset();
+		fbeep.events = 3;
+		fbeep.event[0].clock = CUT * ONE + ONE / 4;
+		fbeep.event[0].enable = 1;
+		fbeep.event[1].clock = 3 * ONE / 4 - 1;
+		fbeep.event[2].clock = 24 * ONE;
+		fbeep.event[2].enable = fbeep.enable = 1;
+		if (pass) {
+			beep_getpcm(&fbeep, pcm, CUT);
+			if (fbeep.events != 1 || fbeep.lastenable) {
+				problem = "M209_PORTSOUND_SYNC_QUEUE";
+			}
+			beep_getpcm(&fbeep, pcm + 2 * CUT, N - CUT);
+		} else {
+			beep_getpcm(&fbeep, pcm, N);
+		}
+	}
+	if (!problem && (memcmp(reference, split, sizeof(split)) || split[2 * N - 2] != 2048)) {
+		problem = "M209_PORTSOUND_SYNC_CHUNK";
+	}
+	if (!problem) {
+		ZeroMemory(split, sizeof(split));
+		beep_setvol(1);
+		beep_getpcm(&fbeep, split, CUT);
+		if (split[2 * CUT - 2] != 1024) {
+			problem = "M209_PORTSOUND_VOLUME";
+		}
+		beep_setlevel(0);
+		beep_getpcm(&fbeep, split, CUT);
+		fbeep.enable = 0;
+		beep_eventreset(); /* low while muted */
+		beep_setvol(2);
+		ZeroMemory(split, sizeof(split));
+		beep_getpcm(&fbeep, split, CUT);
+		if (!problem && (split[0] || split[2 * CUT - 2])) {
+			problem = "M209_PORTSOUND_MUTE";
+		}
+	}
+	beep_portsound_reset();
+	beep = saved_beep;
+	fbeep = saved_fbeep;
+	beepcfg = saved_cfg;
+	return problem ? fail("portsound-sync", problem) : SUCCESS;
 }
 
 /*
@@ -14854,6 +15591,16 @@ static int test_88_dip_switches(void) {
 		if ((iocore_inp8(0x30) & 0x3f) != 0x1b) {
 			problem = "M207_DIP_CHANGED";
 		}
+		dipsw_set(mk2, dipsw_get(mk2) | DIPSW_MKII_SW17);
+		if (!problem && pccore_mkii_sw17())
+			problem = "M209_MKII_EARLY";
+		dipsw_apply_88("PC-8801mkII");
+		dipsw_set(mk2, dipsw_get(mk2) & ~DIPSW_MKII_SW17);
+		if (!problem && (!pccore_mkii_sw17() || (iocore_inp8(0x30) & 0x3f) != 0x1b))
+			problem = "M209_MKII_LATCH";
+		dipsw_apply_88("PC-8801");
+		if (!problem && pccore_mkii_sw17())
+			problem = "M209_MKII_LEAK";
 	}
 	if (problem == NULL) {
 		np2cfg.boot_mode = BOOTMODE_N;
@@ -14917,9 +15664,8 @@ static int test_88_dip_switches(void) {
 
 /*
  * M198: the FH-and-later setup item メモリーウエイト. The models that have it,
- * the state latched at reset from the setting (NONE on the others), and no
- * timing effect yet: the M180 bus and GVRAM waits are the same with it ON
- * and OFF.
+ * the state latched at reset from the setting (NONE on the others), and
+ * isolation of M180 display contention from the M209 memory wait.
  */
 static UINT64 memory_wait_bus_frame(UINT64 frame) {
 	UINT64 total = 0;
@@ -14933,6 +15679,29 @@ static UINT64 memory_wait_bus_frame(UINT64 frame) {
 		total += n80_crtc_bus_stall((SINT32)(frame * i / 100));
 	}
 	return total;
+}
+
+/* These tests read ports, so they need a built port map. */
+static int test_88_ports(void) {
+	const BOOL saved_mode = memoryva_88_mode;
+	const BOOL saved_8801 = memoryva_pc8801;
+	const BOOL saved_8001 = memoryva_pc8001;
+	int result = FAILURE;
+
+	soundmng_initialize();
+	commng_initialize();
+	pccore_init();
+	pccore_reset();
+	if (test_88_clock_switch() == SUCCESS && test_88_dip_switches() == SUCCESS &&
+	    test_88_pc_key_hidden() == SUCCESS) {
+		result = SUCCESS;
+	}
+	pccore_term();
+	soundmng_deinitialize();
+	memoryva_88_mode = saved_mode;
+	memoryva_pc8801 = saved_8801;
+	memoryva_pc8001 = saved_8001;
+	return result;
 }
 
 static int test_88_memory_wait(void) {
@@ -14982,7 +15751,7 @@ static int test_88_memory_wait(void) {
 	pccore_set_88_memory_wait(FALSE);
 	if (!problem && pccore_88_memory_wait() != PCCORE_88_MEMWAIT_NONE)
 		problem = "M198_MEMWAIT_NOT_APPLICABLE";
-	/* No timing effect yet (phase B supplies the wait). */
+	/* M209 charges the extra cycles in the CPU adapter, not the CRTC. */
 	memoryva_88_mode = TRUE;
 	memoryva_pc8801 = TRUE;
 	memoryva_pc8001 = FALSE;
@@ -15221,7 +15990,8 @@ int vaeg_selftest_run(void) {
 		return SUCCESS;
 	}
 	if (SDL_getenv("VAEG_SELFTEST_KEYBOARD_ONLY") != NULL) {
-		if (kbdmap_selftest() != SUCCESS || test_japanese_keys() != SUCCESS)
+		if (kbdmap_selftest() != SUCCESS || test_japanese_keys() != SUCCESS ||
+		    test_keyboard_matrix_pacing() != SUCCESS)
 			return FAILURE;
 		return SUCCESS;
 	}
@@ -15482,13 +16252,7 @@ int vaeg_selftest_run(void) {
 		if (test_88_v1s_text_ram() != SUCCESS) {
 			return FAILURE;
 		}
-		if (test_88_clock_switch() != SUCCESS) {
-			return FAILURE;
-		}
-		if (test_88_dip_switches() != SUCCESS) {
-			return FAILURE;
-		}
-		if (test_88_pc_key_hidden() != SUCCESS) {
+		if (test_88_ports() != SUCCESS) {
 			return FAILURE;
 		}
 		if (test_n88_main_text_after_blank() != SUCCESS) {
@@ -15498,6 +16262,9 @@ int vaeg_selftest_run(void) {
 			return (FAILURE);
 		}
 		if (test_88_portsound_bandlimit() != SUCCESS) {
+			return (FAILURE);
+		}
+		if (test_portsound_sync() != SUCCESS) {
 			return (FAILURE);
 		}
 		if (test_beep_clock_position() != SUCCESS) {
