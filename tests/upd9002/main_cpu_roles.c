@@ -562,10 +562,7 @@ static int display_wait_selftest(void) {
  * CRTC of its own: its text DMA follows the VA's frame. */
 static int n80_wait_selftest(void) {
 	const _MEMORYN80 saved = memoryn80;
-	const UINT8 saved_a = sysportva.a, saved_vrtc = tsp.sysp4vsync, saved_txt = videova.txtmode;
-	const UINT32 saved_disp = tsp.dispclock, saved_vsync = tsp.vsyncclock;
-	const UINT32 saved_ext = tsp.sysp4vsyncextension;
-	const UINT32 realclock = pccore.realclock;
+	const UINT8 saved_a = sysportva.a, saved_vrtc = tsp.sysp4vsync;
 	SINT32 nop, store, stalled;
 	UINT model, speed;
 	int result = SUCCESS;
@@ -591,32 +588,42 @@ static int n80_wait_selftest(void) {
 			}
 		}
 	}
-	/* 16 ms with 4 ms of VRTC at 4 MHz: 3000 bytes take 4.507 of 12 ms, so
-	 * 16 stores of 8 clocks last 128 / (1 - 0.3756) = 205. */
-	memoryn80.model = 0;
-	pccore.realclock = 4000000;
-	tsp.dispclock = 48000;
-	tsp.vsyncclock = 16000;
-	tsp.sysp4vsyncextension = 16000;
-	tsp.sysp4vsync = 0;
-	videova.txtmode &= 0x7f;
-	stalled = memory_clocks(0x77, 0xc000);
-	tsp.sysp4vsync = 0x20;
-	store = memory_clocks(0x77, 0xc000);
-	tsp.sysp4vsync = 0;
-	videova.txtmode |= 0x80;
-	nop = memory_clocks(0x77, 0xc000);
-	if (stalled < 203 || stalled > 206 || store != 128 || nop != 128) {
-		fprintf(stderr, "M210_PC8001_DMA display=%d vrtc=%d off=%d\n", (int)stalled, (int)store,
-		        (int)nop);
-		result = FAILURE;
+	/* The plain PC-8001 follows the guest's CRTC and DMA writes: 25 rows of 80
+	 * columns and 20 pairs take 36.0% of the display period, so 16 stores of
+	 * 8 clocks last 200; 20 rows take 28.8% (180). */
+	{
+		static const UINT8 rows[2] = {24, 19}, lines[2] = {0x67, 0x69};
+		const UPD3301 crtc = n80_crtc;
+		const PC88_TEXT_DMA dma = n80_crtc_dma;
+		UINT i;
+		memoryn80.model = 0;
+		tsp.sysp4vsync = 0;
+		for (i = 0; i < 2; i++) {
+			const SINT32 wanted = i ? 180 : 200;
+			n80_crtc_reset();
+			n80_crtc_follow_out(0x51, 0x00);
+			n80_crtc_follow_out(0x50, 78);
+			n80_crtc_follow_out(0x50, rows[i]);
+			n80_crtc_follow_out(0x50, lines[i]);
+			n80_crtc_follow_out(0x50, 0xe6);
+			n80_crtc_follow_out(0x50, 19);
+			n80_crtc_follow_out(0x51, 0x20);
+			store = memory_clocks(0x77, 0xc000);
+			n80_crtc_follow_out(0x68, 0xc4);
+			stalled = memory_clocks(0x77, 0xc000);
+			tsp.sysp4vsync = 0x20;
+			nop = memory_clocks(0x77, 0xc000);
+			tsp.sysp4vsync = 0;
+			if (stalled < wanted - 2 || stalled > wanted + 2 || store != 128 || nop != 128) {
+				fprintf(stderr, "M210_PC8001_DMA case=%u display=%d dma_off=%d vrtc=%d\n", i,
+				        (int)stalled, (int)store, (int)nop);
+				result = FAILURE;
+			}
+		}
+		n80_crtc = crtc;
+		n80_crtc_dma = dma;
 	}
-	pccore.realclock = realclock;
-	tsp.dispclock = saved_disp;
-	tsp.vsyncclock = saved_vsync;
-	tsp.sysp4vsyncextension = saved_ext;
 	tsp.sysp4vsync = saved_vrtc;
-	videova.txtmode = saved_txt;
 	memoryn80 = saved;
 	sysportva.a = saved_a;
 	memoryva_pc8001 = FALSE;

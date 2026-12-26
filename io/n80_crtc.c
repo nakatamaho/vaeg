@@ -212,6 +212,36 @@ UINT32 n80_crtc_text_dma_share(UINT bytes, UINT display_us, BOOL clock4) {
 	return display_us ? (UINT32)((UINT64)bytes * per_byte / display_us) : 0;
 }
 
+void n80_crtc_follow_out(UINT8 port, UINT8 dat) {
+	switch (port) {
+	case 0x50:
+		upd3301_parameter_write(&n80_crtc, dat);
+		break;
+	case 0x51:
+		upd3301_command(&n80_crtc, dat);
+		break;
+	case 0x64:
+		pc88_text_dma_write(&n80_crtc_dma, 0x64, dat);
+		break;
+	case 0x68:
+		pc88_text_dma_write(&n80_crtc_dma, 0x68, dat);
+		n80_crtc.dma_started = (uint8_t)pc88_text_dma_enabled(&n80_crtc_dma);
+		break;
+	default:
+		break;
+	}
+}
+
+UINT32 n80_crtc_followed_share(void) {
+	const UPD3301 *c = &n80_crtc;
+	if (!upd3301_display_active(c)) {
+		return 0;
+	}
+	return n80_crtc_text_dma_share(
+	    upd3301_rows(c) * (upd3301_columns(c) + 2 * upd3301_attribute_pairs(c)),
+	    upd3301_cycle_us(c) - upd3301_sync_us(c), TRUE);
+}
+
 BOOL n80_crtc_r2_timing(void) {
 	if (memoryva_pc8001) {
 		return n80_crtc_active();

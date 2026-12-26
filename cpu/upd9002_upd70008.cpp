@@ -32,7 +32,6 @@
 #include "memoryva/memoryva.h"
 #include "io/n80_crtc.h"
 #include "io/tsp.h"
-#include "io/videova.h"
 #include "cpu/upd9002_upd70008.h"
 #include "cpu/upd9002_upd70008_core_config.h"
 #include "cpu/upd780/upd780_core_config.h"
@@ -582,6 +581,18 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			input = (op1 & 1) == 0;
 			port = static_cast<UINT8>(Cpu().GetReg()->bc);
 		}
+		if (plain_io && !input && PlainPc8001()) {
+			// OUT (n),A and OUT (C),r; the firmware still runs the port.
+			const Z80CompatReg *reg = Cpu().GetReg();
+			const UINT8 registers[8] = {
+			    static_cast<UINT8>(reg->bc >> 8), static_cast<UINT8>(reg->bc),
+			    static_cast<UINT8>(reg->de >> 8), static_cast<UINT8>(reg->de),
+			    static_cast<UINT8>(reg->hl >> 8), static_cast<UINT8>(reg->hl),
+			    0, static_cast<UINT8>(reg->af >> 8)};
+			if (op0 == 0xd3 || (op1 & 0xc7) == 0x41) {
+				n80_crtc_follow_out(port, registers[op0 == 0xd3 ? 7 : (op1 >> 3) & 7]);
+			}
+		}
 		if (plain_io && !N80DirectIO(port, input) &&
 		    (upd9002_iotrap.control & (input ? 1 : 2))) {
 			for (unsigned range = 0; range < 8; range += 4) {
@@ -1076,18 +1087,17 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 	}
 
 	// M210: the plain PC-8001 has no independent CRTC route, so its text DMA
-	// is timed by the VA's frame, for 25 rows of 80 columns and 20 attribute
-	// pairs, and taken from the time each instruction used (inferred).
+	// is timed by the VA's frame and taken from the time each instruction used.
+	// The share is that of the real 15 kHz frame, which the VA's is not.
+	bool PlainPc8001() const {
+		return main_upd780_active_ && memoryva_pc8001 && !n80_crtc_active();
+	}
+
 	void PlainPc8001TextWait(SINT32 used) {
-		if (!main_upd780_active_ || !memoryva_pc8001 || n80_crtc_active() || used <= 0 ||
-		    tsp.sysp4vsync || (videova.txtmode & 0x80)) {
+		if (!PlainPc8001() || used <= 0 || tsp.sysp4vsync) {
 			return;
 		}
-		const UINT64 display =
-		    static_cast<UINT64>(tsp.dispclock) + tsp.vsyncclock - tsp.sysp4vsyncextension;
-		const UINT32 share = n80_crtc_text_dma_share(
-		    25 * 120, pccore.realclock ? static_cast<UINT>(display * 1000000u / pccore.realclock) : 0,
-		    TRUE);
+		const UINT32 share = n80_crtc_followed_share();
 		if (share == 0 || share >= 9000) {
 			return;
 		}

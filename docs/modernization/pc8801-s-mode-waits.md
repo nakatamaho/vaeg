@@ -100,12 +100,24 @@ use the PC-8801mkII's timing `[INFERRED]`; none of them was measured:
 | IN 40h bit 5 (VRTC) | follows the same CRTC frame as the text DMA (not on the PC-8001) |
 
 SW1-7 does not apply. The GVRAM wait below is unchanged. The PC-8001 has no
-independent CRTC route: its DMA follows the VA's frame, for 25 rows of 80
-columns with 20 attribute pairs whatever the program sets.
+independent CRTC route: vaeg follows its writes to ports 50h, 51h, 64h and 68h
+for the rows, the columns and whether the text is shown, and takes the DMA in
+the display period of the VA's frame.
 
 A tone made by a CPU loop is therefore low in the display period and high in
-VRTC, sixty times a second, as on the machines. The maintainer remembers the
-melody of a PC-8001 game as starting on C.
+VRTC, once a frame. A PC-8001 game's melody note (a loop that toggles port 40h
+bit 5), played in vaeg from N-BASIC at 80 columns and 25 rows:
+
+| Machine | Monitor | Display period | VRTC | Mean |
+|---|---|---|---|---|
+| PC-8001 | 15 kHz | 958 Hz | 1497 Hz | 1079 Hz |
+| PC-8001mkIISR | 15 kHz | 958 Hz | 1497 Hz | 1076 Hz |
+| PC-8801mkII | 15 kHz | 958 Hz | 1497 Hz | 1076 Hz |
+| PC-8801mkII | 24 kHz | 1079 Hz | 1497 Hz | 1124 Hz |
+
+The maintainer remembers it as C (1047 Hz) on a machine with a 24 kHz monitor.
+Before M210 the PC-8001 played it at 1741 Hz without waits and the plain
+PC-8801 at 1271 Hz, both without the wavering (calculated).
 
 ## GVRAM wait
 
