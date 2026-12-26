@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M211 — SGP の 1bpp からの色展開（TP=1）
 
-Status: **G211 PASSED（保守者、2026-12-26、Windows 版 fec9e91a）。**
+Status: **G211 PASSED（保守者、2026-12-26、Windows 版 fec9e91a）; merged to `main` with `--no-ff` at [4429b8c5](https://github.com/nakatamaho/vaeg/commit/4429b8c52acb36d4cd2664005b2b406c17ea2883).**
 Branch: `milestone/m211-sgp-expand-op6`（main `bb2ade68` から）; commit prefix `M211:`.
 保守者の指示（2026-12-26）で M210 より先に行う。
 
