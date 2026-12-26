@@ -44,7 +44,9 @@ file since M211.
 
 `SGPROP2.COM` (`nasm -f bin -o SGPROP2.COM sgprop2.asm`, result in
 `SGPROP2.TXT`) asks the same of transfers between equal formats, of colour 0
-and of LINE, with TP=0, 1 and 2, in main RAM only. No machine has run it yet.
+and of LINE, with TP=0, 1 and 2, in main RAM only. On the same two machines TP=1
+uses the real destination between equal formats, and LINE treats TP=1 as TP=0;
+vaeg gives the same file.
 
 SGPROP was written by ume-3 for
 [issue #99](https://github.com/nakatamaho/vaeg/issues/99); the result file and

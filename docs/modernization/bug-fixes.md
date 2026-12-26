@@ -77,10 +77,13 @@ land.
   which becomes two such BITBLTs in mode 0106h.
 - **Correction:** `write_dest2()` passes zero as the destination of the
   operation in this case; OP=3 (D) then stores zero. Zero source bits still
-  leave the destination alone, and TP=0 is unchanged.
-- **Verification:** the emulator's SGPROP result files on the VA and VA2 models
-  are byte-identical to the machines'. The self-test holds the measured table
-  (three depths, TP=0 and 1, sixteen operations). The same INT 87h calls left
+  leave the destination alone, and TP=0 is unchanged. SGPROP2 also showed that
+  LINE with TP=1 draws as with TP=0; vaeg skipped colour 0 there, and now
+  draws it.
+- **Verification:** the emulator's SGPROP and SGPROP2 result files on the VA and
+  VA2 models are byte-identical to the machines'. The self-test holds the
+  measured tables (expansion: three depths, TP=0 and 1, sixteen operations;
+  LINE: both colours, TP=0 and 1, sixteen operations). The same INT 87h calls left
   one uniform colour before and clean glyphs after.
 - **Report/task/commit:** [issue #99](https://github.com/nakatamaho/vaeg/issues/99)
   by ume-3, who found the cause and wrote SGPROP;

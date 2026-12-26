@@ -715,11 +715,14 @@ static void write_dest(void) {
  * in the operation, for all sixteen operations, at 4, 8 and 16 bpp, in main
  * RAM and GVRAM, for BITBLT and PATBLT alike: SGPROP reads 0000 SSSS ~S~S~S~S
  * FFFF for operations 0 to F on a PC-88VA and a PC-88VA2. Pixels whose source
- * bit is zero keep the destination, and TP=0 uses it as documented.
+ * bit is zero keep the destination, and TP=0 uses it as documented. Between
+ * equal formats TP=1 uses the destination too (SGPROP2, same machines).
  */
 static BOOL sgp_expansion_ignores_dest(UINT16 bltmode, const _SGP_BLOCK *src,
                                        const _SGP_BLOCK *dest) {
-	return (src->scrnmode == 0) && (dest->scrnmode != 0) &&
+	/* sgp.src is the last transfer's during a LINE, which has no source. */
+	return (sgp.func != FUNC_EXEC_LINE_X) && (sgp.func != FUNC_EXEC_LINE_Y) &&
+	       (src->scrnmode == 0) && (dest->scrnmode != 0) &&
 	       ((bltmode & SGP_BLTMODE_TP) == 0x0100);
 }
 
@@ -1408,20 +1411,9 @@ static void exec_line_x(void) {
 	//	dat &= PIXMASK;
 	//	dest = sgp.dest.buf >> (16 - BPP);
 
-	switch (sgp.bltmode & SGP_BLTMODE_TP) {
-	case 0x0000: // Transfer every source pixel.
-	default:
-		datmask = 0xffff;
-		break;
-	case 0x0100: // Skip zero-valued source pixels.
-		         //		datmask = dat ? 0xffff : 0;
-		datmask = zeromask(dat, sgp.dest.scrnmode);
-		break;
-		//	case 0x0200:		// Transfer only where the destination block is zero.
-		//	case 0x0300:		// Reserved encoding; modeled like 0200H.
-		//		datmask = dest ? 0 : 0xffff;
-		//		break;
-	}
+	/* M211: LINE with TP=1 is LINE with TP=0, colour 0 included (SGPROP2 on
+	 * a PC-88VA and a PC-88VA2). write_dest2() applies TP=2. */
+	datmask = 0xffff;
 
 	if (xdir > 0) {
 		PIXMASK = ~(0xffff << BPP); // 000FH for 4 bpp.
@@ -1536,15 +1528,7 @@ static void exec_line_y(void) {
 
 	// Compose the dot at the current destination position.
 	dat = SWAPWORD(sgp.color);
-	switch (sgp.bltmode & SGP_BLTMODE_TP) {
-	case 0x0000: // Transfer every source pixel.
-	default:
-		datmask = 0xffff;
-		break;
-	case 0x0100: // Skip zero-valued source pixels.
-		datmask = zeromask(dat, sgp.dest.scrnmode);
-		break;
-	}
+	datmask = 0xffff; /* M211: TP=1 as TP=0, see exec_line_x() */
 
 	pixmask = ~(0xffff >> BPP);
 	pixmask >>= sgp.dest.dotcount * BPP;
@@ -1911,6 +1895,44 @@ static BOOL sgp_expansion_matches_hardware(void) {
 					ok = FALSE;
 				}
 			}
+		}
+	}
+	/* LINE after a 1-bpp transfer: TP=1 draws as TP=0, colour 0 included. */
+	for (i = 0; i < 2 * 2 * 2 * 16; i++) {
+		static const char line3[] = "0145236789CDABEF";
+		static const char line0[] = "00550055AAFFAAFF";
+		const BOOL vertical = (i & 0x40) != 0;
+		const char *expected = (i & 0x20) ? line0 : line3;
+
+		op = i & 15;
+		tp = (i >> 4) & 1;
+		FillMemory(mem + target, 0x40, 0x55);
+		STOREINTELWORD(mem + source + 0, (UINT16)((tp << 8) | op));
+		STOREINTELWORD(mem + source + 2, 3);
+		STOREINTELWORD(mem + source + 4, (UINT16)(vertical ? 1 : 2));
+		STOREINTELWORD(mem + source + 6, (UINT16)(vertical ? 2 : 1));
+		STOREINTELWORD(mem + source + 8, 4);
+		STOREINTELWORD(mem + source + 10, (UINT16)target);
+		STOREINTELWORD(mem + source + 12, (UINT16)(target >> 16));
+		sgp.src.scrnmode = 0;
+		sgp.color = (i & 0x20) ? 0 : 0x3333;
+		sgp.pc = source;
+		cmd_line();
+		if (sgp.func != (vertical ? FUNC_EXEC_LINE_Y : FUNC_EXEC_LINE_X)) {
+			ok = FALSE;
+			break;
+		}
+		while (sgp.func == FUNC_EXEC_LINE_X) {
+			exec_line_x();
+		}
+		while (sgp.func == FUNC_EXEC_LINE_Y) {
+			exec_line_y();
+		}
+		if ((mem[target] != hex_pair(expected[op])) ||
+		    (mem[target + (vertical ? 4 : 2)] != hex_pair(expected[op]))) {
+			fprintf(stderr, "M211_SGP_LINE vertical=%d color=%04x tp=%d op=%X got=%02x\n",
+			        vertical, sgp.color, tp, (unsigned)op, mem[target]);
+			ok = FALSE;
 		}
 	}
 	CopyMemory(mem + source, saved, sizeof(saved));

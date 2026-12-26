@@ -668,11 +668,12 @@ condition (`INT 87h`, `AH=19h`, `AL=21h`) is two BITBLTs in mode `0106h`, the
 inverted pattern in the background colour and the pattern in the foreground
 colour ([issue #99](https://github.com/nakatamaho/vaeg/issues/99)).
 
-**[UNKNOWN]** Whether TP=1 does the same between equal formats, and what TP=1
-does with a zero colour, are not measured; vaeg uses the real destination and
-stores the zero. For LINE with TP=1 vaeg already ignores the destination,
-also unmeasured. `tools/hardware/sgprop/` holds SGPROP and a second probe,
-SGPROP2, for these.
+**[MEASURED]** (the same two machines and day, SGPROP2, identical tables, main
+RAM.) The source bit decides, not the colour: colour 0 with TP=1 is stored as
+any other. Between equal formats (1, 4, 8 and 16 bpp) TP=1 uses the real
+destination, and PATBLT at 16 bpp agrees. TP=2 tests the destination alone. A
+horizontal LINE treats TP=1 as TP=0, colour 0 included; vaeg does the same
+for a vertical one `[INFERRED]`. The probes are in `tools/hardware/sgprop/`.
 
 ## 11. BITBLT (`0007h`)
 
