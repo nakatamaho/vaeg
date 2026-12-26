@@ -647,6 +647,27 @@ Current vaeg implements this same order. Focused tests must still cover the raw
 ROP nibble, source word, initial destination, and partial-word masks so a
 future refactor cannot silently reorder the table.
 
+### 10.3 1-bpp expansion to 16 bpp with TP=1 and OP=6
+
+A BITBLT that expands a 1-bpp source to 16 bpp in mode `0106h` stores the
+`SET_COLOR` value where the source bit is one, although OP=6 is `S ^ D` in
+the table above; a zero source bit leaves the destination alone.
+
+The evidence is indirect ([issue #99](https://github.com/nakatamaho/vaeg/issues/99)).
+The graphics BIOS uses two such BITBLTs for a two-colour PUT of a font
+pattern with the XOR condition (`INT 87h`, `AH=19h`, `AL=21h`), on the VA and
+VA2 ROMs alike. A commercial game repeats that PUT at one
+place in GVRAM without clearing it, in two opposite colour pairs, and reads
+the result back each time. With `S ^ D` the second PUT would always leave
+one uniform value, but a PC-88VA3 shows correct glyphs. The emulator run
+used the ROM set of a PC-88VA3, so both ran the same graphics BIOS.
+
+This shows only this combination. Whether the old destination is also
+ignored by other operations, with TP=0 or 2, or for 4- and 8-bpp
+destinations is **[UNKNOWN]**; vaeg keeps the table for them. PATBLT follows
+BITBLT here, as the manual says it does. `tools/hardware/sgprop/` tabulates
+all of these on a machine.
+
 ## 11. BITBLT (`0007h`)
 
 BITBLT walks a rectangular source and destination using independent pitch and

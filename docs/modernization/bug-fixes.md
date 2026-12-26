@@ -63,6 +63,35 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M211 — SGP 1-bpp expansion to 16 bpp combined the old destination in XOR mode
+
+- **Symptom/scope:** in 320x200 65536-colour mode, glyphs a commercial
+  PC-88VA game draws one after another in a work area, reads back and
+  composes on its picture came out as checkered blocks of every glyph so
+  far; the machine shows clean text.
+- **Cause (inferred from the machine's picture, the SGP not yet measured):**
+  the graphics BIOS draws a two-colour XOR PUT (`AL=21h`) of a font
+  pattern as two 1-bpp to 16-bpp BITBLTs in mode 0106h (TP=1, OP=6), first
+  the inverted pattern in the background colour, then the pattern in the
+  foreground colour. `io/sgp.c` combined the colour with the old destination
+  (S XOR D). The game draws black on white and then white on black at the
+  same place without clearing it, which under S XOR D ends in one uniform
+  value, so the machine's picture cannot come from it.
+- **Correction:** for a 1-bpp source, a 16-bpp destination, TP=1 and OP=6
+  the colour is stored as with OP=5. Zero source bits are still skipped.
+  Other operations, TP values and formats keep the documented operation;
+  they have not been measured.
+- **Verification:** the reporter compared the white text of a PC-88VA3 capture
+  with the emulator's guest frame: every compared pixel agreed. Without the
+  game, the same INT 87h calls on the VA and VA2 models left one uniform
+  colour before and two clean glyphs after. The SGP manual command self-test
+  covers the affected and the neighbouring modes.
+- **Report/task/commit:** [issue #99](https://github.com/nakatamaho/vaeg/issues/99)
+  by ume-3, who found it and sent the patch;
+  [M211 task](../agents/tasks/M211_sgp_expand_xor.md);
+  [SGP notes, section 10.3](upd92017-sgp.md#103-1-bpp-expansion-to-16-bpp-with-tp1-and-op6);
+  [cb5f6dc9](https://github.com/nakatamaho/vaeg/commit/cb5f6dc91addfe4240be75eebfa9ee71477a2474).
+
 ### M209 — Missing short keystrokes and late releases after synthetic input
 
 - **Symptom and cause:** In V1/V2 outside PC-8001, Shift processing can skip
