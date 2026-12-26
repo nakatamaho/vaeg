@@ -21,7 +21,7 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 
-# M210 — PC-8001mkII/SR に PC-8801mkII のウェイトを使う・状態メニュー
+# M210 — PC-8001 系と PC-8801 に PC-8801mkII のウェイトを使う・状態メニュー
 
 Status: **G210 PENDING。**
 Branch: `milestone/m210-n80-mkii-wait`（main `bb2ade68` から）; commit prefix `M210:`.
@@ -33,6 +33,9 @@ Branch: `milestone/m210-n80-mkii-wait`（main `bb2ade68` から）; commit prefi
    実機は手元になく整備も必要で、測定は難しい。
 2. 状態 > ファイルから読み込み で選んだら、窓を閉じてエミュレータに戻る。
 3. クイックセーブした状態の読み込み方が分からない。クイックロードを付ける。
+4. （G210 の確認中）PC-8001 用のゲームが、PC-8801 の N モードではわずかに速く、
+   PC-8001 では速すぎ、どちらもビープが澄んでいる。やられたときの曲は「ドドド」で
+   始まるはずだが、PC-8801／mkII でも「レレレ」に聞こえる。
 
 ## 変更
 
@@ -41,15 +44,20 @@ Branch: `milestone/m210-n80-mkii-wait`（main `bb2ade68` から）; commit prefi
   表示期間だけ 28%、停止中は 0。IN 40h の VRTC も同じ CRTC の時刻から返す。
   `io/n80_crtc.c`（`n80_crtc_r2_timing()`、`n80_crtc_bus_stall()`）と
   `cpu/upd9002_upd70008.cpp`（`CurrentWaitProfile()`）。
-- SW1-7 は使わない。GVRAM の待ちは変えない。素の PC-8001 は独立の CRTC 経路が
-  ないので、これまでどおり待ちなし。
+- SW1-7 は使わない。GVRAM の待ちは変えない。
+- 文字表示の DMA を「表示期間の 28%」から「文字 1 バイトあたり 6 クロック（4MHz）」に
+  替える。M209 の実測は 24kHz・25 行だけで、15kHz や 20 行では待ちが足りなかった。
+  PC-8801FH の公開測定 4 条件と M209 の実測が、この 1 つの値で合う。
+- 素の PC-8001 と無印 PC-8801 にも、PC-8801mkII の待ちを使う（`[INFERRED]`）。
+  PC-8001 は独立の CRTC 経路がないので、VA のフレームに合わせ、80 桁 25 行と
+  みなす。
 - 状態メニューに「クイックセーブ」と「クイックロード」を並べ、残りの 4 世代と
   「読み込む前の状態に戻す」は「クイックロードの一覧」に置く。
 - ファイルから読み込みは、読み込めたら窓を閉じる。失敗したら開いたままにする。
 
 値は `[INFERRED]`。PC-8001 系の実機では測っていない。従来値も、PC-8801 無印の
 記憶に合わせた推定だった。値と比較の表は
-[S モードのウェイト](../../modernization/pc8801-s-mode-waits.md#pc-8001mkii-and-mkiisr-m210)。
+[S モードのウェイト](../../modernization/pc8801-s-mode-waits.md#pc-8001-family-and-pc-8801-m210)。
 
 ## 確認
 

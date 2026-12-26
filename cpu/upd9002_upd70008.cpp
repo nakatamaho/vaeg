@@ -32,6 +32,7 @@
 #include "memoryva/memoryva.h"
 #include "io/n80_crtc.h"
 #include "io/tsp.h"
+#include "io/videova.h"
 #include "cpu/upd9002_upd70008.h"
 #include "cpu/upd9002_upd70008_core_config.h"
 #include "cpu/upd780/upd780_core_config.h"
@@ -658,6 +659,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			}
 		}
 		counter_.EndMeasured(use_core, clocks);
+		PlainPc8001TextWait(CPU_REMCLOCK - counter_.GetRemainclock());
 		SyncToNative();
 		CPU_REMCLOCK = counter_.GetRemainclock();
 		// The machine arbitrates interrupts only between CPU time slices
@@ -898,8 +900,8 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			return WaitProfile::Off;
 		}
 		if (memoryva_pc8001) {
-			// M210: the PC-8001mkII/SR borrow the mkII's M1 wait (inferred).
-			return n80_crtc_active() ? WaitProfile::MkII : WaitProfile::Off;
+			// M210: the PC-8001 family borrows the mkII's M1 wait (inferred).
+			return WaitProfile::MkII;
 		}
 		if (!memoryva_pc8801) {
 			return WaitProfile::Off;
@@ -1072,6 +1074,28 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			counter_.past_native(static_cast<std::int32_t>(stall));
 		}
 	}
+
+	// M210: the plain PC-8001 has no independent CRTC route, so its text DMA
+	// is timed by the VA's frame, for 25 rows of 80 columns and 20 attribute
+	// pairs, and taken from the time each instruction used (inferred).
+	void PlainPc8001TextWait(SINT32 used) {
+		if (!main_upd780_active_ || !memoryva_pc8001 || n80_crtc_active() || used <= 0 ||
+		    tsp.sysp4vsync || (videova.txtmode & 0x80)) {
+			return;
+		}
+		const UINT64 display =
+		    static_cast<UINT64>(tsp.dispclock) + tsp.vsyncclock - tsp.sysp4vsyncextension;
+		const UINT32 share = n80_crtc_text_dma_share(
+		    25 * 120, pccore.realclock ? static_cast<UINT>(display * 1000000u / pccore.realclock) : 0,
+		    TRUE);
+		if (share == 0 || share >= 9000) {
+			return;
+		}
+		text_wait_ += static_cast<UINT32>(used) * share;
+		counter_.past_native(static_cast<std::int32_t>(text_wait_ / (10000u - share)));
+		text_wait_ %= 10000u - share;
+	}
+	UINT32 text_wait_ = 0;
 
 	// M180: while GVRAM is selected, every memory access of that machine
 	// waits for the display (n80_crtc_gvram_wait).
