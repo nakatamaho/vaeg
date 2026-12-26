@@ -63,6 +63,34 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M211 — SGP 1-bpp expansion with TP=1 combined the old destination
+
+- **Symptom/scope:** in 320x200 65536-colour mode, glyphs a commercial
+  PC-88VA game draws one after another in a work area, reads back and
+  composes on its picture came out as checkered blocks of every glyph so
+  far; a PC-88VA3 shows clean text.
+- **Demonstrated cause:** expanding a 1-bpp source with TP=1, the SGP takes
+  the old destination as zero in all sixteen operations, at 4, 8 and 16 bpp,
+  in main RAM and GVRAM, for BITBLT and PATBLT. SGPROP measured this on a
+  PC-88VA and a PC-88VA2 with the same result. `io/sgp.c` used the real
+  destination. The game draws with the graphics BIOS's XOR PUT (`AL=21h`),
+  which becomes two such BITBLTs in mode 0106h.
+- **Correction:** `write_dest2()` passes zero as the destination of the
+  operation in this case; OP=3 (D) then stores zero. Zero source bits still
+  leave the destination alone, and TP=0 is unchanged. SGPROP2 also showed that
+  LINE with TP=1 draws as with TP=0; vaeg skipped colour 0 there, and now
+  draws it.
+- **Verification:** the emulator's SGPROP and SGPROP2 result files on the VA and
+  VA2 models are byte-identical to the machines'. The self-test holds the
+  measured tables (expansion: three depths, TP=0 and 1, sixteen operations;
+  LINE: both colours, TP=0 and 1, sixteen operations). The same INT 87h calls left
+  one uniform colour before and clean glyphs after.
+- **Report/task/commit:** [issue #99](https://github.com/nakatamaho/vaeg/issues/99)
+  by ume-3, who found the cause and wrote SGPROP;
+  [M211 task](../agents/tasks/M211_sgp_expand_xor.md);
+  [SGP notes, section 10.3](upd92017-sgp.md#103-1-bpp-expansion-with-tp1);
+  [77a33e19](https://github.com/nakatamaho/vaeg/commit/77a33e19d5a31b691f90b017450dc7623c58a218).
+
 ### M209 — Missing short keystrokes and late releases after synthetic input
 
 - **Symptom and cause:** In V1/V2 outside PC-8001, Shift processing can skip

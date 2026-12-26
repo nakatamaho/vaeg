@@ -710,6 +710,22 @@ static void write_dest(void) {
 #endif
 }
 
+/*
+ * M211: a 1-bpp source expanded with TP=1 takes the old destination as zero
+ * in the operation, for all sixteen operations, at 4, 8 and 16 bpp, in main
+ * RAM and GVRAM, for BITBLT and PATBLT alike: SGPROP reads 0000 SSSS ~S~S~S~S
+ * FFFF for operations 0 to F on a PC-88VA and a PC-88VA2. Pixels whose source
+ * bit is zero keep the destination, and TP=0 uses it as documented. Between
+ * equal formats TP=1 uses the destination too (SGPROP2, same machines).
+ */
+static BOOL sgp_expansion_ignores_dest(UINT16 bltmode, const _SGP_BLOCK *src,
+                                       const _SGP_BLOCK *dest) {
+	/* sgp.src is the last transfer's during a LINE, which has no source. */
+	return (sgp.func != FUNC_EXEC_LINE_X) && (sgp.func != FUNC_EXEC_LINE_Y) &&
+	       (src->scrnmode == 0) && (dest->scrnmode != 0) &&
+	       ((bltmode & SGP_BLTMODE_TP) == 0x0100);
+}
+
 static void write_dest2(void) {
 	UINT16 dat;
 	UINT16 dest;
@@ -724,7 +740,12 @@ static void write_dest2(void) {
 		datmask &= ~zeromask(dest, sgp.dest.scrnmode);
 		break;
 	}
-	dat = logicalop(sgp.newval, dest, &datmask);
+	if (sgp_expansion_ignores_dest(sgp.bltmode, &sgp.src, &sgp.dest)) {
+		UINT16 opmask = 0xffff;
+		dat = logicalop(sgp.newval, 0, &opmask) & opmask; /* OP=3 (D) stores 0 */
+	} else {
+		dat = logicalop(sgp.newval, dest, &datmask);
+	}
 
 	dat = (dest & ~datmask) | (dat & datmask);
 	dat = SWAPWORD(dat);
@@ -876,6 +897,7 @@ static void cmd_bitblt(void) {
 	sgp.pc += 2;
 	sgp_charge(SGP_COST_SETUP, 338 * 2);
 
+	sgp_scan_trace("BITBLT mode=%04x color=%04x", sgp.bltmode, sgp.color);
 	TRACEOUT(("SGP: cmd: bitblt: %04x", sgp.bltmode));
 	if (!sgp_blt_mode_valid(sgp.bltmode, &sgp.src, &sgp.dest)) {
 		TRACEOUT(("SGP: bitblt: reserved or unsupported mode combination: %04x", sgp.bltmode));
@@ -1389,20 +1411,9 @@ static void exec_line_x(void) {
 	//	dat &= PIXMASK;
 	//	dest = sgp.dest.buf >> (16 - BPP);
 
-	switch (sgp.bltmode & SGP_BLTMODE_TP) {
-	case 0x0000: // Transfer every source pixel.
-	default:
-		datmask = 0xffff;
-		break;
-	case 0x0100: // Skip zero-valued source pixels.
-		         //		datmask = dat ? 0xffff : 0;
-		datmask = zeromask(dat, sgp.dest.scrnmode);
-		break;
-		//	case 0x0200:		// Transfer only where the destination block is zero.
-		//	case 0x0300:		// Reserved encoding; modeled like 0200H.
-		//		datmask = dest ? 0 : 0xffff;
-		//		break;
-	}
+	/* M211: LINE with TP=1 is LINE with TP=0, colour 0 included (SGPROP2 on
+	 * a PC-88VA and a PC-88VA2). write_dest2() applies TP=2. */
+	datmask = 0xffff;
 
 	if (xdir > 0) {
 		PIXMASK = ~(0xffff << BPP); // 000FH for 4 bpp.
@@ -1517,15 +1528,7 @@ static void exec_line_y(void) {
 
 	// Compose the dot at the current destination position.
 	dat = SWAPWORD(sgp.color);
-	switch (sgp.bltmode & SGP_BLTMODE_TP) {
-	case 0x0000: // Transfer every source pixel.
-	default:
-		datmask = 0xffff;
-		break;
-	case 0x0100: // Skip zero-valued source pixels.
-		datmask = zeromask(dat, sgp.dest.scrnmode);
-		break;
-	}
+	datmask = 0xffff; /* M211: TP=1 as TP=0, see exec_line_x() */
 
 	pixmask = ~(0xffff >> BPP);
 	pixmask >>= sgp.dest.dotcount * BPP;
@@ -1845,6 +1848,97 @@ static BOOL scan_result_matches(BOOL left, UINT16 width, UINT32 address, int dot
 	return ((sgp.dest.width == width) && (sgp.dest.address == address) && (sgp.dest.dot == dot));
 }
 
+static BYTE hex_pair(char digit) {
+	const BYTE value = (BYTE)((digit <= '9') ? (digit - '0') : (digit - 'A' + 10));
+	return (BYTE)(value * 0x11);
+}
+
+/* S=3 and D=5 as in tools/hardware/sgprop: a 1-bpp pattern F0F0h expanded
+ * over one line, checked at the first set and the first clear source bit. */
+static BOOL sgp_expansion_matches_hardware(void) {
+	static const char set_bit[2][17] = {"0145236789CDABEF", "00003333CCCCFFFF"};
+	static const char clear_bit[2][17] = {"00550055AAFFAAFF", "5555555555555555"};
+	const UINT32 source = 0x3100, target = 0x3200;
+	BYTE saved[0x140];
+	int depth, tp, op, i;
+	BOOL ok = TRUE;
+
+	CopyMemory(saved, mem + source, sizeof(saved));
+	STOREINTELWORD(mem + source, 0xf0f0);
+	for (depth = 1; depth <= 3; depth++) {
+		for (tp = 0; tp < 2; tp++) {
+			for (op = 0; op < 16; op++) {
+				FillMemory(mem + target, 0x40, 0x55);
+				ZeroMemory(&sgp.src, sizeof(sgp.src));
+				ZeroMemory(&sgp.dest, sizeof(sgp.dest));
+				sgp.src.width = sgp.dest.width = 16;
+				sgp.src.height = sgp.dest.height = 1;
+				sgp.src.fbw = 4;
+				sgp.dest.fbw = 64;
+				sgp.src.address = source;
+				sgp.dest.address = target;
+				sgp.dest.scrnmode = depth;
+				sgp.color = 0x3333;
+				sgp.bltmode = (UINT16)((tp << 8) | op);
+				init_block(&sgp.src);
+				init_block(&sgp.dest);
+				init_src_line();
+				init_dest_line();
+				sgp.func = FUNC_EXEC_BITBLT;
+				for (i = 0; (i < 64) && (sgp.func == FUNC_EXEC_BITBLT); i++) {
+					exec_bitblt();
+				}
+				if ((mem[target] != hex_pair(set_bit[tp][op])) ||
+				    (mem[target + (1 << depth)] != hex_pair(clear_bit[tp][op]))) {
+					fprintf(stderr, "M211_SGP_EXPANSION depth=%d tp=%d op=%X got=%02x/%02x\n",
+					        depth, tp, (unsigned)op, mem[target], mem[target + (1 << depth)]);
+					ok = FALSE;
+				}
+			}
+		}
+	}
+	/* LINE after a 1-bpp transfer: TP=1 draws as TP=0, colour 0 included. */
+	for (i = 0; i < 2 * 2 * 2 * 16; i++) {
+		static const char line3[] = "0145236789CDABEF";
+		static const char line0[] = "00550055AAFFAAFF";
+		const BOOL vertical = (i & 0x40) != 0;
+		const char *expected = (i & 0x20) ? line0 : line3;
+
+		op = i & 15;
+		tp = (i >> 4) & 1;
+		FillMemory(mem + target, 0x40, 0x55);
+		STOREINTELWORD(mem + source + 0, (UINT16)((tp << 8) | op));
+		STOREINTELWORD(mem + source + 2, 3);
+		STOREINTELWORD(mem + source + 4, (UINT16)(vertical ? 1 : 2));
+		STOREINTELWORD(mem + source + 6, (UINT16)(vertical ? 2 : 1));
+		STOREINTELWORD(mem + source + 8, 4);
+		STOREINTELWORD(mem + source + 10, (UINT16)target);
+		STOREINTELWORD(mem + source + 12, (UINT16)(target >> 16));
+		sgp.src.scrnmode = 0;
+		sgp.color = (i & 0x20) ? 0 : 0x3333;
+		sgp.pc = source;
+		cmd_line();
+		if (sgp.func != (vertical ? FUNC_EXEC_LINE_Y : FUNC_EXEC_LINE_X)) {
+			ok = FALSE;
+			break;
+		}
+		while (sgp.func == FUNC_EXEC_LINE_X) {
+			exec_line_x();
+		}
+		while (sgp.func == FUNC_EXEC_LINE_Y) {
+			exec_line_y();
+		}
+		if ((mem[target] != hex_pair(expected[op])) ||
+		    (mem[target + (vertical ? 4 : 2)] != hex_pair(expected[op]))) {
+			fprintf(stderr, "M211_SGP_LINE vertical=%d color=%04x tp=%d op=%X got=%02x\n",
+			        vertical, sgp.color, tp, (unsigned)op, mem[target]);
+			ok = FALSE;
+		}
+	}
+	CopyMemory(mem + source, saved, sizeof(saved));
+	return ok;
+}
+
 BOOL sgp_manual_commands_selftest(void) {
 	static const UINT16 rop_expected[16] = {0x0000, 0x0303, 0x3030, 0x0000, 0x0c0c, 0x0f0f,
 	                                        0x3c3c, 0x3f3f, 0xc0c0, 0xc3c3, 0xf0f0, 0xf3f3,
@@ -1959,6 +2053,11 @@ BOOL sgp_manual_commands_selftest(void) {
 	}
 	block.scrnmode = 1;
 	if (!sgp_blt_mode_valid(0x0400, &block, &sgp.dest)) {
+		goto restore;
+	}
+
+	/* M211: the TP=1 rows SGPROP read from a PC-88VA and a PC-88VA2. */
+	if (!sgp_expansion_matches_hardware()) {
 		goto restore;
 	}
 

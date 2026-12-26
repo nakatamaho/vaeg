@@ -647,6 +647,34 @@ Current vaeg implements this same order. Focused tests must still cover the raw
 ROP nibble, source word, initial destination, and partial-word masks so a
 future refactor cannot silently reorder the table.
 
+### 10.3 1-bpp expansion with TP=1
+
+**[MEASURED]** (PC-88VA and PC-88VA2, SGPROP, 2026-12-26, identical tables.)
+With the colour S=3 and the old destination D=5, operations 0 to F give:
+
+| TP | source bit 1 | source bit 0 |
+|---:|---|---|
+| 0 | `0145236789CDABEF` | `00550055AAFFAAFF` |
+| 1 | `00003333CCCCFFFF` | `5555555555555555` |
+
+With TP=0 the table of section 10.2 holds. With TP=1 the operation takes the
+old destination as zero: XOR and OR store the colour, AND stores 0, and OP=3
+stores 0 instead of leaving D. A zero source bit leaves the destination
+alone. This is the same at 4, 8 and 16 bpp, in main RAM and GVRAM, and, at
+16 bpp, for PATBLT.
+
+The graphics BIOS uses it: a two-colour PUT of a font pattern with the XOR
+condition (`INT 87h`, `AH=19h`, `AL=21h`) is two BITBLTs in mode `0106h`, the
+inverted pattern in the background colour and the pattern in the foreground
+colour ([issue #99](https://github.com/nakatamaho/vaeg/issues/99)).
+
+**[MEASURED]** (the same two machines and day, SGPROP2, identical tables, main
+RAM.) The source bit decides, not the colour: colour 0 with TP=1 is stored as
+any other. Between equal formats (1, 4, 8 and 16 bpp) TP=1 uses the real
+destination, and PATBLT at 16 bpp agrees. TP=2 tests the destination alone. A
+horizontal LINE treats TP=1 as TP=0, colour 0 included; vaeg does the same
+for a vertical one `[INFERRED]`. The probes are in `tools/hardware/sgprop/`.
+
 ## 11. BITBLT (`0007h`)
 
 BITBLT walks a rectangular source and destination using independent pitch and
