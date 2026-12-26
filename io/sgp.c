@@ -455,6 +455,26 @@ static BOOL sgp_blt_mode_valid(UINT16 bltmode, const _SGP_BLOCK *src, const _SGP
 }
 
 /*
+ * A 1-bpp source expanded to a 16-bpp destination with TP=1 and OP=6 (XOR)
+ * stores the colour itself: the old destination does not take part. The
+ * graphics BIOS draws a two-colour PUT of a font pattern with two such
+ * BITBLTs (mode 0106h: the inverted pattern in the background colour, then
+ * the pattern in the foreground colour). A commercial PC-88VA game does this
+ * repeatedly at one place without clearing it, and reads each glyph back; the
+ * machine shows clean glyphs, while S XOR D leaves every glyph combined with
+ * the ones before it. Other operations, TP values and destination formats
+ * have no such evidence and keep the documented operation.
+ */
+static UINT16 sgp_effective_blt_mode(UINT16 bltmode, const _SGP_BLOCK *src,
+                                     const _SGP_BLOCK *dest) {
+	if ((src->scrnmode == 0) && (dest->scrnmode == 3) &&
+	    ((bltmode & (SGP_BLTMODE_TP | SGP_BLTMODE_OP)) == 0x0106)) {
+		return ((bltmode & ~SGP_BLTMODE_OP) | 0x0005);
+	}
+	return (bltmode);
+}
+
+/*
  * M128: negative source pitches whose low two bits are 10b (FFF2h, and
  * FFF6h, the -8 pitch a VA port of an arcade game used for Y-flipped
  * 16x16 4bpp sprites), and FFF0h, do not step through the source on the
@@ -876,10 +896,12 @@ static void cmd_bitblt(void) {
 	sgp.pc += 2;
 	sgp_charge(SGP_COST_SETUP, 338 * 2);
 
+	sgp_scan_trace("BITBLT mode=%04x color=%04x", sgp.bltmode, sgp.color);
 	TRACEOUT(("SGP: cmd: bitblt: %04x", sgp.bltmode));
 	if (!sgp_blt_mode_valid(sgp.bltmode, &sgp.src, &sgp.dest)) {
 		TRACEOUT(("SGP: bitblt: reserved or unsupported mode combination: %04x", sgp.bltmode));
 	}
+	sgp.bltmode = sgp_effective_blt_mode(sgp.bltmode, &sgp.src, &sgp.dest);
 
 	// BITBLT ignores the width and height from SET DESTINATION;
 	// the SET SOURCE dimensions determine the transfer extent.
@@ -911,6 +933,7 @@ static void cmd_patblt(void) {
 	if (!sgp_blt_mode_valid(sgp.bltmode, &sgp.src, &sgp.dest)) {
 		TRACEOUT(("SGP: patblt: reserved or unsupported mode combination: %04x", sgp.bltmode));
 	}
+	sgp.bltmode = sgp_effective_blt_mode(sgp.bltmode, &sgp.src, &sgp.dest);
 
 	init_block(&sgp.src);
 	init_block(&sgp.dest);
@@ -1959,6 +1982,24 @@ BOOL sgp_manual_commands_selftest(void) {
 	}
 	block.scrnmode = 1;
 	if (!sgp_blt_mode_valid(0x0400, &block, &sgp.dest)) {
+		goto restore;
+	}
+
+	/* Only 1bpp to 16bpp with TP=1 and OP=6 stores the colour instead of XOR. */
+	block.scrnmode = 0;
+	sgp.dest.scrnmode = 3;
+	if ((sgp_effective_blt_mode(0x0106, &block, &sgp.dest) != 0x0105) ||
+	    (sgp_effective_blt_mode(0x0006, &block, &sgp.dest) != 0x0006) ||
+	    (sgp_effective_blt_mode(0x0107, &block, &sgp.dest) != 0x0107)) {
+		goto restore;
+	}
+	sgp.dest.scrnmode = 1;
+	if (sgp_effective_blt_mode(0x0106, &block, &sgp.dest) != 0x0106) {
+		goto restore;
+	}
+	block.scrnmode = 3;
+	sgp.dest.scrnmode = 3;
+	if (sgp_effective_blt_mode(0x0106, &block, &sgp.dest) != 0x0106) {
 		goto restore;
 	}
 
