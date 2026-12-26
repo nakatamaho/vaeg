@@ -48,7 +48,8 @@ remains a useful historical reference.
 - PCG-8100/8800 user-defined characters and three-voice tones in V1/V2
   mode (optional);
 - D88 files holding several disks: disk A in drive 1 and disk B in drive 2
-  on opening, and any disk chosen from the FDD menu;
+  on opening, and any disk chosen from the FDD menu; archives with three
+  or more disk images work the same way;
 - separate recent folders for the FDD, HDD and tape file windows;
 - cassette tape images (`.cmt`, `.t88`, or inside ZIP/7z/LZH) loaded and
   recorded from the Tape menu or `--tape`/`--tape-save`, with tape sound,
@@ -92,6 +93,8 @@ remains a useful historical reference.
   on Windows/macOS (no MP4 compression in Linux public builds);
 - VA/VA2-calibrated native and compatible-mode CPU timing, H/S selection,
   and model-specific SGP timing and CPU/SGP contention;
+- V1/V2 memory, display and I/O waits from loops measured on a PC-8801mkII,
+  PC-8801MA, PC-88VA and PC-88VA2 (provisional values);
 - five-generation quick saves on F12 and quick loads on Shift+F12, when
   that F12 assignment is selected;
 - an independently switchable machine/mode/clock information bar, and a
@@ -119,8 +122,9 @@ covers the commits since Rel.20261206 through M209. The main topics:
   V1/V2 text, colour, port, disk and cassette fixes.
 
 Packages: Windows x64 (`vaeg-20261226-m209-windows-x64.zip`), Linux x86_64
-(`vaeg-20261226-m209-linux-x86_64.tar.gz`) and macOS arm64
-(`vaeg-20261226-m209-macos-arm64.tar.gz`). See
+(`vaeg-20261226-m209-linux-x86_64.tar.gz`). The macOS arm64 package
+(`vaeg-20261226-m209-macos-arm64.tar.gz`) is not available yet and will be
+added to the same release once built and tested. See
 [Rel.20261226 changes](CHANGES.20261226.md) for the complete release notes.
 
 ### 2026-12-06 - Rel.20261206
