@@ -113,13 +113,22 @@ pacman -S --needed mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja \
   mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf python git
 ```
 
-Install Rust 1.88.0 with the GNU Windows target, then prepare the pinned
-static librashader library and its third-party notices:
+MSYS2 does not install the `rustup` command by default. The build checks for
+exactly Rust 1.88.0, which MSYS2's own Rust package does not provide, so
+remove that package if it is installed, then install MSYS2's rustup:
 
 ```sh
-rustup toolchain install 1.88.0 --profile minimal \
-  --target x86_64-pc-windows-gnu
-rustup default 1.88.0
+pacman -R mingw-w64-x86_64-rust   # only if it is installed
+pacman -S --needed mingw-w64-x86_64-rustup
+```
+
+Install and select the GNU-host Rust 1.88.0 toolchain by its full name, then
+prepare the pinned static librashader library and its third-party notices:
+
+```sh
+rustup toolchain install 1.88.0-x86_64-pc-windows-gnu --profile minimal
+rustup default 1.88.0-x86_64-pc-windows-gnu
+rustc --version   # rustc 1.88.0 ...
 tools/release/build-mingw-static-librashader.sh
 ```
 
