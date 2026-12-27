@@ -119,9 +119,10 @@ adds M210 and M211 to Rel.20261226. The main topics:
 - **Quick load in the 状態 menu**, and the state file window closes after a
   load.
 
-Packages: Windows x64 (`vaeg-20261227-m211-windows-x64.zip`), Linux x86_64
-(`vaeg-20261227-m211-linux-x86_64.tar.gz`) and macOS arm64
-(`vaeg-20261227-m211-macos-arm64.tar.gz`). See
+Packages: Windows x64 (`vaeg-20261227-m211-windows-x64.zip`) and Linux x86_64
+(`vaeg-20261227-m211-linux-x86_64.tar.gz`). The macOS arm64 package
+(`vaeg-20261227-m211-macos-arm64.tar.gz`) is not available yet and will be
+added to the same release once built and tested. See
 [Rel.20261227 changes](CHANGES.20261227.md) for the complete release notes.
 
 ### 2026-12-26 - Rel.20261226
