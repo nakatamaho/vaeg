@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M210 — PC-8001 系と PC-8801 に PC-8801mkII のウェイトを使う・状態メニュー
 
-Status: **G210 PENDING。**
+Status: **G210 PASSED（保守者、2026-12-27、Windows 版 05daf72a）。**
 Branch: `milestone/m210-n80-mkii-wait`（main `bb2ade68` から）; commit prefix `M210:`.
 
 ## 依頼（保守者、2026-12-26）
@@ -66,9 +66,14 @@ Branch: `milestone/m210-n80-mkii-wait`（main `bb2ade68` から）; commit prefi
 - selftest `88-bus-share` と ctest `vaeg_upd9002_brkem_upd70008` に項目を追加。
 - 仮想の X11 画面で、クイックセーブ、クイックロード、ファイルから読み込み（成功と
   壊れたファイル）を操作し、読み込み後にキー入力がゲストへ届くことを確認。
-- メディア／デモの回帰と画面の自動テスト: NOT_RUN。
+- メディア／デモの回帰と画面の自動テスト: NOT_RUN（保守者の判断で省略、2026-12-27）。
 
 ## Gate
 
 G210: 保守者が MinGW ビルドで、PC-8001mkII／SR の N、N80、N80SR の速さと音、
 状態メニューの操作、標準の確認（V3 起動、VA デモ、OS）を行う。
+
+**合格（保守者、2026-12-27、Windows 版 05daf72a、SHA-256
+`d075efaa8c41f8497a5b1b02e92e8267ff380b441e9bdf7f9aca9120f35c79f0`）。**
+保守者の所見: だいたい記憶どおりになった。15kHz と 24kHz で音の高さが違う。
+記憶は 24kHz の画面だが、ゲームの作者の意図には 15kHz のほうが合うと思う。
