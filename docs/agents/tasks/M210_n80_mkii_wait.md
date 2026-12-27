@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M210 — PC-8001 系と PC-8801 に PC-8801mkII のウェイトを使う・状態メニュー
 
-Status: **G210 PASSED（保守者、2026-12-27、Windows 版 05daf72a）。**
+Status: **G210 PASSED（保守者、2026-12-27、Windows 版 05daf72a）; merged to `main` with `--no-ff` at [849b0a84](https://github.com/nakatamaho/vaeg/commit/849b0a84b55dab91c4ea658b9f641f9506ae1f9b).**
 Branch: `milestone/m210-n80-mkii-wait`（main `bb2ade68` から）; commit prefix `M210:`.
 
 ## 依頼（保守者、2026-12-26）
