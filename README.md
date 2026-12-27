@@ -94,15 +94,35 @@ remains a useful historical reference.
 - VA/VA2-calibrated native and compatible-mode CPU timing, H/S selection,
   and model-specific SGP timing and CPU/SGP contention;
 - V1/V2 memory, display and I/O waits from loops measured on a PC-8801mkII,
-  PC-8801MA, PC-88VA and PC-88VA2 (provisional values);
-- five-generation quick saves on F12 and quick loads on Shift+F12, when
-  that F12 assignment is selected;
+  PC-8801MA, PC-88VA and PC-88VA2 (provisional values); the PC-8001 family
+  and the original PC-8801 borrow those of the PC-8801mkII;
+- five-generation quick saves and quick loads from the 状態 menu, or on F12
+  and Shift+F12 when that F12 assignment is selected;
 - an independently switchable machine/mode/clock information bar, and a
   speed display with the measured speed and an equivalent CPU clock;
 - substantially reorganized and simplified code;
 - a greatly reduced PC-98-only codebase.
 
 ## News
+
+### 2026-12-27 - Rel.20261227
+
+[Rel.20261227](https://github.com/nakatamaho/vaeg/releases/tag/rel-20261227)
+adds M210 and M211 to Rel.20261226. The main topics:
+
+- **PC-8001 family and original PC-8801 speed and sound.** They ran too fast
+  and their game sound was too high; they now use the waits measured on the
+  PC-8801mkII (inferred values). Text display also takes the right time at
+  15 kHz and with 20 rows.
+- **Broken text in a PC-88VA game**: SGP 1-bpp expansion with TP=1 now works
+  as measured on a PC-88VA and a PC-88VA2 (issue #99, found by ume-3).
+- **Quick load in the 状態 menu**, and the state file window closes after a
+  load.
+
+Packages: Windows x64 (`vaeg-20261227-m211-windows-x64.zip`), Linux x86_64
+(`vaeg-20261227-m211-linux-x86_64.tar.gz`) and macOS arm64
+(`vaeg-20261227-m211-macos-arm64.tar.gz`). See
+[Rel.20261227 changes](CHANGES.20261227.md) for the complete release notes.
 
 ### 2026-12-26 - Rel.20261226
 
