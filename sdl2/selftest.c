@@ -15292,21 +15292,27 @@ static int test_88_bus_share(void) {
 	memoryva_pc8801 = FALSE; /* the VA */
 	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 6)) != 0)
 		problem = "M180_BUS_VA_CHARGED";
-	/* M184: the PC-8001mkII/SR run the same CRTC and take the same share;
-	 * the plain PC-8001 has no independent CRTC route and takes none. */
+	/* M210: the PC-8001mkII/SR lose 6 clocks of 4 MHz per text byte, in the
+	 * display period only and none once stopped; the plain PC-8001 has no
+	 * independent CRTC route and takes none here. */
 	memoryva_pc8001 = TRUE;
 	saved_model = memoryn80.model;
 	memoryn80.model = 1;
 	n80_crtc_reset();
 	n80_crtc.dma_started = 1;
 	n80_crtc.display_started = 1;
+	expected = (UINT64)pccore.realclock * (25 * 120 * 6) / 3993600u;
 	(void)n80_crtc_bus_stall(0);
 	total = 0;
 	for (i = 1; i <= 100; i++) {
 		total += n80_crtc_bus_stall((SINT32)(frame * i / 100));
 	}
 	if (!problem && ((total + expected / 100 < expected) || (total > expected + expected / 100)))
-		problem = "M184_BUS_PC8001_FRAME_SHARE";
+		problem = "M210_BUS_PC8001_DISPLAY_SHARE";
+	n80_crtc.dma_started = 0;
+	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 2)) != 0)
+		problem = "M210_BUS_PC8001_STOPPED_CHARGED";
+	n80_crtc.dma_started = 1;
 	memoryn80.model = 0;
 	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 6)) != 0)
 		problem = "M184_BUS_PC8001_PLAIN_CHARGED";

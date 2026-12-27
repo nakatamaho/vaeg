@@ -91,6 +91,22 @@ land.
   [SGP notes, section 10.3](upd92017-sgp.md#103-1-bpp-expansion-with-tp1);
   [77a33e19](https://github.com/nakatamaho/vaeg/commit/77a33e19d5a31b691f90b017450dc7623c58a218).
 
+### M210 — Text DMA waits too short at 15 kHz and 20 rows
+
+- **Symptom/scope:** on PC-8801mkII and MA models in S mode with the 15 kHz
+  monitor or 20 text rows, programs ran too fast and CPU-made tones were too
+  high: at 15 kHz and 25 rows the text took 22% of the time instead of 28%.
+- **Demonstrated cause:** M209 measured at 24 kHz and 25 rows and stored the
+  result as a share of the display period. The DMA moves a fixed number of
+  bytes a frame: published PC-8801FH losses at 24 and 15 kHz with 25 and 20
+  rows, and M209's own value, all come to 6 clocks a byte at 4 MHz.
+- **Correction:** `n80_crtc_bus_stall()` derives the share from the text bytes
+  and the display period (`n80_crtc_text_dma_share()`).
+- **Verification:** ctest `vaeg_upd9002_brkem_upd70008` checks the four FH
+  losses; a CPU-made tone measured in vaeg follows them within 0.2%.
+- **Task/commit:** [M210 task](../agents/tasks/M210_n80_mkii_wait.md);
+  [bf187a9e](https://github.com/nakatamaho/vaeg/commit/bf187a9ee5e1c75aa5d549be6985c7e82e676e11).
+
 ### M209 — Missing short keystrokes and late releases after synthetic input
 
 - **Symptom and cause:** In V1/V2 outside PC-8001, Shift processing can skip

@@ -8224,15 +8224,21 @@ static void draw_state_menu(void) {
 		draw_state_slots(false);
 		ImGui::EndMenu();
 	}
-	if (ImGui::BeginMenu("クイックセーブ")) {
-		const bool on_f12 = np2oscfg.F12KEY == KBDMAP_F12_QUICKSAVE;
-		const std::string dir = state_software_dir();
-		if (ImGui::MenuItem("今すぐ保存", on_f12 ? "F12" : nullptr)) {
-			g_gui.quick_used = false;
-			quick_save();
-		}
-		ImGui::Separator();
-		ImGui::TextDisabled("読み込み (新しい順)");
+	// M210: save and load side by side; the older quick saves in a list.
+	const bool on_f12 = np2oscfg.F12KEY == KBDMAP_F12_QUICKSAVE;
+	const std::string dir = state_software_dir();
+	const std::string newest = quick_file(dir, 1);
+	if (ImGui::MenuItem("クイックセーブ", on_f12 ? "F12" : nullptr)) {
+		g_gui.quick_used = false;
+		quick_save();
+	}
+	if (ImGui::MenuItem("クイックロード", on_f12 ? "Shift+F12" : nullptr, false,
+	                    !state_file_time(newest).empty())) {
+		quick_load(1);
+	}
+	state_thumbnail_tooltip(newest);
+	if (ImGui::BeginMenu("クイックロードの一覧")) {
+		ImGui::TextDisabled("新しい順");
 		for (int index = 1; index <= kQuickSlots; index++) {
 			const std::string path = quick_file(dir, index);
 			const std::string when = state_file_time(path);
@@ -8243,9 +8249,6 @@ static void draw_state_menu(void) {
 				quick_load(index);
 			}
 			state_thumbnail_tooltip(path);
-			if ((index == 1) && on_f12 && ImGui::IsItemHovered()) {
-				ImGui::SetTooltip("Shift+F12");
-			}
 		}
 		ImGui::Separator();
 		const bool undo = !state_file_time(quick_undo_file(dir)).empty();
@@ -8408,7 +8411,10 @@ static void draw_state_browser(void) {
 			    display_file_name(file.c_str()) + "  " + state_file_time(file);
 			if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick) &&
 			    ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-				state_load(file);
+				// M210: back to the machine once loaded; stay on an error.
+				if (state_load(file)) {
+					g_gui.state_browser_open = false;
+				}
 			}
 			state_thumbnail_tooltip(file);
 		}

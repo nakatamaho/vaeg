@@ -36,16 +36,17 @@ The waits apply to the PC-8801 family models other than the VA (the plain
 PC-8801 and the other models started from `extra/`, see
 [PC-8801 machines](pc8801-machines.md)) **at S (4 MHz)**, and, since
 [M184](../agents/tasks/M184_n80_wait.md), to the PC-8001mkII/SR (4 MHz, no
-H/S input). The N-BASIC mode of a PC-8801 and the PC-8001 mode then run the
-same model.
+H/S input). Since [M210](../agents/tasks/M210_n80_mkii_wait.md) the bus waits
+of the PC-8001 family and the plain PC-8801 are those M209 measured on the
+PC-8801mkII; see [below](#pc-8001-family-and-pc-8801-m210).
 
 | Machine and mode | Bus waits | GVRAM wait |
 |---|---|---|
 | PC-8801 family (not the VA), S | yes | yes |
 | PC-8801 family (not the VA), H (8 MHz) | none | none |
 | PC-88VA / VA2 / VA3, every mode (V1/V2 S or H, V3) | none | none |
-| PC-8001mkII / SR (N, N80, N80SR) | yes (M184) | yes (M184) |
-| PC-8001 (model 0, firmware path, no independent CRTC) | none | none |
+| PC-8001mkII / SR (N, N80, N80SR) | those of the PC-8801mkII (M210) | yes (M184) |
+| PC-8001 (model 0, firmware path, no independent CRTC) | those of the PC-8801mkII (M210) | none |
 
 The code checks, in `BusWaitsApply` of the main-CPU bridge
 (`cpu/upd9002_upd70008.cpp`, used by `BusStall` and `GvramWait`), the
@@ -69,6 +70,54 @@ waits in VRTC would make such tones warble at the frame rate, and a burst
 at the start of each character row would roughen them.
 
 Function: `n80_crtc_bus_stall()` in `io/n80_crtc.c`.
+
+## PC-8001 family and PC-8801 (M210)
+
+The text DMA moves the same number of bytes in every frame, whatever the
+monitor, so its cost is counted per byte, not as a share of the display time.
+Per text byte (rows x (columns + 2 x attribute pairs)) it takes **6 clocks at
+4 MHz**. That one number gives all these measurements:
+
+| Machine | Monitor, rows | Measured loss | 6 clocks a byte |
+|---|---|---|---|
+| PC-8801FH, 4 MHz, N and V1S (published measurement) | 24 kHz, 25 | 24.98% | 24.97% |
+| same | 24 kHz, 20 | 20.35% | 20.35% |
+| same | 15 kHz, 25 | 28.13% | 28.14% |
+| same | 15 kHz, 20 | 22.16% | 22.16% |
+| PC-8801mkII and MA, 4 MHz (M209) | 24 kHz, 25 | 28.0% of the display period | 27.96% |
+
+M209 measured at 24 kHz only and kept 28% of the display period for 15 kHz and
+20 rows too; at 15 kHz that was 22% of the frame instead of 28%.
+
+The PC-8001, PC-8001mkII and mkIISR (N, N80, N80SR) and the plain PC-8801 now
+use the PC-8801mkII's timing `[INFERRED]`; none of them was measured:
+
+| Item | Value |
+|---|---|
+| Opcode fetch (M1) | 1 extra clock |
+| Text DMA | 6 clocks a text byte, in the display period only |
+| Text stopped | none |
+| IN 40h bit 5 (VRTC) | follows the same CRTC frame as the text DMA (not on the PC-8001) |
+
+SW1-7 does not apply. The GVRAM wait below is unchanged. The PC-8001 has no
+independent CRTC route: vaeg follows its writes to ports 50h, 51h, 64h and 68h
+for the rows, the columns and whether the text is shown, and takes the DMA in
+the display period of the VA's frame.
+
+A tone made by a CPU loop is therefore low in the display period and high in
+VRTC, once a frame. A PC-8001 game's melody note (a loop that toggles port 40h
+bit 5), played in vaeg from N-BASIC at 80 columns and 25 rows:
+
+| Machine | Monitor | Display period | VRTC | Mean |
+|---|---|---|---|---|
+| PC-8001 | 15 kHz | 958 Hz | 1497 Hz | 1079 Hz |
+| PC-8001mkIISR | 15 kHz | 958 Hz | 1497 Hz | 1076 Hz |
+| PC-8801mkII | 15 kHz | 958 Hz | 1497 Hz | 1076 Hz |
+| PC-8801mkII | 24 kHz | 1079 Hz | 1497 Hz | 1124 Hz |
+
+The maintainer remembers it as C (1047 Hz) on a machine with a 24 kHz monitor.
+Before M210 the PC-8001 played it at 1741 Hz without waits and the plain
+PC-8801 at 1271 Hz, both without the wavering (calculated).
 
 ## GVRAM wait
 
@@ -131,7 +180,11 @@ frame rate about 22 dB below every harmonic, heard as a muddy tone.
 
 - selftest `88-bus-share`: one frame takes 27%, half a frame half of it
   wherever it starts, 16% with the DMA stopped and with the CRTC stopped,
-  nothing on the VA.
+  nothing on the VA; on the PC-8001mkII 6 clocks a text byte and nothing
+  once stopped.
+- ctest `vaeg_upd9002_brkem_upd70008`: the M1 wait and the text DMA of the
+  PC-8001 family at either value of the VA's speed input, and the four
+  PC-8801FH losses.
 - selftest `88-gvram-wait`: 30 clocks in the display period at 15 kHz, 16
   at 24 kHz, 3 in VRTC, none with the graphics off.
 - selftest `88-beep`: 0/1 on the PC-8801, symmetric on the VA,

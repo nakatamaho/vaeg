@@ -344,5 +344,7 @@ void dipsw_apply_88(const char *machine) {
 	pccore_set_88_dip_ports(TRUE, mask30, value30, mask31, value31);
 	if (model->items == pc8801mk2) {
 		pccore_set_mkii_sw17((bits & DIPSW_MKII_SW17) != 0);
+	} else if (model->items == pc8801) {
+		pccore_set_mkii_sw17(FALSE); /* M210: the mkII's measured waits (inferred) */
 	}
 }

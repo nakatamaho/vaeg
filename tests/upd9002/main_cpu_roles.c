@@ -520,11 +520,32 @@ static int display_wait_selftest(void) {
 		fprintf(stderr, "M209_VRTC_BOUNDARY\n");
 		result = FAILURE;
 	}
-	expected = pccore_88_standard() ? (frame - sync) * (pccore_88_clock4() ? 280 : 242) / 1000 : 0;
+	/* 3000 text bytes of 6 clocks at 4 MHz, or the MA's 24.2% at 8 MHz S. */
+	expected = (memoryva_pc8001 || (pccore_88_standard() && pccore_88_clock4())) ? 3000 * 6
+	           : pccore_88_standard() ? (frame - sync) * 242 / 1000
+	                                  : 0;
 	stalled = (SINT32)n80_crtc_bus_stall(frame);
-	if (stalled < expected || stalled > expected + 1) {
+	if (stalled < expected - expected / 500 || stalled > expected + expected / 500) {
 		fprintf(stderr, "M209_DMA_SHARE expected=%d got=%d\n", (int)expected, (int)stalled);
 		result = FAILURE;
+	}
+	/* M210: the losses measured on a PC-8801FH (4 MHz), in 1/10000 of a frame. */
+	{
+		static const struct {
+			int hires, rows, loss;
+		} fh[] = {{1, 25, 2498}, {1, 20, 2035}, {0, 25, 2813}, {0, 20, 2216}};
+		static const UINT times[4][2] = {{18050, 1933}, {17720, 1611}, {16020, 3505}, {16270, 3755}};
+		int i;
+		for (i = 0; i < 4; i++) {
+			const UINT display_us = times[i][0] - times[i][1];
+			const int loss = (int)((UINT64)n80_crtc_text_dma_share((UINT)fh[i].rows * 120, display_us,
+			                                                       TRUE) *
+			                       display_us / times[i][0]);
+			if (loss < fh[i].loss - 6 || loss > fh[i].loss + 6) {
+				fprintf(stderr, "M210_DMA_FH hires=%d rows=%d got=%d\n", fh[i].hires, fh[i].rows, loss);
+				result = FAILURE;
+			}
+		}
 	}
 	n80_crtc.dma_started = 0;
 	if (n80_crtc_bus_stall(2 * frame) != 0) {
@@ -533,6 +554,80 @@ static int display_wait_selftest(void) {
 	}
 	n80_crtc_reset();
 	pccore.realclock = 0;
+	return result;
+}
+
+/* M210: the PC-8001 family takes the PC-8801mkII's waits in every mode, at
+ * its 4 MHz and whatever the VA's speed input says. The plain PC-8001 has no
+ * CRTC of its own: its text DMA follows the VA's frame. */
+static int n80_wait_selftest(void) {
+	const _MEMORYN80 saved = memoryn80;
+	const UINT8 saved_a = sysportva.a, saved_vrtc = tsp.sysp4vsync;
+	SINT32 nop, store, stalled;
+	UINT model, speed;
+	int result = SUCCESS;
+	memoryva_pc8801 = FALSE;
+	memoryva_pc8001 = TRUE;
+	memoryn80.port31 = memoryn80.port33 = 0;
+	memoryva_88_plane = 3; /* the fixture's code is in the N80 GVRAM window */
+	memoryva_88_alu.gvam = 0;
+	for (speed = 0; speed < 2; speed++) {
+		sysportva.a = speed ? 0x20 : 0;
+		for (model = 0; model <= 2; model++) {
+			memoryn80.model = (UINT8)model;
+			nop = memory_clocks(0x00, 0);
+			store = memory_clocks(0x77, 0xc000);
+			if (nop != 16 * 5 || store != 16 * 8) {
+				fprintf(stderr, "M210_N80_M1 model=%u speed=%u nop=%d write=%d\n", model, speed,
+				        (int)nop, (int)store);
+				result = FAILURE;
+			}
+			if (model && display_wait_selftest() != SUCCESS) {
+				fprintf(stderr, "M210_N80_DISPLAY model=%u speed=%u\n", model, speed);
+				result = FAILURE;
+			}
+		}
+	}
+	/* The plain PC-8001 follows the guest's CRTC and DMA writes: 25 rows of 80
+	 * columns and 20 pairs take 36.0% of the display period, so 16 stores of
+	 * 8 clocks last 200; 20 rows take 28.8% (180). */
+	{
+		static const UINT8 rows[2] = {24, 19}, lines[2] = {0x67, 0x69};
+		const UPD3301 crtc = n80_crtc;
+		const PC88_TEXT_DMA dma = n80_crtc_dma;
+		UINT i;
+		memoryn80.model = 0;
+		tsp.sysp4vsync = 0;
+		for (i = 0; i < 2; i++) {
+			const SINT32 wanted = i ? 180 : 200;
+			n80_crtc_reset();
+			n80_crtc_follow_out(0x51, 0x00);
+			n80_crtc_follow_out(0x50, 78);
+			n80_crtc_follow_out(0x50, rows[i]);
+			n80_crtc_follow_out(0x50, lines[i]);
+			n80_crtc_follow_out(0x50, 0xe6);
+			n80_crtc_follow_out(0x50, 19);
+			n80_crtc_follow_out(0x51, 0x20);
+			store = memory_clocks(0x77, 0xc000);
+			n80_crtc_follow_out(0x68, 0xc4);
+			stalled = memory_clocks(0x77, 0xc000);
+			tsp.sysp4vsync = 0x20;
+			nop = memory_clocks(0x77, 0xc000);
+			tsp.sysp4vsync = 0;
+			if (stalled < wanted - 2 || stalled > wanted + 2 || store != 128 || nop != 128) {
+				fprintf(stderr, "M210_PC8001_DMA case=%u display=%d dma_off=%d vrtc=%d\n", i,
+				        (int)stalled, (int)store, (int)nop);
+				result = FAILURE;
+			}
+		}
+		n80_crtc = crtc;
+		n80_crtc_dma = dma;
+	}
+	tsp.sysp4vsync = saved_vrtc;
+	memoryn80 = saved;
+	sysportva.a = saved_a;
+	memoryva_pc8001 = FALSE;
+	memoryva_pc8801 = TRUE;
 	return result;
 }
 
@@ -648,6 +743,8 @@ static int memory_wait_selftest(void) {
 		fprintf(stderr, "M209_MKII_INACTIVE\n");
 		result = FAILURE;
 	}
+	if (n80_wait_selftest() != SUCCESS)
+		result = FAILURE;
 	memoryva_pc8801 = FALSE;
 	memoryva_88_plane = 3;
 	memoryva_88_alu.gvam = 0;
@@ -785,8 +882,8 @@ int upd780_main_role_selftest(void) {
 				upd9002_core_step();
 				/* M147: S doubles the PC-8801's cost; the PC-8001 family
 				 * has no H/S input (it reaches 4 MHz through the CPU
-				 * multiple instead). */
-				const SINT32 expected = roles[i][1] ? (op ? 8 : 4) : (op ? 16 : 8);
+				 * multiple instead). M210: it waits one clock in M1. */
+				const SINT32 expected = roles[i][1] ? (op ? 10 : 5) : (op ? 16 : 8);
 				if (before - CPU_REMCLOCK != expected) {
 					fprintf(stderr, "M139_MAIN_CPU_CLOCK_SCALE role=%u case=%u\n", i, op);
 					result = FAILURE;

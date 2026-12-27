@@ -197,8 +197,56 @@ static uint64_t bus_slots(uint64_t phase, uint64_t slot, uint64_t count) {
 	return (n < count) ? n : count;
 }
 
+/* M210: the PC-8001mkII/SR borrow the measured PC-8801mkII timing
+ * (inferred: no PC-8001 was measured). They have no H/S or clock input. */
+/* M210: text DMA time per byte in 0.1 ns. 4 MHz: 6 clocks, which gives all four
+ * losses measured on a PC-8801FH at 4 MHz in N and V1S (24.98 and 28.13% for
+ * 25 rows, 20.35 and 22.16% for 20 rows, at 24 and 15 kHz) and M209's mkII
+ * and MA display share (24 kHz, 25 rows). 8 MHz: M209's MA share. */
+#define N80_CRTC_DMA_BYTE_4MHZ 15024u
+#define N80_CRTC_DMA_BYTE_8MHZ 13000u
+
+UINT32 n80_crtc_text_dma_share(UINT bytes, UINT display_us, BOOL clock4) {
+	/* 1/10000 of the display time: bytes x 0.1 ns / (us x 10000) x 10000. */
+	const UINT32 per_byte = clock4 ? N80_CRTC_DMA_BYTE_4MHZ : N80_CRTC_DMA_BYTE_8MHZ;
+	return display_us ? (UINT32)((UINT64)bytes * per_byte / display_us) : 0;
+}
+
+void n80_crtc_follow_out(UINT8 port, UINT8 dat) {
+	switch (port) {
+	case 0x50:
+		upd3301_parameter_write(&n80_crtc, dat);
+		break;
+	case 0x51:
+		upd3301_command(&n80_crtc, dat);
+		break;
+	case 0x64:
+		pc88_text_dma_write(&n80_crtc_dma, 0x64, dat);
+		break;
+	case 0x68:
+		pc88_text_dma_write(&n80_crtc_dma, 0x68, dat);
+		n80_crtc.dma_started = (uint8_t)pc88_text_dma_enabled(&n80_crtc_dma);
+		break;
+	default:
+		break;
+	}
+}
+
+UINT32 n80_crtc_followed_share(void) {
+	const UPD3301 *c = &n80_crtc;
+	if (!upd3301_display_active(c)) {
+		return 0;
+	}
+	return n80_crtc_text_dma_share(
+	    upd3301_rows(c) * (upd3301_columns(c) + 2 * upd3301_attribute_pairs(c)),
+	    upd3301_cycle_us(c) - upd3301_sync_us(c), TRUE);
+}
+
 BOOL n80_crtc_r2_timing(void) {
-	return memoryva_88_mode && memoryva_pc8801 && !memoryva_pc8001 &&
+	if (memoryva_pc8001) {
+		return n80_crtc_active();
+	}
+	return memoryva_88_mode && memoryva_pc8801 &&
 	       (pccore_mkii_timing() || pccore_ma_timing());
 }
 
@@ -249,18 +297,20 @@ UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
 		return 0;
 	}
 	if (n80_crtc_r2_timing()) {
-		/* R2 off/on throughput 1.39 and 1.32: DMA takes 1 - 1/ratio
-		 * of display time, including stalled cycles. No stopped share. */
-		const unsigned share = pccore_88_clock4() ? 280 : 242;
+		/* The DMA's bytes are the same in every frame, so its share of the
+		 * display time depends on the monitor and the rows. No stopped share. */
+		const unsigned share =
+		    n80_crtc_text_dma_share((UINT)count, upd3301_cycle_us(c) - upd3301_sync_us(c),
+		                            memoryva_pc8001 || pccore_88_clock4());
 		const uint64_t sync = (uint64_t)c->clock_hz * upd3301_sync_us(c);
 		uint64_t end, active;
-		if (!upd3301_display_active(c) || !pccore_88_standard())
+		if (!upd3301_display_active(c) || (!memoryva_pc8001 && !pccore_88_standard()))
 			return 0;
 		end = (delta / cycle + 1) * cycle + frame_phase(pending, cycle);
 		active = display_time(end, cycle, sync) - display_time(end - delta, cycle, sync);
 		n80_crtc_bus_carry += (active / 1000u) * share * pccore.realclock;
-		slots = n80_crtc_bus_carry / (1000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
-		n80_crtc_bus_carry %= 1000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
+		slots = n80_crtc_bus_carry / (10000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
+		n80_crtc_bus_carry %= 10000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
 		return (UINT32)slots;
 	}
 	slot = cycle / count;

@@ -581,6 +581,18 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			input = (op1 & 1) == 0;
 			port = static_cast<UINT8>(Cpu().GetReg()->bc);
 		}
+		if (plain_io && !input && PlainPc8001()) {
+			// OUT (n),A and OUT (C),r; the firmware still runs the port.
+			const Z80CompatReg *reg = Cpu().GetReg();
+			const UINT8 registers[8] = {
+			    static_cast<UINT8>(reg->bc >> 8), static_cast<UINT8>(reg->bc),
+			    static_cast<UINT8>(reg->de >> 8), static_cast<UINT8>(reg->de),
+			    static_cast<UINT8>(reg->hl >> 8), static_cast<UINT8>(reg->hl),
+			    0, static_cast<UINT8>(reg->af >> 8)};
+			if (op0 == 0xd3 || (op1 & 0xc7) == 0x41) {
+				n80_crtc_follow_out(port, registers[op0 == 0xd3 ? 7 : (op1 >> 3) & 7]);
+			}
+		}
 		if (plain_io && !N80DirectIO(port, input) &&
 		    (upd9002_iotrap.control & (input ? 1 : 2))) {
 			for (unsigned range = 0; range < 8; range += 4) {
@@ -658,6 +670,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			}
 		}
 		counter_.EndMeasured(use_core, clocks);
+		PlainPc8001TextWait(CPU_REMCLOCK - counter_.GetRemainclock());
 		SyncToNative();
 		CPU_REMCLOCK = counter_.GetRemainclock();
 		// The machine arbitrates interrupts only between CPU time slices
@@ -897,7 +910,11 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			}
 			return WaitProfile::Off;
 		}
-		if (!memoryva_pc8801 || memoryva_pc8001) {
+		if (memoryva_pc8001) {
+			// M210: the PC-8001 family borrows the mkII's M1 wait (inferred).
+			return WaitProfile::MkII;
+		}
+		if (!memoryva_pc8801) {
 			return WaitProfile::Off;
 		}
 		if (pccore_mkii_timing()) {
@@ -1068,6 +1085,27 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			counter_.past_native(static_cast<std::int32_t>(stall));
 		}
 	}
+
+	// M210: the plain PC-8001 has no independent CRTC route, so its text DMA
+	// is timed by the VA's frame and taken from the time each instruction used.
+	// The share is that of the real 15 kHz frame, which the VA's is not.
+	bool PlainPc8001() const {
+		return main_upd780_active_ && memoryva_pc8001 && !n80_crtc_active();
+	}
+
+	void PlainPc8001TextWait(SINT32 used) {
+		if (!PlainPc8001() || used <= 0 || tsp.sysp4vsync) {
+			return;
+		}
+		const UINT32 share = n80_crtc_followed_share();
+		if (share == 0 || share >= 9000) {
+			return;
+		}
+		text_wait_ += static_cast<UINT32>(used) * share;
+		counter_.past_native(static_cast<std::int32_t>(text_wait_ / (10000u - share)));
+		text_wait_ %= 10000u - share;
+	}
+	UINT32 text_wait_ = 0;
 
 	// M180: while GVRAM is selected, every memory access of that machine
 	// waits for the display (n80_crtc_gvram_wait).
