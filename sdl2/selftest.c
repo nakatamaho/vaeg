@@ -4121,6 +4121,9 @@ static int test_viewport(void) {
 	}
 	if (scrnmng_window_rebind_selftest() != SUCCESS)
 		return FAILURE;
+	if (scrnmng_guest_rows_selftest() != SUCCESS)
+		return FAILURE;
+	fprintf(stderr, "selftest: guest rows window ok\n");
 	VAEG_VIEWPORT_INPUT input;
 	VAEG_VIEWPORT viewport;
 	BOOL masked;

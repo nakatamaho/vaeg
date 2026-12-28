@@ -252,10 +252,6 @@ BOOL scrnmng_status_rect(RECT_T *rect) {
  * removes them from the current window instead of resetting its size. */
 static int scrnmng_panel_applied = 0;
 
-int scrnmng_front_panel_applied(void) {
-	return scrnmng_panel_applied;
-}
-
 static void scrnmng_fit_front_panel(void) {
 	int width;
 	int height;
@@ -272,6 +268,111 @@ static void scrnmng_fit_front_panel(void) {
 	height = max(240, height - scrnmng_panel_applied + panel);
 	scrnmng_panel_applied = panel;
 	SDL_SetWindowSize(scrnmng.window, width, height);
+}
+
+/* M200: guest frames of more than 400 rows (224 lines are 448 rows, 240 lines
+ * are 480) enlarge the canvas. The window follows, so that the picture keeps
+ * its magnification. scrnmng_window_rows is the canvas height that the present
+ * window size belongs to. */
+enum {
+	/* presents for which a new height must last; a guest reprogramming its
+	 * display passes through intermediate heights */
+	SCRNMNG_ROWS_SETTLE = 3
+};
+static int scrnmng_window_rows = SCRNMNG_CANVAS_HEIGHT;
+static int scrnmng_pending_rows = 0;
+static int scrnmng_pending_count = 0;
+
+/* A guest-area length for from_rows as one for to_rows. It goes through the
+ * 400-row length, which makes 400 -> any -> 400 exact. */
+static int scrnmng_scale_rows(int length, int from_rows, int to_rows) {
+	const int base = (int)(((SINT64)length * SCRNMNG_CANVAS_HEIGHT + from_rows / 2) / from_rows);
+
+	return (int)(((SINT64)base * to_rows + SCRNMNG_CANVAS_HEIGHT / 2) / SCRNMNG_CANVAS_HEIGHT);
+}
+
+/* A window size (menu and panel included) for another canvas height. */
+static void scrnmng_size_for_rows(int *width, int *height, int from_rows, int to_rows) {
+	const int chrome = scrnmng.menu_height + scrnmng_panel_applied;
+
+	if (from_rows == to_rows) {
+		return;
+	}
+	if (scrnmng.rotation == VAEG_ROTATE_RIGHT) {
+		*width = scrnmng_scale_rows(*width, from_rows, to_rows);
+	} else if (*height > chrome) {
+		*height = scrnmng_scale_rows(*height - chrome, from_rows, to_rows) + chrome;
+	}
+}
+
+/* Whether the display has room for a window of this size. */
+static BOOL scrnmng_window_fits_display(int width, int height) {
+	SDL_Rect usable;
+	int top = 0;
+	int left = 0;
+	int bottom = 0;
+	int right = 0;
+	const int display = SDL_GetWindowDisplayIndex(scrnmng.window);
+
+	if ((display < 0) || (SDL_GetDisplayUsableBounds(display, &usable) != 0)) {
+		return TRUE;
+	}
+	(void)SDL_GetWindowBordersSize(scrnmng.window, &top, &left, &bottom, &right);
+	return ((width + left + right <= usable.w) && (height + top + bottom <= usable.h)) ? TRUE
+	                                                                                   : FALSE;
+}
+
+/* Called once per present. */
+static void scrnmng_fit_guest_rows(void) {
+	int width;
+	int height;
+	int old_width;
+	int old_height;
+
+	if (scrnmng.height != scrnmng_pending_rows) {
+		scrnmng_pending_rows = scrnmng.height;
+		scrnmng_pending_count = 0;
+	}
+	if ((scrnmng.window == NULL) || (scrnmng.display_mode != VAEG_DISPLAY_WINDOWED) ||
+	    (SDL_GetWindowFlags(scrnmng.window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) ||
+	    /* a recording of the displayed picture has a fixed size */
+	    scrnmng.displayed_capture_active) {
+		return;
+	}
+	if (scrnmng_pending_count > SCRNMNG_ROWS_SETTLE) {
+		return; /* this height has been handled */
+	}
+	if (++scrnmng_pending_count <= SCRNMNG_ROWS_SETTLE) {
+		return;
+	}
+	if (scrnmng.height == scrnmng_window_rows) {
+		return;
+	}
+	SDL_GetWindowSize(scrnmng.window, &old_width, &old_height);
+	width = old_width;
+	height = old_height;
+	scrnmng_size_for_rows(&width, &height, scrnmng_window_rows, scrnmng.height);
+	if (((width > old_width) || (height > old_height)) &&
+	    !scrnmng_window_fits_display(width, height)) {
+		/* No room: keep the window and show the picture scaled down. */
+		return;
+	}
+	scrnmng_window_rows = scrnmng.height;
+	SDL_SetWindowSize(scrnmng.window, width, height);
+	if (scrnmng.visible) {
+		scrnmng_log_geometry("guest-rows");
+	}
+}
+
+/* Set a size chosen for the 400-row screen, without the panel (the saved
+ * form); an irregular resolution on show is fitted by the next presents. */
+void scrnmng_set_window_size(int width, int height) {
+	if (scrnmng.window == NULL) {
+		return;
+	}
+	scrnmng_window_rows = SCRNMNG_CANVAS_HEIGHT;
+	scrnmng_pending_count = 0;
+	SDL_SetWindowSize(scrnmng.window, width, height + scrnmng_panel_applied);
 }
 
 /* A filled rectangle on the SDL renderer, or the GUI overlay when native. */
@@ -1934,6 +2035,121 @@ BOOL scrnmng_window_rebind_selftest(void) {
 	return result;
 }
 
+/* M200: the window follows the canvas height, and the saved size does not. */
+BOOL scrnmng_guest_rows_selftest(void) {
+	static const struct {
+		int rotation;
+		int width;
+		int height;
+		int rows;
+		int fitted_width;
+		int fitted_height;
+	} cases[] = {
+	    {VAEG_ROTATE_NONE, 640, 422, 448, 640, 470},   /* 224 lines */
+	    {VAEG_ROTATE_NONE, 640, 422, 480, 640, 502},   /* 240 lines */
+	    {VAEG_ROTATE_NONE, 640, 422, 408, 640, 430},   /* 204 lines */
+	    {VAEG_ROTATE_NONE, 701, 455, 448, 701, 507},   /* a free size */
+	    {VAEG_ROTATE_RIGHT, 400, 662, 480, 480, 662},  /* turned: the width */
+	    {VAEG_ROTATE_NONE, 640, 4022, 480, 640, 4022}, /* no room on the display */
+	};
+	SDL_Window *const saved_window = scrnmng.window;
+	const int saved_height = scrnmng.height;
+	const int saved_menu = scrnmng.menu_height;
+	const int saved_rotation = scrnmng.rotation;
+	const int saved_mode = scrnmng.display_mode;
+	const BOOL saved_visible = scrnmng.visible;
+	const int saved_rows = scrnmng_window_rows;
+	const int saved_panel = scrnmng_panel_applied;
+	const BOOL video_was_active = SDL_WasInit(SDL_INIT_VIDEO) != 0;
+	const char *problem = NULL;
+	size_t index;
+
+	if (!video_was_active && (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)) {
+		return FAILURE;
+	}
+	scrnmng.menu_height = 22;
+	scrnmng.display_mode = VAEG_DISPLAY_WINDOWED;
+	scrnmng.visible = FALSE;
+	scrnmng_panel_applied = 0;
+	for (index = 0; (index < SDL_arraysize(cases)) && (problem == NULL); index++) {
+		int width;
+		int height;
+		int i;
+
+		scrnmng.rotation = cases[index].rotation;
+		scrnmng.window = SDL_CreateWindow("guest rows test", 0, 0, cases[index].width,
+		                                  cases[index].height, SDL_WINDOW_HIDDEN);
+		if (scrnmng.window == NULL) {
+			problem = "GUEST_ROWS_WINDOW";
+			break;
+		}
+		scrnmng_window_rows = SCRNMNG_CANVAS_HEIGHT;
+		/* A height that does not last leaves the window alone. */
+		scrnmng.height = cases[index].rows;
+		scrnmng_fit_guest_rows();
+		scrnmng.height = SCRNMNG_CANVAS_HEIGHT;
+		for (i = 0; i <= SCRNMNG_ROWS_SETTLE; i++) {
+			scrnmng_fit_guest_rows();
+		}
+		SDL_GetWindowSize(scrnmng.window, &width, &height);
+		if ((width != cases[index].width) || (height != cases[index].height)) {
+			problem = "GUEST_ROWS_TRANSIENT";
+		}
+		scrnmng.height = cases[index].rows;
+		/* The displayed-picture recording holds the size until it ends. */
+		scrnmng.displayed_capture_active = TRUE;
+		for (i = 0; i <= SCRNMNG_ROWS_SETTLE; i++) {
+			scrnmng_fit_guest_rows();
+		}
+		scrnmng.displayed_capture_active = FALSE;
+		SDL_GetWindowSize(scrnmng.window, &width, &height);
+		if ((problem == NULL) &&
+		    ((width != cases[index].width) || (height != cases[index].height))) {
+			problem = "GUEST_ROWS_RECORDING";
+		}
+		for (i = 0; i <= SCRNMNG_ROWS_SETTLE; i++) {
+			scrnmng_fit_guest_rows();
+		}
+		SDL_GetWindowSize(scrnmng.window, &width, &height);
+		if ((problem == NULL) && ((width != cases[index].fitted_width) ||
+		                          (height != cases[index].fitted_height))) {
+			problem = "GUEST_ROWS_FIT";
+		}
+		if ((problem == NULL) &&
+		    ((scrnmng_capture_window_size(&width, &height) != SUCCESS) ||
+		     (width != cases[index].width) || (height != cases[index].height))) {
+			problem = "GUEST_ROWS_SAVED";
+		}
+		scrnmng.height = SCRNMNG_CANVAS_HEIGHT;
+		for (i = 0; i <= SCRNMNG_ROWS_SETTLE; i++) {
+			scrnmng_fit_guest_rows();
+		}
+		SDL_GetWindowSize(scrnmng.window, &width, &height);
+		if ((problem == NULL) &&
+		    ((width != cases[index].width) || (height != cases[index].height))) {
+			problem = "GUEST_ROWS_RETURN";
+		}
+		if (problem != NULL) {
+			fprintf(stderr, "selftest: %s: case %u, window %dx%d\n", problem, (unsigned)index,
+			        width, height);
+		}
+		SDL_DestroyWindow(scrnmng.window);
+	}
+	scrnmng.window = saved_window;
+	scrnmng.height = saved_height;
+	scrnmng.menu_height = saved_menu;
+	scrnmng.rotation = saved_rotation;
+	scrnmng.display_mode = saved_mode;
+	scrnmng.visible = saved_visible;
+	scrnmng_window_rows = saved_rows;
+	scrnmng_panel_applied = saved_panel;
+	scrnmng_pending_rows = 0;
+	if (!video_was_active) {
+		SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	}
+	return (problem == NULL) ? SUCCESS : FAILURE;
+}
+
 BOOL scrnmng_create(int width, int height) {
 	const char *preset_path;
 	Uint32 window_flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
@@ -2300,6 +2516,7 @@ static BOOL scrnmng_update_window_size(void) {
 		}
 		scrnmng_panel_applied = scrnmng_front_panel_height(target_w, FALSE);
 		target_h += scrnmng.menu_height + scrnmng_panel_applied;
+		scrnmng_window_rows = scrnmng.height;
 		SDL_GetWindowSize(scrnmng.window, &current_w, &current_h);
 		if ((current_w == target_w) && (current_h == target_h)) {
 			return (FALSE);
@@ -2490,6 +2707,7 @@ static void scrnmng_draw_front_panel(void) {
 		last_layout = layout;
 		scrnmng_fit_front_panel();
 	}
+	scrnmng_fit_guest_rows();
 	if ((scrnmng_get_drawable_size(&output_w, &output_h) != SUCCESS) || (output_w <= 0)) {
 		return;
 	}
@@ -2890,7 +3108,10 @@ BOOL scrnmng_capture_window_size(int *width, int *height) {
 		return (FAILURE);
 	}
 	SDL_GetWindowSize(scrnmng.window, width, height);
-	*height = max(240, *height - scrnmng_panel_applied); /* saved without the panel */
+	/* saved for the 400-row screen, without the panel */
+	scrnmng_size_for_rows(width, height, scrnmng_window_rows, SCRNMNG_CANVAS_HEIGHT);
+	*width = max(320, *width);
+	*height = max(240, *height - scrnmng_panel_applied);
 	return (SUCCESS);
 }
 
