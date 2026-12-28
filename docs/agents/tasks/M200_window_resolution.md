@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M200 — 変則解像度のときに SDL のウィンドウの大きさも変える
 
-Status: **IN PROGRESS; G200 human gate PENDING.**
+Status: **G200 PASSED（保守者、2026-12-28、Windows 版 7a63448c）。**
 Branch: `milestone/m200-window-resolution`; commit prefix `M200:`.
 
 ## 依頼（保守者、2026-12-28）
@@ -86,3 +86,6 @@ md_comments の検査は指摘なし。
 `TSPSPR`、`S` で 224 と 200 ラインを切り替え）を出し、ウィンドウの高さが
 変わって絵の倍率が保たれること、200 ラインで元の大きさに戻ることを
 確認する。
+
+**合格（保守者、2026-12-28、Windows 版 7a63448c、SHA-256
+`03e19654f17eb493fa5bd1a6af08ae63ef8d63c70e3a809c97afd8f7a3de103a`）。**
