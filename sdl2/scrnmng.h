@@ -64,7 +64,7 @@ void scrnmng_setwidth(int posx, int width);
 #define scrnmng_setextend(e)
 void scrnmng_setheight(int posy, int height);
 void scrnmng_front_panel_changed(void);
-int scrnmng_front_panel_applied(void);
+void scrnmng_set_window_size(int width, int height);
 BOOL scrnmng_simple_panel_selftest(int width, const char *out_path, char *problem, size_t size);
 const SCRNSURF *scrnmng_surflock(void);
 void scrnmng_surfunlock(const SCRNSURF *surf);
@@ -124,6 +124,7 @@ BOOL scrnmng_texture_uniform(BOOL *uniform);
 BOOL scrnmng_native_active(void);
 BOOL scrnmng_take_native_fallback(void);
 BOOL scrnmng_window_rebind_selftest(void);
+BOOL scrnmng_guest_rows_selftest(void);
 void scrnmng_draw_native_overlays(void);
 void scrnmng_draw_sdl_overlays(void);
 BOOL scrnmng_get_osd_snapshot(VAEG_RECORDING_OSD_SNAPSHOT *snapshot);

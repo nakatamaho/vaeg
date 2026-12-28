@@ -296,7 +296,7 @@ check, then change the layer it belongs to.
 - Expected tables: `tests/z80_compat/<role>_zexall_expected.txt` and
   probe lists per role, as M108 set up.
 - Ledger entry for each guest-visible correction.
-- M200: conditional costs of the uPD70008 role (found by reading the source,
+- M212 (numbered M200 until 2026-12-28): conditional costs of the uPD70008 role (found by reading the source,
   2026-12-07; no machine timing involved). `cpu/upd9002_upd70008.cpp`
   decides "taken" after execution by comparing the new PC with
   `pc + length`, so a taken transfer whose target is the next address is
