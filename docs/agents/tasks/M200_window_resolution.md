@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M200 — 変則解像度のときに SDL のウィンドウの大きさも変える
 
-Status: **G200 PASSED（保守者、2026-12-28、Windows 版 7a63448c）。**
+Status: **G200 PASSED（保守者、2026-12-28、Windows 版 7a63448c）; merged to `main` with `--no-ff` at [f59bd02f](https://github.com/nakatamaho/vaeg/commit/f59bd02fada6260d7d36a320605b38bf4ab60a81).**
 Branch: `milestone/m200-window-resolution`; commit prefix `M200:`.
 
 ## 依頼（保守者、2026-12-28）
