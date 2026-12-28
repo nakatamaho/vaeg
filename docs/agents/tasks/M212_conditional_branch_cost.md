@@ -21,17 +21,19 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 
-# M200 — VA の uPD70008 の役で、条件分岐の時間を分岐したかどうかで正しく選ぶ
+# M212 — VA の uPD70008 の役で、条件分岐の時間を分岐したかどうかで正しく選ぶ
 
-Status: **PLANNED; implementation NOT_STARTED; G200 human gate PENDING.**
-Branch: 未定（vaeg-speed セッションの計画のフェーズ A3 で扱う）; commit prefix `M200:`.
+Status: **PLANNED; implementation NOT_STARTED; G212 human gate PENDING.**
+Branch: 未定（vaeg-speed セッションの計画のフェーズ A3 で扱う）; commit prefix `M212:`.
 
 ## 依頼（保守者、2026-12-08）
 
 M192 の作業中に vaeg-speed セッションが見つけた不具合。保守者の決定
 （2026-12-07）で vaeg-speed セッションに渡し、その計画（`docs/agents/plans/z80-accuracy-wait-plan.md`、
 ブランチ `milestone/m192-z80diag`）のフェーズ A3 で扱う。番号 M200 は
-保守者が 2026-12-08 に振った。
+保守者が 2026-12-08 に振った。2026-12-28 に保守者が M200 を変則解像度の
+ウィンドウの大きさに割り当て、この作業は M212 に移した（M201 は計画済み、
+M202〜M211 は完了済みのため、次の空き番号）。
 
 ## 現状（2026-12-08、main `87399482`）
 
@@ -56,7 +58,7 @@ M192 の作業中に vaeg-speed セッションが見つけた不具合。保守
 
 - G192 の前に入れるか、後に入れるか（保守者が決める）。
 
-## G200（人のゲート、案）
+## G212（人のゲート、案）
 
 標準のゲートと、M192 の計測の結果が変わらないこと（`+0` の分岐を
 使うものを除く）。
