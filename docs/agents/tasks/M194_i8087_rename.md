@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M194 — 8087 の名前を uPD8087 から i8087 に直す
 
-Status: **G194 PASSED（保守者、2026-12-30、Windows 版 c8632514）。**
+Status: **G194 PASSED（保守者、2026-12-30、Windows 版 c8632514）; merged to `main` with `--no-ff` at [44905693](https://github.com/nakatamaho/vaeg/commit/449056939002c53043c30d224b9d13f438dd5c92).**
 Branch: `milestone/m194-i8087-rename`; commit prefix `M194:`.
 
 ## 依頼（保守者、2026-12-06）
