@@ -2009,6 +2009,10 @@ description comes from ROM analysis and experiment and may contain
 errors or omissions. The 98IOE sources in hand are his sample program
 for it, so §9 has one author, not two independent ones.
 
+For a V3 guest example, see [Native μPD9002 I/O traps](upd9002-native-io-traps.md).
+It covers address matching in vaeg, the saved instruction pointer and
+a two-port cursor readback test.
+
 ### 9.1 Control ports
 
 ```
