@@ -123,7 +123,7 @@ constexpr std::uint32_t C(double clocks) {
 
 struct CompatCost {
 	std::uint8_t length = 1;
-	bool conditional = false; // taken when the next PC is not after it
+	bool conditional = false; // taken or not by BranchTaken()
 	bool fallback = false;    // the core's cycles (I/O, HALT, unknown)
 	std::uint32_t taken = 0;
 	std::uint32_t not_taken = 0;
@@ -381,6 +381,18 @@ CompatCost CompatInstructionCost(std::uint8_t op0, std::uint8_t op1, std::uint8_
 	}
 }
 
+// M212: whether a conditional transfer (DJNZ, JR/JP/CALL/RET cc) will be
+// taken, from B or F before it runs. The PC afterwards cannot tell when the
+// target is the next address (JR cc,+0).
+bool BranchTaken(std::uint8_t op, std::uint8_t f, std::uint8_t b) {
+	static constexpr std::uint8_t kFlags[] = {0x40, 0x01, 0x04, 0x80}; // Z, C, P/V, S
+	if (op == 0x10) {
+		return b != 1;
+	}
+	const unsigned cc = (op >> 3) & (op < 0x40 ? 3 : 7);
+	return ((f & kFlags[cc >> 1]) != 0) == ((cc & 1) != 0);
+}
+
 } // namespace
 
 class CompatCounter final : public IClockCounter {
@@ -632,6 +644,10 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		const std::uint8_t op3 =
 		    static_cast<std::uint8_t>(upd9002_memoryread_nowait(code_address + 3));
 		const CompatCost cost = CompatInstructionCost(op0, op1, op3);
+		const bool taken =
+		    cost.conditional && BranchTaken((op0 == 0xdd || op0 == 0xfd) ? op1 : op0,
+		                                    static_cast<std::uint8_t>(Cpu().GetReg()->af),
+		                                    static_cast<std::uint8_t>(Cpu().GetReg()->bc >> 8));
 		const bool halted = Cpu().Halted();
 		acknowledged_ = false;
 		last_data_ = kNoAddress;
@@ -646,11 +662,8 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		}
 		bool use_core = main_upd780_active_ || cost.fallback || acknowledged_ || halted;
 		std::uint32_t clocks = cost.taken;
-		if (!use_core && cost.conditional) {
-			const std::uint16_t next = static_cast<std::uint16_t>(pc + cost.length);
-			if (static_cast<std::uint16_t>(Cpu().GetPC()) == next) {
-				clocks = cost.not_taken;
-			}
+		if (!use_core && cost.conditional && !taken) {
+			clocks = cost.not_taken;
 		}
 		if (VaTiming()) {
 			if (!acknowledged_ && !halted &&
@@ -664,7 +677,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 					clocks = VaCost(op0, pc, clocks);
 				}
 			}
-			if (acknowledged_ || halted ||
+			if (acknowledged_ || halted || taken ||
 			    (!cost.fallback && Cpu().GetPC() != static_cast<UINT16>(pc + cost.length))) {
 				va_data_ = N88_OTHER;
 			}

@@ -458,6 +458,92 @@ static int va_history_selftest(void) {
 	return SUCCESS;
 }
 
+/* M212: a taken transfer to the next address costs what one elsewhere
+ * costs. Every conditional opcode, plain and after DD, with the condition
+ * true and false. A read comes before it and a taken JP cc to an odd address
+ * after it, whose time shows the VA's data history. */
+static SINT32 va_branch_clocks(UINT8 opcode, BOOL prefix, BOOL taken, BOOL away) {
+	static const UINT8 flags[] = {0x40, 0x01, 0x04, 0x80};
+	const UINT group = opcode & 0xc7;
+	const UINT cc = opcode < 0x40 ? (opcode >> 3) & 3 : (opcode >> 3) & 7;
+	const UINT length = (group == 0xc0 ? 1 : group == 0x00 ? 2 : 3) + (prefix ? 1 : 0);
+	const UINT16 next = (UINT16)(0x900b + length);
+	const UINT16 target = (UINT16)(next + (away ? 0x10 : 0));
+	const UINT16 landing = taken ? target : next;
+	UINT8 *code = mem + 0x19000;
+	SINT32 cost;
+	UINT i;
+	enter_memory_fixture(0x7e, 0x6000); /* LD A,(HL) at 900Ah */
+	code[0] = 0x31;                     /* LD SP,0A000h */
+	STOREINTELWORD(code + 1, 0xa000);
+	code[3] = 0xf1; /* POP AF */
+	mem[0x1a000] = (BYTE)((taken ? 1 : 0) == (cc & 1) ? flags[cc >> 1] : 0);
+	mem[0x1a001] = 0;
+	STOREINTELWORD(mem + 0x1a002, target); /* for RET cc */
+	code[4] = 0x01;                        /* LD BC,nn: B for DJNZ */
+	STOREINTELWORD(code + 5, taken ? 0x0200 : 0x0100);
+	code[7] = 0x21; /* LD HL,6000h */
+	STOREINTELWORD(code + 8, 0x6000);
+	i = 11;
+	if (prefix)
+		code[i++] = 0xdd;
+	code[i++] = opcode;
+	if (group == 0x00) {
+		code[i] = away ? 0x10 : 0;
+	} else if (group != 0xc0) {
+		STOREINTELWORD(code + i, target);
+	}
+	mem[0x10000 + landing] = (BYTE)((mem[0x1a000] & 0x40) ? 0xca : 0xc2); /* JP Z / JP NZ */
+	STOREINTELWORD(mem + 0x10001 + landing, 0x9101);
+	for (i = 0; i < 5; ++i)
+		upd9002_core_step();
+	if (CPU_IP != 0x900b)
+		return -1;
+	cost = step_clocks();
+	if (CPU_IP != landing)
+		return -1;
+	cost += step_clocks();
+	return CPU_IP != 0x9101 ? -1 : cost;
+}
+
+static int va_branch_selftest(void) {
+	UINT failures = 0, cases = 0, op, mode;
+	for (mode = 0; mode < 4; ++mode) {
+		pccore.model_va = mode & 1 ? PCMODEL_VA2 : PCMODEL_VA1;
+		np2cfg.v1v2_standard = mode >> 1;
+		sysportva.a = mode & 2 ? 0 : 0x20;
+		for (op = 0; op < 0x200; ++op) {
+			const UINT8 code = (UINT8)op;
+			const UINT group = code & 0xc7;
+			SINT32 cost[2];
+			UINT taken;
+			if (code != 0x10 && (code & 0xe7) != 0x20 && group != 0xc0 && group != 0xc2 &&
+			    group != 0xc4)
+				continue;
+			for (taken = 0; taken < 2; ++taken) {
+				const SINT32 to_next = va_branch_clocks(code, op >> 8, taken, FALSE);
+				cost[taken] = va_branch_clocks(code, op >> 8, taken, TRUE);
+				++cases;
+				if (to_next <= 0 || to_next != cost[taken]) {
+					if (++failures <= 4)
+						fprintf(stderr,
+						        "M212_BRANCH_TO_NEXT va2=%u standard=%u op=%s%02x taken=%u next=%d "
+						        "away=%d\n",
+						        mode & 1, mode >> 1, op >> 8 ? "dd" : "", code, taken, (int)to_next,
+						        (int)cost[taken]);
+				}
+			}
+			if (cost[1] <= cost[0]) {
+				fprintf(stderr, "M212_BRANCH_COST op=%02x taken=%d not=%d\n", code, (int)cost[1],
+				        (int)cost[0]);
+				++failures;
+			}
+		}
+	}
+	fprintf(stderr, "M212 conditional transfers: %u cases, %u failures\n", cases, failures);
+	return failures ? FAILURE : SUCCESS;
+}
+
 /* MA 8 MHz MW ON: no fractional carry, even across boundaries. */
 static int wait_carry_selftest(void) {
 	UINT8 blob[UPD9002_COMPAT_STATE_SIZE];
@@ -753,6 +839,8 @@ static int memory_wait_selftest(void) {
 		fprintf(stderr, "M209_VA_HISTORY_TRANSITION\n");
 		result = FAILURE;
 	}
+	if (va_branch_selftest() != SUCCESS)
+		result = FAILURE;
 	for (i = 0; i < 4; i++) {
 		SINT32 read, write;
 		tsp.sysp4vsync = 0;
