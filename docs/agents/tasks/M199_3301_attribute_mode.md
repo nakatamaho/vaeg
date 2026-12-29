@@ -23,8 +23,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M199 — uPD3301 のテキスト属性を属性モードに従って解釈する
 
-Status: **PLANNED; implementation NOT_STARTED; G199 human gate PENDING.**
-Branch: `milestone/m199-3301-attr-mode`（未作成）; commit prefix `M199:`.
+Status: **IN_PROGRESS（測定の準備）; implementation NOT_STARTED; G199 human gate PENDING.**
+Branch: `milestone/m199-3301-attr-mode`; commit prefix `M199:`.
 
 ## 依頼（保守者、2026-12-07）
 
@@ -61,6 +61,29 @@ Branch: `milestone/m199-3301-attr-mode`（未作成）; commit prefix `M199:`.
   X88000 1.5.3 の `X88ScreenDrawer.cpp` など）で確かめて記録する。
 - 合成データだけの表示テストを足す（E8h の透過モノクロを含む）。
 - 実際の表示の誤りを直すので、`docs/modernization/bug-fixes.md` に記録する。
+
+## 着手時の確認と範囲（2026-12-30）
+
+- M203 で、ポート 30h のビット 1 が 1 のときの規則は両方の経路に入った。
+- 残りはビット 1 が 0 のとき。vaeg の MA と VA2 で ATTRPRB2 を動かすと、
+  CRTC の属性パラメータが 13h（白黒）でも 53h（カラー）でも、同じ色分けの
+  画面になる。どちらの経路も属性モードを見ていない。
+
+実機で確かめる点（資料の記述と vaeg が食い違うもの）:
+
+| 項目 | 資料 | vaeg |
+|---|---|---|
+| 白黒の属性 | bit 7 がセミグラフィック、bit 3 は使わない | 30h＝01h では bit 3 を色の印として読む |
+| CRTC がカラーで属性がすべて 00h | 画面は真っ暗 | 白から始まる |
+| 開始桁が昇順でない | 桁は並べ替え、属性値は書いた順 | 並べ替えない |
+| 最初の開始桁が 0 以外 | 0 桁目とみなす | 1 組ずつずらして適用する |
+
+- 非透過モード（属性パラメータ 93h、B3h）も同じディスクで測る。PC-8801 の
+  経路は今は未対応として何も描かない。実機で意味のある表示にならなければ、
+  結果の記録だけにする（保守者の依頼、2026-12-30）。
+- 測定する機種は PC-8801MA（V1S、V2）、PC-88VA、PC-88VA2。PC-8801mkII は
+  [M214](M214_mkii_hardware.md) に回し、G199 の条件にしない。
+- 行数を増やす表示、27 色、表示停止時の色は [M213](M213_crtc_rows_dma_stop.md)。
 
 ## G199（人のゲート、案）
 
