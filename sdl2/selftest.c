@@ -4474,7 +4474,7 @@ static BOOL test_8087_documented_slot(unsigned opcode, unsigned modrm) {
 	unsigned reg = (modrm >> 3) & 7;
 	unsigned rm = modrm & 7;
 
-	/* Keep this membership predicate independent from upd8087_classify().
+	/* Keep this membership predicate independent from i8087_classify().
 	 * It is the production-CPU coverage side of the frozen P01 inventory. */
 #define MEMORY_FORM(op, r)                                                                         \
 	(((op) == 0xd8) || ((op) == 0xda) || ((op) == 0xdc) || ((op) == 0xde) ||                       \
@@ -4511,8 +4511,8 @@ static int test_8087_production_inventory(void) {
 
 	saved_config = np2cfg;
 	upd9002_test_flat_memory_set(TRUE);
-	np2cfg.upd8087_enable = 1;
-	np2cfg.upd8087_clock_hz = UPD8087_DEFAULT_CLOCK_HZ;
+	np2cfg.i8087_enable = 1;
+	np2cfg.i8087_clock_hz = I8087_DEFAULT_CLOCK_HZ;
 	pccore_reset();
 
 	for (opcode = 0xd8; opcode <= 0xdf; opcode++) {
@@ -4548,9 +4548,9 @@ static int test_8087_production_inventory(void) {
 
 			/* Reset only the CPU/device architectural state between cases.
 			 * The flat test bus remains the production memory callback used by
-			 * _esc; no direct upd8087_execute call is made here. */
+			 * _esc; no direct i8087_execute call is made here. */
 			CPU_RESET();
-			upd8087_reset(&upd8087);
+			i8087_reset(&i8087);
 			CPU_CS = 0;
 			CPU_DS = 0;
 			CPU_SS = 0;
@@ -4576,13 +4576,13 @@ static int test_8087_production_inventory(void) {
 			executed++;
 			if ((CPU_IP != expected_ip) ||
 			    (!rewrites_saved_opcode &&
-			     (upd8087.opcode != (UINT16)(((opcode & 7U) << 8) | modrm))) ||
-			    (upd8087.last_ndp_cycles == 0)) {
+			     (i8087.opcode != (UINT16)(((opcode & 7U) << 8) | modrm))) ||
+			    (i8087.last_ndp_cycles == 0)) {
 				fprintf(stderr,
 				        "selftest: 8087 production inventory failed at %02x:%02x "
 				        "ip=%u/%u op=%03x/%03x ndp=%u cpuclk=%u rem=%d\n",
-				        opcode, modrm, (unsigned)CPU_IP, expected_ip, (unsigned)upd8087.opcode,
-				        (unsigned)(((opcode & 7U) << 8) | modrm), (unsigned)upd8087.last_ndp_cycles,
+				        opcode, modrm, (unsigned)CPU_IP, expected_ip, (unsigned)i8087.opcode,
+				        (unsigned)(((opcode & 7U) << 8) | modrm), (unsigned)i8087.last_ndp_cycles,
 				        (unsigned)pccore_cpu_clock(), (int)CPU_REMCLOCK);
 				upd9002_test_flat_memory_set(FALSE);
 				np2cfg = saved_config;
@@ -4618,24 +4618,24 @@ static int test_8087_production_path(void) {
 
 	saved_config = np2cfg;
 	upd9002_test_flat_memory_set(TRUE);
-	np2cfg.upd8087_enable = 1;
-	np2cfg.upd8087_clock_hz = 5000000U;
+	np2cfg.i8087_enable = 1;
+	np2cfg.i8087_clock_hz = 5000000U;
 	pccore_reset();
-	np2cfg.upd8087_clock_hz = 10000000U;
-	if (upd8087.clock_hz != 5000000U) {
+	np2cfg.i8087_clock_hz = 10000000U;
+	if (i8087.clock_hz != 5000000U) {
 		upd9002_test_flat_memory_set(FALSE);
 		np2cfg = saved_config;
 		pccore_reset();
 		return fail("8087 production path", "requested clock changed before reset");
 	}
 	pccore_reset();
-	if (upd8087.clock_hz != 10000000U) {
+	if (i8087.clock_hz != 10000000U) {
 		upd9002_test_flat_memory_set(FALSE);
 		np2cfg = saved_config;
 		pccore_reset();
 		return fail("8087 production path", "reset did not apply requested clock");
 	}
-	np2cfg.upd8087_clock_hz = 5000000U;
+	np2cfg.i8087_clock_hz = 5000000U;
 	pccore_reset();
 	CopyMemory(mem, program, sizeof(program));
 	CPU_IP = 0;
@@ -4654,9 +4654,9 @@ static int test_8087_production_path(void) {
 		pccore_reset();
 		return fail("8087 production path", "native fetch did not store 2.0");
 	}
-	ticks_at_5mhz = upd8087.last_cpu_ticks;
+	ticks_at_5mhz = i8087.last_cpu_ticks;
 
-	np2cfg.upd8087_clock_hz = 10000000U;
+	np2cfg.i8087_clock_hz = 10000000U;
 	pccore_reset();
 	CopyMemory(mem, program, sizeof(program));
 	CPU_IP = 0;
@@ -4675,7 +4675,7 @@ static int test_8087_production_path(void) {
 		pccore_reset();
 		return fail("8087 production path", "10 MHz native fetch did not store 2.0");
 	}
-	ticks_at_10mhz = upd8087.last_cpu_ticks;
+	ticks_at_10mhz = i8087.last_cpu_ticks;
 
 	upd9002_test_flat_memory_set(FALSE);
 	np2cfg = saved_config;
@@ -4695,8 +4695,8 @@ static int test_8087_cpu_decode_seams(void) {
 
 	saved_config = np2cfg;
 	upd9002_test_flat_memory_set(TRUE);
-	np2cfg.upd8087_enable = 0;
-	np2cfg.upd8087_clock_hz = 10000000U;
+	np2cfg.i8087_enable = 0;
+	np2cfg.i8087_clock_hz = 10000000U;
 	pccore_reset();
 	CPU_CS = 0;
 	CPU_DS = 0;
@@ -4710,11 +4710,11 @@ static int test_8087_cpu_decode_seams(void) {
 	mem[0] = 0xd9;
 	mem[1] = 0xe8; /* FLD1 */
 	upd9002_test_flat_memory_reset_counters();
-	upd8087.last_ndp_cycles = 0;
-	upd8087.service_remainder = 0;
+	i8087.last_ndp_cycles = 0;
+	i8087.service_remainder = 0;
 	upd9002_core_step();
-	if (upd8087.enabled || (CPU_IP != 2) || upd8087.last_ndp_cycles != 0 ||
-	    upd8087.service_remainder != 0 || upd9002_test_flat_memory_read_count() != 2 ||
+	if (i8087.enabled || (CPU_IP != 2) || i8087.last_ndp_cycles != 0 ||
+	    i8087.service_remainder != 0 || upd9002_test_flat_memory_read_count() != 2 ||
 	    upd9002_test_flat_memory_write_count() != 0) {
 		result = fail("8087 CPU decode seams", "disabled native FPO1 form reached the NDP");
 		goto cleanup;
@@ -4729,8 +4729,8 @@ static int test_8087_cpu_decode_seams(void) {
 	upd9002_test_flat_memory_reset_counters();
 	CPU_IP = 0;
 	upd9002_core_step();
-	if ((CPU_IP != 4) || upd8087.last_ndp_cycles != 0 ||
-	    upd9002_test_flat_memory_read_count() != 4 || upd9002_test_flat_memory_write_count() != 0) {
+	if ((CPU_IP != 4) || i8087.last_ndp_cycles != 0 || upd9002_test_flat_memory_read_count() != 4 ||
+	    upd9002_test_flat_memory_write_count() != 0) {
 		result =
 		    fail("8087 CPU decode seams", "disabled memory FPO1 form performed an NDP bus access");
 		goto cleanup;
@@ -4744,7 +4744,7 @@ static int test_8087_cpu_decode_seams(void) {
 	CPU_IP = 0;
 	CPU_REMCLOCK = 1000;
 	upd9002_core_step();
-	if ((CPU_IP != 1) || (CPU_REMCLOCK <= 0) || upd8087_wait_blocked(&upd8087) ||
+	if ((CPU_IP != 1) || (CPU_REMCLOCK <= 0) || i8087_wait_blocked(&i8087) ||
 	    upd9002_test_flat_memory_read_count() != 1 || upd9002_test_flat_memory_write_count() != 0) {
 		result = fail("8087 CPU decode seams",
 		              "absent-device POLL/FWAIT waited on a nonexistent BUSY source");
@@ -4753,7 +4753,7 @@ static int test_8087_cpu_decode_seams(void) {
 
 	/* 0x66 is a native reserved/FPO2 byte, not an ESC prefix.  It must remain
 	 * outside the sole optional 8087 even when that device is enabled. */
-	np2cfg.upd8087_enable = 1;
+	np2cfg.i8087_enable = 1;
 	pccore_reset();
 	CPU_CS = 0;
 	CPU_DS = 0;
@@ -4764,11 +4764,11 @@ static int test_8087_cpu_decode_seams(void) {
 	mem[0] = 0x66;
 	mem[1] = 0xc0;
 	upd9002_test_flat_memory_reset_counters();
-	upd8087.last_ndp_cycles = 0;
-	upd8087.service_remainder = 0;
+	i8087.last_ndp_cycles = 0;
+	i8087.service_remainder = 0;
 	upd9002_core_step();
-	if (!upd8087.enabled || (CPU_IP != 1) || upd8087.last_ndp_cycles != 0 ||
-	    upd8087.service_remainder != 0 || upd9002_test_flat_memory_read_count() != 1 ||
+	if (!i8087.enabled || (CPU_IP != 1) || i8087.last_ndp_cycles != 0 ||
+	    i8087.service_remainder != 0 || upd9002_test_flat_memory_read_count() != 1 ||
 	    upd9002_test_flat_memory_write_count() != 0) {
 		result = fail("8087 CPU decode seams", "native FPO2 byte reached the 8087");
 		goto cleanup;
@@ -4780,9 +4780,9 @@ static int test_8087_cpu_decode_seams(void) {
 	mem[1] = 0xc0; /* FLD ST(0): unmasked empty-stack fault */
 	CPU_IP = 0;
 	CPU_REMCLOCK = 1000;
-	upd8087_set_control(&upd8087, (uint16_t)(upd8087.control & (uint16_t)~UPD8087_STATUS_IE));
+	i8087_set_control(&i8087, (uint16_t)(i8087.control & (uint16_t)~I8087_STATUS_IE));
 	upd9002_core_step();
-	if (!upd8087_interrupt_pending(&upd8087) || !upd8087_wait_blocked(&upd8087)) {
+	if (!i8087_interrupt_pending(&i8087) || !i8087_wait_blocked(&i8087)) {
 		result =
 		    fail("8087 CPU decode seams", "unmasked ESC exception did not arm the POLL/FWAIT seam");
 		goto cleanup;
@@ -4803,11 +4803,11 @@ static int test_8087_cpu_decode_seams(void) {
 	CPU_COMPAT_MODE = UPD9002_COMPAT_UPD70008;
 	CPU_IP = 0;
 	mem[0] = 0xd8;
-	saved_remainder = upd8087.service_remainder;
-	saved_cycles = upd8087.last_ndp_cycles;
+	saved_remainder = i8087.service_remainder;
+	saved_cycles = i8087.last_ndp_cycles;
 	upd9002_test_flat_memory_reset_counters();
 	upd9002_core_step();
-	if (upd8087.service_remainder != saved_remainder || upd8087.last_ndp_cycles != saved_cycles) {
+	if (i8087.service_remainder != saved_remainder || i8087.last_ndp_cycles != saved_cycles) {
 		result = fail("8087 CPU decode seams", "8080-compatible path reached the 8087");
 		goto cleanup;
 	}
@@ -4837,8 +4837,8 @@ static int test_8087_guest_interrupt_route(void) {
 
 	saved_config = np2cfg;
 	upd9002_test_flat_memory_set(TRUE);
-	np2cfg.upd8087_enable = 1;
-	np2cfg.upd8087_clock_hz = 10000000U;
+	np2cfg.i8087_enable = 1;
+	np2cfg.i8087_clock_hz = 10000000U;
 	pccore_reset();
 	selftest_select_8259_mode();
 	CPU_IP = 0x0100;
@@ -4851,7 +4851,7 @@ static int test_8087_guest_interrupt_route(void) {
 	SS_BASE = 0;
 	CPU_FLAG |= I_FLAG;
 	CPU_REMCLOCK = 1000000;
-	upd8087_set_control(&upd8087, (uint16_t)(upd8087.control & (uint16_t)~UPD8087_STATUS_IE));
+	i8087_set_control(&i8087, (uint16_t)(i8087.control & (uint16_t)~I8087_STATUS_IE));
 	if (((pic.pi[1].icw[1] & 0xf8) != 0x10) || ((pic.pi[1].icw[2] & 7) != 7) ||
 	    !(pic.pi[0].icw[2] & PIC_SLAVE)) {
 		result = fail("8087 guest interrupt route",
@@ -4871,7 +4871,7 @@ static int test_8087_guest_interrupt_route(void) {
 	iocore_out8(0x0186, (REG8)(pic.pi[1].imr & (REG8)~PIC_NDP));
 
 	upd9002_core_step();
-	if (!upd8087_interrupt_pending(&upd8087) || !PICEXISTINTR || !(pic.pi[1].irr & PIC_NDP)) {
+	if (!i8087_interrupt_pending(&i8087) || !PICEXISTINTR || !(pic.pi[1].irr & PIC_NDP)) {
 		result = fail("8087 guest interrupt route", "NDP exception did not reach the PIC");
 		goto cleanup;
 	}
@@ -4898,7 +4898,7 @@ static int test_8087_guest_interrupt_route(void) {
 	}
 	/* FCLEX releases the source input, but it is not a PIC EOI. */
 	upd9002_core_step();
-	if (upd8087_interrupt_pending(&upd8087) || (pic.pi[1].irr & PIC_NDP) ||
+	if (i8087_interrupt_pending(&i8087) || (pic.pi[1].irr & PIC_NDP) ||
 	    !(pic.pi[1].isr & PIC_NDP) || !(pic.pi[0].isr & PIC_SLAVE)) {
 		result = fail("8087 guest interrupt route", "FCLEX incorrectly acknowledged the PIC");
 		goto cleanup;
@@ -4909,7 +4909,7 @@ static int test_8087_guest_interrupt_route(void) {
 		upd9002_core_step();
 	}
 	if ((CPU_CS != 0) || (CPU_IP != 0x0102) || !CPU_isEI || PICEXISTINTR ||
-	    upd8087_interrupt_pending(&upd8087) || upd8087_wait_blocked(&upd8087)) {
+	    i8087_interrupt_pending(&i8087) || i8087_wait_blocked(&i8087)) {
 		result = fail("8087 guest interrupt route",
 		              "guest handler did not clear and return from NDP IRQ");
 		goto cleanup;
@@ -4938,8 +4938,8 @@ static int test_8087_pic_input_modes(void) {
 
 	saved_config = np2cfg;
 	upd9002_test_flat_memory_set(TRUE);
-	np2cfg.upd8087_enable = 1;
-	np2cfg.upd8087_clock_hz = 10000000U;
+	np2cfg.i8087_enable = 1;
+	np2cfg.i8087_clock_hz = 10000000U;
 	pccore_reset();
 	selftest_select_8259_mode();
 
@@ -4955,7 +4955,7 @@ static int test_8087_pic_input_modes(void) {
 	SS_BASE = 0;
 	CPU_FLAG |= I_FLAG;
 	CPU_REMCLOCK = 1000000;
-	upd8087_set_control(&upd8087, (uint16_t)(upd8087.control & (uint16_t)~UPD8087_STATUS_IE));
+	i8087_set_control(&i8087, (uint16_t)(i8087.control & (uint16_t)~I8087_STATUS_IE));
 	mem[0x0100] = 0xd9;
 	mem[0x0101] = 0xc0; /* FLD ST(0): unmasked empty-stack fault */
 	mem[0x16 * 4 + 0] = 0x00;
@@ -4969,7 +4969,7 @@ static int test_8087_pic_input_modes(void) {
 	iocore_out8(0x0186, 0x09);
 	iocore_out8(0x0186, 0x00);
 	upd9002_core_step();
-	if (!upd8087_interrupt_pending(&upd8087) || !(pic.pi[1].irr & PIC_NDP)) {
+	if (!i8087_interrupt_pending(&i8087) || !(pic.pi[1].irr & PIC_NDP)) {
 		result = fail("8087 PIC input modes", "rebased NDP source did not reach PIC2");
 		goto cleanup;
 	}
@@ -4984,7 +4984,7 @@ static int test_8087_pic_input_modes(void) {
 	mem[0x0300] = 0xdb;
 	mem[0x0301] = 0xe2; /* FCLEX */
 	upd9002_core_step();
-	if (upd8087_interrupt_pending(&upd8087) || !(pic.pi[1].isr & PIC_NDP) ||
+	if (i8087_interrupt_pending(&i8087) || !(pic.pi[1].isr & PIC_NDP) ||
 	    !(pic.pi[0].isr & PIC_SLAVE)) {
 		result = fail("8087 PIC input modes", "FCLEX acknowledged the rebased PIC request");
 		goto cleanup;
@@ -6213,8 +6213,8 @@ static int test_statsave(void) {
 	file_delete(path2);
 	file_delete(pathbad);
 	hostfat_image = NULL;
-	saved_8087_enable = np2cfg.upd8087_enable;
-	saved_8087_config_clock = np2cfg.upd8087_clock_hz;
+	saved_8087_enable = np2cfg.i8087_enable;
+	saved_8087_config_clock = np2cfg.i8087_clock_hz;
 
 	soundmng_initialize();
 	commng_initialize();
@@ -6223,28 +6223,27 @@ static int test_statsave(void) {
 	selftest_select_8259_mode();
 	/* Exercise the actual state-save section with a nonzero clock residue and
 	 * a pending unmasked exception, rather than only testing the codec directly. */
-	np2cfg.upd8087_enable = 1;
-	np2cfg.upd8087_clock_hz = 8000000U;
+	np2cfg.i8087_enable = 1;
+	np2cfg.i8087_clock_hz = 8000000U;
 	pccore_reset();
 	selftest_select_8259_mode();
-	if (!upd8087.enabled || (upd8087.clock_hz != 8000000U)) {
+	if (!i8087.enabled || (i8087.clock_hz != 8000000U)) {
 		pccore_term();
 		soundmng_deinitialize();
 		return fail("8087 statsave", "reset did not apply enabled 8 MHz configuration");
 	}
-	upd8087.service_remainder = 1234567;
-	upd8087.status |= UPD8087_STATUS_IE;
-	upd8087_set_control(&upd8087, (uint16_t)(upd8087.control & (uint16_t)~UPD8087_STATUS_IE));
-	if (!upd8087.busy || !upd8087.pending_interrupt ||
-	    (upd8087.status & (UPD8087_STATUS_IR | UPD8087_STATUS_B)) !=
-	        (UPD8087_STATUS_IR | UPD8087_STATUS_B)) {
+	i8087.service_remainder = 1234567;
+	i8087.status |= I8087_STATUS_IE;
+	i8087_set_control(&i8087, (uint16_t)(i8087.control & (uint16_t)~I8087_STATUS_IE));
+	if (!i8087.busy || !i8087.pending_interrupt ||
+	    (i8087.status & (I8087_STATUS_IR | I8087_STATUS_B)) != (I8087_STATUS_IR | I8087_STATUS_B)) {
 		pccore_term();
 		soundmng_deinitialize();
 		return fail("8087 statsave", "pending exception was not armed");
 	}
 	pic_setirq(IRQ_NDP);
-	expected_8087_clock = upd8087.clock_hz;
-	expected_8087_remainder = upd8087.service_remainder;
+	expected_8087_clock = i8087.clock_hz;
+	expected_8087_remainder = i8087.service_remainder;
 #if defined(VAEG_UPD9002_M46_TESTING)
 	if (upd9002_dispatch_normalization_verify_live() != SUCCESS) {
 		pccore_term();
@@ -6382,15 +6381,15 @@ static int test_statsave(void) {
 	if (ret == STATFLAG_SUCCESS) {
 		/* Force the loader to initialize a different baseline before the saved
 		 * UPD8087 section is applied. */
-		np2cfg.upd8087_enable = 0;
-		np2cfg.upd8087_clock_hz = 5000000U;
+		np2cfg.i8087_enable = 0;
+		np2cfg.i8087_clock_hz = 5000000U;
 		ret = statsave_load(path1);
 	}
-	if ((ret == STATFLAG_SUCCESS) && (!upd8087.enabled || upd8087.clock_hz != expected_8087_clock ||
-	                                  upd8087.service_remainder != expected_8087_remainder ||
-	                                  !upd8087.busy || !upd8087.pending_interrupt ||
-	                                  (upd8087.status & (UPD8087_STATUS_IR | UPD8087_STATUS_B)) !=
-	                                      (UPD8087_STATUS_IR | UPD8087_STATUS_B) ||
+	if ((ret == STATFLAG_SUCCESS) && (!i8087.enabled || i8087.clock_hz != expected_8087_clock ||
+	                                  i8087.service_remainder != expected_8087_remainder ||
+	                                  !i8087.busy || !i8087.pending_interrupt ||
+	                                  (i8087.status & (I8087_STATUS_IR | I8087_STATUS_B)) !=
+	                                      (I8087_STATUS_IR | I8087_STATUS_B) ||
 	                                  !(pic.pi[1].irr & PIC_NDP))) {
 		ret = STATFLAG_FAILURE;
 	}
@@ -6434,8 +6433,8 @@ static int test_statsave(void) {
 		ret = STATFLAG_FAILURE;
 	}
 #endif
-	np2cfg.upd8087_enable = saved_8087_enable;
-	np2cfg.upd8087_clock_hz = saved_8087_config_clock;
+	np2cfg.i8087_enable = saved_8087_enable;
+	np2cfg.i8087_clock_hz = saved_8087_config_clock;
 	pccore_term();
 	soundmng_deinitialize();
 	hostfat_unmount();

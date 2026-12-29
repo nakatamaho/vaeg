@@ -317,7 +317,7 @@ set(VAEG_COMMON_SOURCES
     generic/np2info.c)
 
 set(VAEG_CORE_SOURCES
-    cpu/upd8087/upd8087.c
+    cpu/i8087/i8087.c
     cpu/upd9002/upd9002_core.c
 	cpu/upd9002/upd9002_diagnostic.c
 	diagnostics/upd9002_debug.c

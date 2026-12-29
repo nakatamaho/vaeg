@@ -68,9 +68,9 @@ NP2CFG np2cfg = {
     .MOUSERAPID = 0,
     .calendar = 0,
     .usefd144 = 0,
-    .upd8087_enable = 1,
-    .upd8087_clock_hz = UPD8087_DEFAULT_CLOCK_HZ,
-    .upd8087_host_fpu = 1,
+    .i8087_enable = 1,
+    .i8087_clock_hz = I8087_DEFAULT_CLOCK_HZ,
+    .i8087_host_fpu = 1,
     .model = OEMTEXT("88VA2"),
     .baseclock = PCBASECLOCK40,
     .multiple = 2,
@@ -141,7 +141,7 @@ CLOCKSCALE pccore_cpu_scale = {PCCORE_STANDARD_MULTIPLE, PCCORE_STANDARD_MULTIPL
 /* Main 8-bit execution: VA uPD70008-compatible mode or the independent
  * PC-8801/8001 uPD780. H/S is applied at instruction boundaries below. */
 CLOCKSCALE pccore_compat_scale = {PCCORE_STANDARD_MULTIPLE, PCCORE_STANDARD_MULTIPLE, 0};
-UPD8087_STATE upd8087;
+I8087_STATE i8087;
 static UINT pccore_cpu_multiple_value = PCCORE_STANDARD_MULTIPLE;
 static UINT pccore_cpu_speed_value = 100;
 
@@ -503,12 +503,12 @@ static void sound_term(void) {
 }
 
 void pccore_init(void) {
-	UPD8087_CONFIG upd8087_config;
+	I8087_CONFIG i8087_config;
 
-	upd8087_config.enabled = np2cfg.upd8087_enable != 0;
-	upd8087_config.clock_hz = np2cfg.upd8087_clock_hz;
-	upd8087_initialize(&upd8087, &upd8087_config);
-	upd8087_set_host_fpu(np2cfg.upd8087_host_fpu != 0);
+	i8087_config.enabled = np2cfg.i8087_enable != 0;
+	i8087_config.clock_hz = np2cfg.i8087_clock_hz;
+	i8087_initialize(&i8087, &i8087_config);
+	i8087_set_host_fpu(np2cfg.i8087_host_fpu != 0);
 	CPU_INITIALIZE();
 
 	// VA rendering owns its palette and raster conversion.
@@ -642,12 +642,12 @@ void pccore_reset(void) {
 	cmt_reset();
 	pccore_set();
 	{
-		UPD8087_CONFIG upd8087_config;
+		I8087_CONFIG i8087_config;
 
 		/* Configuration is intentionally applied only at machine reset. */
-		upd8087_config.enabled = np2cfg.upd8087_enable != 0;
-		upd8087_config.clock_hz = np2cfg.upd8087_clock_hz;
-		upd8087_apply_config(&upd8087, &upd8087_config);
+		i8087_config.enabled = np2cfg.i8087_enable != 0;
+		i8087_config.clock_hz = np2cfg.i8087_clock_hz;
+		i8087_apply_config(&i8087, &i8087_config);
 	}
 	sgp_configure_speed();
 	bmsio_set();

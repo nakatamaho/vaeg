@@ -6,7 +6,7 @@
 #include "upd9002_trace.h"
 #include "upd9002_perf.h"
 #include "upd9002_diagnostic.h"
-#include "upd8087/upd8087.h"
+#include "i8087/i8087.h"
 #include "dmap.h"
 #include "upd9002_regs.h"
 #include "upd9002_ops.mcr"
@@ -1846,7 +1846,7 @@ UPD9002FN _call_far(void) { // 9A:	call far
 UPD9002FN _wait(void) { // 9B:	wait
 
 	UPD9002_WORKCLOCK(2);
-	if (upd8087_wait_blocked(&upd8087)) {
+	if (i8087_wait_blocked(&i8087)) {
 		/* Let machine events and PIC arbitration run before the native
 		 * decoder fetches another instruction.  The 8087 request is sticky
 		 * and is cleared only by guest recovery such as FCLEX. */
@@ -2582,11 +2582,11 @@ UPD9002FN _esc(void) { // D8:	esc
 	UINT32 segment;
 	UINT offset;
 	UINT32 service_ticks;
-	UPD8087_OPERAND operand;
+	I8087_OPERAND operand;
 
 	UPD9002_WORKCLOCK(2);
 	GET_PCBYTE(op)
-	if (!upd8087.enabled) {
+	if (!i8087.enabled) {
 		/* The disabled-device path must release the logical input without
 		 * manufacturing a vector or touching the guest PIC registers. */
 		pic_setirq_level(IRQ_NDP, FALSE);
@@ -2607,19 +2607,17 @@ UPD9002FN _esc(void) { // D8:	esc
 		operand.address = (segment + offset) & 0x000fffff;
 		operand.first_word = upd9002_memoryread_seg_w(segment, offset);
 		operand.first_word_valid = TRUE;
-		upd8087.data_address = operand.address;
+		i8087.data_address = operand.address;
 	}
-	upd8087.instruction_address = (CS_BASE + upd9002_step_start_ip) & 0x000fffff;
-	(void)upd8087_execute(&upd8087, opcode, (UINT8)op,
-	                      (op < 0xc0) ? &operand : NULL);
-	service_ticks = upd8087_service_ticks(&upd8087,
-		upd8087_instruction_cycles(opcode, (UINT8)op),
-		pccore_cpu_clock());
+	i8087.instruction_address = (CS_BASE + upd9002_step_start_ip) & 0x000fffff;
+	(void)i8087_execute(&i8087, opcode, (UINT8)op, (op < 0xc0) ? &operand : NULL);
+	service_ticks = i8087_service_ticks(&i8087, i8087_instruction_cycles(opcode, (UINT8)op),
+	                                    pccore_cpu_clock());
 	UPD9002_REMCLOCK -= (SINT32)service_ticks;
 	/* Proposed VA logical route: the sole 8087 drives slave PIC IR6
 	 * (logical IRQ14), and the existing PIC cascade chooses the guest vector
 	 * from its programmed ICW2.  Do not inject vector 16H here. */
-	pic_setirq_level(IRQ_NDP, upd8087_interrupt_pending(&upd8087) ? TRUE : FALSE);
+	pic_setirq_level(IRQ_NDP, i8087_interrupt_pending(&i8087) ? TRUE : FALSE);
 }
 
 UPD9002FN _loopnz(void) { // E0:	loopnz

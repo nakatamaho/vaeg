@@ -20,7 +20,7 @@
  * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-#include "upd8087.h"
+#include "i8087.h"
 
 #include <limits.h>
 #include <string.h>
@@ -49,21 +49,21 @@ enum {
 	STATE_MAGIC3 = 0x53,
 };
 
-static const UPD8087_RAW80 raw_zero = {UINT64_C(0), 0};
-static const UPD8087_RAW80 raw_one = {RAW_INTEGER_BIT, 0x3fff};
-static const UPD8087_RAW80 raw_half = {RAW_INTEGER_BIT, 0x3ffe};
-static const UPD8087_RAW80 raw_two = {RAW_INTEGER_BIT, 0x4000};
-static const UPD8087_RAW80 raw_pi = {UINT64_C(0xc90fdaa22168c235), 0x4000};
-static const UPD8087_RAW80 raw_pi_over_four = {UINT64_C(0xc90fdaa22168c235), 0x3ffe};
-static const UPD8087_RAW80 raw_l2t = {UINT64_C(0xd49a784bcd1b8afe), 0x4000};
-static const UPD8087_RAW80 raw_l2e = {UINT64_C(0xb8aa3b295c17f0bc), 0x3fff};
-static const UPD8087_RAW80 raw_lg2 = {UINT64_C(0x9a209a84fbcff799), 0x3ffd};
-static const UPD8087_RAW80 raw_ln2 = {UINT64_C(0xb17217f7d1cf79ac), 0x3ffe};
-static const UPD8087_RAW80 raw_fyl2xp1_limit = {UINT64_C(0x95f619980c433000), 0x3ffd};
-static const UPD8087_RAW80 raw_indefinite = {
+static const I8087_RAW80 raw_zero = {UINT64_C(0), 0};
+static const I8087_RAW80 raw_one = {RAW_INTEGER_BIT, 0x3fff};
+static const I8087_RAW80 raw_half = {RAW_INTEGER_BIT, 0x3ffe};
+static const I8087_RAW80 raw_two = {RAW_INTEGER_BIT, 0x4000};
+static const I8087_RAW80 raw_pi = {UINT64_C(0xc90fdaa22168c235), 0x4000};
+static const I8087_RAW80 raw_pi_over_four = {UINT64_C(0xc90fdaa22168c235), 0x3ffe};
+static const I8087_RAW80 raw_l2t = {UINT64_C(0xd49a784bcd1b8afe), 0x4000};
+static const I8087_RAW80 raw_l2e = {UINT64_C(0xb8aa3b295c17f0bc), 0x3fff};
+static const I8087_RAW80 raw_lg2 = {UINT64_C(0x9a209a84fbcff799), 0x3ffd};
+static const I8087_RAW80 raw_ln2 = {UINT64_C(0xb17217f7d1cf79ac), 0x3ffe};
+static const I8087_RAW80 raw_fyl2xp1_limit = {UINT64_C(0x95f619980c433000), 0x3ffd};
+static const I8087_RAW80 raw_indefinite = {
 	UINT64_C(0xc000000000000000), (uint16_t)(RAW_SIGN_MASK | RAW_EXP_MASK)
 };
-static const UPD8087_RAW80 raw_qnan = {UINT64_C(0xffffc00000000000), 0x7fff};
+static const I8087_RAW80 raw_qnan = {UINT64_C(0xffffc00000000000), 0x7fff};
 
 typedef struct {
 	uint_fast8_t rounding_mode;
@@ -72,8 +72,8 @@ typedef struct {
 	uint_fast8_t rounding_precision;
 } SOFTFLOAT_CONTEXT;
 
-static void configure_softfloat(const UPD8087_STATE *state);
-static bool raw_negative(UPD8087_RAW80 value);
+static void configure_softfloat(const I8087_STATE *state);
+static bool raw_negative(I8087_RAW80 value);
 
 static void softfloat_context_save(SOFTFLOAT_CONTEXT *context) {
 	context->rounding_mode = softfloat_roundingMode;
@@ -128,73 +128,73 @@ static void store64(uint8_t *p, uint64_t value) {
 	}
 }
 
-static bool raw_is_zero(UPD8087_RAW80 value) {
+static bool raw_is_zero(I8087_RAW80 value) {
 	return ((value.signif == 0) && ((value.sign_exp & RAW_EXP_MASK) == 0));
 }
 
-static bool raw_is_denormal(UPD8087_RAW80 value) {
+static bool raw_is_denormal(I8087_RAW80 value) {
 	return (((value.sign_exp & RAW_EXP_MASK) == 0) && (value.signif != 0));
 }
 
-static bool raw_is_infinity(UPD8087_RAW80 value) {
+static bool raw_is_infinity(I8087_RAW80 value) {
 	return (((value.sign_exp & RAW_EXP_MASK) == RAW_EXP_MASK) &&
 	        (value.signif == RAW_INTEGER_BIT));
 }
 
-static bool raw_is_nan(UPD8087_RAW80 value) {
+static bool raw_is_nan(I8087_RAW80 value) {
 	return (((value.sign_exp & RAW_EXP_MASK) == RAW_EXP_MASK) &&
 	        (value.signif != RAW_INTEGER_BIT));
 }
 
-static bool raw_is_unnormal(UPD8087_RAW80 value) {
+static bool raw_is_unnormal(I8087_RAW80 value) {
 	uint16_t exponent = value.sign_exp & RAW_EXP_MASK;
 
 	return (exponent != 0) && (exponent != RAW_EXP_MASK) &&
 	       ((value.signif & RAW_INTEGER_BIT) == 0);
 }
 
-static bool raw_is_normal(UPD8087_RAW80 value) {
+static bool raw_is_normal(I8087_RAW80 value) {
 	uint16_t exponent = value.sign_exp & RAW_EXP_MASK;
 
 	return (exponent != 0) && (exponent != RAW_EXP_MASK) &&
 	       ((value.signif & RAW_INTEGER_BIT) != 0);
 }
 
-static bool raw_is_unnormal_operand(UPD8087_RAW80 value) {
+static bool raw_is_unnormal_operand(I8087_RAW80 value) {
 	return raw_is_denormal(value) || raw_is_unnormal(value);
 }
 
-static uint8_t raw_tag(UPD8087_RAW80 value) {
+static uint8_t raw_tag(I8087_RAW80 value) {
 	if (raw_is_zero(value)) {
-		return UPD8087_TAG_ZERO;
+		return I8087_TAG_ZERO;
 	}
 	if (raw_is_unnormal(value)) {
-		return UPD8087_TAG_VALID;
+		return I8087_TAG_VALID;
 	}
 	if ((value.sign_exp & RAW_EXP_MASK) == 0 || raw_is_nan(value) ||
 	    raw_is_infinity(value)) {
-		return UPD8087_TAG_SPECIAL;
+		return I8087_TAG_SPECIAL;
 	}
-	return UPD8087_TAG_VALID;
+	return I8087_TAG_VALID;
 }
 
-static UPD8087_RAW80 raw_neg(UPD8087_RAW80 value) {
+static I8087_RAW80 raw_neg(I8087_RAW80 value) {
 	value.sign_exp ^= RAW_SIGN_MASK;
 	return value;
 }
 
-static UPD8087_RAW80 raw_abs(UPD8087_RAW80 value) {
+static I8087_RAW80 raw_abs(I8087_RAW80 value) {
 	value.sign_exp &= (uint16_t)~RAW_SIGN_MASK;
 	return value;
 }
 
-static UPD8087_RAW80 raw_with_sign(UPD8087_RAW80 value, bool negative) {
+static I8087_RAW80 raw_with_sign(I8087_RAW80 value, bool negative) {
 	value.sign_exp = (uint16_t)((value.sign_exp & (uint16_t)~RAW_SIGN_MASK) |
 	                           (negative ? RAW_SIGN_MASK : 0));
 	return value;
 }
 
-static UPD8087_RAW80 raw_larger_nan(UPD8087_RAW80 lhs, UPD8087_RAW80 rhs) {
+static I8087_RAW80 raw_larger_nan(I8087_RAW80 lhs, I8087_RAW80 rhs) {
 	return (lhs.signif >= rhs.signif) ? lhs : rhs;
 }
 
@@ -204,7 +204,7 @@ typedef struct {
 	bool zero;
 } RAW_MAGNITUDE;
 
-static RAW_MAGNITUDE raw_magnitude(UPD8087_RAW80 value) {
+static RAW_MAGNITUDE raw_magnitude(I8087_RAW80 value) {
 	RAW_MAGNITUDE result;
 
 	result.significand = value.signif;
@@ -225,7 +225,7 @@ static RAW_MAGNITUDE raw_magnitude(UPD8087_RAW80 value) {
 	return result;
 }
 
-static UPD8087_RAW80 raw_backend_value(UPD8087_RAW80 value) {
+static I8087_RAW80 raw_backend_value(I8087_RAW80 value) {
 	RAW_MAGNITUDE magnitude;
 	unsigned shift;
 
@@ -237,7 +237,7 @@ static UPD8087_RAW80 raw_backend_value(UPD8087_RAW80 value) {
 		return raw_with_sign(raw_zero, raw_negative(value));
 	}
 	if (magnitude.exponent >= 1 && magnitude.exponent < RAW_EXP_MASK) {
-		return (UPD8087_RAW80){magnitude.significand,
+		return (I8087_RAW80){magnitude.significand,
 			(uint16_t)((value.sign_exp & RAW_SIGN_MASK) |
 			           (uint16_t)magnitude.exponent)};
 	}
@@ -248,11 +248,11 @@ static UPD8087_RAW80 raw_backend_value(UPD8087_RAW80 value) {
 	if (shift >= 64) {
 		return raw_with_sign(raw_zero, raw_negative(value));
 	}
-	return (UPD8087_RAW80){magnitude.significand >> shift,
+	return (I8087_RAW80){magnitude.significand >> shift,
 		(uint16_t)(value.sign_exp & RAW_SIGN_MASK)};
 }
 
-static UPD8087_RAW80 raw_for_compare(UPD8087_RAW80 value) {
+static I8087_RAW80 raw_for_compare(I8087_RAW80 value) {
 	uint16_t exponent;
 
 	if (value.signif == 0 && (value.sign_exp & RAW_EXP_MASK) != 0) {
@@ -284,16 +284,16 @@ static UPD8087_RAW80 raw_for_compare(UPD8087_RAW80 value) {
  * Keep the stored representation stable, but present the canonical positive
  * encoding to arithmetic operations.  Instructions with documented signed
  * infinity behavior (for example FPATAN) deliberately bypass this helper. */
-static UPD8087_RAW80 raw_for_arithmetic(const UPD8087_STATE *state,
-	UPD8087_RAW80 value) {
+static I8087_RAW80 raw_for_arithmetic(const I8087_STATE *state,
+	I8087_RAW80 value) {
 	if (!(state->control & CONTROL_IC) && raw_is_infinity(value)) {
 		value.sign_exp &= (uint16_t)~RAW_SIGN_MASK;
 	}
 	return raw_backend_value(value);
 }
 
-static int raw_abs_magnitude_compare(UPD8087_RAW80 lhs,
-	UPD8087_RAW80 rhs) {
+static int raw_abs_magnitude_compare(I8087_RAW80 lhs,
+	I8087_RAW80 rhs) {
 	RAW_MAGNITUDE left = raw_magnitude(raw_abs(lhs));
 	RAW_MAGNITUDE right = raw_magnitude(raw_abs(rhs));
 
@@ -312,7 +312,7 @@ static int raw_abs_magnitude_compare(UPD8087_RAW80 lhs,
 	return left.significand < right.significand ? -1 : 1;
 }
 
-static UPD8087_RAW80 raw_result_as_unnormal(UPD8087_RAW80 value) {
+static I8087_RAW80 raw_result_as_unnormal(I8087_RAW80 value) {
 	uint16_t exponent;
 
 	if (!raw_is_normal(value)) {
@@ -330,8 +330,8 @@ static UPD8087_RAW80 raw_result_as_unnormal(UPD8087_RAW80 value) {
 	return value;
 }
 
-static UPD8087_RAW80 raw_binary_result_class(UPD8087_RAW80 lhs,
-	UPD8087_RAW80 rhs, unsigned operation, UPD8087_RAW80 result) {
+static I8087_RAW80 raw_binary_result_class(I8087_RAW80 lhs,
+	I8087_RAW80 rhs, unsigned operation, I8087_RAW80 result) {
 	bool unnormal_lhs = raw_is_unnormal_operand(lhs);
 	bool unnormal_rhs = raw_is_unnormal_operand(rhs);
 	bool preserve_unnormal = false;
@@ -352,7 +352,7 @@ static UPD8087_RAW80 raw_binary_result_class(UPD8087_RAW80 lhs,
 	return result;
 }
 
-static extFloat80_t sf_from_raw(UPD8087_RAW80 value) {
+static extFloat80_t sf_from_raw(I8087_RAW80 value) {
 	extFloat80_t result;
 
 	result.signif = value.signif;
@@ -360,20 +360,20 @@ static extFloat80_t sf_from_raw(UPD8087_RAW80 value) {
 	return result;
 }
 
-static UPD8087_RAW80 raw_from_sf(extFloat80_t value) {
-	UPD8087_RAW80 result;
+static I8087_RAW80 raw_from_sf(extFloat80_t value) {
+	I8087_RAW80 result;
 
 	result.signif = value.signif;
 	result.sign_exp = value.signExp;
 	return result;
 }
 
-static UPD8087_RAW80 raw_from_sf_for_arithmetic(const UPD8087_STATE *state,
+static I8087_RAW80 raw_from_sf_for_arithmetic(const I8087_STATE *state,
 	extFloat80_t value) {
 	return raw_for_arithmetic(state, raw_from_sf(value));
 }
 
-static UPD8087_RAW80 raw_from_i32(int32_t value) {
+static I8087_RAW80 raw_from_i32(int32_t value) {
 	extFloat80_t converted;
 	SOFTFLOAT_CONTEXT context;
 
@@ -383,7 +383,7 @@ static UPD8087_RAW80 raw_from_i32(int32_t value) {
 	return raw_from_sf(converted);
 }
 
-static UPD8087_RAW80 raw_from_i64(int64_t value) {
+static I8087_RAW80 raw_from_i64(int64_t value) {
 	extFloat80_t converted;
 	SOFTFLOAT_CONTEXT context;
 
@@ -393,7 +393,7 @@ static UPD8087_RAW80 raw_from_i64(int64_t value) {
 	return raw_from_sf(converted);
 }
 
-static UPD8087_RAW80 raw_from_u64(uint64_t value) {
+static I8087_RAW80 raw_from_u64(uint64_t value) {
 	extFloat80_t converted;
 	SOFTFLOAT_CONTEXT context;
 
@@ -407,24 +407,24 @@ static uint8_t softfloat_to_status(uint_fast8_t flags) {
 	uint8_t result = 0;
 
 	if (flags & softfloat_flag_invalid) {
-		result |= UPD8087_STATUS_IE;
+		result |= I8087_STATUS_IE;
 	}
 	if (flags & softfloat_flag_infinite) {
-		result |= UPD8087_STATUS_ZE;
+		result |= I8087_STATUS_ZE;
 	}
 	if (flags & softfloat_flag_overflow) {
-		result |= UPD8087_STATUS_OE;
+		result |= I8087_STATUS_OE;
 	}
 	if (flags & softfloat_flag_underflow) {
-		result |= UPD8087_STATUS_UE;
+		result |= I8087_STATUS_UE;
 	}
 	if (flags & softfloat_flag_inexact) {
-		result |= UPD8087_STATUS_PE;
+		result |= I8087_STATUS_PE;
 	}
 	return result;
 }
 
-static void configure_softfloat(const UPD8087_STATE *state) {
+static void configure_softfloat(const I8087_STATE *state) {
 	uint16_t precision = state->control & CONTROL_PC;
 	uint16_t rounding = (state->control & CONTROL_RC) >> 10;
 
@@ -459,19 +459,19 @@ static void configure_softfloat(const UPD8087_STATE *state) {
 	}
 }
 
-static void raise_status(UPD8087_STATE *state, uint8_t flags) {
+static void raise_status(I8087_STATE *state, uint8_t flags) {
 	state->working_flags |= flags;
 	state->status |= flags;
 }
 
-static void softfloat_context_begin(const UPD8087_STATE *state,
+static void softfloat_context_begin(const I8087_STATE *state,
 	SOFTFLOAT_CONTEXT *context) {
 	softfloat_context_save(context);
 	configure_softfloat(state);
 	softfloat_exceptionFlags = 0;
 }
 
-static void softfloat_context_finish(UPD8087_STATE *state,
+static void softfloat_context_finish(I8087_STATE *state,
 	const SOFTFLOAT_CONTEXT *context) {
 	uint_fast8_t flags = softfloat_exceptionFlags;
 
@@ -479,8 +479,8 @@ static void softfloat_context_finish(UPD8087_STATE *state,
 	raise_status(state, softfloat_to_status(flags));
 }
 
-static extFloat80_t sf_binary(UPD8087_STATE *state, UPD8087_RAW80 lhs,
-	UPD8087_RAW80 rhs, unsigned operation) {
+static extFloat80_t sf_binary(I8087_STATE *state, I8087_RAW80 lhs,
+	I8087_RAW80 rhs, unsigned operation) {
 	extFloat80_t left = sf_from_raw(raw_for_arithmetic(state, lhs));
 	extFloat80_t right = sf_from_raw(raw_for_arithmetic(state, rhs));
 	extFloat80_t result;
@@ -505,7 +505,7 @@ static extFloat80_t sf_binary(UPD8087_STATE *state, UPD8087_RAW80 lhs,
 	return result;
 }
 
-static UPD8087_RAW80 sf_unary(UPD8087_STATE *state, UPD8087_RAW80 value,
+static I8087_RAW80 sf_unary(I8087_STATE *state, I8087_RAW80 value,
 	unsigned operation) {
 	extFloat80_t input = sf_from_raw(raw_for_arithmetic(state, value));
 	extFloat80_t result;
@@ -521,23 +521,23 @@ static UPD8087_RAW80 sf_unary(UPD8087_STATE *state, UPD8087_RAW80 value,
 	return raw_from_sf_for_arithmetic(state, result);
 }
 
-static UPD8087_RAW80 sf_mul(UPD8087_STATE *state, UPD8087_RAW80 lhs,
-	UPD8087_RAW80 rhs) {
+static I8087_RAW80 sf_mul(I8087_STATE *state, I8087_RAW80 lhs,
+	I8087_RAW80 rhs) {
 	return raw_from_sf_for_arithmetic(state, sf_binary(state, lhs, rhs, 2));
 }
 
-static UPD8087_RAW80 sf_div(UPD8087_STATE *state, UPD8087_RAW80 lhs,
-	UPD8087_RAW80 rhs) {
+static I8087_RAW80 sf_div(I8087_STATE *state, I8087_RAW80 lhs,
+	I8087_RAW80 rhs) {
 	return raw_from_sf_for_arithmetic(state, sf_binary(state, lhs, rhs, 3));
 }
 
-static UPD8087_RAW80 sf_add(UPD8087_STATE *state, UPD8087_RAW80 lhs,
-	UPD8087_RAW80 rhs) {
+static I8087_RAW80 sf_add(I8087_STATE *state, I8087_RAW80 lhs,
+	I8087_RAW80 rhs) {
 	return raw_from_sf_for_arithmetic(state, sf_binary(state, lhs, rhs, 0));
 }
 
-static UPD8087_RAW80 sf_add_silent(const UPD8087_STATE *state,
-	UPD8087_RAW80 lhs, UPD8087_RAW80 rhs) {
+static I8087_RAW80 sf_add_silent(const I8087_STATE *state,
+	I8087_RAW80 lhs, I8087_RAW80 rhs) {
 	extFloat80_t result;
 	SOFTFLOAT_CONTEXT context;
 
@@ -548,19 +548,19 @@ static UPD8087_RAW80 sf_add_silent(const UPD8087_STATE *state,
 	return raw_from_sf_for_arithmetic(state, result);
 }
 
-static UPD8087_RAW80 sf_sub(UPD8087_STATE *state, UPD8087_RAW80 lhs,
-	UPD8087_RAW80 rhs) {
+static I8087_RAW80 sf_sub(I8087_STATE *state, I8087_RAW80 lhs,
+	I8087_RAW80 rhs) {
 	return raw_from_sf_for_arithmetic(state, sf_binary(state, lhs, rhs, 1));
 }
 
-static UPD8087_RAW80 sf_round(UPD8087_STATE *state, UPD8087_RAW80 value) {
+static I8087_RAW80 sf_round(I8087_STATE *state, I8087_RAW80 value) {
 	if (raw_is_infinity(value)) {
 		return value;
 	}
 	return sf_unary(state, value, 1);
 }
 
-static bool state_can_commit_ignoring(const UPD8087_STATE *state,
+static bool state_can_commit_ignoring(const I8087_STATE *state,
 	uint8_t ignored_flags) {
 	uint8_t working_flags = state->working_flags & (uint8_t)~ignored_flags;
 
@@ -571,85 +571,85 @@ static bool state_can_commit_ignoring(const UPD8087_STATE *state,
 	 * register results are committed and an unmasked exception requests an
 	 * interrupt.  Memory stores apply the additional destination rule in
 	 * store_can_commit(). */
-	if ((working_flags & (UPD8087_STATUS_IE | UPD8087_STATUS_SF)) &&
-	    !(state->control & UPD8087_STATUS_IE)) {
+	if ((working_flags & (I8087_STATUS_IE | I8087_STATUS_SF)) &&
+	    !(state->control & I8087_STATUS_IE)) {
 		return false;
 	}
-	if ((working_flags & UPD8087_STATUS_DE) &&
-	    !(state->control & UPD8087_STATUS_DE)) {
+	if ((working_flags & I8087_STATUS_DE) &&
+	    !(state->control & I8087_STATUS_DE)) {
 		return false;
 	}
-	if ((working_flags & UPD8087_STATUS_ZE) &&
-	    !(state->control & UPD8087_STATUS_ZE)) {
+	if ((working_flags & I8087_STATUS_ZE) &&
+	    !(state->control & I8087_STATUS_ZE)) {
 		return false;
 	}
 	return true;
 }
 
-static bool state_can_commit(const UPD8087_STATE *state) {
+static bool state_can_commit(const I8087_STATE *state) {
 	return state_can_commit_ignoring(state, 0);
 }
 
-static bool store_can_commit(const UPD8087_STATE *state) {
+static bool store_can_commit(const I8087_STATE *state) {
 	if (!state_can_commit(state)) {
 		return false;
 	}
-	return (state->working_flags & (UPD8087_STATUS_OE | UPD8087_STATUS_UE) &
+	return (state->working_flags & (I8087_STATUS_OE | I8087_STATUS_UE) &
 	        (uint8_t)~state->control) == 0;
 }
 
-static void sync_top(UPD8087_STATE *state) {
-	state->status = (uint16_t)((state->status & (uint16_t)~UPD8087_STATUS_TOP) |
+static void sync_top(I8087_STATE *state) {
+	state->status = (uint16_t)((state->status & (uint16_t)~I8087_STATUS_TOP) |
 	                           ((uint16_t)(state->top & 7) << 11));
 }
 
-static unsigned physical_index(const UPD8087_STATE *state, unsigned logical) {
+static unsigned physical_index(const I8087_STATE *state, unsigned logical) {
 	return (state->top + logical) & 7;
 }
 
-static UPD8087_RAW80 stack_get(const UPD8087_STATE *state, unsigned logical) {
+static I8087_RAW80 stack_get(const I8087_STATE *state, unsigned logical) {
 	return state->reg[physical_index(state, logical)];
 }
 
-static uint8_t stack_tag(const UPD8087_STATE *state, unsigned logical) {
+static uint8_t stack_tag(const I8087_STATE *state, unsigned logical) {
 	return state->tag[physical_index(state, logical)];
 }
 
-static void stack_set(UPD8087_STATE *state, unsigned logical, UPD8087_RAW80 value) {
+static void stack_set(I8087_STATE *state, unsigned logical, I8087_RAW80 value) {
 	unsigned index = physical_index(state, logical);
 
 	state->reg[index] = value;
 	state->tag[index] = raw_tag(value);
 }
 
-static bool stack_valid(const UPD8087_STATE *state, unsigned logical) {
-	return stack_tag(state, logical) != UPD8087_TAG_EMPTY;
+static bool stack_valid(const I8087_STATE *state, unsigned logical) {
+	return stack_tag(state, logical) != I8087_TAG_EMPTY;
 }
 
-static bool stack_require(UPD8087_STATE *state, unsigned logical) {
+static bool stack_require(I8087_STATE *state, unsigned logical) {
 	unsigned index;
 
 	if ((logical >= 8) || !stack_valid(state, logical)) {
-		raise_status(state, UPD8087_STATUS_IE | UPD8087_STATUS_SF);
-		state->status |= UPD8087_STATUS_C1;
+		raise_status(state, I8087_STATUS_IE | I8087_STATUS_SF);
+		state->status |= I8087_STATUS_C1;
 		if (logical < 8 && state_can_commit(state)) {
 			index = physical_index(state, logical);
 			state->reg[index] = raw_indefinite;
-			state->tag[index] = UPD8087_TAG_SPECIAL;
+			state->tag[index] = I8087_TAG_SPECIAL;
 		}
 		return false;
 	}
 	return true;
 }
 
-static bool stack_push_policy(UPD8087_STATE *state, UPD8087_RAW80 value,
+static bool stack_push_policy(I8087_STATE *state, I8087_RAW80 value,
 	uint8_t ignored_flags) {
 	unsigned new_top = (state->top + 7) & 7;
 	bool can_commit;
 
-	if (state->tag[new_top] != UPD8087_TAG_EMPTY) {
-		raise_status(state, UPD8087_STATUS_IE | UPD8087_STATUS_SF);
-		state->status |= UPD8087_STATUS_C1;
+	if (state->tag[new_top] != I8087_TAG_EMPTY) {
+		raise_status(state, I8087_STATUS_IE | I8087_STATUS_SF);
+		state->status |= I8087_STATUS_C1;
 		can_commit = state_can_commit_ignoring(state, ignored_flags);
 		if (!can_commit) {
 			return false;
@@ -658,7 +658,7 @@ static bool stack_push_policy(UPD8087_STATE *state, UPD8087_RAW80 value,
 		 * position, replacing its old contents with real indefinite. */
 		state->top = (uint8_t)new_top;
 		state->reg[new_top] = raw_indefinite;
-		state->tag[new_top] = UPD8087_TAG_SPECIAL;
+		state->tag[new_top] = I8087_TAG_SPECIAL;
 		sync_top(state);
 		return true;
 	}
@@ -669,19 +669,19 @@ static bool stack_push_policy(UPD8087_STATE *state, UPD8087_RAW80 value,
 	return true;
 }
 
-static bool stack_push(UPD8087_STATE *state, UPD8087_RAW80 value) {
+static bool stack_push(I8087_STATE *state, I8087_RAW80 value) {
 	return stack_push_policy(state, value, 0);
 }
 
-static void stack_pop(UPD8087_STATE *state) {
+static void stack_pop(I8087_STATE *state) {
 	unsigned index = state->top;
 
-	state->tag[index] = UPD8087_TAG_EMPTY;
+	state->tag[index] = I8087_TAG_EMPTY;
 	state->top = (uint8_t)((state->top + 1) & 7);
 	sync_top(state);
 }
 
-static uint8_t bus_read8(const UPD8087_OPERAND *operand, uint32_t offset,
+static uint8_t bus_read8(const I8087_OPERAND *operand, uint32_t offset,
 	bool *ok) {
 	if (operand->first_word_valid && offset < 2) {
 		return (uint8_t)(operand->first_word >> (offset * 8));
@@ -695,7 +695,7 @@ static uint8_t bus_read8(const UPD8087_OPERAND *operand, uint32_t offset,
 	return operand->bus.read8(operand->bus.opaque, operand->address + offset);
 }
 
-static bool bus_read(const UPD8087_OPERAND *operand, uint32_t offset,
+static bool bus_read(const I8087_OPERAND *operand, uint32_t offset,
 	uint8_t *data, unsigned size) {
 	unsigned i;
 	bool ok = true;
@@ -706,7 +706,7 @@ static bool bus_read(const UPD8087_OPERAND *operand, uint32_t offset,
 	return ok;
 }
 
-static bool bus_write(const UPD8087_OPERAND *operand, uint32_t offset,
+static bool bus_write(const I8087_OPERAND *operand, uint32_t offset,
 	const uint8_t *data, unsigned size) {
 	unsigned i;
 
@@ -719,7 +719,7 @@ static bool bus_write(const UPD8087_OPERAND *operand, uint32_t offset,
 	return true;
 }
 
-static bool read_u16(const UPD8087_OPERAND *operand, uint32_t offset, uint16_t *value) {
+static bool read_u16(const I8087_OPERAND *operand, uint32_t offset, uint16_t *value) {
 	uint8_t data[2];
 
 	if (!bus_read(operand, offset, data, sizeof(data))) {
@@ -729,7 +729,7 @@ static bool read_u16(const UPD8087_OPERAND *operand, uint32_t offset, uint16_t *
 	return true;
 }
 
-static bool read_u32(const UPD8087_OPERAND *operand, uint32_t offset, uint32_t *value) {
+static bool read_u32(const I8087_OPERAND *operand, uint32_t offset, uint32_t *value) {
 	uint8_t data[4];
 
 	if (!bus_read(operand, offset, data, sizeof(data))) {
@@ -739,7 +739,7 @@ static bool read_u32(const UPD8087_OPERAND *operand, uint32_t offset, uint32_t *
 	return true;
 }
 
-static bool read_u64(const UPD8087_OPERAND *operand, uint32_t offset, uint64_t *value) {
+static bool read_u64(const I8087_OPERAND *operand, uint32_t offset, uint64_t *value) {
 	uint8_t data[8];
 
 	if (!bus_read(operand, offset, data, sizeof(data))) {
@@ -749,29 +749,29 @@ static bool read_u64(const UPD8087_OPERAND *operand, uint32_t offset, uint64_t *
 	return true;
 }
 
-static bool write_u16(const UPD8087_OPERAND *operand, uint32_t offset, uint16_t value) {
+static bool write_u16(const I8087_OPERAND *operand, uint32_t offset, uint16_t value) {
 	uint8_t data[2];
 
 	store16(data, value);
 	return bus_write(operand, offset, data, sizeof(data));
 }
 
-static bool write_u32(const UPD8087_OPERAND *operand, uint32_t offset, uint32_t value) {
+static bool write_u32(const I8087_OPERAND *operand, uint32_t offset, uint32_t value) {
 	uint8_t data[4];
 
 	store32(data, value);
 	return bus_write(operand, offset, data, sizeof(data));
 }
 
-static bool write_u64(const UPD8087_OPERAND *operand, uint32_t offset, uint64_t value) {
+static bool write_u64(const I8087_OPERAND *operand, uint32_t offset, uint64_t value) {
 	uint8_t data[8];
 
 	store64(data, value);
 	return bus_write(operand, offset, data, sizeof(data));
 }
 
-static bool read_raw80(const UPD8087_OPERAND *operand, uint32_t offset,
-	UPD8087_RAW80 *value) {
+static bool read_raw80(const I8087_OPERAND *operand, uint32_t offset,
+	I8087_RAW80 *value) {
 	uint8_t data[10];
 
 	if (!bus_read(operand, offset, data, sizeof(data))) {
@@ -782,8 +782,8 @@ static bool read_raw80(const UPD8087_OPERAND *operand, uint32_t offset,
 	return true;
 }
 
-static bool write_raw80(const UPD8087_OPERAND *operand, uint32_t offset,
-	UPD8087_RAW80 value) {
+static bool write_raw80(const I8087_OPERAND *operand, uint32_t offset,
+	I8087_RAW80 value) {
 	uint8_t data[10];
 
 	store64(data, value.signif);
@@ -791,15 +791,15 @@ static bool write_raw80(const UPD8087_OPERAND *operand, uint32_t offset,
 	return bus_write(operand, offset, data, sizeof(data));
 }
 
-static UPD8087_RAW80 raw_from_f32(uint32_t bits, UPD8087_STATE *state) {
+static I8087_RAW80 raw_from_f32(uint32_t bits, I8087_STATE *state) {
 	float32_t input = {bits};
 	extFloat80_t converted;
 	SOFTFLOAT_CONTEXT context;
-	UPD8087_RAW80 result;
+	I8087_RAW80 result;
 
 	if ((bits & UINT32_C(0x7f800000)) == 0 &&
 	    (bits & UINT32_C(0x007fffff)) != 0) {
-		raise_status(state, UPD8087_STATUS_DE);
+		raise_status(state, I8087_STATUS_DE);
 		/* I02 Table S-24 loads a short-real denormal as its exact
 		 * temporary-real equivalent unnormal.  SoftFloat normalizes this
 		 * conversion, so preserve the zero integer bit explicitly. */
@@ -814,15 +814,15 @@ static UPD8087_RAW80 raw_from_f32(uint32_t bits, UPD8087_STATE *state) {
 	return raw_from_sf_for_arithmetic(state, converted);
 }
 
-static UPD8087_RAW80 raw_from_f64(uint64_t bits, UPD8087_STATE *state) {
+static I8087_RAW80 raw_from_f64(uint64_t bits, I8087_STATE *state) {
 	float64_t input = {bits};
 	extFloat80_t converted;
 	SOFTFLOAT_CONTEXT context;
-	UPD8087_RAW80 result;
+	I8087_RAW80 result;
 
 	if ((bits & UINT64_C(0x7ff0000000000000)) == 0 &&
 	    (bits & UINT64_C(0x000fffffffffffff)) != 0) {
-		raise_status(state, UPD8087_STATUS_DE);
+		raise_status(state, I8087_STATUS_DE);
 		/* I02 Table S-24 gives the same masked-load rule for long-real
 		 * denormals.  Keep the exact value as an unnormal. */
 		result.signif = (bits & UINT64_C(0x000fffffffffffff)) << 11;
@@ -836,7 +836,7 @@ static UPD8087_RAW80 raw_from_f64(uint64_t bits, UPD8087_STATE *state) {
 	return raw_from_sf_for_arithmetic(state, converted);
 }
 
-static uint32_t f32_from_raw(UPD8087_STATE *state, UPD8087_RAW80 value) {
+static uint32_t f32_from_raw(I8087_STATE *state, I8087_RAW80 value) {
 	float32_t converted;
 	SOFTFLOAT_CONTEXT context;
 
@@ -846,7 +846,7 @@ static uint32_t f32_from_raw(UPD8087_STATE *state, UPD8087_RAW80 value) {
 	return converted.v;
 }
 
-static uint64_t f64_from_raw(UPD8087_STATE *state, UPD8087_RAW80 value) {
+static uint64_t f64_from_raw(I8087_STATE *state, I8087_RAW80 value) {
 	float64_t converted;
 	SOFTFLOAT_CONTEXT context;
 
@@ -856,11 +856,11 @@ static uint64_t f64_from_raw(UPD8087_STATE *state, UPD8087_RAW80 value) {
 	return converted.v;
 }
 
-static UPD8087_RAW80 raw_from_memory(UPD8087_STATE *state,
-	const UPD8087_OPERAND *operand, unsigned size, bool *ok) {
+static I8087_RAW80 raw_from_memory(I8087_STATE *state,
+	const I8087_OPERAND *operand, unsigned size, bool *ok) {
 	uint32_t short_bits;
 	uint64_t long_bits;
-	UPD8087_RAW80 value;
+	I8087_RAW80 value;
 
 	*ok = false;
 	if (size == 4) {
@@ -878,7 +878,7 @@ static UPD8087_RAW80 raw_from_memory(UPD8087_STATE *state,
 			return raw_qnan;
 		}
 		if (raw_is_denormal(value)) {
-			raise_status(state, UPD8087_STATUS_DE);
+			raise_status(state, I8087_STATUS_DE);
 		}
 	} else {
 		return raw_qnan;
@@ -887,12 +887,12 @@ static UPD8087_RAW80 raw_from_memory(UPD8087_STATE *state,
 	return value;
 }
 
-static int raw_compare(UPD8087_STATE *state, UPD8087_RAW80 lhs,
-	UPD8087_RAW80 rhs, bool *unordered) {
+static int raw_compare(I8087_STATE *state, I8087_RAW80 lhs,
+	I8087_RAW80 rhs, bool *unordered) {
 	*unordered = false;
 	if (raw_is_nan(lhs) || raw_is_nan(rhs)) {
 		*unordered = true;
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		return 0;
 	}
 	if (!(state->control & CONTROL_IC) &&
@@ -904,13 +904,13 @@ static int raw_compare(UPD8087_STATE *state, UPD8087_RAW80 lhs,
 			return 0;
 		}
 		*unordered = true;
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		return 0;
 	}
 	if (raw_is_denormal(lhs) || raw_is_denormal(rhs) ||
 	    (raw_is_unnormal(lhs) && lhs.signif != 0) ||
 	    (raw_is_unnormal(rhs) && rhs.signif != 0)) {
-		raise_status(state, UPD8087_STATUS_DE);
+		raise_status(state, I8087_STATUS_DE);
 	}
 	lhs = raw_for_arithmetic(state, raw_for_compare(lhs));
 	rhs = raw_for_arithmetic(state, raw_for_compare(rhs));
@@ -928,14 +928,14 @@ static int raw_compare(UPD8087_STATE *state, UPD8087_RAW80 lhs,
 	return 1;
 }
 
-static void set_compare_conditions(UPD8087_STATE *state, int comparison,
+static void set_compare_conditions(I8087_STATE *state, int comparison,
 	bool unordered) {
-	state->status &= (uint16_t)~(UPD8087_STATUS_C0 | UPD8087_STATUS_C1 |
-	                              UPD8087_STATUS_C2 | STATUS_C3);
+	state->status &= (uint16_t)~(I8087_STATUS_C0 | I8087_STATUS_C1 |
+	                              I8087_STATUS_C2 | STATUS_C3);
 	if (unordered) {
-		state->status |= UPD8087_STATUS_C0 | UPD8087_STATUS_C2 | STATUS_C3;
+		state->status |= I8087_STATUS_C0 | I8087_STATUS_C2 | STATUS_C3;
 	} else if (comparison < 0) {
-		state->status |= UPD8087_STATUS_C0;
+		state->status |= I8087_STATUS_C0;
 	} else if (comparison == 0) {
 		state->status |= STATUS_C3;
 	}
@@ -944,9 +944,9 @@ static void set_compare_conditions(UPD8087_STATE *state, int comparison,
 /* ---- M123: host x87 for the transcendental instructions ---- */
 
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__i386__) || defined(__x86_64__))
-#define UPD8087_HOST_X87 1
+#define I8087_HOST_X87 1
 #else
-#define UPD8087_HOST_X87 0
+#define I8087_HOST_X87 0
 #endif
 
 enum {
@@ -959,19 +959,19 @@ enum {
 
 static bool host_fpu_enabled = true;
 
-bool upd8087_host_fpu_available(void) {
-	return UPD8087_HOST_X87 != 0;
+bool i8087_host_fpu_available(void) {
+	return I8087_HOST_X87 != 0;
 }
 
-void upd8087_set_host_fpu(bool enabled) {
+void i8087_set_host_fpu(bool enabled) {
 	host_fpu_enabled = enabled;
 }
 
-bool upd8087_host_fpu_active(void) {
-	return (UPD8087_HOST_X87 != 0) && host_fpu_enabled;
+bool i8087_host_fpu_active(void) {
+	return (I8087_HOST_X87 != 0) && host_fpu_enabled;
 }
 
-#if UPD8087_HOST_X87
+#if I8087_HOST_X87
 typedef struct {
 	unsigned char bytes[10];
 } HOST_X87_EXTENDED;
@@ -980,7 +980,7 @@ typedef struct {
 	unsigned char bytes[28];
 } HOST_X87_ENVIRONMENT;
 
-static void host_x87_from_raw(UPD8087_RAW80 value, HOST_X87_EXTENDED *out) {
+static void host_x87_from_raw(I8087_RAW80 value, HOST_X87_EXTENDED *out) {
 	unsigned i;
 
 	for (i = 0; i < 8; i++) {
@@ -990,8 +990,8 @@ static void host_x87_from_raw(UPD8087_RAW80 value, HOST_X87_EXTENDED *out) {
 	out->bytes[9] = (unsigned char)(value.sign_exp >> 8);
 }
 
-static UPD8087_RAW80 host_x87_to_raw(const HOST_X87_EXTENDED *in) {
-	UPD8087_RAW80 value;
+static I8087_RAW80 host_x87_to_raw(const HOST_X87_EXTENDED *in) {
+	I8087_RAW80 value;
 	unsigned i;
 
 	value.signif = 0;
@@ -1008,8 +1008,8 @@ static UPD8087_RAW80 host_x87_to_raw(const HOST_X87_EXTENDED *in) {
  * host environment (control word, status flags) is saved and restored, and
  * the host register stack is left as it was. Returns the host status word.
  */
-static uint16_t host_x87_run(unsigned operation, uint16_t guest_control, UPD8087_RAW80 x,
-                             UPD8087_RAW80 y, UPD8087_RAW80 *result) {
+static uint16_t host_x87_run(unsigned operation, uint16_t guest_control, I8087_RAW80 x,
+                             I8087_RAW80 y, I8087_RAW80 *result) {
 	HOST_X87_ENVIRONMENT environment;
 	HOST_X87_EXTENDED in_x;
 	HOST_X87_EXTENDED in_y;
@@ -1099,11 +1099,11 @@ static uint16_t host_x87_run(unsigned operation, uint16_t guest_control, UPD8087
 /* The instruction on the host x87 when that is active: the guest status
  * gains the host's IE/ZE/OE/UE/PE flags (operands are already normal, so DE
  * is not taken). Returns false when the SoftFloat series must run. */
-static bool host_transcendental(UPD8087_STATE *state, unsigned operation, UPD8087_RAW80 x,
-                                UPD8087_RAW80 y, UPD8087_RAW80 *result) {
-#if UPD8087_HOST_X87
+static bool host_transcendental(I8087_STATE *state, unsigned operation, I8087_RAW80 x,
+                                I8087_RAW80 y, I8087_RAW80 *result) {
+#if I8087_HOST_X87
 	uint16_t status;
-	UPD8087_RAW80 value;
+	I8087_RAW80 value;
 
 	if (!host_fpu_enabled) {
 		return false;
@@ -1111,8 +1111,8 @@ static bool host_transcendental(UPD8087_STATE *state, unsigned operation, UPD808
 	status = host_x87_run(operation, state->control, raw_for_arithmetic(state, x),
 	                      raw_for_arithmetic(state, y), &value);
 	raise_status(state,
-	             (uint8_t)(status & (UPD8087_STATUS_IE | UPD8087_STATUS_ZE | UPD8087_STATUS_OE |
-	                                 UPD8087_STATUS_UE | UPD8087_STATUS_PE)));
+	             (uint8_t)(status & (I8087_STATUS_IE | I8087_STATUS_ZE | I8087_STATUS_OE |
+	                                 I8087_STATUS_UE | I8087_STATUS_PE)));
 	*result = raw_for_arithmetic(state, value);
 	return true;
 #else
@@ -1131,8 +1131,8 @@ static bool host_transcendental(UPD8087_STATE *state, unsigned operation, UPD808
  * arithmetic, not to these instructions); their inexact, underflow and
  * overflow flags go to the guest.
  */
-static UPD8087_STATE series_state(const UPD8087_STATE *state) {
-	UPD8087_STATE scratch = *state;
+static I8087_STATE series_state(const I8087_STATE *state) {
+	I8087_STATE scratch = *state;
 
 	scratch.control =
 	    (uint16_t)((scratch.control & (uint16_t)~(CONTROL_PC | CONTROL_RC)) | CONTROL_PC);
@@ -1140,17 +1140,17 @@ static UPD8087_STATE series_state(const UPD8087_STATE *state) {
 	return scratch;
 }
 
-static void series_finish(UPD8087_STATE *state, const UPD8087_STATE *scratch) {
+static void series_finish(I8087_STATE *state, const I8087_STATE *scratch) {
 	raise_status(state, (uint8_t)(scratch->working_flags &
-	                              (UPD8087_STATUS_PE | UPD8087_STATUS_UE | UPD8087_STATUS_OE)));
+	                              (I8087_STATUS_PE | I8087_STATUS_UE | I8087_STATUS_OE)));
 }
 
 /* M123: 2^x - 1 as expm1(x ln 2) = sum (x ln 2)^n / n!, n >= 1, with no
  * final subtraction, so small x keeps its digits (F2XM1, 0 <= x <= 0.5). */
-static UPD8087_RAW80 exp2m1_series(UPD8087_STATE *state, UPD8087_RAW80 value) {
-	UPD8087_RAW80 y = sf_mul(state, value, raw_ln2);
-	UPD8087_RAW80 term = y;
-	UPD8087_RAW80 sum = y;
+static I8087_RAW80 exp2m1_series(I8087_STATE *state, I8087_RAW80 value) {
+	I8087_RAW80 y = sf_mul(state, value, raw_ln2);
+	I8087_RAW80 term = y;
+	I8087_RAW80 sum = y;
 	unsigned n;
 
 	for (n = 2; n <= 40; n++) {
@@ -1164,7 +1164,7 @@ static UPD8087_RAW80 exp2m1_series(UPD8087_STATE *state, UPD8087_RAW80 value) {
 }
 
 /* atan(k/8), k = 1..8, correctly rounded to 64 bits (mpmath). */
-static const UPD8087_RAW80 raw_atan_eighths[8] = {
+static const I8087_RAW80 raw_atan_eighths[8] = {
     {UINT64_C(0xfeadd4d5617b6e33), 0x3ffb}, {UINT64_C(0xfadbafc96406eb15), 0x3ffc},
     {UINT64_C(0xb7b0ca0f26f78474), 0x3ffd}, {UINT64_C(0xed63382b0dda7b45), 0x3ffd},
     {UINT64_C(0x8f005d5ef7f59f9b), 0x3ffe}, {UINT64_C(0xa4bc7d1934f70924), 0x3ffe},
@@ -1176,13 +1176,13 @@ static const UPD8087_RAW80 raw_atan_eighths[8] = {
  * |t| <= 1/16, so the odd series converges in a few terms; y/x itself is
  * never rounded.
  */
-static UPD8087_RAW80 atan_ratio(UPD8087_STATE *state, UPD8087_RAW80 y, UPD8087_RAW80 x) {
-	UPD8087_RAW80 ratio = sf_div(state, sf_mul(state, y, raw_from_u64(8)), x);
-	UPD8087_RAW80 c;
-	UPD8087_RAW80 t;
-	UPD8087_RAW80 t2;
-	UPD8087_RAW80 term;
-	UPD8087_RAW80 sum;
+static I8087_RAW80 atan_ratio(I8087_STATE *state, I8087_RAW80 y, I8087_RAW80 x) {
+	I8087_RAW80 ratio = sf_div(state, sf_mul(state, y, raw_from_u64(8)), x);
+	I8087_RAW80 c;
+	I8087_RAW80 t;
+	I8087_RAW80 t2;
+	I8087_RAW80 term;
+	I8087_RAW80 sum;
 	unsigned k = 0;
 	unsigned n;
 	bool unordered;
@@ -1214,13 +1214,13 @@ static UPD8087_RAW80 atan_ratio(UPD8087_STATE *state, UPD8087_RAW80 y, UPD8087_R
 	return (k == 0) ? sum : sf_add(state, raw_atan_eighths[k - 1], sum);
 }
 
-static UPD8087_RAW80 log2_mantissa(UPD8087_STATE *state, UPD8087_RAW80 value) {
-	UPD8087_RAW80 numerator = sf_sub(state, value, raw_one);
-	UPD8087_RAW80 denominator = sf_add(state, value, raw_one);
-	UPD8087_RAW80 y = sf_div(state, numerator, denominator);
-	UPD8087_RAW80 y2 = sf_mul(state, y, y);
-	UPD8087_RAW80 term = y;
-	UPD8087_RAW80 sum = y;
+static I8087_RAW80 log2_mantissa(I8087_STATE *state, I8087_RAW80 value) {
+	I8087_RAW80 numerator = sf_sub(state, value, raw_one);
+	I8087_RAW80 denominator = sf_add(state, value, raw_one);
+	I8087_RAW80 y = sf_div(state, numerator, denominator);
+	I8087_RAW80 y2 = sf_mul(state, y, y);
+	I8087_RAW80 term = y;
+	I8087_RAW80 sum = y;
 	unsigned n;
 
 	for (n = 3; n <= 191; n += 2) {
@@ -1233,18 +1233,18 @@ static UPD8087_RAW80 log2_mantissa(UPD8087_STATE *state, UPD8087_RAW80 value) {
 	return sf_mul(state, sf_mul(state, sum, raw_from_u64(2)), raw_l2e);
 }
 
-static UPD8087_RAW80 log2_value(UPD8087_STATE *state, UPD8087_RAW80 value) {
+static I8087_RAW80 log2_value(I8087_STATE *state, I8087_RAW80 value) {
 	uint16_t exponent;
 	int32_t unbiased;
-	UPD8087_RAW80 mantissa;
+	I8087_RAW80 mantissa;
 
 	if (raw_is_zero(value)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		return raw_qnan;
 	}
 	if (raw_is_denormal(value)) {
 		/* Normalize a denormal using the same exact integer significand path. */
-		UPD8087_RAW80 two = raw_from_i32(2);
+		I8087_RAW80 two = raw_from_i32(2);
 		unsigned i;
 		mantissa = value;
 		for (i = 0; i < 64 && raw_is_denormal(mantissa); i++) {
@@ -1261,13 +1261,13 @@ static UPD8087_RAW80 log2_value(UPD8087_STATE *state, UPD8087_RAW80 value) {
 	return sf_add(state, raw_from_i32(unbiased), log2_mantissa(state, mantissa));
 }
 
-static UPD8087_RAW80 log2_one_plus_value(UPD8087_STATE *state,
-	UPD8087_RAW80 value) {
-	UPD8087_RAW80 denominator;
-	UPD8087_RAW80 y;
-	UPD8087_RAW80 y_squared;
-	UPD8087_RAW80 term;
-	UPD8087_RAW80 sum;
+static I8087_RAW80 log2_one_plus_value(I8087_STATE *state,
+	I8087_RAW80 value) {
+	I8087_RAW80 denominator;
+	I8087_RAW80 y;
+	I8087_RAW80 y_squared;
+	I8087_RAW80 term;
+	I8087_RAW80 sum;
 	unsigned n;
 
 	/* log2(1+x) = 2 * atanh(x/(2+x)) * log2(e).  Keeping x in the
@@ -1287,14 +1287,14 @@ static UPD8087_RAW80 log2_one_plus_value(UPD8087_STATE *state,
 	return sf_mul(state, sf_mul(state, sum, raw_from_u64(2)), raw_l2e);
 }
 
-static UPD8087_RAW80 sin_series(UPD8087_STATE *state, UPD8087_RAW80 value) {
-	UPD8087_RAW80 x2 = sf_mul(state, value, value);
-	UPD8087_RAW80 term = value;
-	UPD8087_RAW80 sum = value;
+static I8087_RAW80 sin_series(I8087_STATE *state, I8087_RAW80 value) {
+	I8087_RAW80 x2 = sf_mul(state, value, value);
+	I8087_RAW80 term = value;
+	I8087_RAW80 sum = value;
 	unsigned n;
 
 	for (n = 1; n <= 48; n++) {
-		UPD8087_RAW80 denominator = sf_mul(state, raw_from_u64(2 * n),
+		I8087_RAW80 denominator = sf_mul(state, raw_from_u64(2 * n),
 		                                  raw_from_u64(2 * n + 1));
 		term = sf_div(state, sf_mul(state, term, x2), denominator);
 		if (n & 1) {
@@ -1309,14 +1309,14 @@ static UPD8087_RAW80 sin_series(UPD8087_STATE *state, UPD8087_RAW80 value) {
 	return sum;
 }
 
-static UPD8087_RAW80 cos_series(UPD8087_STATE *state, UPD8087_RAW80 value) {
-	UPD8087_RAW80 x2 = sf_mul(state, value, value);
-	UPD8087_RAW80 term = raw_one;
-	UPD8087_RAW80 sum = raw_one;
+static I8087_RAW80 cos_series(I8087_STATE *state, I8087_RAW80 value) {
+	I8087_RAW80 x2 = sf_mul(state, value, value);
+	I8087_RAW80 term = raw_one;
+	I8087_RAW80 sum = raw_one;
 	unsigned n;
 
 	for (n = 1; n <= 48; n++) {
-		UPD8087_RAW80 denominator = sf_mul(state, raw_from_u64(2 * n - 1),
+		I8087_RAW80 denominator = sf_mul(state, raw_from_u64(2 * n - 1),
 		                                  raw_from_u64(2 * n));
 		term = sf_div(state, sf_mul(state, term, x2), denominator);
 		if (n & 1) {
@@ -1331,15 +1331,15 @@ static UPD8087_RAW80 cos_series(UPD8087_STATE *state, UPD8087_RAW80 value) {
 	return sum;
 }
 
-static UPD8087_RAW80 raw_power_of_two(int32_t amount) {
-	UPD8087_RAW80 result;
+static I8087_RAW80 raw_power_of_two(int32_t amount) {
+	I8087_RAW80 result;
 	int32_t shift;
 
 	if (amount > 16383) {
-		return (UPD8087_RAW80){RAW_INTEGER_BIT, RAW_EXP_MASK};
+		return (I8087_RAW80){RAW_INTEGER_BIT, RAW_EXP_MASK};
 	}
 	if (amount >= -16382) {
-		return (UPD8087_RAW80){RAW_INTEGER_BIT, (uint16_t)(16383 + amount)};
+		return (I8087_RAW80){RAW_INTEGER_BIT, (uint16_t)(16383 + amount)};
 	}
 	if (amount < -16445) {
 		return raw_zero;
@@ -1353,11 +1353,11 @@ static UPD8087_RAW80 raw_power_of_two(int32_t amount) {
 	return result;
 }
 
-static UPD8087_RAW80 raw_scale_power(UPD8087_STATE *state, UPD8087_RAW80 value,
+static I8087_RAW80 raw_scale_power(I8087_STATE *state, I8087_RAW80 value,
 	int32_t amount) {
 	uint16_t exponent;
 	int32_t next;
-	UPD8087_RAW80 power;
+	I8087_RAW80 power;
 
 	if (raw_is_zero(value) || raw_is_nan(value) || raw_is_infinity(value)) {
 		return value;
@@ -1374,7 +1374,7 @@ static UPD8087_RAW80 raw_scale_power(UPD8087_STATE *state, UPD8087_RAW80 value,
 	return raw_from_sf_for_arithmetic(state, sf_binary(state, value, power, 2));
 }
 
-static bool raw_scale_amount(UPD8087_RAW80 value, int32_t *amount) {
+static bool raw_scale_amount(I8087_RAW80 value, int32_t *amount) {
 	uint16_t exponent;
 	int32_t unbiased;
 	unsigned shift;
@@ -1420,10 +1420,10 @@ static bool raw_scale_amount(UPD8087_RAW80 value, int32_t *amount) {
 	return true;
 }
 
-static UPD8087_RAW80 packed_bcd_to_raw(UPD8087_STATE *state,
-	const UPD8087_OPERAND *operand, bool *ok) {
+static I8087_RAW80 packed_bcd_to_raw(I8087_STATE *state,
+	const I8087_OPERAND *operand, bool *ok) {
 	uint8_t data[10];
-	UPD8087_RAW80 result;
+	I8087_RAW80 result;
 	uint64_t integer = 0;
 	unsigned i;
 	bool negative;
@@ -1450,11 +1450,11 @@ static UPD8087_RAW80 packed_bcd_to_raw(UPD8087_STATE *state,
 	return result;
 }
 
-static bool raw_to_packed_bcd(UPD8087_STATE *state, UPD8087_RAW80 input,
+static bool raw_to_packed_bcd(I8087_STATE *state, I8087_RAW80 input,
 	uint8_t data[10]) {
-	UPD8087_RAW80 rounded;
-	UPD8087_RAW80 absolute;
-	UPD8087_RAW80 maximum;
+	I8087_RAW80 rounded;
+	I8087_RAW80 absolute;
+	I8087_RAW80 maximum;
 	uint64_t integer;
 	unsigned i;
 	SOFTFLOAT_CONTEXT context;
@@ -1462,7 +1462,7 @@ static bool raw_to_packed_bcd(UPD8087_STATE *state, UPD8087_RAW80 input,
 	memset(data, 0, 10);
 	if (raw_is_nan(input) || raw_is_infinity(input) ||
 	    raw_is_denormal(input) || raw_is_unnormal(input)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		data[9] = 0xff;
 		return state_can_commit(state);
 	}
@@ -1475,7 +1475,7 @@ static bool raw_to_packed_bcd(UPD8087_STATE *state, UPD8087_RAW80 input,
 	maximum = raw_from_u64(UINT64_C(999999999999999999));
 	if (raw_is_infinity(absolute) || raw_is_nan(absolute) ||
 		raw_compare(state, absolute, maximum, &(bool){false}) > 0) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		memset(data, 0, 10);
 		data[9] = 0xff;
 		return state_can_commit(state);
@@ -1483,9 +1483,9 @@ static bool raw_to_packed_bcd(UPD8087_STATE *state, UPD8087_RAW80 input,
 	softfloat_context_begin(state, &context);
 	integer = extF80_to_ui64(sf_from_raw(absolute), softfloat_round_minMag, false);
 	softfloat_context_finish(state, &context);
-	if ((state->working_flags & UPD8087_STATUS_IE) ||
+	if ((state->working_flags & I8087_STATUS_IE) ||
 	    (integer > UINT64_C(999999999999999999))) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		memset(data, 0, 10);
 		data[9] = 0xff;
 		return state_can_commit(state);
@@ -1502,32 +1502,32 @@ static bool raw_to_packed_bcd(UPD8087_STATE *state, UPD8087_RAW80 input,
 	return true;
 }
 
-static bool raw_to_integer(UPD8087_STATE *state, UPD8087_RAW80 input,
+static bool raw_to_integer(I8087_STATE *state, I8087_RAW80 input,
 	unsigned bits, int64_t *signed_value) {
-	UPD8087_RAW80 rounded;
+	I8087_RAW80 rounded;
 	int64_t value;
 	SOFTFLOAT_CONTEXT context;
 
 	if (raw_is_nan(input) || raw_is_infinity(input) ||
 	    raw_is_denormal(input) || raw_is_unnormal(input)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		return false;
 	}
 	rounded = sf_round(state, input);
 	softfloat_context_begin(state, &context);
 	value = extF80_to_i64(sf_from_raw(rounded), softfloat_round_minMag, false);
 	softfloat_context_finish(state, &context);
-	if ((state->working_flags & UPD8087_STATUS_IE) ||
+	if ((state->working_flags & I8087_STATUS_IE) ||
 	    ((bits == 16) && (value < -32768 || value > 32767)) ||
 	    ((bits == 32) && (value < INT32_MIN || value > INT32_MAX))) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		return false;
 	}
 	*signed_value = value;
 	return true;
 }
 
-static bool operation_compare(UPD8087_STATE *state, UPD8087_RAW80 rhs,
+static bool operation_compare(I8087_STATE *state, I8087_RAW80 rhs,
 	bool pop) {
 	bool unordered;
 	bool stack_fault;
@@ -1536,12 +1536,12 @@ static bool operation_compare(UPD8087_STATE *state, UPD8087_RAW80 rhs,
 	if (!stack_require(state, 0) && !state_can_commit(state)) {
 		return false;
 	}
-	stack_fault = (state->working_flags & UPD8087_STATUS_SF) != 0;
+	stack_fault = (state->working_flags & I8087_STATUS_SF) != 0;
 	comparison = raw_compare(state, stack_get(state, 0), rhs, &unordered);
 	if (state_can_commit(state)) {
 		set_compare_conditions(state, comparison, unordered);
 		if (stack_fault) {
-			state->status |= UPD8087_STATUS_C1;
+			state->status |= I8087_STATUS_C1;
 		}
 	}
 	if (pop && state_can_commit(state)) {
@@ -1554,8 +1554,8 @@ static bool operation_compare(UPD8087_STATE *state, UPD8087_RAW80 rhs,
  * not the same as the later IEEE x87 defaults.  Resolve the cases which
  * SoftFloat intentionally leaves to IEEE before entering the arithmetic
  * substrate. */
-static bool binary_special_case(UPD8087_STATE *state, UPD8087_RAW80 lhs,
-	UPD8087_RAW80 rhs, unsigned operation, UPD8087_RAW80 *result) {
+static bool binary_special_case(I8087_STATE *state, I8087_RAW80 lhs,
+	I8087_RAW80 rhs, unsigned operation, I8087_RAW80 *result) {
 	bool lhs_infinity = raw_is_infinity(lhs);
 	bool rhs_infinity = raw_is_infinity(rhs);
 	bool lhs_zero = raw_is_zero(lhs);
@@ -1563,21 +1563,21 @@ static bool binary_special_case(UPD8087_STATE *state, UPD8087_RAW80 lhs,
 	bool negative;
 
 	if (raw_is_nan(lhs) || raw_is_nan(rhs)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		*result = raw_is_nan(lhs) && raw_is_nan(rhs) ?
 			raw_larger_nan(raw_abs(lhs), raw_abs(rhs)) :
 			(raw_is_nan(lhs) ? lhs : rhs);
 		return true;
 	}
 	if (raw_is_denormal(lhs) || raw_is_denormal(rhs)) {
-		raise_status(state, UPD8087_STATUS_DE);
+		raise_status(state, I8087_STATUS_DE);
 	}
 
 	if (operation == 0 || operation == 1) {
 		if (lhs_infinity && rhs_infinity) {
 			if (!(state->control & CONTROL_IC) ||
 			    ((operation == 0) == (raw_negative(lhs) != raw_negative(rhs)))) {
-				raise_status(state, UPD8087_STATUS_IE);
+				raise_status(state, I8087_STATUS_IE);
 				*result = raw_indefinite;
 				return true;
 			}
@@ -1599,7 +1599,7 @@ static bool binary_special_case(UPD8087_STATE *state, UPD8087_RAW80 lhs,
 
 	if (operation == 2) {
 		if ((lhs_infinity && rhs_zero) || (rhs_infinity && lhs_zero)) {
-			raise_status(state, UPD8087_STATUS_IE);
+			raise_status(state, I8087_STATUS_IE);
 			*result = raw_indefinite;
 			return true;
 		}
@@ -1614,12 +1614,12 @@ static bool binary_special_case(UPD8087_STATE *state, UPD8087_RAW80 lhs,
 	/* Division and remainder reject a denormal/unnormal divisor with
 	 * Invalid Operation rather than accepting SoftFloat's IEEE path. */
 	if (raw_is_denormal(rhs) || raw_is_unnormal(rhs)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		*result = raw_indefinite;
 		return true;
 	}
 	if ((lhs_infinity && rhs_infinity) || (lhs_zero && rhs_zero)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		*result = raw_indefinite;
 		return true;
 	}
@@ -1635,12 +1635,12 @@ static bool binary_special_case(UPD8087_STATE *state, UPD8087_RAW80 lhs,
 	return false;
 }
 
-static bool binary_stack_operation(UPD8087_STATE *state, UPD8087_RAW80 rhs,
+static bool binary_stack_operation(I8087_STATE *state, I8087_RAW80 rhs,
 	unsigned operation, bool reverse, bool pop, unsigned destination) {
-	UPD8087_RAW80 lhs;
-	UPD8087_RAW80 left;
-	UPD8087_RAW80 right;
-	UPD8087_RAW80 result;
+	I8087_RAW80 lhs;
+	I8087_RAW80 left;
+	I8087_RAW80 right;
+	I8087_RAW80 result;
 
 	if (!stack_require(state, 0) && !state_can_commit(state)) {
 		return false;
@@ -1666,15 +1666,15 @@ static bool binary_stack_operation(UPD8087_STATE *state, UPD8087_RAW80 rhs,
 	return true;
 }
 
-static void fxam(UPD8087_STATE *state) {
-	UPD8087_RAW80 value = stack_get(state, 0);
+static void fxam(I8087_STATE *state) {
+	I8087_RAW80 value = stack_get(state, 0);
 	uint8_t tag = stack_tag(state, 0);
 	unsigned code;
 	bool negative = (value.sign_exp & RAW_SIGN_MASK) != 0;
 
-	state->status &= (uint16_t)~(UPD8087_STATUS_C0 | UPD8087_STATUS_C1 |
-	                              UPD8087_STATUS_C2 | STATUS_C3);
-	if (tag == UPD8087_TAG_EMPTY) {
+	state->status &= (uint16_t)~(I8087_STATUS_C0 | I8087_STATUS_C1 |
+	                              I8087_STATUS_C2 | STATUS_C3);
+	if (tag == I8087_TAG_EMPTY) {
 		code = negative ? 0x0f : 0x09;
 	} else if (raw_is_zero(value)) {
 		code = negative ? 0x0a : 0x08;
@@ -1693,13 +1693,13 @@ static void fxam(UPD8087_STATE *state) {
 		state->status |= STATUS_C3;
 	}
 	if (code & 4) {
-		state->status |= UPD8087_STATUS_C2;
+		state->status |= I8087_STATUS_C2;
 	}
 	if (code & 2) {
-		state->status |= UPD8087_STATUS_C1;
+		state->status |= I8087_STATUS_C1;
 	}
 	if (code & 1) {
-		state->status |= UPD8087_STATUS_C0;
+		state->status |= I8087_STATUS_C0;
 	}
 }
 
@@ -1707,12 +1707,12 @@ static bool is_memory_form(uint8_t modrm) {
 	return (modrm & 0xc0) != 0xc0;
 }
 
-UPD8087_SLOT_CLASS upd8087_classify(uint8_t opcode, uint8_t modrm) {
+I8087_SLOT_CLASS i8087_classify(uint8_t opcode, uint8_t modrm) {
 	unsigned reg = (modrm >> 3) & 7;
 	unsigned rm = modrm & 7;
 
 	if ((opcode < 0xd8) || (opcode > 0xdf)) {
-		return UPD8087_SLOT_UNDEFINED;
+		return I8087_SLOT_UNDEFINED;
 	}
 	if (is_memory_form(modrm)) {
 		switch (opcode) {
@@ -1720,67 +1720,67 @@ UPD8087_SLOT_CLASS upd8087_classify(uint8_t opcode, uint8_t modrm) {
 		case 0xda:
 		case 0xdc:
 		case 0xde:
-			return UPD8087_SLOT_MEMORY_ARITH;
+			return I8087_SLOT_MEMORY_ARITH;
 		case 0xd9:
-			return (reg == 1) ? UPD8087_SLOT_UNDEFINED :
-			       UPD8087_SLOT_MEMORY_TRANSFER;
+			return (reg == 1) ? I8087_SLOT_UNDEFINED :
+			       I8087_SLOT_MEMORY_TRANSFER;
 		case 0xdb:
 			return (reg == 0 || reg == 2 || reg == 3 || reg == 5 || reg == 7) ?
-			       UPD8087_SLOT_INTEGER : UPD8087_SLOT_UNDEFINED;
+			       I8087_SLOT_INTEGER : I8087_SLOT_UNDEFINED;
 		case 0xdd:
 			return (reg == 0 || reg == 2 || reg == 3 || reg == 4 || reg == 6 || reg == 7) ?
-			       UPD8087_SLOT_MEMORY_TRANSFER : UPD8087_SLOT_UNDEFINED;
+			       I8087_SLOT_MEMORY_TRANSFER : I8087_SLOT_UNDEFINED;
 		case 0xdf:
 			if (reg == 1) {
-				return UPD8087_SLOT_UNDEFINED;
+				return I8087_SLOT_UNDEFINED;
 			}
-			return (reg == 4 || reg == 6) ? UPD8087_SLOT_PACKED_BCD :
-			       UPD8087_SLOT_INTEGER;
+			return (reg == 4 || reg == 6) ? I8087_SLOT_PACKED_BCD :
+			       I8087_SLOT_INTEGER;
 		default:
-			return UPD8087_SLOT_UNDEFINED;
+			return I8087_SLOT_UNDEFINED;
 		}
 	}
 
 	switch (opcode) {
 	case 0xd8:
-		return UPD8087_SLOT_REGISTER_ARITH;
+		return I8087_SLOT_REGISTER_ARITH;
 	case 0xd9:
 		if (reg == 0 || reg == 1) {
-			return UPD8087_SLOT_REGISTER_TRANSFER;
+			return I8087_SLOT_REGISTER_TRANSFER;
 		}
 		if ((reg == 2 && rm == 0) || (reg == 4 && (rm == 0 || rm == 1 || rm == 4 || rm == 5)) ||
 		    (reg == 5 && rm <= 6) || (reg == 6 && (rm <= 4 || rm >= 6)) ||
 		    (reg == 7 && (rm == 0 || rm == 1 || rm == 2 || rm == 4 || rm == 5))) {
 			return (reg == 5 || reg == 6 || reg == 7) ?
-			       UPD8087_SLOT_TRANSCENDENTAL : UPD8087_SLOT_REGISTER_TRANSFER;
+			       I8087_SLOT_TRANSCENDENTAL : I8087_SLOT_REGISTER_TRANSFER;
 		}
-		return UPD8087_SLOT_UNDEFINED;
+		return I8087_SLOT_UNDEFINED;
 	case 0xda:
-		return UPD8087_SLOT_UNDEFINED;
+		return I8087_SLOT_UNDEFINED;
 	case 0xdb:
-		return (reg == 4 && rm <= 3) ? UPD8087_SLOT_CONTROL : UPD8087_SLOT_UNDEFINED;
+		return (reg == 4 && rm <= 3) ? I8087_SLOT_CONTROL : I8087_SLOT_UNDEFINED;
 	case 0xdc:
 		return (reg == 0 || reg == 1 || reg == 4 || reg == 5 || reg == 6 || reg == 7) ?
-		       UPD8087_SLOT_REGISTER_ARITH : UPD8087_SLOT_UNDEFINED;
+		       I8087_SLOT_REGISTER_ARITH : I8087_SLOT_UNDEFINED;
 	case 0xdd:
 		return (reg == 0 || reg == 2 || reg == 3) ?
-		       UPD8087_SLOT_REGISTER_TRANSFER : UPD8087_SLOT_UNDEFINED;
+		       I8087_SLOT_REGISTER_TRANSFER : I8087_SLOT_UNDEFINED;
 	case 0xde:
 		return (reg == 0 || reg == 1 || reg == 4 || reg == 5 || reg == 6 || reg == 7 ||
-		        (reg == 3 && rm == 1)) ? UPD8087_SLOT_REGISTER_ARITH :
-		       UPD8087_SLOT_UNDEFINED;
+		        (reg == 3 && rm == 1)) ? I8087_SLOT_REGISTER_ARITH :
+		       I8087_SLOT_UNDEFINED;
 	case 0xdf:
 	default:
-		return UPD8087_SLOT_UNDEFINED;
+		return I8087_SLOT_UNDEFINED;
 	}
 }
 
-uint32_t upd8087_instruction_cycles(uint8_t opcode, uint8_t modrm) {
-	UPD8087_SLOT_CLASS slot = upd8087_classify(opcode, modrm);
+uint32_t i8087_instruction_cycles(uint8_t opcode, uint8_t modrm) {
+	I8087_SLOT_CLASS slot = i8087_classify(opcode, modrm);
 	unsigned reg = (modrm >> 3) & 7;
 	unsigned rm = modrm & 7;
 
-	if (slot == UPD8087_SLOT_UNDEFINED) {
+	if (slot == I8087_SLOT_UNDEFINED) {
 		return 0;
 	}
 	if (is_memory_form(modrm)) {
@@ -1990,18 +1990,18 @@ uint32_t upd8087_instruction_cycles(uint8_t opcode, uint8_t modrm) {
 	return 0;
 }
 
-void upd8087_config_default(UPD8087_CONFIG *config) {
+void i8087_config_default(I8087_CONFIG *config) {
 	if (config != NULL) {
 		config->enabled = false;
-		config->clock_hz = UPD8087_DEFAULT_CLOCK_HZ;
+		config->clock_hz = I8087_DEFAULT_CLOCK_HZ;
 	}
 }
 
-bool upd8087_clock_valid(uint32_t clock_hz) {
-	return (clock_hz >= UPD8087_MIN_CLOCK_HZ) && (clock_hz <= UPD8087_MAX_CLOCK_HZ);
+bool i8087_clock_valid(uint32_t clock_hz) {
+	return (clock_hz >= I8087_MIN_CLOCK_HZ) && (clock_hz <= I8087_MAX_CLOCK_HZ);
 }
 
-void upd8087_reset(UPD8087_STATE *state) {
+void i8087_reset(I8087_STATE *state) {
 	bool enabled;
 	uint32_t clock_hz;
 
@@ -2012,45 +2012,45 @@ void upd8087_reset(UPD8087_STATE *state) {
 	clock_hz = state->clock_hz;
 	memset(state, 0, sizeof(*state));
 	state->enabled = enabled;
-	state->clock_hz = upd8087_clock_valid(clock_hz) ? clock_hz : UPD8087_DEFAULT_CLOCK_HZ;
-	state->control = UPD8087_DEFAULT_CONTROL;
+	state->clock_hz = i8087_clock_valid(clock_hz) ? clock_hz : I8087_DEFAULT_CLOCK_HZ;
+	state->control = I8087_DEFAULT_CONTROL;
 	state->top = 0;
 	state->status = 0;
 	for (unsigned i = 0; i < 8; i++) {
-		state->tag[i] = UPD8087_TAG_EMPTY;
+		state->tag[i] = I8087_TAG_EMPTY;
 		state->reg[i] = raw_zero;
 	}
 	sync_top(state);
 }
 
-void upd8087_initialize(UPD8087_STATE *state, const UPD8087_CONFIG *config) {
-	UPD8087_CONFIG selected;
+void i8087_initialize(I8087_STATE *state, const I8087_CONFIG *config) {
+	I8087_CONFIG selected;
 
 	if (state == NULL) {
 		return;
 	}
-	upd8087_config_default(&selected);
+	i8087_config_default(&selected);
 	if (config != NULL) {
 		selected = *config;
 	}
 	memset(state, 0, sizeof(*state));
 	state->enabled = selected.enabled;
-	state->clock_hz = upd8087_clock_valid(selected.clock_hz) ? selected.clock_hz :
-	                   UPD8087_DEFAULT_CLOCK_HZ;
-	upd8087_reset(state);
+	state->clock_hz = i8087_clock_valid(selected.clock_hz) ? selected.clock_hz :
+	                   I8087_DEFAULT_CLOCK_HZ;
+	i8087_reset(state);
 }
 
-void upd8087_apply_config(UPD8087_STATE *state, const UPD8087_CONFIG *config) {
+void i8087_apply_config(I8087_STATE *state, const I8087_CONFIG *config) {
 	if ((state == NULL) || (config == NULL)) {
 		return;
 	}
 	state->enabled = config->enabled;
-	state->clock_hz = upd8087_clock_valid(config->clock_hz) ? config->clock_hz :
-	                  UPD8087_DEFAULT_CLOCK_HZ;
-	upd8087_reset(state);
+	state->clock_hz = i8087_clock_valid(config->clock_hz) ? config->clock_hz :
+	                  I8087_DEFAULT_CLOCK_HZ;
+	i8087_reset(state);
 }
 
-uint32_t upd8087_service_ticks(UPD8087_STATE *state, uint32_t ndp_cycles,
+uint32_t i8087_service_ticks(I8087_STATE *state, uint32_t ndp_cycles,
 	uint32_t cpu_clock_hz) {
 	uint64_t total;
 	uint64_t result;
@@ -2067,11 +2067,11 @@ uint32_t upd8087_service_ticks(UPD8087_STATE *state, uint32_t ndp_cycles,
 	return state->last_cpu_ticks;
 }
 
-uint16_t upd8087_status(const UPD8087_STATE *state) {
+uint16_t i8087_status(const I8087_STATE *state) {
 	return (state == NULL) ? 0 : state->status;
 }
 
-uint16_t upd8087_tag_word(const UPD8087_STATE *state) {
+uint16_t i8087_tag_word(const I8087_STATE *state) {
 	uint16_t result = 0;
 	unsigned i;
 
@@ -2084,11 +2084,11 @@ uint16_t upd8087_tag_word(const UPD8087_STATE *state) {
 	return result;
 }
 
-uint16_t upd8087_control(const UPD8087_STATE *state) {
-	return (state == NULL) ? UPD8087_DEFAULT_CONTROL : state->control;
+uint16_t i8087_control(const I8087_STATE *state) {
+	return (state == NULL) ? I8087_DEFAULT_CONTROL : state->control;
 }
 
-void upd8087_debug_view(const UPD8087_STATE *state, UPD8087_DEBUG_VIEW *view) {
+void i8087_debug_view(const I8087_STATE *state, I8087_DEBUG_VIEW *view) {
 	if ((state == NULL) || (view == NULL)) {
 		return;
 	}
@@ -2099,7 +2099,7 @@ void upd8087_debug_view(const UPD8087_STATE *state, UPD8087_DEBUG_VIEW *view) {
 	view->top = state->top;
 	view->control = state->control;
 	view->status = state->status;
-	view->tag_word = upd8087_tag_word(state);
+	view->tag_word = i8087_tag_word(state);
 	view->instruction_address = state->instruction_address;
 	view->data_address = state->data_address;
 	view->opcode = state->opcode;
@@ -2110,7 +2110,7 @@ void upd8087_debug_view(const UPD8087_STATE *state, UPD8087_DEBUG_VIEW *view) {
 	view->pending_interrupt = state->pending_interrupt;
 }
 
-void upd8087_set_control(UPD8087_STATE *state, uint16_t control) {
+void i8087_set_control(I8087_STATE *state, uint16_t control) {
 	uint16_t unmasked;
 
 	if (state == NULL) {
@@ -2120,42 +2120,42 @@ void upd8087_set_control(UPD8087_STATE *state, uint16_t control) {
 	unmasked = (uint16_t)(state->status & STATUS_EXCEPTION_MASK &
 	                     (uint16_t)~control);
 	if (unmasked != 0) {
-		state->status |= UPD8087_STATUS_IR;
-		state->status |= UPD8087_STATUS_B;
+		state->status |= I8087_STATUS_IR;
+		state->status |= I8087_STATUS_B;
 		state->busy = true;
 		state->pending_interrupt = (control & CONTROL_IEM) == 0;
 	} else {
-		state->status &= (uint16_t)~(UPD8087_STATUS_IR | UPD8087_STATUS_B);
+		state->status &= (uint16_t)~(I8087_STATUS_IR | I8087_STATUS_B);
 		state->busy = false;
 		state->pending_interrupt = false;
 	}
 }
 
-void upd8087_clear_exceptions(UPD8087_STATE *state) {
+void i8087_clear_exceptions(I8087_STATE *state) {
 	if (state == NULL) {
 		return;
 	}
-	state->status &= (uint16_t)~(STATUS_EXCEPTION_MASK | UPD8087_STATUS_SF |
-	                              UPD8087_STATUS_IR);
+	state->status &= (uint16_t)~(STATUS_EXCEPTION_MASK | I8087_STATUS_SF |
+	                              I8087_STATUS_IR);
 	state->pending_interrupt = false;
 	state->busy = false;
-	state->status &= (uint16_t)~UPD8087_STATUS_B;
+	state->status &= (uint16_t)~I8087_STATUS_B;
 }
 
-bool upd8087_busy(const UPD8087_STATE *state) {
+bool i8087_busy(const I8087_STATE *state) {
 	return (state != NULL) && state->busy;
 }
 
-bool upd8087_interrupt_pending(const UPD8087_STATE *state) {
+bool i8087_interrupt_pending(const I8087_STATE *state) {
 	return (state != NULL) && state->pending_interrupt;
 }
 
-bool upd8087_wait_blocked(const UPD8087_STATE *state) {
+bool i8087_wait_blocked(const I8087_STATE *state) {
 	return (state != NULL) && state->enabled &&
 	       (state->busy || state->pending_interrupt);
 }
 
-void upd8087_acknowledge_interrupt(UPD8087_STATE *state) {
+void i8087_acknowledge_interrupt(I8087_STATE *state) {
 	if (state != NULL) {
 		/* Controller acknowledgement removes the external request pulse.
 		 * IR and BUSY describe the still-live unmasked exception and are
@@ -2164,7 +2164,7 @@ void upd8087_acknowledge_interrupt(UPD8087_STATE *state) {
 	}
 }
 
-void upd8087_store_environment(const UPD8087_STATE *state, uint8_t image[14]) {
+void i8087_store_environment(const I8087_STATE *state, uint8_t image[14]) {
 	uint16_t instruction_high;
 	uint16_t data_high;
 
@@ -2173,8 +2173,8 @@ void upd8087_store_environment(const UPD8087_STATE *state, uint8_t image[14]) {
 	}
 	memset(image, 0, 14);
 	store16(image + 0, state->control);
-	store16(image + 2, (uint16_t)(state->status & (uint16_t)~UPD8087_STATUS_B));
-	store16(image + 4, upd8087_tag_word(state));
+	store16(image + 2, (uint16_t)(state->status & (uint16_t)~I8087_STATUS_B));
+	store16(image + 4, i8087_tag_word(state));
 	store16(image + 6, (uint16_t)state->instruction_address);
 	instruction_high = (uint16_t)((((state->instruction_address >> 16) & 0x0f) << 12) |
 	                              (state->opcode & 0x07ff));
@@ -2184,7 +2184,7 @@ void upd8087_store_environment(const UPD8087_STATE *state, uint8_t image[14]) {
 	store16(image + 12, data_high);
 }
 
-void upd8087_load_environment(UPD8087_STATE *state, const uint8_t image[14]) {
+void i8087_load_environment(I8087_STATE *state, const uint8_t image[14]) {
 	uint16_t instruction_high;
 	uint16_t data_high;
 	unsigned i;
@@ -2210,37 +2210,37 @@ void upd8087_load_environment(UPD8087_STATE *state, const uint8_t image[14]) {
 	                           !(state->control & CONTROL_IEM);
 	if ((state->status & STATUS_EXCEPTION_MASK &
 	     (uint16_t)~state->control) != 0) {
-		state->status |= UPD8087_STATUS_IR;
-		state->status |= UPD8087_STATUS_B;
+		state->status |= I8087_STATUS_IR;
+		state->status |= I8087_STATUS_B;
 		state->busy = true;
 	} else {
-		state->status &= (uint16_t)~(UPD8087_STATUS_IR | UPD8087_STATUS_B);
+		state->status &= (uint16_t)~(I8087_STATUS_IR | I8087_STATUS_B);
 		state->busy = false;
 	}
 	sync_top(state);
 }
 
-void upd8087_store_state(const UPD8087_STATE *state, uint8_t image[94]) {
+void i8087_store_state(const I8087_STATE *state, uint8_t image[94]) {
 	unsigned i;
 
 	if ((state == NULL) || (image == NULL)) {
 		return;
 	}
-	upd8087_store_environment(state, image);
+	i8087_store_environment(state, image);
 	for (i = 0; i < 8; i++) {
-		UPD8087_RAW80 value = stack_get(state, i);
+		I8087_RAW80 value = stack_get(state, i);
 		store64(image + 14 + i * 10, value.signif);
 		store16(image + 22 + i * 10, value.sign_exp);
 	}
 }
 
-void upd8087_load_state(UPD8087_STATE *state, const uint8_t image[94]) {
+void i8087_load_state(I8087_STATE *state, const uint8_t image[94]) {
 	unsigned i;
 
 	if ((state == NULL) || (image == NULL)) {
 		return;
 	}
-	upd8087_load_environment(state, image);
+	i8087_load_environment(state, image);
 	for (i = 0; i < 8; i++) {
 		unsigned index = physical_index(state, i);
 		state->reg[index].signif = load64(image + 14 + i * 10);
@@ -2248,12 +2248,12 @@ void upd8087_load_state(UPD8087_STATE *state, const uint8_t image[94]) {
 	}
 }
 
-bool upd8087_store_machine_state(const UPD8087_STATE *state, uint8_t *image,
+bool i8087_store_machine_state(const I8087_STATE *state, uint8_t *image,
 	uint32_t image_size) {
 	unsigned i;
 
 	if ((state == NULL) || (image == NULL) ||
-	    (image_size != UPD8087_STATE_IMAGE_SIZE)) {
+	    (image_size != I8087_STATE_IMAGE_SIZE)) {
 		return false;
 	}
 	memset(image, 0, image_size);
@@ -2261,7 +2261,7 @@ bool upd8087_store_machine_state(const UPD8087_STATE *state, uint8_t *image,
 	image[1] = STATE_MAGIC1;
 	image[2] = STATE_MAGIC2;
 	image[3] = STATE_MAGIC3;
-	store16(image + 4, UPD8087_STATE_IMAGE_VERSION);
+	store16(image + 4, I8087_STATE_IMAGE_VERSION);
 	store16(image + 6, (uint16_t)((state->enabled ? STATE_FLAG_ENABLED : 0) |
 	                              (state->busy ? STATE_FLAG_BUSY : 0) |
 	                              (state->pending_interrupt ? STATE_FLAG_PENDING : 0)));
@@ -2284,9 +2284,9 @@ bool upd8087_store_machine_state(const UPD8087_STATE *state, uint8_t *image,
 	return true;
 }
 
-bool upd8087_load_machine_state(UPD8087_STATE *state, const uint8_t *image,
+bool i8087_load_machine_state(I8087_STATE *state, const uint8_t *image,
 	uint32_t image_size) {
-	UPD8087_STATE loaded;
+	I8087_STATE loaded;
 	uint16_t flags;
 	uint16_t control;
 	uint16_t status;
@@ -2297,10 +2297,10 @@ bool upd8087_load_machine_state(UPD8087_STATE *state, const uint8_t *image,
 	unsigned i;
 
 	if ((state == NULL) || (image == NULL) ||
-	    (image_size != UPD8087_STATE_IMAGE_SIZE) ||
+	    (image_size != I8087_STATE_IMAGE_SIZE) ||
 	    (image[0] != STATE_MAGIC0) || (image[1] != STATE_MAGIC1) ||
 	    (image[2] != STATE_MAGIC2) || (image[3] != STATE_MAGIC3) ||
-	    (load16(image + 4) != UPD8087_STATE_IMAGE_VERSION)) {
+	    (load16(image + 4) != I8087_STATE_IMAGE_VERSION)) {
 		return false;
 	}
 	flags = load16(image + 6);
@@ -2312,7 +2312,7 @@ bool upd8087_load_machine_state(UPD8087_STATE *state, const uint8_t *image,
 	data_address = load32(image + 32);
 	if ((flags & (uint16_t)~(STATE_FLAG_ENABLED | STATE_FLAG_BUSY |
 	                         STATE_FLAG_PENDING)) != 0 ||
-	    !upd8087_clock_valid(clock_hz) || image[42] >= 8 ||
+	    !i8087_clock_valid(clock_hz) || image[42] >= 8 ||
 	    service_remainder >= clock_hz ||
 	    (instruction_address & UINT32_C(0xfff00000)) != 0 ||
 	    (data_address & UINT32_C(0xfff00000)) != 0 ||
@@ -2321,15 +2321,15 @@ bool upd8087_load_machine_state(UPD8087_STATE *state, const uint8_t *image,
 	    (control & CONTROL_PC) == UINT16_C(0x0100) ||
 	    (image[43] & (uint8_t)~STATUS_EXCEPTION_MASK) != 0 ||
 	    (((flags & STATE_FLAG_BUSY) != 0) !=
-	     ((status & UPD8087_STATUS_B) != 0)) ||
+	     ((status & I8087_STATUS_B) != 0)) ||
 	    ((flags & STATE_FLAG_PENDING) != 0 &&
-	     (status & UPD8087_STATUS_IR) == 0) ||
+	     (status & I8087_STATUS_IR) == 0) ||
 	    (!(flags & STATE_FLAG_ENABLED) &&
 	     (flags & (STATE_FLAG_BUSY | STATE_FLAG_PENDING)))) {
 		return false;
 	}
 	for (i = 0; i < 8; i++) {
-		if (image[44 + i] > UPD8087_TAG_EMPTY) {
+		if (image[44 + i] > I8087_TAG_EMPTY) {
 			return false;
 		}
 	}
@@ -2353,7 +2353,7 @@ bool upd8087_load_machine_state(UPD8087_STATE *state, const uint8_t *image,
 		loaded.reg[i].signif = load64(image + 52 + i * 10);
 		loaded.reg[i].sign_exp = load16(image + 60 + i * 10);
 	}
-	if ((loaded.status & UPD8087_STATUS_TOP) !=
+	if ((loaded.status & I8087_STATUS_TOP) !=
 	    ((uint16_t)loaded.top << 11)) {
 		return false;
 	}
@@ -2368,11 +2368,11 @@ bool upd8087_load_machine_state(UPD8087_STATE *state, const uint8_t *image,
  * instruction stream is fetched here.
  */
 
-static bool raw_negative(UPD8087_RAW80 value) {
+static bool raw_negative(I8087_RAW80 value) {
 	return (value.sign_exp & RAW_SIGN_MASK) != 0;
 }
 
-static bool read_signed16(const UPD8087_OPERAND *operand, int16_t *value) {
+static bool read_signed16(const I8087_OPERAND *operand, int16_t *value) {
 	uint16_t bits;
 
 	if (!read_u16(operand, 0, &bits)) {
@@ -2383,7 +2383,7 @@ static bool read_signed16(const UPD8087_OPERAND *operand, int16_t *value) {
 	return true;
 }
 
-static bool read_signed32(const UPD8087_OPERAND *operand, int32_t *value) {
+static bool read_signed32(const I8087_OPERAND *operand, int32_t *value) {
 	uint32_t bits;
 
 	if (!read_u32(operand, 0, &bits)) {
@@ -2397,7 +2397,7 @@ static bool read_signed32(const UPD8087_OPERAND *operand, int32_t *value) {
 	return true;
 }
 
-static bool read_signed64(const UPD8087_OPERAND *operand, int64_t *value) {
+static bool read_signed64(const I8087_OPERAND *operand, int64_t *value) {
 	uint64_t bits;
 	uint64_t magnitude;
 
@@ -2417,8 +2417,8 @@ static bool read_signed64(const UPD8087_OPERAND *operand, int64_t *value) {
 	return true;
 }
 
-static bool store_raw(UPD8087_STATE *state,
-	const UPD8087_OPERAND *operand, unsigned size, UPD8087_RAW80 value) {
+static bool store_raw(I8087_STATE *state,
+	const I8087_OPERAND *operand, unsigned size, I8087_RAW80 value) {
 	uint32_t short_bits;
 	uint64_t long_bits;
 	uint16_t exponent;
@@ -2431,7 +2431,7 @@ static bool store_raw(UPD8087_STATE *state,
 		 * path. */
 		if ((size == 4 && exponent > UINT16_C(16257)) ||
 		    (size == 8 && exponent > UINT16_C(15361))) {
-			raise_status(state, UPD8087_STATUS_IE);
+			raise_status(state, I8087_STATUS_IE);
 			value = raw_indefinite;
 			if (!state_can_commit(state)) {
 				return true;
@@ -2439,7 +2439,7 @@ static bool store_raw(UPD8087_STATE *state,
 		} else {
 			/* An in-range unnormal is below the destination's normal
 			 * boundary.  It is stored through the underflow path. */
-			raise_status(state, UPD8087_STATUS_UE);
+			raise_status(state, I8087_STATUS_UE);
 		}
 	}
 
@@ -2466,8 +2466,8 @@ static bool store_raw(UPD8087_STATE *state,
 	return false;
 }
 
-static bool store_integer(UPD8087_STATE *state,
-	const UPD8087_OPERAND *operand, unsigned bits, UPD8087_RAW80 value) {
+static bool store_integer(I8087_STATE *state,
+	const I8087_OPERAND *operand, unsigned bits, I8087_RAW80 value) {
 	int64_t converted;
 
 	if (!raw_to_integer(state, value, bits, &converted)) {
@@ -2494,21 +2494,21 @@ static bool store_integer(UPD8087_STATE *state,
 	return write_u64(operand, 0, (uint64_t)converted);
 }
 
-static bool stack_source_value(UPD8087_STATE *state, UPD8087_RAW80 *value) {
+static bool stack_source_value(I8087_STATE *state, I8087_RAW80 *value) {
 	if (stack_valid(state, 0)) {
 		*value = stack_get(state, 0);
 		return true;
 	}
-	raise_status(state, UPD8087_STATUS_IE | UPD8087_STATUS_SF);
-	state->status |= UPD8087_STATUS_C1;
+	raise_status(state, I8087_STATUS_IE | I8087_STATUS_SF);
+	state->status |= I8087_STATUS_C1;
 	*value = raw_indefinite;
 	return state_can_commit(state);
 }
 
-static void fpu_initialize_architecture(UPD8087_STATE *state) {
+static void fpu_initialize_architecture(I8087_STATE *state) {
 	unsigned i;
 
-	state->control = UPD8087_DEFAULT_CONTROL;
+	state->control = I8087_DEFAULT_CONTROL;
 	state->status = 0;
 	state->top = 0;
 	state->instruction_address = 0;
@@ -2519,42 +2519,42 @@ static void fpu_initialize_architecture(UPD8087_STATE *state) {
 	state->working_flags = 0;
 	for (i = 0; i < 8; i++) {
 		state->reg[i] = raw_zero;
-		state->tag[i] = UPD8087_TAG_EMPTY;
+		state->tag[i] = I8087_TAG_EMPTY;
 	}
 	sync_top(state);
 }
 
-static void set_pending_if_unmasked(UPD8087_STATE *state) {
+static void set_pending_if_unmasked(I8087_STATE *state) {
 	uint16_t exceptions = state->status & STATUS_EXCEPTION_MASK;
 	uint16_t unmasked = (uint16_t)(exceptions & (uint16_t)~state->control);
 
 	if (unmasked != 0) {
-		state->status |= UPD8087_STATUS_IR;
-		state->status |= UPD8087_STATUS_B;
+		state->status |= I8087_STATUS_IR;
+		state->status |= I8087_STATUS_B;
 		state->busy = true;
 		state->pending_interrupt = (state->control & CONTROL_IEM) == 0;
 	} else {
-		state->status &= (uint16_t)~UPD8087_STATUS_IR;
+		state->status &= (uint16_t)~I8087_STATUS_IR;
 		state->pending_interrupt = false;
 	}
 }
 
-static void set_c2(UPD8087_STATE *state, bool set) {
+static void set_c2(I8087_STATE *state, bool set) {
 	if (set) {
-		state->status |= UPD8087_STATUS_C2;
+		state->status |= I8087_STATUS_C2;
 	} else {
-		state->status &= (uint16_t)~UPD8087_STATUS_C2;
+		state->status &= (uint16_t)~I8087_STATUS_C2;
 	}
 }
 
-static void set_remainder_quotient(UPD8087_STATE *state, uint64_t quotient) {
-	state->status &= (uint16_t)~(UPD8087_STATUS_C0 | UPD8087_STATUS_C1 |
-	                              UPD8087_STATUS_C2 | STATUS_C3);
+static void set_remainder_quotient(I8087_STATE *state, uint64_t quotient) {
+	state->status &= (uint16_t)~(I8087_STATUS_C0 | I8087_STATUS_C1 |
+	                              I8087_STATUS_C2 | STATUS_C3);
 	if (quotient & 4) {
-		state->status |= UPD8087_STATUS_C0;
+		state->status |= I8087_STATUS_C0;
 	}
 	if (quotient & 2) {
-		state->status |= UPD8087_STATUS_C1;
+		state->status |= I8087_STATUS_C1;
 	}
 	if (quotient & 1) {
 		state->status |= STATUS_C3;
@@ -2640,7 +2640,7 @@ static void normalize_fprem_magnitude(uint64_t *significand, int32_t *power) {
 	}
 }
 
-static bool raw_fprem_magnitude(UPD8087_RAW80 value, uint64_t *significand,
+static bool raw_fprem_magnitude(I8087_RAW80 value, uint64_t *significand,
 	int32_t *power) {
 	uint16_t exponent = value.sign_exp & RAW_EXP_MASK;
 
@@ -2655,36 +2655,36 @@ static bool raw_fprem_magnitude(UPD8087_RAW80 value, uint64_t *significand,
 	return true;
 }
 
-static UPD8087_RAW80 raw_from_fprem_magnitude(uint64_t significand,
+static I8087_RAW80 raw_from_fprem_magnitude(uint64_t significand,
 	int32_t power, bool negative) {
 	int32_t exponent;
 	unsigned right_shift;
 
 	if (significand == 0) {
-		return (UPD8087_RAW80){0, negative ? RAW_SIGN_MASK : 0};
+		return (I8087_RAW80){0, negative ? RAW_SIGN_MASK : 0};
 	}
 	normalize_fprem_magnitude(&significand, &power);
 	exponent = power + 16446;
 	if (exponent >= 1 && exponent <= RAW_EXP_MASK - 1) {
-		return (UPD8087_RAW80){significand,
+		return (I8087_RAW80){significand,
 			(uint16_t)((negative ? RAW_SIGN_MASK : 0) | exponent)};
 	}
 	if (exponent <= 0) {
 		right_shift = (unsigned)(1 - exponent);
 		if (right_shift >= 64) {
-			return (UPD8087_RAW80){0, negative ? RAW_SIGN_MASK : 0};
+			return (I8087_RAW80){0, negative ? RAW_SIGN_MASK : 0};
 		}
-		return (UPD8087_RAW80){significand >> right_shift,
+		return (I8087_RAW80){significand >> right_shift,
 			(uint16_t)(negative ? RAW_SIGN_MASK : 0)};
 	}
-	return (UPD8087_RAW80){RAW_INTEGER_BIT,
+	return (I8087_RAW80){RAW_INTEGER_BIT,
 		(uint16_t)((negative ? RAW_SIGN_MASK : 0) | RAW_EXP_MASK)};
 }
 
-static bool execute_fprem(UPD8087_STATE *state) {
-	UPD8087_RAW80 numerator;
-	UPD8087_RAW80 denominator;
-	UPD8087_RAW80 remainder;
+static bool execute_fprem(I8087_STATE *state) {
+	I8087_RAW80 numerator;
+	I8087_RAW80 denominator;
+	I8087_RAW80 remainder;
 	uint64_t numerator_significand;
 	uint64_t denominator_significand;
 	uint64_t quotient_magnitude;
@@ -2706,7 +2706,7 @@ static bool execute_fprem(UPD8087_STATE *state) {
 	if (raw_is_nan(numerator) || raw_is_nan(denominator) ||
 		raw_is_infinity(numerator) || raw_is_zero(denominator) ||
 		raw_is_denormal(denominator) || raw_is_unnormal(denominator)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		if (state_can_commit(state)) {
 			if (raw_is_nan(numerator) && raw_is_nan(denominator)) {
 				numerator = raw_larger_nan(raw_abs(numerator), raw_abs(denominator));
@@ -2723,7 +2723,7 @@ static bool execute_fprem(UPD8087_STATE *state) {
 		return true;
 	}
 	if (raw_is_denormal(numerator) || raw_is_denormal(denominator)) {
-		raise_status(state, UPD8087_STATUS_DE);
+		raise_status(state, I8087_STATUS_DE);
 	}
 	if (raw_is_zero(numerator)) {
 		if (state_can_commit(state)) {
@@ -2766,8 +2766,8 @@ static bool execute_fprem(UPD8087_STATE *state) {
 	if (state_can_commit(state)) {
 		stack_set(state, 0, remainder);
 		if (partial) {
-			state->status &= (uint16_t)~(UPD8087_STATUS_C0 |
-			                              UPD8087_STATUS_C1 | STATUS_C3);
+			state->status &= (uint16_t)~(I8087_STATUS_C0 |
+			                              I8087_STATUS_C1 | STATUS_C3);
 			set_c2(state, true);
 		} else {
 			set_remainder_quotient(state, quotient_bits);
@@ -2776,10 +2776,10 @@ static bool execute_fprem(UPD8087_STATE *state) {
 	return true;
 }
 
-static bool execute_fxtract(UPD8087_STATE *state) {
-	UPD8087_RAW80 value;
-	UPD8087_RAW80 exponent_value;
-	UPD8087_RAW80 significand;
+static bool execute_fxtract(I8087_STATE *state) {
+	I8087_RAW80 value;
+	I8087_RAW80 exponent_value;
+	I8087_RAW80 significand;
 	int32_t exponent;
 
 	if (!stack_require(state, 0) && !state_can_commit(state)) {
@@ -2791,7 +2791,7 @@ static bool execute_fxtract(UPD8087_STATE *state) {
 		significand = value;
 	} else if (raw_is_nan(value) || raw_is_unnormal(value) ||
 	           raw_is_infinity(value)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		/* Table S-32 specifies real indefinite for the invalid infinity
 		 * case.  The same staged invalid response is used for noncanonical
 		 * FXTRACT operands; an unmasked before-exception leaves ST intact. */
@@ -2812,11 +2812,11 @@ static bool execute_fxtract(UPD8087_STATE *state) {
 	return true;
 }
 
-static bool execute_fptan(UPD8087_STATE *state) {
-	UPD8087_RAW80 value;
-	UPD8087_RAW80 sine;
-	UPD8087_RAW80 cosine;
-	UPD8087_RAW80 tangent;
+static bool execute_fptan(I8087_STATE *state) {
+	I8087_RAW80 value;
+	I8087_RAW80 sine;
+	I8087_RAW80 cosine;
+	I8087_RAW80 tangent;
 	bool unordered;
 
 	if (!stack_require(state, 0) && !state_can_commit(state)) {
@@ -2830,7 +2830,7 @@ static bool execute_fptan(UPD8087_STATE *state) {
 		return true;
 	}
 	if (!host_transcendental(state, HOST_FPTAN, value, raw_zero, &tangent)) {
-		UPD8087_STATE scratch = series_state(state);
+		I8087_STATE scratch = series_state(state);
 		sine = sin_series(&scratch, value);
 		cosine = cos_series(&scratch, value);
 		tangent = sf_div(&scratch, sine, cosine);
@@ -2846,10 +2846,10 @@ static bool execute_fptan(UPD8087_STATE *state) {
 	return true;
 }
 
-static bool execute_fpatan(UPD8087_STATE *state) {
-	UPD8087_RAW80 y;
-	UPD8087_RAW80 x;
-	UPD8087_RAW80 result;
+static bool execute_fpatan(I8087_STATE *state) {
+	I8087_RAW80 y;
+	I8087_RAW80 x;
+	I8087_RAW80 result;
 	bool unordered;
 
 	if ((!stack_require(state, 0) && !state_can_commit(state)) ||
@@ -2864,7 +2864,7 @@ static bool execute_fpatan(UPD8087_STATE *state) {
 		return true;
 	}
 	if (!host_transcendental(state, HOST_FPATAN, x, y, &result)) {
-		UPD8087_STATE scratch = series_state(state);
+		I8087_STATE scratch = series_state(state);
 		result = atan_ratio(&scratch, y, x);
 		series_finish(state, &scratch);
 	}
@@ -2875,22 +2875,22 @@ static bool execute_fpatan(UPD8087_STATE *state) {
 	return true;
 }
 
-static bool execute_fsqrt(UPD8087_STATE *state) {
-	UPD8087_RAW80 value;
-	UPD8087_RAW80 result;
+static bool execute_fsqrt(I8087_STATE *state) {
+	I8087_RAW80 value;
+	I8087_RAW80 result;
 
 	if (!stack_require(state, 0) && !state_can_commit(state)) {
 		return false;
 	}
 	value = stack_get(state, 0);
 	if (raw_is_nan(value)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		result = value;
 	} else if (raw_is_denormal(value) || raw_is_unnormal(value) ||
 	           (!raw_is_zero(value) && raw_negative(value)) ||
 	           (raw_is_infinity(value) &&
 	            (!(state->control & CONTROL_IC) || raw_negative(value)))) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		result = raw_indefinite;
 	} else if (raw_is_infinity(value)) {
 		result = value;
@@ -2903,10 +2903,10 @@ static bool execute_fsqrt(UPD8087_STATE *state) {
 	return true;
 }
 
-static bool execute_fscale(UPD8087_STATE *state) {
-	UPD8087_RAW80 value;
-	UPD8087_RAW80 multiplier;
-	UPD8087_RAW80 result;
+static bool execute_fscale(I8087_STATE *state) {
+	I8087_RAW80 value;
+	I8087_RAW80 multiplier;
+	I8087_RAW80 result;
 	int32_t amount;
 
 	if ((!stack_require(state, 0) && !state_can_commit(state)) ||
@@ -2916,7 +2916,7 @@ static bool execute_fscale(UPD8087_STATE *state) {
 	value = stack_get(state, 0);
 	multiplier = stack_get(state, 1);
 	if (raw_is_nan(value) || raw_is_nan(multiplier)) {
-		raise_status(state, UPD8087_STATUS_IE);
+		raise_status(state, I8087_STATUS_IE);
 		result = raw_is_nan(value) && raw_is_nan(multiplier) ?
 			raw_larger_nan(raw_abs(value), raw_abs(multiplier)) :
 			(raw_is_nan(value) ? value : multiplier);
@@ -2924,7 +2924,7 @@ static bool execute_fscale(UPD8087_STATE *state) {
 		if (raw_is_zero(value)) {
 			result = value;
 		} else {
-			raise_status(state, UPD8087_STATUS_IE);
+			raise_status(state, I8087_STATUS_IE);
 			result = raw_indefinite;
 		}
 	} else if (raw_is_infinity(value)) {
@@ -2942,9 +2942,9 @@ static bool execute_fscale(UPD8087_STATE *state) {
 	return true;
 }
 
-static bool execute_transcendental(UPD8087_STATE *state, unsigned operation) {
-	UPD8087_RAW80 value;
-	UPD8087_RAW80 result;
+static bool execute_transcendental(I8087_STATE *state, unsigned operation) {
+	I8087_RAW80 value;
+	I8087_RAW80 result;
 
 	if (operation == 2) {
 		return execute_fptan(state);
@@ -2973,7 +2973,7 @@ static bool execute_transcendental(UPD8087_STATE *state, unsigned operation) {
 			return true;
 		}
 		if (!host_transcendental(state, HOST_F2XM1, value, raw_zero, &result)) {
-			UPD8087_STATE scratch = series_state(state);
+			I8087_STATE scratch = series_state(state);
 			result = exp2m1_series(&scratch, value);
 			series_finish(state, &scratch);
 		}
@@ -2989,7 +2989,7 @@ static bool execute_transcendental(UPD8087_STATE *state, unsigned operation) {
 			return true;
 		}
 		if (!host_transcendental(state, HOST_FYL2X, value, stack_get(state, 1), &result)) {
-			UPD8087_STATE scratch = series_state(state);
+			I8087_STATE scratch = series_state(state);
 			result = sf_mul(&scratch, stack_get(state, 1), log2_value(&scratch, value));
 			series_finish(state, &scratch);
 		}
@@ -3009,9 +3009,9 @@ static bool execute_transcendental(UPD8087_STATE *state, unsigned operation) {
 	return true;
 }
 
-static bool execute_fyl2xp1(UPD8087_STATE *state) {
-	UPD8087_RAW80 x;
-	UPD8087_RAW80 result;
+static bool execute_fyl2xp1(I8087_STATE *state) {
+	I8087_RAW80 x;
+	I8087_RAW80 result;
 
 	if ((!stack_require(state, 0) && !state_can_commit(state)) ||
 	    (!stack_require(state, 1) && !state_can_commit(state))) {
@@ -3028,7 +3028,7 @@ static bool execute_fyl2xp1(UPD8087_STATE *state) {
 		return true;
 	}
 	if (!host_transcendental(state, HOST_FYL2XP1, x, stack_get(state, 1), &result)) {
-		UPD8087_STATE scratch = series_state(state);
+		I8087_STATE scratch = series_state(state);
 		result = sf_mul(&scratch, stack_get(state, 1), log2_one_plus_value(&scratch, x));
 		series_finish(state, &scratch);
 	}
@@ -3039,10 +3039,10 @@ static bool execute_fyl2xp1(UPD8087_STATE *state) {
 	return true;
 }
 
-static bool execute_memory_instruction(UPD8087_STATE *state, uint8_t opcode,
-	uint8_t modrm, const UPD8087_OPERAND *operand) {
+static bool execute_memory_instruction(I8087_STATE *state, uint8_t opcode,
+	uint8_t modrm, const I8087_OPERAND *operand) {
 	unsigned reg = (modrm >> 3) & 7;
-	UPD8087_RAW80 value;
+	I8087_RAW80 value;
 	int16_t short_integer;
 	int32_t integer;
 	int64_t long_integer;
@@ -3115,16 +3115,16 @@ static bool execute_memory_instruction(UPD8087_STATE *state, uint8_t opcode,
 			if (!bus_read(operand, 0, image, 14)) {
 				return false;
 			}
-			upd8087_load_environment(state, image);
+			i8087_load_environment(state, image);
 			return true;
 		case 5:
 			if (!read_u16(operand, 0, &control)) {
 				return false;
 			}
-			upd8087_set_control(state, control);
+			i8087_set_control(state, control);
 			return true;
 		case 6:
-			upd8087_store_environment(state, image);
+			i8087_store_environment(state, image);
 			if (!bus_write(operand, 0, image, 14)) {
 				return false;
 			}
@@ -3132,10 +3132,10 @@ static bool execute_memory_instruction(UPD8087_STATE *state, uint8_t opcode,
 			 * environment has been written, but leaves IEM unchanged.  Use
 			 * the control-word path so a previously pending request is
 			 * withdrawn when its exception is now masked. */
-			upd8087_set_control(state, (uint16_t)(state->control | CONTROL_MASKS));
+			i8087_set_control(state, (uint16_t)(state->control | CONTROL_MASKS));
 			return true;
 		case 7:
-			upd8087_store_environment(state, image);
+			i8087_store_environment(state, image);
 			return write_u16(operand, 0, load16(image));
 		default:
 			return false;
@@ -3202,10 +3202,10 @@ static bool execute_memory_instruction(UPD8087_STATE *state, uint8_t opcode,
 			if (!bus_read(operand, 0, image, 94)) {
 				return false;
 			}
-			upd8087_load_state(state, image);
+			i8087_load_state(state, image);
 			return true;
 		case 6:
-			upd8087_store_state(state, image);
+			i8087_store_state(state, image);
 			if (!bus_write(operand, 0, image, 94)) {
 				return false;
 			}
@@ -3216,7 +3216,7 @@ static bool execute_memory_instruction(UPD8087_STATE *state, uint8_t opcode,
 			fpu_initialize_architecture(state);
 			return true;
 		case 7:
-			status = upd8087_status(state);
+			status = i8087_status(state);
 			return write_u16(operand, 0, status);
 		default:
 			return false;
@@ -3280,12 +3280,12 @@ static bool execute_memory_instruction(UPD8087_STATE *state, uint8_t opcode,
 	}
 }
 
-static bool execute_register_instruction(UPD8087_STATE *state, uint8_t opcode,
+static bool execute_register_instruction(I8087_STATE *state, uint8_t opcode,
 	uint8_t modrm) {
 	unsigned reg = (modrm >> 3) & 7;
 	unsigned rm = modrm & 7;
-	UPD8087_RAW80 value;
-	UPD8087_RAW80 result;
+	I8087_RAW80 value;
+	I8087_RAW80 result;
 
 	switch (opcode) {
 	case 0xd8:
@@ -3313,22 +3313,22 @@ static bool execute_register_instruction(UPD8087_STATE *state, uint8_t opcode,
 		if (reg == 1) {
 			unsigned top_index = physical_index(state, 0);
 			unsigned other_index = physical_index(state, rm);
-			bool top_empty = state->tag[top_index] == UPD8087_TAG_EMPTY;
-			bool other_empty = state->tag[other_index] == UPD8087_TAG_EMPTY;
+			bool top_empty = state->tag[top_index] == I8087_TAG_EMPTY;
+			bool other_empty = state->tag[other_index] == I8087_TAG_EMPTY;
 
 			if (top_empty || other_empty) {
-				raise_status(state, UPD8087_STATUS_IE | UPD8087_STATUS_SF);
-				state->status |= UPD8087_STATUS_C1;
+				raise_status(state, I8087_STATUS_IE | I8087_STATUS_SF);
+				state->status |= I8087_STATUS_C1;
 				if (!state_can_commit(state)) {
 					return false;
 				}
 				if (top_empty) {
 					state->reg[top_index] = raw_indefinite;
-					state->tag[top_index] = UPD8087_TAG_SPECIAL;
+					state->tag[top_index] = I8087_TAG_SPECIAL;
 				}
 				if (other_empty) {
 					state->reg[other_index] = raw_indefinite;
-					state->tag[other_index] = UPD8087_TAG_SPECIAL;
+					state->tag[other_index] = I8087_TAG_SPECIAL;
 				}
 			}
 			value = state->reg[top_index];
@@ -3374,7 +3374,7 @@ static bool execute_register_instruction(UPD8087_STATE *state, uint8_t opcode,
 		if (reg == 5) {
 			/* automatic: older Apple clang rejects a static array
 			 * initialized from other const objects (M118) */
-			const UPD8087_RAW80 constants[] = {raw_one, raw_l2t, raw_l2e, raw_pi,
+			const I8087_RAW80 constants[] = {raw_one, raw_l2t, raw_l2e, raw_pi,
 			                                   raw_lg2, raw_ln2, raw_zero};
 			if (rm > 6 || !state_can_commit(state)) {
 				return false;
@@ -3435,7 +3435,7 @@ static bool execute_register_instruction(UPD8087_STATE *state, uint8_t opcode,
 			set_pending_if_unmasked(state);
 			return true;
 		case 2: /* FCLEX */
-			upd8087_clear_exceptions(state);
+			i8087_clear_exceptions(state);
 			return true;
 		default: /* FINIT */
 			fpu_initialize_architecture(state);
@@ -3454,7 +3454,7 @@ static bool execute_register_instruction(UPD8087_STATE *state, uint8_t opcode,
 			(reg == 1 ? 2 : 0)), reg == 4 || reg == 6, false, rm);
 	case 0xdd:
 		if (reg == 0) {
-			state->tag[physical_index(state, rm)] = UPD8087_TAG_EMPTY;
+			state->tag[physical_index(state, rm)] = I8087_TAG_EMPTY;
 			return true;
 		}
 		if (!stack_source_value(state, &value)) {
@@ -3586,7 +3586,7 @@ static bool memory_operand_reads(uint8_t opcode, uint8_t modrm) {
 }
 
 static bool memory_bus_ready(uint8_t opcode, uint8_t modrm,
-	const UPD8087_OPERAND *operand) {
+	const I8087_OPERAND *operand) {
 	unsigned size;
 
 	if (operand == NULL) {
@@ -3603,32 +3603,32 @@ static bool memory_bus_ready(uint8_t opcode, uint8_t modrm,
 	       ((size <= 2) && operand->first_word_valid);
 }
 
-UPD8087_EXEC_RESULT upd8087_execute(UPD8087_STATE *state, uint8_t opcode,
-	uint8_t modrm, const UPD8087_OPERAND *operand) {
-	UPD8087_SLOT_CLASS slot;
+I8087_EXEC_RESULT i8087_execute(I8087_STATE *state, uint8_t opcode,
+	uint8_t modrm, const I8087_OPERAND *operand) {
+	I8087_SLOT_CLASS slot;
 	bool ok;
 
 	if ((state == NULL) || !state->enabled) {
-		return UPD8087_EXEC_ABSENT;
+		return I8087_EXEC_ABSENT;
 	}
-	slot = upd8087_classify(opcode, modrm);
-	if (slot == UPD8087_SLOT_UNDEFINED) {
-		return UPD8087_EXEC_UNDEFINED;
+	slot = i8087_classify(opcode, modrm);
+	if (slot == I8087_SLOT_UNDEFINED) {
+		return I8087_EXEC_UNDEFINED;
 	}
 	if (is_memory_form(modrm) && !memory_bus_ready(opcode, modrm, operand)) {
-		return UPD8087_EXEC_BUS_ERROR;
+		return I8087_EXEC_BUS_ERROR;
 	}
 	state->working_flags = 0;
 	state->busy = true;
-	state->status |= UPD8087_STATUS_B;
+	state->status |= I8087_STATUS_B;
 	state->opcode = (uint16_t)(((uint16_t)(opcode & 7) << 8) | modrm);
 	ok = is_memory_form(modrm) ?
 		((operand != NULL) && execute_memory_instruction(state, opcode, modrm, operand)) :
 		execute_register_instruction(state, opcode, modrm);
 	state->busy = false;
-	state->status &= (uint16_t)~UPD8087_STATUS_B;
+	state->status &= (uint16_t)~I8087_STATUS_B;
 	set_pending_if_unmasked(state);
 	state->working_flags = 0;
 	(void)ok;
-	return UPD8087_EXECUTED;
+	return I8087_EXECUTED;
 }

@@ -20,91 +20,91 @@
  * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-#ifndef VAEG_UPD8087_H
-#define VAEG_UPD8087_H
+#ifndef VAEG_I8087_H
+#define VAEG_I8087_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
 enum {
-	UPD8087_DEFAULT_CLOCK_HZ = 8000000U,
-	UPD8087_MIN_CLOCK_HZ = 1000000U,
-	UPD8087_MAX_CLOCK_HZ = 20000000U,
-	UPD8087_STATE_IMAGE_VERSION = 1,
-	UPD8087_STATE_IMAGE_SIZE = 132,
-	UPD8087_DEFAULT_CONTROL = 0x037f,
-	UPD8087_STATUS_IE = 0x0001,
-	UPD8087_STATUS_DE = 0x0002,
-	UPD8087_STATUS_ZE = 0x0004,
-	UPD8087_STATUS_OE = 0x0008,
-	UPD8087_STATUS_UE = 0x0010,
-	UPD8087_STATUS_PE = 0x0020,
-	UPD8087_STATUS_SF = 0x0040,
-	UPD8087_STATUS_IR = 0x0080,
-	UPD8087_STATUS_C0 = 0x0100,
-	UPD8087_STATUS_C1 = 0x0200,
-	UPD8087_STATUS_C2 = 0x0400,
-	UPD8087_STATUS_TOP = 0x3800,
-	UPD8087_STATUS_C3 = 0x4000,
-	UPD8087_STATUS_B = 0x8000,
+	I8087_DEFAULT_CLOCK_HZ = 8000000U,
+	I8087_MIN_CLOCK_HZ = 1000000U,
+	I8087_MAX_CLOCK_HZ = 20000000U,
+	I8087_STATE_IMAGE_VERSION = 1,
+	I8087_STATE_IMAGE_SIZE = 132,
+	I8087_DEFAULT_CONTROL = 0x037f,
+	I8087_STATUS_IE = 0x0001,
+	I8087_STATUS_DE = 0x0002,
+	I8087_STATUS_ZE = 0x0004,
+	I8087_STATUS_OE = 0x0008,
+	I8087_STATUS_UE = 0x0010,
+	I8087_STATUS_PE = 0x0020,
+	I8087_STATUS_SF = 0x0040,
+	I8087_STATUS_IR = 0x0080,
+	I8087_STATUS_C0 = 0x0100,
+	I8087_STATUS_C1 = 0x0200,
+	I8087_STATUS_C2 = 0x0400,
+	I8087_STATUS_TOP = 0x3800,
+	I8087_STATUS_C3 = 0x4000,
+	I8087_STATUS_B = 0x8000,
 };
 
 typedef struct {
 	uint64_t signif;
 	uint16_t sign_exp;
-} UPD8087_RAW80;
+} I8087_RAW80;
 
 enum {
-	UPD8087_TAG_VALID = 0,
-	UPD8087_TAG_ZERO = 1,
-	UPD8087_TAG_SPECIAL = 2,
-	UPD8087_TAG_EMPTY = 3,
+	I8087_TAG_VALID = 0,
+	I8087_TAG_ZERO = 1,
+	I8087_TAG_SPECIAL = 2,
+	I8087_TAG_EMPTY = 3,
 };
 
 typedef enum {
-	UPD8087_SLOT_UNDEFINED = 0,
-	UPD8087_SLOT_MEMORY_ARITH,
-	UPD8087_SLOT_REGISTER_ARITH,
-	UPD8087_SLOT_MEMORY_TRANSFER,
-	UPD8087_SLOT_REGISTER_TRANSFER,
-	UPD8087_SLOT_CONTROL,
-	UPD8087_SLOT_TRANSCENDENTAL,
-	UPD8087_SLOT_INTEGER,
-	UPD8087_SLOT_PACKED_BCD,
-} UPD8087_SLOT_CLASS;
+	I8087_SLOT_UNDEFINED = 0,
+	I8087_SLOT_MEMORY_ARITH,
+	I8087_SLOT_REGISTER_ARITH,
+	I8087_SLOT_MEMORY_TRANSFER,
+	I8087_SLOT_REGISTER_TRANSFER,
+	I8087_SLOT_CONTROL,
+	I8087_SLOT_TRANSCENDENTAL,
+	I8087_SLOT_INTEGER,
+	I8087_SLOT_PACKED_BCD,
+} I8087_SLOT_CLASS;
 
 typedef enum {
-	UPD8087_EXEC_ABSENT = 0,
-	UPD8087_EXECUTED = 1,
-	UPD8087_EXEC_UNDEFINED = 2,
-	UPD8087_EXEC_BUS_ERROR = 3,
-} UPD8087_EXEC_RESULT;
+	I8087_EXEC_ABSENT = 0,
+	I8087_EXECUTED = 1,
+	I8087_EXEC_UNDEFINED = 2,
+	I8087_EXEC_BUS_ERROR = 3,
+} I8087_EXEC_RESULT;
 
-typedef uint8_t (*UPD8087_READ8)(void *opaque, uint32_t address);
-typedef void (*UPD8087_WRITE8)(void *opaque, uint32_t address, uint8_t value);
+typedef uint8_t (*I8087_READ8)(void *opaque, uint32_t address);
+typedef void (*I8087_WRITE8)(void *opaque, uint32_t address, uint8_t value);
 
 typedef struct {
 	void *opaque;
-	UPD8087_READ8 read8;
-	UPD8087_WRITE8 write8;
-} UPD8087_BUS;
+	I8087_READ8 read8;
+	I8087_WRITE8 write8;
+} I8087_BUS;
 
 typedef struct {
-	UPD8087_BUS bus;
+	I8087_BUS bus;
 	uint32_t address;
 	uint16_t first_word;
 	bool first_word_valid;
-} UPD8087_OPERAND;
+} I8087_OPERAND;
 
 typedef struct {
 	bool enabled;
 	uint32_t clock_hz;
-} UPD8087_CONFIG;
+} I8087_CONFIG;
 
 typedef struct {
 	bool enabled;
 	uint32_t clock_hz;
-	UPD8087_RAW80 reg[8];
+	I8087_RAW80 reg[8];
 	uint8_t tag[8];
 	uint8_t top;
 	uint16_t control;
@@ -118,13 +118,13 @@ typedef struct {
 	bool busy;
 	bool pending_interrupt;
 	uint8_t working_flags;
-} UPD8087_STATE;
+} I8087_STATE;
 
 /* Stable copy-out surface for a read-only debugger or diagnostics panel. */
 typedef struct {
 	bool enabled;
 	uint32_t clock_hz;
-	UPD8087_RAW80 reg[8];
+	I8087_RAW80 reg[8];
 	uint8_t tag[8];
 	uint8_t top;
 	uint16_t control;
@@ -138,58 +138,58 @@ typedef struct {
 	uint32_t last_cpu_ticks;
 	bool busy;
 	bool pending_interrupt;
-} UPD8087_DEBUG_VIEW;
+} I8087_DEBUG_VIEW;
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void upd8087_config_default(UPD8087_CONFIG *config);
-bool upd8087_clock_valid(uint32_t clock_hz);
-void upd8087_initialize(UPD8087_STATE *state, const UPD8087_CONFIG *config);
-void upd8087_reset(UPD8087_STATE *state);
-void upd8087_apply_config(UPD8087_STATE *state, const UPD8087_CONFIG *config);
+void i8087_config_default(I8087_CONFIG *config);
+bool i8087_clock_valid(uint32_t clock_hz);
+void i8087_initialize(I8087_STATE *state, const I8087_CONFIG *config);
+void i8087_reset(I8087_STATE *state);
+void i8087_apply_config(I8087_STATE *state, const I8087_CONFIG *config);
 
-UPD8087_SLOT_CLASS upd8087_classify(uint8_t opcode, uint8_t modrm);
-uint32_t upd8087_instruction_cycles(uint8_t opcode, uint8_t modrm);
-UPD8087_EXEC_RESULT upd8087_execute(UPD8087_STATE *state, uint8_t opcode,
-	uint8_t modrm, const UPD8087_OPERAND *operand);
+I8087_SLOT_CLASS i8087_classify(uint8_t opcode, uint8_t modrm);
+uint32_t i8087_instruction_cycles(uint8_t opcode, uint8_t modrm);
+I8087_EXEC_RESULT i8087_execute(I8087_STATE *state, uint8_t opcode,
+	uint8_t modrm, const I8087_OPERAND *operand);
 
 /* Convert NDP service cycles to the host scheduler clock with a carried
  * integer residue.  The result is never computed with host floating point. */
-uint32_t upd8087_service_ticks(UPD8087_STATE *state, uint32_t ndp_cycles,
+uint32_t i8087_service_ticks(I8087_STATE *state, uint32_t ndp_cycles,
 	uint32_t cpu_clock_hz);
 
-uint16_t upd8087_status(const UPD8087_STATE *state);
-uint16_t upd8087_tag_word(const UPD8087_STATE *state);
-uint16_t upd8087_control(const UPD8087_STATE *state);
-void upd8087_debug_view(const UPD8087_STATE *state, UPD8087_DEBUG_VIEW *view);
-void upd8087_set_control(UPD8087_STATE *state, uint16_t control);
-void upd8087_clear_exceptions(UPD8087_STATE *state);
-bool upd8087_busy(const UPD8087_STATE *state);
-bool upd8087_interrupt_pending(const UPD8087_STATE *state);
-bool upd8087_wait_blocked(const UPD8087_STATE *state);
-void upd8087_acknowledge_interrupt(UPD8087_STATE *state);
+uint16_t i8087_status(const I8087_STATE *state);
+uint16_t i8087_tag_word(const I8087_STATE *state);
+uint16_t i8087_control(const I8087_STATE *state);
+void i8087_debug_view(const I8087_STATE *state, I8087_DEBUG_VIEW *view);
+void i8087_set_control(I8087_STATE *state, uint16_t control);
+void i8087_clear_exceptions(I8087_STATE *state);
+bool i8087_busy(const I8087_STATE *state);
+bool i8087_interrupt_pending(const I8087_STATE *state);
+bool i8087_wait_blocked(const I8087_STATE *state);
+void i8087_acknowledge_interrupt(I8087_STATE *state);
 
 /* Exact little-endian environment and FSAVE codecs. */
-void upd8087_store_environment(const UPD8087_STATE *state, uint8_t image[14]);
-void upd8087_load_environment(UPD8087_STATE *state, const uint8_t image[14]);
-void upd8087_store_state(const UPD8087_STATE *state, uint8_t image[94]);
-void upd8087_load_state(UPD8087_STATE *state, const uint8_t image[94]);
+void i8087_store_environment(const I8087_STATE *state, uint8_t image[14]);
+void i8087_load_environment(I8087_STATE *state, const uint8_t image[14]);
+void i8087_store_state(const I8087_STATE *state, uint8_t image[94]);
+void i8087_load_state(I8087_STATE *state, const uint8_t image[94]);
 
 /* M123: on x86 and x86-64 hosts built with GCC or Clang, FPTAN, FPATAN,
  * F2XM1, FYL2X and FYL2XP1 can run on the host x87 (inline assembly) instead
  * of the SoftFloat series. The domain checks, the stack and the status
  * handling stay the same; results may differ from the series in the last
  * bits and between hosts. The setting is not part of the machine state. */
-bool upd8087_host_fpu_available(void);
-void upd8087_set_host_fpu(bool enabled);
-bool upd8087_host_fpu_active(void);
+bool i8087_host_fpu_available(void);
+void i8087_set_host_fpu(bool enabled);
+bool i8087_host_fpu_active(void);
 
 /* Explicit fixed-endian VAEG savestate payload; this is not a C struct dump. */
-bool upd8087_store_machine_state(const UPD8087_STATE *state, uint8_t *image,
+bool i8087_store_machine_state(const I8087_STATE *state, uint8_t *image,
 	uint32_t image_size);
-bool upd8087_load_machine_state(UPD8087_STATE *state, const uint8_t *image,
+bool i8087_load_machine_state(I8087_STATE *state, const uint8_t *image,
 	uint32_t image_size);
 
 #ifdef __cplusplus
