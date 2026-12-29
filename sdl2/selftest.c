@@ -6188,6 +6188,46 @@ done:
 	return SUCCESS;
 }
 
+/* M194: a state from before the I8087 section was renamed holds it as UPD8087
+ * and still loads, 8087 included. */
+static int test_state_old_8087_section(const char *path, const char *oldpath) {
+	BYTE saved[I8087_STATE_IMAGE_SIZE];
+	BYTE loaded[I8087_STATE_IMAGE_SIZE];
+	BYTE *data = NULL;
+	char err[256];
+	UINT size, pos;
+	BOOL found = FALSE;
+	int ret;
+
+	i8087.service_remainder = 7654321;
+	if (!i8087_store_machine_state(&i8087, saved, sizeof(saved)) ||
+	    statsave_save(path) != STATFLAG_SUCCESS || read_whole_file(path, &data, &size) != SUCCESS)
+		return fail("8087 statsave", "M194_OLD_SECTION_BASELINE");
+	for (pos = 0x30; pos + 16 <= size;
+	     pos += 16 + ((LOADINTELDWORD(data + pos + 12) + 15) & ~15U)) {
+		if (!memcmp(data + pos, "I8087\0\0\0\0\0", 10)) {
+			CopyMemory(data + pos, "UPD8087", 7);
+			found = TRUE;
+			break;
+		}
+	}
+	ret = found ? write_state_fixture(oldpath, data, size) : FAILURE;
+	_MFREE(data);
+	if (ret != SUCCESS)
+		return fail("8087 statsave", "M194_OLD_SECTION_FIXTURE");
+	i8087.service_remainder = 1;
+	ZeroMemory(err, sizeof(err));
+	if (statsave_check(oldpath, err, sizeof(err)) != STATFLAG_SUCCESS ||
+	    statsave_load(oldpath) != STATFLAG_SUCCESS ||
+	    !i8087_store_machine_state(&i8087, loaded, sizeof(loaded)) ||
+	    memcmp(saved, loaded, sizeof(saved))) {
+		fprintf(stderr, "selftest: old 8087 section: %s\n", err);
+		return fail("8087 statsave", "M194_OLD_SECTION_LOAD");
+	}
+	fprintf(stderr, "selftest: a state with the UPD8087 section name loads\n");
+	return SUCCESS;
+}
+
 static int test_statsave(void) {
 	char path1[MAX_PATH];
 	char path2[MAX_PATH];
@@ -6355,6 +6395,9 @@ static int test_statsave(void) {
 			ret = STATFLAG_FAILURE;
 		}
 	}
+	if ((ret == STATFLAG_SUCCESS) && (test_state_old_8087_section(path2, pathbad) != SUCCESS)) {
+		ret = STATFLAG_FAILURE;
+	}
 	if ((ret == STATFLAG_SUCCESS) &&
 	    (make_statsave_with_retired_fmboard(path1, pathbad) != SUCCESS)) {
 		ret = STATFLAG_FAILURE;
@@ -6380,7 +6423,7 @@ static int test_statsave(void) {
 	}
 	if (ret == STATFLAG_SUCCESS) {
 		/* Force the loader to initialize a different baseline before the saved
-		 * UPD8087 section is applied. */
+		 * I8087 section is applied. */
 		np2cfg.i8087_enable = 0;
 		np2cfg.i8087_clock_hz = 5000000U;
 		ret = statsave_load(path1);

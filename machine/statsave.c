@@ -246,6 +246,8 @@ sfcs_err1:
 	return (STATFLAG_FAILURE);
 }
 
+static BOOL statflag_index_equals(const char index[10], const char *name);
+
 static int statflag_readsection(SFFILEH sffh) {
 	int ret;
 
@@ -260,6 +262,11 @@ static int statflag_readsection(SFFILEH sffh) {
 		if (end > file_getsize64(sffh->fh) || end > INT32_MAX) {
 			sffh->stat = SFFILEH_ERROR;
 			return STATFLAG_FAILURE;
+		}
+		/* The I8087 section was UPD8087 before M194; its body is the same. */
+		if (statflag_index_equals(sffh->sfh.hdr.index, "UPD8087")) {
+			ZeroMemory(sffh->sfh.hdr.index, sizeof(sffh->sfh.hdr.index));
+			CopyMemory(sffh->sfh.hdr.index, "I8087", 5);
 		}
 		sffh->stat = SFFILEH_BLOCK;
 		sffh->sfh.pos = 0;
@@ -2185,7 +2192,7 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 
 		/* Older save files have no device section.  Start from the current
 		 * configuration so an omitted section cannot inherit a previous
-		 * machine's live NDP state; a current UPD8087 section overwrites this
+		 * machine's live NDP state; a current I8087 section overwrites this
 		 * baseline below. */
 		config.enabled = np2cfg.i8087_enable != 0;
 		config.clock_hz = np2cfg.i8087_clock_hz;
