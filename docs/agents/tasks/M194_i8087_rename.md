@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M194 — 8087 の名前を uPD8087 から i8087 に直す
 
-Status: **IN PROGRESS; G194 human gate PENDING.**
+Status: **G194 PASSED（保守者、2026-12-30、Windows 版 c8632514）。**
 Branch: `milestone/m194-i8087-rename`; commit prefix `M194:`.
 
 ## 依頼（保守者、2026-12-06）
@@ -102,3 +102,6 @@ Branch: `milestone/m194-i8087-rename`; commit prefix `M194:`.
 G194: 保守者が MinGW ビルドで、8087 を使うソフト（BASIC など）が以前と
 同じに動くこと、以前のビルドの設定が読めること、新しいビルドでステート
 ファイルを保存して読み戻せることを確かめる。標準の確認。
+
+**合格（保守者、2026-12-30、Windows 版 c8632514、SHA-256
+`dddfbf0d4f3ff913abbb1e348758190933ac664c188468cb9413f3ad129711ef`）。**
