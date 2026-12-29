@@ -217,13 +217,13 @@ def verify_vendored_softfloat(evidence: Path) -> None:
 
 
 def verify_runtime_backend() -> None:
-    source = ROOT / "cpu" / "upd8087" / "upd8087.c"
+    source = ROOT / "cpu" / "i8087" / "i8087.c"
     text = source.read_text(encoding="utf-8")
     for marker in ("#include <math.h>", "#include <cmath>",
                    " sin(", " cos(", " atan(", " log(", " exp("):
         require(marker not in text, "P02_HOST_FP_SOURCE", marker)
     object_file = (ROOT / "build" / "linux-debug" / "CMakeFiles" /
-                   "vaeg_core.dir" / "cpu" / "upd8087" / "upd8087.c.o")
+                   "vaeg_core.dir" / "cpu" / "i8087" / "i8087.c.o")
     if object_file.is_file():
         result = subprocess.run(["nm", "-u", str(object_file)], cwd=ROOT,
                                 text=True, capture_output=True)

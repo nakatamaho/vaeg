@@ -23,8 +23,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M194 — 8087 の名前を uPD8087 から i8087 に直す
 
-Status: **PLANNED; implementation NOT_STARTED; G194 human gate PENDING.**
-Branch: `milestone/m194-i8087`（未作成）; commit prefix `M194:`.
+Status: **G194 PASSED（保守者、2026-12-30、Windows 版 c8632514）。**
+Branch: `milestone/m194-i8087-rename`; commit prefix `M194:`.
 
 ## 依頼（保守者、2026-12-06）
 
@@ -58,8 +58,50 @@ Branch: `milestone/m194-i8087`（未作成）; commit prefix `M194:`.
 - 確認: Linux のビルド、`--selftest` 全件、CTest、`tools/repo/*.py`、
   新しいビルドでステートファイルを保存して読み戻せること。
 
+## 実施（2026-12-29）
+
+- `git mv` だけのコミットのあと、名前の書き換え、セクション名の変更を
+  別々のコミットにした。
+- 依頼の後（M142）に、ステートの読み込みは、知らないセクションが 1 つでも
+  あるとファイル全体を拒否するようになっていた。改名だけでは、以前の
+  ステートが 8087 を使っていないものも含めてすべて読めなくなるため、
+  読むときだけ旧名 `UPD8087` を `I8087` とみなす。以前のステートは 8087 の
+  状態も含めてそのまま読める。
+- 逆に、新しいビルドで保存したステートは、以前のビルドでは読めない。
+- 過去の記録（`docs/8087/v7/records/`、M110、M118、M123、台帳、
+  `docs/recording-v1/`）の旧名は書き換えていない。
+
+検証（Linux、`linux-ci-gcc`）:
+
+- セクション名を変える前の改名だけの状態で、改名の前と後の
+  オブジェクト 748 個を比べた。機械語はすべて同じ、データの違いは
+  埋め込みの日付とコミット番号だけ。
+- `--selftest` の `test_state_old_8087_section()`: セクション名を旧名に
+  したステートが読め、8087 の状態が一致する（`M194_OLD_SECTION_LOAD`）。
+  旧名の扱いを外すと `M142_STATE_UNSUPPORTED_SECTION` で失敗する。
+- CTest（`ssts` と `zex` のラベルを除く）: 失敗は
+  `vaeg_hostdrv_linux_retirement` の時間切れ 1 件（負荷の高いホスト、
+  単独の再実行も時間切れ）で、90 秒の制限を外して実行し合格した。
+  スキップ 16 件。`vaeg_upd9002_trace_equivalence`（`--selftest` 全件を
+  3 回含む）は制限なしで別に実行し合格した。
+- `tools/8087/audit_inventory.py` は合格（1597 件）。`tools/8087/gate.py` の
+  `verify_runtime_backend()` は、M123 で入ったコメントの「atan(」に反応して
+  `P02_HOST_FP_SOURCE` で失敗する。改名前のソースにも同じ文字列があり、
+  この作業では直していない。
+- `tools/repo` の encoding、eol、case、md_comments の検査は指摘なし。
+  `clang_format.py` は、手元の clang-format 21 と一覧の並びの問題で
+  実行できていない（BLOCKED。必要な版は 22）。整形は変えた行だけ。
+
+## 統合キャンペーンの扱い
+
+メディア／デモの回帰と、実際の表示・画面自動化の 2 種は、**NOT_RUN
+（保守者が不要と決定、2026-12-30）**。PASS ではない。
+
 ## Gate
 
 G194: 保守者が MinGW ビルドで、8087 を使うソフト（BASIC など）が以前と
 同じに動くこと、以前のビルドの設定が読めること、新しいビルドでステート
 ファイルを保存して読み戻せることを確かめる。標準の確認。
+
+**合格（保守者、2026-12-30、Windows 版 c8632514、SHA-256
+`dddfbf0d4f3ff913abbb1e348758190933ac664c188468cb9413f3ad129711ef`）。**

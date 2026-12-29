@@ -92,7 +92,7 @@ enum {
 	STATFLAG_SUBCPU,
 	STATFLAG_HOSTFAT,
 	STATFLAG_HOSTDRV,
-	STATFLAG_UPD8087,
+	STATFLAG_I8087,
 	STATFLAG_MAIN_CPU,
 	STATFLAG_PCG_PHASE,
 	STATFLAG_N80_DISP,
@@ -246,6 +246,8 @@ sfcs_err1:
 	return (STATFLAG_FAILURE);
 }
 
+static BOOL statflag_index_equals(const char index[10], const char *name);
+
 static int statflag_readsection(SFFILEH sffh) {
 	int ret;
 
@@ -260,6 +262,11 @@ static int statflag_readsection(SFFILEH sffh) {
 		if (end > file_getsize64(sffh->fh) || end > INT32_MAX) {
 			sffh->stat = SFFILEH_ERROR;
 			return STATFLAG_FAILURE;
+		}
+		/* The I8087 section was UPD8087 before M194; its body is the same. */
+		if (statflag_index_equals(sffh->sfh.hdr.index, "UPD8087")) {
+			ZeroMemory(sffh->sfh.hdr.index, sizeof(sffh->sfh.hdr.index));
+			CopyMemory(sffh->sfh.hdr.index, "I8087", 5);
 		}
 		sffh->stat = SFFILEH_BLOCK;
 		sffh->sfh.pos = 0;
@@ -392,34 +399,34 @@ static int flagsave_common(STFLAGH sfh, const SFENTRY *tbl) {
 	return (statflag_write(sfh, tbl->arg1, tbl->arg2));
 }
 
-static int flagsave_upd8087(STFLAGH sfh, const SFENTRY *tbl) {
-	BYTE payload[UPD8087_STATE_IMAGE_SIZE];
+static int flagsave_i8087(STFLAGH sfh, const SFENTRY *tbl) {
+	BYTE payload[I8087_STATE_IMAGE_SIZE];
 
-	if (!upd8087_store_machine_state(&upd8087, payload, sizeof(payload))) {
+	if (!i8087_store_machine_state(&i8087, payload, sizeof(payload))) {
 		return (STATFLAG_FAILURE);
 	}
 	return (statflag_write(sfh, payload, tbl->arg2));
 }
 
-static int flagcheck_upd8087(STFLAGH sfh, const SFENTRY *tbl) {
-	BYTE payload[UPD8087_STATE_IMAGE_SIZE];
-	UPD8087_STATE decoded;
+static int flagcheck_i8087(STFLAGH sfh, const SFENTRY *tbl) {
+	BYTE payload[I8087_STATE_IMAGE_SIZE];
+	I8087_STATE decoded;
 
 	if ((sfh->hdr.ver != tbl->ver) || (sfh->hdr.size != tbl->arg2) ||
 	    (statflag_read(sfh, payload, sizeof(payload)) != STATFLAG_SUCCESS) ||
-	    !upd8087_load_machine_state(&decoded, payload, sizeof(payload))) {
+	    !i8087_load_machine_state(&decoded, payload, sizeof(payload))) {
 		statflag_seterr(sfh, "8087 state payload is invalid or truncated");
 		return (STATFLAG_FAILURE);
 	}
 	return (STATFLAG_SUCCESS);
 }
 
-static int flagload_upd8087(STFLAGH sfh, const SFENTRY *tbl) {
-	BYTE payload[UPD8087_STATE_IMAGE_SIZE];
+static int flagload_i8087(STFLAGH sfh, const SFENTRY *tbl) {
+	BYTE payload[I8087_STATE_IMAGE_SIZE];
 
 	if ((sfh->hdr.ver != tbl->ver) || (sfh->hdr.size != tbl->arg2) ||
 	    (statflag_read(sfh, payload, sizeof(payload)) != STATFLAG_SUCCESS) ||
-	    !upd8087_load_machine_state(&upd8087, payload, sizeof(payload))) {
+	    !i8087_load_machine_state(&i8087, payload, sizeof(payload))) {
 		statflag_seterr(sfh, "8087 state payload is invalid or truncated");
 		return (STATFLAG_FAILURE);
 	}
@@ -1797,8 +1804,8 @@ int statsave_save_checked(const char *filename, char *error, int error_size) {
 			ret |= statflag_write(&sffh->sfh, &CPU_INTERRUPT_SHADOW, tbl->arg2);
 			break;
 
-		case STATFLAG_UPD8087:
-			ret |= flagsave_upd8087(&sffh->sfh, tbl);
+		case STATFLAG_I8087:
+			ret |= flagsave_i8087(&sffh->sfh, tbl);
 			break;
 
 		case STATFLAG_COM:
@@ -1999,8 +2006,8 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 				ret |= flagcheck_versize(&sffh->sfh, tbl);
 				break;
 
-			case STATFLAG_UPD8087:
-				ret |= flagcheck_upd8087(&sffh->sfh, tbl);
+			case STATFLAG_I8087:
+				ret |= flagcheck_i8087(&sffh->sfh, tbl);
 				break;
 
 			case STATFLAG_HOSTFAT:
@@ -2181,15 +2188,15 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 
 	ret |= flagload_common(&sffh->sfh, np2tbl);
 	{
-		UPD8087_CONFIG config;
+		I8087_CONFIG config;
 
 		/* Older save files have no device section.  Start from the current
 		 * configuration so an omitted section cannot inherit a previous
-		 * machine's live NDP state; a current UPD8087 section overwrites this
+		 * machine's live NDP state; a current I8087 section overwrites this
 		 * baseline below. */
-		config.enabled = np2cfg.upd8087_enable != 0;
-		config.clock_hz = np2cfg.upd8087_clock_hz;
-		upd8087_initialize(&upd8087, &config);
+		config.enabled = np2cfg.i8087_enable != 0;
+		config.clock_hz = np2cfg.i8087_clock_hz;
+		i8087_initialize(&i8087, &config);
 	}
 	pccore_clockrestore();
 	sgp_configure_speed();
@@ -2267,8 +2274,8 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 				ret |= flagread_upd9002_shadow(&sffh->sfh, tbl, &shadow);
 				break;
 
-			case STATFLAG_UPD8087:
-				ret |= flagload_upd8087(&sffh->sfh, tbl);
+			case STATFLAG_I8087:
+				ret |= flagload_i8087(&sffh->sfh, tbl);
 				break;
 
 			case STATFLAG_TERM:
@@ -2366,7 +2373,7 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 		/* The PIC section is restored before this point.  Rebind the
 		 * source-backed NDP input after the complete state image is present;
 		 * this does not acknowledge or clear the 8087 exception. */
-		pic_setirq_level(IRQ_NDP, upd8087_interrupt_pending(&upd8087) ? TRUE : FALSE);
+		pic_setirq_level(IRQ_NDP, i8087_interrupt_pending(&i8087) ? TRUE : FALSE);
 	}
 
 	/* The CPU section restored the saving session's absolute CPU clock after

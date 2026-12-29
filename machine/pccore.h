@@ -2,7 +2,7 @@
 #include "machine/nevent.h"
 #include "machine/statsave.h"
 #include "machine/clockscale.h"
-#include "upd8087/upd8087.h"
+#include "i8087/i8087.h"
 
 enum {
 	PCBASECLOCK40 = 3993600,
@@ -55,9 +55,9 @@ typedef struct {
 
 	UINT8 calendar;
 	UINT8 usefd144;
-	UINT8 upd8087_enable;
-	UINT32 upd8087_clock_hz;
-	UINT8 upd8087_host_fpu; /* M123: transcendentals on the host x87 (x86 hosts) */
+	UINT8 i8087_enable;
+	UINT32 i8087_clock_hz;
+	UINT8 i8087_host_fpu; /* M123: transcendentals on the host x87 (x86 hosts) */
 	// Configuration values used during reset and infrequently thereafter.
 	OEMCHAR model[8];
 	UINT baseclock;
@@ -205,7 +205,7 @@ extern NP2CFG np2cfg;
 extern PCCORE pccore;
 extern CLOCKSCALE pccore_cpu_scale;
 extern CLOCKSCALE pccore_compat_scale;
-extern UPD8087_STATE upd8087;
+extern I8087_STATE i8087;
 extern UINT8 screenupdate;
 extern int soundrenewal;
 extern BOOL drawframe;

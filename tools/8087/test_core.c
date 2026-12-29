@@ -21,7 +21,7 @@
  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "upd8087/upd8087.h"
+#include "i8087/i8087.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -35,54 +35,54 @@ typedef struct {
 	unsigned writes;
 } TEST_MEMORY;
 
-static const UPD8087_RAW80 TEST_ZERO = {UINT64_C(0), 0};
-static const UPD8087_RAW80 TEST_ONE = {UINT64_C(0x8000000000000000), 0x3fff};
-static const UPD8087_RAW80 TEST_ONE_HALF = {UINT64_C(0xc000000000000000), 0x3fff};
-static const UPD8087_RAW80 TEST_HALF = {UINT64_C(0x8000000000000000), 0x3ffe};
-static const UPD8087_RAW80 TEST_QUARTER = {UINT64_C(0x8000000000000000), 0x3ffd};
-static const UPD8087_RAW80 TEST_TWO = {UINT64_C(0x8000000000000000), 0x4000};
-static const UPD8087_RAW80 TEST_THREE = {UINT64_C(0xc000000000000000), 0x4000};
-static const UPD8087_RAW80 TEST_SEVEN = {UINT64_C(0xe000000000000000), 0x4001};
-static const UPD8087_RAW80 TEST_EIGHT = {UINT64_C(0x8000000000000000), 0x4002};
-static const UPD8087_RAW80 TEST_NEG_SEVEN = {
+static const I8087_RAW80 TEST_ZERO = {UINT64_C(0), 0};
+static const I8087_RAW80 TEST_ONE = {UINT64_C(0x8000000000000000), 0x3fff};
+static const I8087_RAW80 TEST_ONE_HALF = {UINT64_C(0xc000000000000000), 0x3fff};
+static const I8087_RAW80 TEST_HALF = {UINT64_C(0x8000000000000000), 0x3ffe};
+static const I8087_RAW80 TEST_QUARTER = {UINT64_C(0x8000000000000000), 0x3ffd};
+static const I8087_RAW80 TEST_TWO = {UINT64_C(0x8000000000000000), 0x4000};
+static const I8087_RAW80 TEST_THREE = {UINT64_C(0xc000000000000000), 0x4000};
+static const I8087_RAW80 TEST_SEVEN = {UINT64_C(0xe000000000000000), 0x4001};
+static const I8087_RAW80 TEST_EIGHT = {UINT64_C(0x8000000000000000), 0x4002};
+static const I8087_RAW80 TEST_NEG_SEVEN = {
 	UINT64_C(0xe000000000000000), 0xc001
 };
-static const UPD8087_RAW80 TEST_TEN = {UINT64_C(0xa000000000000000), 0x4002};
-static const UPD8087_RAW80 TEST_FIVE = {UINT64_C(0xa000000000000000), 0x4001};
-static const UPD8087_RAW80 TEST_TWO_POW_70 = {
+static const I8087_RAW80 TEST_TEN = {UINT64_C(0xa000000000000000), 0x4002};
+static const I8087_RAW80 TEST_FIVE = {UINT64_C(0xa000000000000000), 0x4001};
+static const I8087_RAW80 TEST_TWO_POW_70 = {
 	UINT64_C(0x8000000000000000), 0x4045
 };
-static const UPD8087_RAW80 TEST_NEG_32768 = {
+static const I8087_RAW80 TEST_NEG_32768 = {
 	UINT64_C(0x8000000000000000), 0xc00e
 };
-static const UPD8087_RAW80 TEST_NEG_32768_HALF = {
+static const I8087_RAW80 TEST_NEG_32768_HALF = {
 	UINT64_C(0x8000800000000000), 0xc00e
 };
-static const UPD8087_RAW80 TEST_POS_32768 = {
+static const I8087_RAW80 TEST_POS_32768 = {
 	UINT64_C(0x8000000000000000), 0x400e
 };
-static const UPD8087_RAW80 TEST_UNNORMAL_SMALL = {
+static const I8087_RAW80 TEST_UNNORMAL_SMALL = {
 	UINT64_C(0x4000000000000000), 0x3fff
 };
-static const UPD8087_RAW80 TEST_UNNORMAL_LARGE = {
+static const I8087_RAW80 TEST_UNNORMAL_LARGE = {
 	UINT64_C(0x4000000000000000), 0x4001
 };
-static const UPD8087_RAW80 TEST_UNNORMAL_SHORT_UNDERFLOW = {
+static const I8087_RAW80 TEST_UNNORMAL_SHORT_UNDERFLOW = {
 	UINT64_C(0x4000000000000000), 0x3f80
 };
-static const UPD8087_RAW80 TEST_UNNORMAL_SHORT_INVALID = {
+static const I8087_RAW80 TEST_UNNORMAL_SHORT_INVALID = {
 	UINT64_C(0x4000000000000000), 0x3f82
 };
-static const UPD8087_RAW80 TEST_PI_OVER_FOUR = {
+static const I8087_RAW80 TEST_PI_OVER_FOUR = {
 	UINT64_C(0xc90fdaa22168c235), 0x3ffe
 };
-static const UPD8087_RAW80 TEST_POS_INFINITY = {
+static const I8087_RAW80 TEST_POS_INFINITY = {
 	UINT64_C(0x8000000000000000), 0x7fff
 };
-static const UPD8087_RAW80 TEST_NEG_INFINITY = {
+static const I8087_RAW80 TEST_NEG_INFINITY = {
 	UINT64_C(0x8000000000000000), 0xffff
 };
-static const UPD8087_RAW80 TEST_NAN = {
+static const I8087_RAW80 TEST_NAN = {
 	UINT64_C(0xc000000000000001), 0x7fff
 };
 
@@ -112,41 +112,41 @@ static void write8(void *opaque, uint32_t address, uint8_t value) {
 	memory->bytes[address & 0xff] = value;
 }
 
-static UPD8087_EXEC_RESULT execute_register(UPD8087_STATE *state, uint8_t opcode,
+static I8087_EXEC_RESULT execute_register(I8087_STATE *state, uint8_t opcode,
 	uint8_t modrm) {
-	return upd8087_execute(state, opcode, modrm, NULL);
+	return i8087_execute(state, opcode, modrm, NULL);
 }
 
-static UPD8087_EXEC_RESULT execute_memory(UPD8087_STATE *state, TEST_MEMORY *memory,
+static I8087_EXEC_RESULT execute_memory(I8087_STATE *state, TEST_MEMORY *memory,
 	uint8_t opcode, uint8_t modrm) {
-	UPD8087_OPERAND operand;
+	I8087_OPERAND operand;
 
 	memset(&operand, 0, sizeof(operand));
 	operand.bus.opaque = memory;
 	operand.bus.read8 = read8;
 	operand.bus.write8 = write8;
 	operand.address = 0x20;
-	return upd8087_execute(state, opcode, modrm, &operand);
+	return i8087_execute(state, opcode, modrm, &operand);
 }
 
-static void reset_enabled(UPD8087_STATE *state) {
-	UPD8087_CONFIG config;
+static void reset_enabled(I8087_STATE *state) {
+	I8087_CONFIG config;
 
 	config.enabled = true;
-	config.clock_hz = UPD8087_DEFAULT_CLOCK_HZ;
-	upd8087_initialize(state, &config);
+	config.clock_hz = I8087_DEFAULT_CLOCK_HZ;
+	i8087_initialize(state, &config);
 }
 
-static void set_stack_value(UPD8087_STATE *state, unsigned logical,
-	UPD8087_RAW80 value) {
+static void set_stack_value(I8087_STATE *state, unsigned logical,
+	I8087_RAW80 value) {
 	unsigned physical = (state->top + logical) & 7;
 
 	state->reg[physical] = value;
 	state->tag[physical] = (value.signif == 0 &&
-		(value.sign_exp & 0x7fff) == 0) ? UPD8087_TAG_ZERO : UPD8087_TAG_VALID;
+		(value.sign_exp & 0x7fff) == 0) ? I8087_TAG_ZERO : I8087_TAG_VALID;
 }
 
-static bool raw_equal(UPD8087_RAW80 lhs, UPD8087_RAW80 rhs) {
+static bool raw_equal(I8087_RAW80 lhs, I8087_RAW80 rhs) {
 	return lhs.signif == rhs.signif && lhs.sign_exp == rhs.sign_exp;
 }
 
@@ -177,31 +177,31 @@ static void store_test32(uint8_t *bytes, uint32_t value) {
 }
 
 static int test_config_and_timing(void) {
-	UPD8087_CONFIG config;
-	UPD8087_STATE state;
+	I8087_CONFIG config;
+	I8087_STATE state;
 
-	upd8087_config_default(&config);
+	i8087_config_default(&config);
 	CHECK(!config.enabled, "default 8087 is disabled");
 	CHECK(config.clock_hz == 8000000U, "default 8087 clock is 8 MHz");
-	CHECK(upd8087_clock_valid(1000000U), "minimum clock accepted");
-	CHECK(upd8087_clock_valid(20000000U), "maximum clock accepted");
-	CHECK(!upd8087_clock_valid(999999U), "below-minimum clock rejected");
-	CHECK(!upd8087_clock_valid(20000001U), "above-maximum clock rejected");
+	CHECK(i8087_clock_valid(1000000U), "minimum clock accepted");
+	CHECK(i8087_clock_valid(20000000U), "maximum clock accepted");
+	CHECK(!i8087_clock_valid(999999U), "below-minimum clock rejected");
+	CHECK(!i8087_clock_valid(20000001U), "above-maximum clock rejected");
 
 	config.enabled = true;
 	config.clock_hz = 5000000U;
-	upd8087_initialize(&state, &config);
-	CHECK(upd8087_service_ticks(&state, 100, 1000000U) == 20,
+	i8087_initialize(&state, &config);
+	CHECK(i8087_service_ticks(&state, 100, 1000000U) == 20,
 	      "100 NDP clocks at 5 MHz convert to 20 CPU ticks");
 	config.clock_hz = 10000000U;
-	upd8087_apply_config(&state, &config);
-	CHECK(upd8087_service_ticks(&state, 100, 1000000U) == 10,
+	i8087_apply_config(&state, &config);
+	CHECK(i8087_service_ticks(&state, 100, 1000000U) == 10,
 	      "100 NDP clocks at 10 MHz convert to 10 CPU ticks");
 	config.clock_hz = 7000000U;
-	upd8087_apply_config(&state, &config);
-	CHECK(upd8087_service_ticks(&state, 100, 1000000U) == 14,
+	i8087_apply_config(&state, &config);
+	CHECK(i8087_service_ticks(&state, 100, 1000000U) == 14,
 	      "custom clock uses integer floor conversion");
-	CHECK(upd8087_service_ticks(&state, 100, 1000000U) == 14,
+	CHECK(i8087_service_ticks(&state, 100, 1000000U) == 14,
 	      "custom clock carries integer residue");
 	CHECK(state.service_remainder == 4000000U,
 	      "custom clock residue is retained exactly");
@@ -209,8 +209,8 @@ static int test_config_and_timing(void) {
 }
 
 static int test_debug_view(void) {
-	UPD8087_STATE state;
-	UPD8087_DEBUG_VIEW view;
+	I8087_STATE state;
+	I8087_DEBUG_VIEW view;
 
 	reset_enabled(&state);
 	state.instruction_address = 0x12345;
@@ -220,11 +220,11 @@ static int test_debug_view(void) {
 	state.service_remainder = 17;
 	state.pending_interrupt = true;
 	state.busy = true;
-	upd8087_debug_view(&state, &view);
-	CHECK(view.enabled && view.clock_hz == UPD8087_DEFAULT_CLOCK_HZ,
+	i8087_debug_view(&state, &view);
+	CHECK(view.enabled && view.clock_hz == I8087_DEFAULT_CLOCK_HZ,
 	      "debug view exposes immutable configuration snapshot");
 	CHECK(view.top == state.top && view.control == state.control &&
-	      view.status == state.status && view.tag_word == upd8087_tag_word(&state),
+	      view.status == state.status && view.tag_word == i8087_tag_word(&state),
 	      "debug view exposes control/status/TOP/tag state");
 	CHECK(view.instruction_address == state.instruction_address &&
 	      view.data_address == state.data_address && view.opcode == state.opcode &&
@@ -232,24 +232,24 @@ static int test_debug_view(void) {
 	      view.pending_interrupt && raw_equal(view.reg[state.top], TEST_TEN),
 	      "debug view exposes pointers/opcode/timing/stack state");
 	view.reg[state.top] = TEST_ZERO;
-	view.tag[state.top] = UPD8087_TAG_EMPTY;
+	view.tag[state.top] = I8087_TAG_EMPTY;
 	CHECK(raw_equal(state.reg[state.top], TEST_TEN) &&
-	      state.tag[state.top] != UPD8087_TAG_EMPTY,
+	      state.tag[state.top] != I8087_TAG_EMPTY,
 	      "debug view mutation cannot mutate architectural state");
 	return 0;
 }
 
 static int test_environment_codecs(void) {
-	UPD8087_STATE state;
-	UPD8087_STATE restored;
+	I8087_STATE state;
+	I8087_STATE restored;
 	uint8_t environment[14];
 	uint8_t image[94];
 	unsigned i;
 
 	reset_enabled(&state);
-	state.control = UPD8087_DEFAULT_CONTROL;
+	state.control = I8087_DEFAULT_CONTROL;
 	state.top = 3;
-	state.status = (uint16_t)((0x1321 & (uint16_t)~UPD8087_STATUS_TOP) |
+	state.status = (uint16_t)((0x1321 & (uint16_t)~I8087_STATUS_TOP) |
 		                         ((uint16_t)state.top << 11));
 	state.instruction_address = 0xabcde;
 	state.data_address = 0x54321;
@@ -259,11 +259,11 @@ static int test_environment_codecs(void) {
 		state.reg[i].sign_exp = (uint16_t)(0x3fff + i);
 		state.tag[i] = (uint8_t)(i & 3);
 	}
-	upd8087_store_environment(&state, environment);
+	i8087_store_environment(&state, environment);
 	memset(&restored, 0, sizeof(restored));
 	restored.enabled = true;
-	restored.clock_hz = UPD8087_DEFAULT_CLOCK_HZ;
-	upd8087_load_environment(&restored, environment);
+	restored.clock_hz = I8087_DEFAULT_CLOCK_HZ;
+	i8087_load_environment(&restored, environment);
 	CHECK(restored.control == state.control, "environment control word round-trip");
 	CHECK((restored.status & 0x7fff) == (state.status & 0x7fff),
 	      "environment status word round-trip");
@@ -273,14 +273,14 @@ static int test_environment_codecs(void) {
 	CHECK(restored.data_address == state.data_address,
 	      "environment data pointer round-trip");
 	CHECK(restored.opcode == state.opcode, "environment opcode round-trip");
-	CHECK(upd8087_tag_word(&restored) == upd8087_tag_word(&state),
+	CHECK(i8087_tag_word(&restored) == i8087_tag_word(&state),
 	      "environment tag word round-trip");
 
-	upd8087_store_state(&state, image);
+	i8087_store_state(&state, image);
 	memset(&restored, 0, sizeof(restored));
 	restored.enabled = true;
-	restored.clock_hz = UPD8087_DEFAULT_CLOCK_HZ;
-	upd8087_load_state(&restored, image);
+	restored.clock_hz = I8087_DEFAULT_CLOCK_HZ;
+	i8087_load_state(&restored, image);
 	CHECK(restored.top == state.top, "FSAVE TOP round-trip");
 	for (i = 0; i < 8; i++) {
 		unsigned physical = (state.top + i) & 7;
@@ -293,10 +293,10 @@ static int test_environment_codecs(void) {
 }
 
 static int test_environment_memory_operations(void) {
-	UPD8087_STATE state;
-	UPD8087_STATE restored;
+	I8087_STATE state;
+	I8087_STATE restored;
 	TEST_MEMORY memory;
-	uint8_t saved_image[UPD8087_STATE_IMAGE_SIZE];
+	uint8_t saved_image[I8087_STATE_IMAGE_SIZE];
 	uint16_t saved_control;
 	uint16_t saved_status;
 	uint64_t saved_remainder;
@@ -306,17 +306,17 @@ static int test_environment_memory_operations(void) {
 	reset_enabled(&state);
 	state.clock_hz = 8000000U;
 	state.service_remainder = 77;
-	state.control = (uint16_t)(UPD8087_DEFAULT_CONTROL &
-	                           (uint16_t)~(UPD8087_STATUS_IE | 0x0080));
-	state.status = (uint16_t)(UPD8087_STATUS_IE | UPD8087_STATUS_C0 |
-	                          UPD8087_STATUS_IR | UPD8087_STATUS_B);
+	state.control = (uint16_t)(I8087_DEFAULT_CONTROL &
+	                           (uint16_t)~(I8087_STATUS_IE | 0x0080));
+	state.status = (uint16_t)(I8087_STATUS_IE | I8087_STATUS_C0 |
+	                          I8087_STATUS_IR | I8087_STATUS_B);
 	state.busy = true;
 	state.pending_interrupt = true;
 	set_stack_value(&state, 0, TEST_TEN);
 	set_stack_value(&state, 1, TEST_THREE);
 	saved_control = state.control;
-	saved_status = (uint16_t)(state.status & (uint16_t)~UPD8087_STATUS_B);
-	CHECK(execute_memory(&state, &memory, 0xd9, 0x30) == UPD8087_EXECUTED,
+	saved_status = (uint16_t)(state.status & (uint16_t)~I8087_STATUS_B);
+	CHECK(execute_memory(&state, &memory, 0xd9, 0x30) == I8087_EXECUTED,
 	      "FSTENV executes through the production memory bus");
 	CHECK(memory.reads == 0 && memory.writes == 14,
 	      "FSTENV writes exactly one 14-byte environment");
@@ -327,8 +327,8 @@ static int test_environment_memory_operations(void) {
 	      "FSTENV stores the pre-mask control and status");
 	CHECK((state.control & 0x003f) == 0x003f &&
 	      (state.control & 0x0080) == 0 &&
-	      (state.status & UPD8087_STATUS_IE) != 0 &&
-	      (state.status & (UPD8087_STATUS_IR | UPD8087_STATUS_B)) == 0 &&
+	      (state.status & I8087_STATUS_IE) != 0 &&
+	      (state.status & (I8087_STATUS_IR | I8087_STATUS_B)) == 0 &&
 	      !state.busy && !state.pending_interrupt,
 	      "FSTENV masks exceptions while preserving IEM and clears request state");
 	CHECK(raw_equal(state.reg[state.top], TEST_TEN) &&
@@ -339,39 +339,39 @@ static int test_environment_memory_operations(void) {
 	reset_enabled(&state);
 	state.clock_hz = 8000000U;
 	state.service_remainder = 77;
-	state.control = (uint16_t)(UPD8087_DEFAULT_CONTROL &
-	                           (uint16_t)~UPD8087_STATUS_PE);
-	state.status = (uint16_t)(UPD8087_STATUS_C3 | UPD8087_STATUS_PE);
+	state.control = (uint16_t)(I8087_DEFAULT_CONTROL &
+	                           (uint16_t)~I8087_STATUS_PE);
+	state.status = (uint16_t)(I8087_STATUS_C3 | I8087_STATUS_PE);
 	state.top = 3;
-	state.status = (uint16_t)((state.status & (uint16_t)~UPD8087_STATUS_TOP) |
+	state.status = (uint16_t)((state.status & (uint16_t)~I8087_STATUS_TOP) |
 	                          ((uint16_t)state.top << 11));
 	set_stack_value(&state, 0, TEST_TEN);
 	set_stack_value(&state, 1, TEST_THREE);
 	saved_clock = state.clock_hz;
 	saved_remainder = state.service_remainder;
-	CHECK(execute_memory(&state, &memory, 0xdd, 0x30) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdd, 0x30) == I8087_EXECUTED,
 	      "FSAVE executes through the production memory bus");
 	CHECK(memory.reads == 0 && memory.writes == 94,
 	      "FSAVE writes exactly one 94-byte state image");
 	memcpy(saved_image, memory.bytes + 0x20, sizeof(saved_image));
-	CHECK(state.control == UPD8087_DEFAULT_CONTROL && state.status == 0 &&
+	CHECK(state.control == I8087_DEFAULT_CONTROL && state.status == 0 &&
 	      state.top == 0 && state.clock_hz == saved_clock &&
 	      state.service_remainder == saved_remainder,
 	      "FSAVE initializes architectural state without changing oscillator state");
-	CHECK(state.tag[0] == UPD8087_TAG_EMPTY &&
-	      state.tag[1] == UPD8087_TAG_EMPTY &&
-	      state.tag[2] == UPD8087_TAG_EMPTY &&
-	      state.tag[3] == UPD8087_TAG_EMPTY &&
-	      state.tag[4] == UPD8087_TAG_EMPTY &&
-	      state.tag[5] == UPD8087_TAG_EMPTY &&
-	      state.tag[6] == UPD8087_TAG_EMPTY &&
-	      state.tag[7] == UPD8087_TAG_EMPTY,
+	CHECK(state.tag[0] == I8087_TAG_EMPTY &&
+	      state.tag[1] == I8087_TAG_EMPTY &&
+	      state.tag[2] == I8087_TAG_EMPTY &&
+	      state.tag[3] == I8087_TAG_EMPTY &&
+	      state.tag[4] == I8087_TAG_EMPTY &&
+	      state.tag[5] == I8087_TAG_EMPTY &&
+	      state.tag[6] == I8087_TAG_EMPTY &&
+	      state.tag[7] == I8087_TAG_EMPTY,
 	      "FSAVE empties all stack tags after writing the image");
 
 	memset(&restored, 0, sizeof(restored));
 	restored.enabled = true;
-	restored.clock_hz = UPD8087_DEFAULT_CLOCK_HZ;
-	upd8087_load_state(&restored, saved_image);
+	restored.clock_hz = I8087_DEFAULT_CLOCK_HZ;
+	i8087_load_state(&restored, saved_image);
 	CHECK(restored.top == 3 && raw_equal(restored.reg[restored.top], TEST_TEN) &&
 	      raw_equal(restored.reg[(restored.top + 1) & 7], TEST_THREE),
 	      "FSAVE image preserves logical stack order");
@@ -381,7 +381,7 @@ memcpy(memory.bytes + 0x20, saved_image, sizeof(saved_image));
 reset_enabled(&state);
 	state.clock_hz = 8000000U;
 	state.service_remainder = 91;
-	CHECK(execute_memory(&state, &memory, 0xdd, 0x20) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdd, 0x20) == I8087_EXECUTED,
 	      "FRSTOR executes through the production memory bus");
 	CHECK(memory.reads == 94 &&
 	      state.top == 3 && raw_equal(state.reg[state.top], TEST_TEN) &&
@@ -392,35 +392,35 @@ reset_enabled(&state);
 	memset(&memory, 0, sizeof(memory));
 	memcpy(memory.bytes + 0x20, saved_image, 14);
 	reset_enabled(&state);
-	CHECK(execute_memory(&state, &memory, 0xd9, 0x20) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xd9, 0x20) == I8087_EXECUTED,
 	      "FLDENV executes through the production memory bus");
 	CHECK(memory.reads == 14 && state.top == 3 &&
-	      state.control == (uint16_t)(UPD8087_DEFAULT_CONTROL &
-                                   (uint16_t)~UPD8087_STATUS_PE),
+	      state.control == (uint16_t)(I8087_DEFAULT_CONTROL &
+                                   (uint16_t)~I8087_STATUS_PE),
 	      "FLDENV restores the saved environment");
 	return 0;
 }
 
-static bool rejected_machine_image_preserves(UPD8087_STATE *state,
-	const uint8_t image[UPD8087_STATE_IMAGE_SIZE]) {
-	uint8_t before[UPD8087_STATE_IMAGE_SIZE];
-	uint8_t after[UPD8087_STATE_IMAGE_SIZE];
+static bool rejected_machine_image_preserves(I8087_STATE *state,
+	const uint8_t image[I8087_STATE_IMAGE_SIZE]) {
+	uint8_t before[I8087_STATE_IMAGE_SIZE];
+	uint8_t after[I8087_STATE_IMAGE_SIZE];
 
-	if (!upd8087_store_machine_state(state, before, sizeof(before)) ||
-	    upd8087_load_machine_state(state, image, UPD8087_STATE_IMAGE_SIZE) ||
-	    !upd8087_store_machine_state(state, after, sizeof(after))) {
+	if (!i8087_store_machine_state(state, before, sizeof(before)) ||
+	    i8087_load_machine_state(state, image, I8087_STATE_IMAGE_SIZE) ||
+	    !i8087_store_machine_state(state, after, sizeof(after))) {
 		return false;
 	}
 	return memcmp(before, after, sizeof(before)) == 0;
 }
 
 static int test_machine_state_codec(void) {
-	UPD8087_STATE state;
-	UPD8087_STATE restored;
-	uint8_t image[UPD8087_STATE_IMAGE_SIZE];
-	uint8_t pending_image[UPD8087_STATE_IMAGE_SIZE];
-	uint8_t malformed[UPD8087_STATE_IMAGE_SIZE];
-	uint8_t restored_image[UPD8087_STATE_IMAGE_SIZE];
+	I8087_STATE state;
+	I8087_STATE restored;
+	uint8_t image[I8087_STATE_IMAGE_SIZE];
+	uint8_t pending_image[I8087_STATE_IMAGE_SIZE];
+	uint8_t malformed[I8087_STATE_IMAGE_SIZE];
+	uint8_t restored_image[I8087_STATE_IMAGE_SIZE];
 
 	reset_enabled(&state);
 	state.service_remainder = 1234;
@@ -429,48 +429,48 @@ static int test_machine_state_codec(void) {
 	state.instruction_address = 0xabcde;
 	state.data_address = 0x54321;
 	state.opcode = 0x5a3;
-	state.control = UPD8087_DEFAULT_CONTROL;
-	state.status = (uint16_t)((state.top << 11) | UPD8087_STATUS_C0);
+	state.control = I8087_DEFAULT_CONTROL;
+	state.status = (uint16_t)((state.top << 11) | I8087_STATUS_C0);
 	set_stack_value(&state, 0, TEST_TEN);
-	CHECK(upd8087_store_machine_state(&state, image, sizeof(image)),
+	CHECK(i8087_store_machine_state(&state, image, sizeof(image)),
 	      "machine state image stores");
 
 	memset(&restored, 0, sizeof(restored));
-	CHECK(upd8087_load_machine_state(&restored, image, sizeof(image)),
+	CHECK(i8087_load_machine_state(&restored, image, sizeof(image)),
 	      "machine state image loads");
-	CHECK(upd8087_store_machine_state(&restored, restored_image,
+	CHECK(i8087_store_machine_state(&restored, restored_image,
 	                                  sizeof(restored_image)),
 	      "restored machine state image stores");
 	CHECK(memcmp(image, restored_image, sizeof(image)) == 0,
 	      "machine state image round-trips byte-for-byte");
-	state.control &= (uint16_t)~UPD8087_STATUS_IE;
-	state.status |= UPD8087_STATUS_IE | UPD8087_STATUS_IR |
-	                UPD8087_STATUS_B;
+	state.control &= (uint16_t)~I8087_STATUS_IE;
+	state.status |= I8087_STATUS_IE | I8087_STATUS_IR |
+	                I8087_STATUS_B;
 	state.busy = true;
 	state.pending_interrupt = true;
-	CHECK(upd8087_store_machine_state(&state, pending_image,
+	CHECK(i8087_store_machine_state(&state, pending_image,
 	                                  sizeof(pending_image)),
 	      "machine state stores simultaneous BUSY and pending interrupt");
 	memset(&restored, 0, sizeof(restored));
-	CHECK(upd8087_load_machine_state(&restored, pending_image,
+	CHECK(i8087_load_machine_state(&restored, pending_image,
 	                                 sizeof(pending_image)) && restored.busy &&
 	      restored.pending_interrupt &&
-	      (restored.status & (UPD8087_STATUS_IR | UPD8087_STATUS_B)) ==
-	      (UPD8087_STATUS_IR | UPD8087_STATUS_B),
+	      (restored.status & (I8087_STATUS_IR | I8087_STATUS_B)) ==
+	      (I8087_STATUS_IR | I8087_STATUS_B),
 	      "machine state restores simultaneous BUSY and pending interrupt");
-	upd8087_acknowledge_interrupt(&state);
+	i8087_acknowledge_interrupt(&state);
 	CHECK(!state.pending_interrupt &&
-	      (state.status & (UPD8087_STATUS_IR | UPD8087_STATUS_B)) ==
-	      (UPD8087_STATUS_IR | UPD8087_STATUS_B) &&
-	      upd8087_store_machine_state(&state, pending_image,
+	      (state.status & (I8087_STATUS_IR | I8087_STATUS_B)) ==
+	      (I8087_STATUS_IR | I8087_STATUS_B) &&
+	      i8087_store_machine_state(&state, pending_image,
 	                                  sizeof(pending_image)),
 	      "machine state stores an acknowledged active exception");
 	memset(&restored, 0, sizeof(restored));
-	CHECK(upd8087_load_machine_state(&restored, pending_image,
+	CHECK(i8087_load_machine_state(&restored, pending_image,
 	                                 sizeof(pending_image)) && !restored.pending_interrupt &&
 	      restored.busy &&
-	      (restored.status & (UPD8087_STATUS_IR | UPD8087_STATUS_B)) ==
-	      (UPD8087_STATUS_IR | UPD8087_STATUS_B),
+	      (restored.status & (I8087_STATUS_IR | I8087_STATUS_B)) ==
+	      (I8087_STATUS_IR | I8087_STATUS_B),
 	      "machine state restores acknowledged active exception separately from IR");
 
 	memcpy(malformed, image, sizeof(malformed));
@@ -497,121 +497,121 @@ static int test_machine_state_codec(void) {
 }
 
 static int test_special_instructions(void) {
-	UPD8087_STATE state;
+	I8087_STATE state;
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
 	set_stack_value(&state, 1, TEST_THREE);
-	CHECK(execute_register(&state, 0xd9, 0xf8) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf8) == I8087_EXECUTED,
 	      "FPREM executes");
-	CHECK(raw_equal(state.reg[state.top], (UPD8087_RAW80){
+	CHECK(raw_equal(state.reg[state.top], (I8087_RAW80){
 		UINT64_C(0x8000000000000000), 0x3fff}),
 	      "FPREM computes exact 10 mod 3");
-	CHECK((state.status & (UPD8087_STATUS_C0 | UPD8087_STATUS_C2)) == 0 &&
-	      (state.status & (UPD8087_STATUS_C1 | UPD8087_STATUS_C3)) ==
-	      (UPD8087_STATUS_C1 | UPD8087_STATUS_C3),
+	CHECK((state.status & (I8087_STATUS_C0 | I8087_STATUS_C2)) == 0 &&
+	      (state.status & (I8087_STATUS_C1 | I8087_STATUS_C3)) ==
+	      (I8087_STATUS_C1 | I8087_STATUS_C3),
 	      "FPREM reports quotient low bits");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_NAN);
 	set_stack_value(&state, 1, TEST_THREE);
-	state.tag[state.top] = UPD8087_TAG_SPECIAL;
-	CHECK(execute_register(&state, 0xd9, 0xf8) == UPD8087_EXECUTED,
+	state.tag[state.top] = I8087_TAG_SPECIAL;
+	CHECK(execute_register(&state, 0xd9, 0xf8) == I8087_EXECUTED,
 	      "FPREM dispatches a NaN numerator");
 	CHECK(raw_equal(state.reg[state.top], TEST_NAN) &&
-	      (state.status & UPD8087_STATUS_IE) != 0,
+	      (state.status & I8087_STATUS_IE) != 0,
 	      "masked FPREM preserves its sole NaN numerator");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TWO_POW_70);
 	set_stack_value(&state, 1, TEST_THREE);
-	CHECK(execute_register(&state, 0xd9, 0xf8) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf8) == I8087_EXECUTED,
 	      "partial FPREM executes");
-	CHECK((state.status & UPD8087_STATUS_C2) != 0 &&
-	      raw_equal(state.reg[state.top], (UPD8087_RAW80){
+	CHECK((state.status & I8087_STATUS_C2) != 0 &&
+	      raw_equal(state.reg[state.top], (I8087_RAW80){
 		UINT64_C(0x8000000000000000), 0x4005}),
 	      "partial FPREM reduces by an exact 2^64-sized step");
-	CHECK(execute_register(&state, 0xd9, 0xf8) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf8) == I8087_EXECUTED,
 	      "second partial FPREM executes");
-	CHECK((state.status & UPD8087_STATUS_C2) == 0 &&
+	CHECK((state.status & I8087_STATUS_C2) == 0 &&
 	      raw_equal(state.reg[state.top], TEST_ONE),
 	      "repeated FPREM completes exact reduction");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TWO);
 	set_stack_value(&state, 1, TEST_ONE_HALF);
-	CHECK(execute_register(&state, 0xd9, 0xfd) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xfd) == I8087_EXECUTED,
 	      "FSCALE executes");
 	CHECK(raw_equal(state.reg[state.top],
-	               (UPD8087_RAW80){UINT64_C(0x8000000000000000), 0x4001}),
+	               (I8087_RAW80){UINT64_C(0x8000000000000000), 0x4001}),
 	      "FSCALE truncates a noninteger factor toward zero");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ONE);
 	set_stack_value(&state, 1, TEST_NEG_32768);
-	CHECK(execute_register(&state, 0xd9, 0xfd) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xfd) == I8087_EXECUTED,
 	      "FSCALE accepts negative 32768 boundary");
-	CHECK((state.status & UPD8087_STATUS_IE) == 0,
+	CHECK((state.status & I8087_STATUS_IE) == 0,
 	      "negative 32768 FSCALE is not invalid");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ONE);
 	set_stack_value(&state, 1, TEST_NEG_32768_HALF);
-	CHECK(execute_register(&state, 0xd9, 0xfd) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xfd) == I8087_EXECUTED,
 	      "FSCALE dispatches a fractional lower-bound factor");
 	CHECK(raw_equal(state.reg[state.top], TEST_ONE) &&
-	      (state.status & UPD8087_STATUS_IE) == 0,
+	      (state.status & I8087_STATUS_IE) == 0,
 	      "negative fractional value below -32768 is undefined without mutation");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ONE);
 	set_stack_value(&state, 1, TEST_POS_32768);
-	CHECK(execute_register(&state, 0xd9, 0xfd) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xfd) == I8087_EXECUTED,
 	      "FSCALE executes for positive out-of-range factor");
 	CHECK(raw_equal(state.reg[state.top], TEST_ONE) &&
-	      (state.status & UPD8087_STATUS_IE) == 0,
+	      (state.status & I8087_STATUS_IE) == 0,
 	      "positive 32768 FSCALE is undefined without mutation or exception");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TWO);
 	set_stack_value(&state, 1, TEST_HALF);
-	CHECK(execute_register(&state, 0xd9, 0xfd) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xfd) == I8087_EXECUTED,
 	      "FSCALE dispatches a fractional factor");
 	CHECK(raw_equal(state.reg[state.top], TEST_TWO) &&
-	      (state.status & UPD8087_STATUS_IE) == 0,
+	      (state.status & I8087_STATUS_IE) == 0,
 	      "a nonzero factor with magnitude below one is undefined without mutation");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_QUARTER);
-	CHECK(execute_register(&state, 0xd9, 0xf2) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf2) == I8087_EXECUTED,
 	      "FPTAN executes in the strict documented domain");
-	CHECK(state.tag[state.top] != UPD8087_TAG_EMPTY &&
+	CHECK(state.tag[state.top] != I8087_TAG_EMPTY &&
 	      raw_equal(state.reg[state.top], TEST_ONE) &&
 	      !raw_equal(state.reg[(state.top + 1) & 7], TEST_ZERO),
 	      "FPTAN pushes one above the tangent result");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ZERO);
-	CHECK(execute_register(&state, 0xd9, 0xf2) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf2) == I8087_EXECUTED,
 	      "FPTAN dispatches outside its documented domain");
 	CHECK(raw_equal(state.reg[state.top], TEST_ZERO) &&
-	      (state.status & UPD8087_STATUS_IE) == 0,
+	      (state.status & I8087_STATUS_IE) == 0,
 	      "FPTAN rejects zero without mutation or exception");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_PI_OVER_FOUR);
-	CHECK(execute_register(&state, 0xd9, 0xf2) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf2) == I8087_EXECUTED,
 	      "FPTAN dispatches its upper endpoint");
 	CHECK(raw_equal(state.reg[state.top], TEST_PI_OVER_FOUR) &&
-	      (state.status & UPD8087_STATUS_IE) == 0,
+	      (state.status & I8087_STATUS_IE) == 0,
 	      "FPTAN rejects pi/4 endpoint without mutation or exception");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ONE);
 	set_stack_value(&state, 1, TEST_HALF);
-	CHECK(execute_register(&state, 0xd9, 0xf3) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf3) == I8087_EXECUTED,
 	      "FPATAN executes in documented range");
-	CHECK(state.top == 1 && state.tag[state.top] != UPD8087_TAG_EMPTY,
+	CHECK(state.top == 1 && state.tag[state.top] != I8087_TAG_EMPTY,
 	      "FPATAN pops the two-operand stack pair");
 	CHECK((state.reg[state.top].sign_exp & 0x8000) == 0 &&
 	      (state.reg[state.top].sign_exp & 0x7fff) < 0x3fff,
@@ -620,82 +620,82 @@ static int test_special_instructions(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_HALF);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_register(&state, 0xd9, 0xf3) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf3) == I8087_EXECUTED,
 	      "FPATAN dispatches the reversed endpoint ordering");
 	CHECK(state.top == 0 && raw_equal(state.reg[state.top], TEST_HALF) &&
 	      raw_equal(state.reg[(state.top + 1) & 7], TEST_ONE) &&
-	      (state.status & UPD8087_STATUS_IE) == 0,
+	      (state.status & I8087_STATUS_IE) == 0,
 	      "FPATAN rejects Y greater than X without mutation or exception");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ONE);
 	set_stack_value(&state, 1, TEST_ZERO);
-	CHECK(execute_register(&state, 0xd9, 0xf3) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf3) == I8087_EXECUTED,
 	      "FPATAN dispatches its lower endpoint");
 	CHECK(state.top == 0 && raw_equal(state.reg[state.top], TEST_ONE) &&
-	      (state.status & UPD8087_STATUS_IE) == 0,
+	      (state.status & I8087_STATUS_IE) == 0,
 	      "FPATAN rejects zero Y without mutation or exception");
 
 	reset_enabled(&state);
-	CHECK(execute_register(&state, 0xd9, 0xc0) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xc0) == I8087_EXECUTED,
 	      "FLD ST(0) dispatches a masked empty-stack source");
-	CHECK(state.top == 7 && state.tag[state.top] == UPD8087_TAG_SPECIAL &&
-	      (state.status & (UPD8087_STATUS_IE | UPD8087_STATUS_SF)) ==
-	      (UPD8087_STATUS_IE | UPD8087_STATUS_SF),
+	CHECK(state.top == 7 && state.tag[state.top] == I8087_TAG_SPECIAL &&
+	      (state.status & (I8087_STATUS_IE | I8087_STATUS_SF)) ==
+	      (I8087_STATUS_IE | I8087_STATUS_SF),
 	      "masked FLD stack underflow pushes indefinite");
 
 	reset_enabled(&state);
-	upd8087_set_control(&state,
-	                   (uint16_t)(UPD8087_DEFAULT_CONTROL &
-                              (uint16_t)~UPD8087_STATUS_IE));
-	CHECK(execute_register(&state, 0xd9, 0xc0) == UPD8087_EXECUTED,
+	i8087_set_control(&state,
+	                   (uint16_t)(I8087_DEFAULT_CONTROL &
+                              (uint16_t)~I8087_STATUS_IE));
+	CHECK(execute_register(&state, 0xd9, 0xc0) == I8087_EXECUTED,
 	      "FLD ST(0) dispatches an unmasked empty-stack source");
-	CHECK(state.top == 0 && state.tag[state.top] == UPD8087_TAG_EMPTY &&
-	      (state.status & (UPD8087_STATUS_IE | UPD8087_STATUS_SF)) ==
-	      (UPD8087_STATUS_IE | UPD8087_STATUS_SF),
+	CHECK(state.top == 0 && state.tag[state.top] == I8087_TAG_EMPTY &&
+	      (state.status & (I8087_STATUS_IE | I8087_STATUS_SF)) ==
+	      (I8087_STATUS_IE | I8087_STATUS_SF),
 	      "unmasked FLD stack underflow leaves the stack uncommitted");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
-	CHECK(execute_register(&state, 0xd9, 0xf4) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf4) == I8087_EXECUTED,
 	      "FXTRACT executes");
 	CHECK(raw_equal(state.reg[state.top],
-	               (UPD8087_RAW80){UINT64_C(0xa000000000000000), 0x3fff}) &&
+	               (I8087_RAW80){UINT64_C(0xa000000000000000), 0x3fff}) &&
 	      raw_equal(state.reg[(state.top + 1) & 7],
-	                (UPD8087_RAW80){UINT64_C(0xc000000000000000), 0x4000}),
+	                (I8087_RAW80){UINT64_C(0xc000000000000000), 0x4000}),
 	      "FXTRACT produces significand and exponent");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_POS_INFINITY);
-	state.tag[state.top] = UPD8087_TAG_SPECIAL;
-	CHECK(execute_register(&state, 0xd9, 0xf4) == UPD8087_EXECUTED,
+	state.tag[state.top] = I8087_TAG_SPECIAL;
+	CHECK(execute_register(&state, 0xd9, 0xf4) == I8087_EXECUTED,
 	      "FXTRACT infinity executes its invalid-operation path");
-	CHECK((state.status & UPD8087_STATUS_IE) != 0 &&
+	CHECK((state.status & I8087_STATUS_IE) != 0 &&
 	      raw_equal(state.reg[state.top],
-                (UPD8087_RAW80){UINT64_C(0xc000000000000000), 0xffff}) &&
+                (I8087_RAW80){UINT64_C(0xc000000000000000), 0xffff}) &&
 	      state.top == 0,
 	      "FXTRACT infinity returns real indefinite without a push");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_POS_INFINITY);
-	state.tag[state.top] = UPD8087_TAG_SPECIAL;
-	state.control &= (uint16_t)~UPD8087_STATUS_IE;
-	CHECK(execute_register(&state, 0xd9, 0xf4) == UPD8087_EXECUTED,
+	state.tag[state.top] = I8087_TAG_SPECIAL;
+	state.control &= (uint16_t)~I8087_STATUS_IE;
+	CHECK(execute_register(&state, 0xd9, 0xf4) == I8087_EXECUTED,
 	      "unmasked FXTRACT infinity dispatches");
-	CHECK((state.status & (UPD8087_STATUS_IE | UPD8087_STATUS_IR |
-	                       UPD8087_STATUS_B)) ==
-	      (UPD8087_STATUS_IE | UPD8087_STATUS_IR | UPD8087_STATUS_B) &&
-	      upd8087_wait_blocked(&state),
+	CHECK((state.status & (I8087_STATUS_IE | I8087_STATUS_IR |
+	                       I8087_STATUS_B)) ==
+	      (I8087_STATUS_IE | I8087_STATUS_IR | I8087_STATUS_B) &&
+	      i8087_wait_blocked(&state),
 	      "unmasked FXTRACT keeps BUSY and IR until cleared");
-	upd8087_clear_exceptions(&state);
-	CHECK(!upd8087_wait_blocked(&state) &&
-	      (state.status & (UPD8087_STATUS_IE | UPD8087_STATUS_IR |
-                        UPD8087_STATUS_B)) == 0,
+	i8087_clear_exceptions(&state);
+	CHECK(!i8087_wait_blocked(&state) &&
+	      (state.status & (I8087_STATUS_IE | I8087_STATUS_IR |
+                        I8087_STATUS_B)) == 0,
 	      "FCLEX releases the FXTRACT wait state");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ZERO);
-	CHECK(execute_register(&state, 0xd9, 0xf0) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf0) == I8087_EXECUTED,
 	      "F2XM1 executes at zero");
 	CHECK(raw_equal(state.reg[state.top], TEST_ZERO),
 	      "F2XM1 zero result is exact zero");
@@ -703,7 +703,7 @@ static int test_special_instructions(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ONE);
 	set_stack_value(&state, 1, TEST_TWO);
-	CHECK(execute_register(&state, 0xd9, 0xf1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf1) == I8087_EXECUTED,
 	      "FYL2X executes");
 	CHECK(state.top == 1 && raw_equal(state.reg[state.top], TEST_ZERO),
 	      "FYL2X computes 2 times log2(1) as zero");
@@ -711,118 +711,118 @@ static int test_special_instructions(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_QUARTER);
 	set_stack_value(&state, 1, TEST_TWO);
-	CHECK(execute_register(&state, 0xd9, 0xf9) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf9) == I8087_EXECUTED,
 	      "FYL2XP1 executes in its strict documented domain");
-	CHECK(state.top == 1 && state.tag[state.top] != UPD8087_TAG_EMPTY,
+	CHECK(state.top == 1 && state.tag[state.top] != I8087_TAG_EMPTY,
 	      "FYL2XP1 pops the X operand");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ZERO);
 	set_stack_value(&state, 1, TEST_TWO);
-	CHECK(execute_register(&state, 0xd9, 0xf9) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xf9) == I8087_EXECUTED,
 	      "FYL2XP1 dispatches its lower endpoint");
 	CHECK(state.top == 0 && raw_equal(state.reg[state.top], TEST_ZERO) &&
-	      (state.status & UPD8087_STATUS_IE) == 0,
+	      (state.status & I8087_STATUS_IE) == 0,
 	      "FYL2XP1 rejects zero X without mutation or exception");
 	return 0;
 }
 
 static int test_infinity_control(void) {
-	UPD8087_STATE state;
+	I8087_STATE state;
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_POS_INFINITY);
 	set_stack_value(&state, 1, TEST_NEG_INFINITY);
-	state.tag[state.top] = UPD8087_TAG_SPECIAL;
-	state.tag[(state.top + 1) & 7] = UPD8087_TAG_SPECIAL;
-	CHECK(execute_register(&state, 0xd8, 0xd1) == UPD8087_EXECUTED,
+	state.tag[state.top] = I8087_TAG_SPECIAL;
+	state.tag[(state.top + 1) & 7] = I8087_TAG_SPECIAL;
+	CHECK(execute_register(&state, 0xd8, 0xd1) == I8087_EXECUTED,
 	      "projective infinity comparison executes");
-	CHECK((state.status & (UPD8087_STATUS_C0 | UPD8087_STATUS_C3)) ==
-	      UPD8087_STATUS_C3,
+	CHECK((state.status & (I8087_STATUS_C0 | I8087_STATUS_C3)) ==
+	      I8087_STATUS_C3,
 	      "projective infinities compare equal");
-	CHECK((state.status & UPD8087_STATUS_IE) == 0,
+	CHECK((state.status & I8087_STATUS_IE) == 0,
 	      "projective infinity equality is not invalid");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_POS_INFINITY);
 	set_stack_value(&state, 1, TEST_ONE);
-	state.tag[state.top] = UPD8087_TAG_SPECIAL;
-	CHECK(execute_register(&state, 0xd8, 0xd1) == UPD8087_EXECUTED,
+	state.tag[state.top] = I8087_TAG_SPECIAL;
+	CHECK(execute_register(&state, 0xd8, 0xd1) == I8087_EXECUTED,
 	      "projective infinity versus finite comparison executes");
-	CHECK((state.status & (UPD8087_STATUS_C0 | UPD8087_STATUS_C2 |
-	                       UPD8087_STATUS_C3)) ==
-	      (UPD8087_STATUS_C0 | UPD8087_STATUS_C2 | UPD8087_STATUS_C3) &&
-	      (state.status & UPD8087_STATUS_IE) != 0,
+	CHECK((state.status & (I8087_STATUS_C0 | I8087_STATUS_C2 |
+	                       I8087_STATUS_C3)) ==
+	      (I8087_STATUS_C0 | I8087_STATUS_C2 | I8087_STATUS_C3) &&
+	      (state.status & I8087_STATUS_IE) != 0,
 	      "projective infinity versus finite is unordered and invalid");
 
 	reset_enabled(&state);
 	state.control |= 0x1000;
 	set_stack_value(&state, 0, TEST_POS_INFINITY);
 	set_stack_value(&state, 1, TEST_NEG_INFINITY);
-	state.tag[state.top] = UPD8087_TAG_SPECIAL;
-	state.tag[(state.top + 1) & 7] = UPD8087_TAG_SPECIAL;
-	CHECK(execute_register(&state, 0xd8, 0xd1) == UPD8087_EXECUTED,
+	state.tag[state.top] = I8087_TAG_SPECIAL;
+	state.tag[(state.top + 1) & 7] = I8087_TAG_SPECIAL;
+	CHECK(execute_register(&state, 0xd8, 0xd1) == I8087_EXECUTED,
 	      "affine infinity comparison executes");
-	CHECK((state.status & (UPD8087_STATUS_C0 | UPD8087_STATUS_C3)) == 0,
+	CHECK((state.status & (I8087_STATUS_C0 | I8087_STATUS_C3)) == 0,
 	      "affine positive infinity orders above negative infinity");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_POS_INFINITY);
 	set_stack_value(&state, 1, TEST_NEG_INFINITY);
-	state.tag[state.top] = UPD8087_TAG_SPECIAL;
-	state.tag[(state.top + 1) & 7] = UPD8087_TAG_SPECIAL;
-	CHECK(execute_register(&state, 0xd8, 0xc1) == UPD8087_EXECUTED,
+	state.tag[state.top] = I8087_TAG_SPECIAL;
+	state.tag[(state.top + 1) & 7] = I8087_TAG_SPECIAL;
+	CHECK(execute_register(&state, 0xd8, 0xc1) == I8087_EXECUTED,
 	      "projective infinity addition executes");
-	CHECK((state.status & UPD8087_STATUS_IE) != 0 &&
+	CHECK((state.status & I8087_STATUS_IE) != 0 &&
 	      raw_equal(state.reg[state.top],
-	                (UPD8087_RAW80){UINT64_C(0xc000000000000000), 0xffff}),
+	                (I8087_RAW80){UINT64_C(0xc000000000000000), 0xffff}),
 	      "projective infinity addition returns real indefinite");
 
 	reset_enabled(&state);
 	state.control |= 0x1000;
 	set_stack_value(&state, 0, TEST_POS_INFINITY);
 	set_stack_value(&state, 1, TEST_NEG_INFINITY);
-	state.tag[state.top] = UPD8087_TAG_SPECIAL;
-	state.tag[(state.top + 1) & 7] = UPD8087_TAG_SPECIAL;
-	CHECK(execute_register(&state, 0xd8, 0xc1) == UPD8087_EXECUTED,
+	state.tag[state.top] = I8087_TAG_SPECIAL;
+	state.tag[(state.top + 1) & 7] = I8087_TAG_SPECIAL;
+	CHECK(execute_register(&state, 0xd8, 0xc1) == I8087_EXECUTED,
 	      "affine infinity addition executes");
-	CHECK((state.status & UPD8087_STATUS_IE) != 0,
+	CHECK((state.status & I8087_STATUS_IE) != 0,
 	      "affine opposite infinity addition is invalid");
 	return 0;
 }
 
 static int test_bcd_and_integer_transfers(void) {
-	UPD8087_STATE state;
+	I8087_STATE state;
 	TEST_MEMORY memory;
 
 	memset(&memory, 0, sizeof(memory));
 	memory.bytes[0x20] = 0x23;
 	memory.bytes[0x21] = 0x01;
 	reset_enabled(&state);
-	CHECK(execute_memory(&state, &memory, 0xdf, 0x20) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdf, 0x20) == I8087_EXECUTED,
 	      "FBLD executes");
-	CHECK(execute_memory(&state, &memory, 0xdf, 0x30) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdf, 0x30) == I8087_EXECUTED,
 	      "FBSTP executes");
 	CHECK(memory.bytes[0x20] == 0x23 && memory.bytes[0x21] == 0x01 &&
-	      state.tag[state.top] == UPD8087_TAG_EMPTY,
+	      state.tag[state.top] == I8087_TAG_EMPTY,
 	      "packed BCD round-trip preserves 123 and pops");
 
 	memset(&memory, 0, sizeof(memory));
 	memory.bytes[0x20] = 0xfa;
 	reset_enabled(&state);
-	CHECK(execute_memory(&state, &memory, 0xdf, 0x20) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdf, 0x20) == I8087_EXECUTED,
 	      "invalid FBLD dispatches");
-	CHECK((state.status & UPD8087_STATUS_IE) == 0 &&
-	      state.tag[state.top] != UPD8087_TAG_EMPTY,
+	CHECK((state.status & I8087_STATUS_IE) == 0 &&
+	      state.tag[state.top] != I8087_TAG_EMPTY,
 	      "invalid packed BCD remains an unchecked undefined load");
 
 	memset(&memory, 0, sizeof(memory));
 	memory.bytes[0x20] = 0x85;
 	memory.bytes[0x21] = 0xff;
 	reset_enabled(&state);
-	CHECK(execute_memory(&state, &memory, 0xdf, 0x00) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdf, 0x00) == I8087_EXECUTED,
 	      "FILD m16 executes");
-	CHECK(execute_memory(&state, &memory, 0xdf, 0x18) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdf, 0x18) == I8087_EXECUTED,
 	      "FISTP m16 executes");
 	CHECK(memory.bytes[0x20] == 0x85 && memory.bytes[0x21] == 0xff,
 	      "signed 16-bit integer transfer round-trips");
@@ -830,9 +830,9 @@ static int test_bcd_and_integer_transfers(void) {
 	memset(&memory, 0, sizeof(memory));
 	store_test64(memory.bytes + 0x20, UINT64_C(0x8000000000000000));
 	reset_enabled(&state);
-	CHECK(execute_memory(&state, &memory, 0xdf, 0x28) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdf, 0x28) == I8087_EXECUTED,
 	      "FILD m64int accepts INT64_MIN");
-	CHECK(execute_memory(&state, &memory, 0xdf, 0x38) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdf, 0x38) == I8087_EXECUTED,
 	      "FISTP m64int stores INT64_MIN");
 	CHECK(load_test64(memory.bytes + 0x20) == UINT64_C(0x8000000000000000),
 	      "signed 64-bit integer minimum round-trips");
@@ -840,63 +840,63 @@ static int test_bcd_and_integer_transfers(void) {
 }
 
 static int test_denormal_memory_loads(void) {
-	UPD8087_STATE state;
+	I8087_STATE state;
 	TEST_MEMORY memory;
 
 	memset(&memory, 0, sizeof(memory));
 	store_test32(memory.bytes + 0x20, UINT32_C(1));
 	reset_enabled(&state);
-	CHECK(execute_memory(&state, &memory, 0xd9, 0x00) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xd9, 0x00) == I8087_EXECUTED,
 	      "FLD short-real denormal executes");
-	CHECK((state.status & UPD8087_STATUS_DE) != 0 &&
-	      state.tag[state.top] == UPD8087_TAG_VALID &&
-	      raw_equal(state.reg[state.top], (UPD8087_RAW80){
+	CHECK((state.status & I8087_STATUS_DE) != 0 &&
+	      state.tag[state.top] == I8087_TAG_VALID &&
+	      raw_equal(state.reg[state.top], (I8087_RAW80){
 		UINT64_C(0x0000010000000000), 0x3f81}),
 	      "FLD short-real denormal preserves the equivalent unnormal");
 
 	reset_enabled(&state);
-	upd8087_set_control(&state,
-	                   (uint16_t)(state.control & (uint16_t)~UPD8087_STATUS_DE));
-	CHECK(execute_memory(&state, &memory, 0xd9, 0x00) == UPD8087_EXECUTED,
+	i8087_set_control(&state,
+	                   (uint16_t)(state.control & (uint16_t)~I8087_STATUS_DE));
+	CHECK(execute_memory(&state, &memory, 0xd9, 0x00) == I8087_EXECUTED,
 	      "unmasked FLD short-real denormal executes its trap path");
-	CHECK(state.top == 0 && state.tag[state.top] == UPD8087_TAG_EMPTY &&
-	      (state.status & (UPD8087_STATUS_DE | UPD8087_STATUS_IR)) ==
-	      (UPD8087_STATUS_DE | UPD8087_STATUS_IR),
+	CHECK(state.top == 0 && state.tag[state.top] == I8087_TAG_EMPTY &&
+	      (state.status & (I8087_STATUS_DE | I8087_STATUS_IR)) ==
+	      (I8087_STATUS_DE | I8087_STATUS_IR),
 	      "unmasked FLD denormal leaves the stack uncommitted");
 
 	memset(&memory, 0, sizeof(memory));
 	store_test64(memory.bytes + 0x20, UINT64_C(1));
 	reset_enabled(&state);
-	CHECK(execute_memory(&state, &memory, 0xdd, 0x00) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xdd, 0x00) == I8087_EXECUTED,
 	      "FLD long-real denormal executes");
-	CHECK((state.status & UPD8087_STATUS_DE) != 0 &&
-	      state.tag[state.top] == UPD8087_TAG_VALID &&
-	      raw_equal(state.reg[state.top], (UPD8087_RAW80){
+	CHECK((state.status & I8087_STATUS_DE) != 0 &&
+	      state.tag[state.top] == I8087_TAG_VALID &&
+	      raw_equal(state.reg[state.top], (I8087_RAW80){
 		UINT64_C(0x0000000000000800), 0x3c01}),
 	      "FLD long-real denormal preserves the equivalent unnormal");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_UNNORMAL_LARGE);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_register(&state, 0xd8, 0xc1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd8, 0xc1) == I8087_EXECUTED,
 	      "unnormal-dominant FADD executes");
-	CHECK(state.tag[state.top] == UPD8087_TAG_VALID &&
+	CHECK(state.tag[state.top] == I8087_TAG_VALID &&
 	      (state.reg[state.top].signif & UINT64_C(0x8000000000000000)) == 0,
 	      "unnormal-dominant addition keeps an unnormal result");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_UNNORMAL_SMALL);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_register(&state, 0xd8, 0xc1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd8, 0xc1) == I8087_EXECUTED,
 	      "normal-dominant FADD with an unnormal executes");
-	CHECK(state.tag[state.top] == UPD8087_TAG_VALID &&
+	CHECK(state.tag[state.top] == I8087_TAG_VALID &&
 	      (state.reg[state.top].signif & UINT64_C(0x8000000000000000)) != 0,
 	      "normal-dominant addition returns a normal result");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_UNNORMAL_LARGE);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_register(&state, 0xd8, 0xc9) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd8, 0xc9) == I8087_EXECUTED,
 	      "unnormal FMUL executes");
 	CHECK((state.reg[state.top].signif & UINT64_C(0x8000000000000000)) == 0,
 	      "FMUL preserves an unnormal result class");
@@ -904,7 +904,7 @@ static int test_denormal_memory_loads(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_UNNORMAL_LARGE);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_register(&state, 0xd8, 0xf1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd8, 0xf1) == I8087_EXECUTED,
 	      "unnormal dividend FDIV executes");
 	CHECK((state.reg[state.top].signif & UINT64_C(0x8000000000000000)) == 0,
 	      "unnormal dividend FDIV preserves an unnormal result class");
@@ -912,63 +912,63 @@ static int test_denormal_memory_loads(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_ONE);
 	set_stack_value(&state, 1, TEST_UNNORMAL_SMALL);
-	CHECK(execute_register(&state, 0xd8, 0xf1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd8, 0xf1) == I8087_EXECUTED,
 	      "unnormal divisor FDIV executes its invalid path");
-	CHECK((state.status & UPD8087_STATUS_IE) != 0 &&
-	      state.tag[state.top] == UPD8087_TAG_SPECIAL,
+	CHECK((state.status & I8087_STATUS_IE) != 0 &&
+	      state.tag[state.top] == I8087_TAG_SPECIAL,
 	      "unnormal divisor FDIV returns real indefinite");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_UNNORMAL_SMALL);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_register(&state, 0xd8, 0xd1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd8, 0xd1) == I8087_EXECUTED,
 	      "unnormal FCOM executes");
-	CHECK((state.status & UPD8087_STATUS_DE) != 0 &&
-	      (state.status & (UPD8087_STATUS_C0 | UPD8087_STATUS_C2 |
-                       UPD8087_STATUS_C3)) == UPD8087_STATUS_C0,
+	CHECK((state.status & I8087_STATUS_DE) != 0 &&
+	      (state.status & (I8087_STATUS_C0 | I8087_STATUS_C2 |
+                       I8087_STATUS_C3)) == I8087_STATUS_C0,
 	      "unnormal FCOM raises denormal and compares normalized values");
 
 	memset(&memory, 0, sizeof(memory));
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_UNNORMAL_SHORT_UNDERFLOW);
-	CHECK(execute_memory(&state, &memory, 0xd9, 0x10) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xd9, 0x10) == I8087_EXECUTED,
 	      "short-real store of an in-range unnormal executes");
-	CHECK((state.status & UPD8087_STATUS_UE) != 0 && memory.writes == 4,
+	CHECK((state.status & I8087_STATUS_UE) != 0 && memory.writes == 4,
 	      "short-real unnormal store reports masked underflow and writes");
 
 	memset(&memory, 0, sizeof(memory));
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_UNNORMAL_SHORT_INVALID);
-	CHECK(execute_memory(&state, &memory, 0xd9, 0x10) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xd9, 0x10) == I8087_EXECUTED,
 	      "short-real store of an above-boundary unnormal executes");
-	CHECK((state.status & UPD8087_STATUS_IE) != 0 && memory.writes == 4,
+	CHECK((state.status & I8087_STATUS_IE) != 0 && memory.writes == 4,
 	      "short-real above-boundary unnormal stores an invalid indefinite");
 
 	memset(&memory, 0, sizeof(memory));
 	store_test32(memory.bytes + 0x20, UINT32_C(1));
 	reset_enabled(&state);
-	state.status |= UPD8087_STATUS_C3;
-	upd8087_set_control(&state,
-	                   (uint16_t)(state.control & (uint16_t)~UPD8087_STATUS_DE));
+	state.status |= I8087_STATUS_C3;
+	i8087_set_control(&state,
+	                   (uint16_t)(state.control & (uint16_t)~I8087_STATUS_DE));
 	set_stack_value(&state, 0, TEST_ONE);
-	CHECK(execute_memory(&state, &memory, 0xd8, 0x10) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xd8, 0x10) == I8087_EXECUTED,
 	      "unmasked denormal compare executes its trap path");
-	CHECK((state.status & (UPD8087_STATUS_DE | UPD8087_STATUS_IR)) ==
-	      (UPD8087_STATUS_DE | UPD8087_STATUS_IR) &&
-	      (state.status & UPD8087_STATUS_C3) != 0,
+	CHECK((state.status & (I8087_STATUS_DE | I8087_STATUS_IR)) ==
+	      (I8087_STATUS_DE | I8087_STATUS_IR) &&
+	      (state.status & I8087_STATUS_C3) != 0,
 	      "unmasked denormal compare leaves condition codes uncommitted");
 	return 0;
 }
 
 static int test_integer_memory_direction(void) {
-	UPD8087_STATE state;
+	I8087_STATE state;
 	TEST_MEMORY memory;
 
 	memset(&memory, 0, sizeof(memory));
 	memory.bytes[0x20] = 3;
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
-	CHECK(execute_memory(&state, &memory, 0xda, 0x20) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xda, 0x20) == I8087_EXECUTED,
 	      "DA FISUB m32int executes");
 	CHECK(raw_equal(state.reg[state.top], TEST_SEVEN),
 	      "DA FISUB computes ST minus the integer operand");
@@ -977,7 +977,7 @@ static int test_integer_memory_direction(void) {
 	memory.bytes[0x20] = 3;
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
-	CHECK(execute_memory(&state, &memory, 0xda, 0x28) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xda, 0x28) == I8087_EXECUTED,
 	      "DA FISUBR m32int executes");
 	CHECK(raw_equal(state.reg[state.top], TEST_NEG_SEVEN),
 	      "DA FISUBR computes the integer operand minus ST");
@@ -987,10 +987,10 @@ static int test_integer_memory_direction(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_memory(&state, &memory, 0xda, 0x30) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xda, 0x30) == I8087_EXECUTED,
 	      "DA FIDIV m32int executes");
-	CHECK(execute_register(&state, 0xd8, 0xd1) == UPD8087_EXECUTED &&
-	      (state.status & (UPD8087_STATUS_C0 | UPD8087_STATUS_C3)) == 0,
+	CHECK(execute_register(&state, 0xd8, 0xd1) == I8087_EXECUTED &&
+	      (state.status & (I8087_STATUS_C0 | I8087_STATUS_C3)) == 0,
 	      "DA FIDIV computes ST divided by the integer operand");
 
 	memset(&memory, 0, sizeof(memory));
@@ -998,17 +998,17 @@ static int test_integer_memory_direction(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_memory(&state, &memory, 0xda, 0x38) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xda, 0x38) == I8087_EXECUTED,
 	      "DA FIDIVR m32int executes");
-	CHECK(execute_register(&state, 0xd8, 0xd1) == UPD8087_EXECUTED &&
-	      (state.status & UPD8087_STATUS_C0) != 0,
+	CHECK(execute_register(&state, 0xd8, 0xd1) == I8087_EXECUTED &&
+	      (state.status & I8087_STATUS_C0) != 0,
 	      "DA FIDIVR computes the integer operand divided by ST");
 
 	memset(&memory, 0, sizeof(memory));
 	memory.bytes[0x20] = 3;
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
-	CHECK(execute_memory(&state, &memory, 0xde, 0x20) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xde, 0x20) == I8087_EXECUTED,
 	      "DE FISUBR m16int executes");
 	CHECK(raw_equal(state.reg[state.top], TEST_NEG_SEVEN),
 	      "DE FISUBR computes the integer operand minus ST");
@@ -1017,7 +1017,7 @@ static int test_integer_memory_direction(void) {
 	memory.bytes[0x20] = 3;
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
-	CHECK(execute_memory(&state, &memory, 0xde, 0x28) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xde, 0x28) == I8087_EXECUTED,
 	      "DE FISUB m16int executes");
 	CHECK(raw_equal(state.reg[state.top], TEST_SEVEN),
 	      "DE FISUB computes ST minus the integer operand");
@@ -1027,10 +1027,10 @@ static int test_integer_memory_direction(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_memory(&state, &memory, 0xde, 0x30) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xde, 0x30) == I8087_EXECUTED,
 	      "DE FIDIVR m16int executes");
-	CHECK(execute_register(&state, 0xd8, 0xd1) == UPD8087_EXECUTED &&
-	      (state.status & UPD8087_STATUS_C0) != 0,
+	CHECK(execute_register(&state, 0xd8, 0xd1) == I8087_EXECUTED &&
+	      (state.status & I8087_STATUS_C0) != 0,
 	      "DE FIDIVR computes the integer operand divided by ST");
 
 	memset(&memory, 0, sizeof(memory));
@@ -1038,22 +1038,22 @@ static int test_integer_memory_direction(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
 	set_stack_value(&state, 1, TEST_ONE);
-	CHECK(execute_memory(&state, &memory, 0xde, 0x38) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xde, 0x38) == I8087_EXECUTED,
 	      "DE FIDIV m16int executes");
-	CHECK(execute_register(&state, 0xd8, 0xd1) == UPD8087_EXECUTED &&
-	      (state.status & UPD8087_STATUS_C0) == 0 &&
-	      (state.status & UPD8087_STATUS_C3) == 0,
+	CHECK(execute_register(&state, 0xd8, 0xd1) == I8087_EXECUTED &&
+	      (state.status & I8087_STATUS_C0) == 0 &&
+	      (state.status & I8087_STATUS_C3) == 0,
 	      "DE FIDIV computes ST divided by the integer operand");
 	return 0;
 }
 
 static int test_register_arithmetic_directions(void) {
-	UPD8087_STATE state;
+	I8087_STATE state;
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TWO);
 	set_stack_value(&state, 1, TEST_TEN);
-	CHECK(execute_register(&state, 0xdc, 0xf9) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xdc, 0xf9) == I8087_EXECUTED,
 	      "DC F9 FDIV ST1,ST0 executes");
 	CHECK(raw_equal(state.reg[(state.top + 1) & 7], TEST_FIVE),
 	      "DC F9 computes ST1 as ST1 divided by ST0");
@@ -1061,7 +1061,7 @@ static int test_register_arithmetic_directions(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
 	set_stack_value(&state, 1, TEST_TWO);
-	CHECK(execute_register(&state, 0xdc, 0xf1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xdc, 0xf1) == I8087_EXECUTED,
 	      "DC F1 FDIVR ST1,ST0 executes");
 	CHECK(raw_equal(state.reg[(state.top + 1) & 7], TEST_FIVE),
 	      "DC F1 computes ST1 as ST0 divided by ST1");
@@ -1069,7 +1069,7 @@ static int test_register_arithmetic_directions(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TWO);
 	set_stack_value(&state, 1, TEST_TEN);
-	CHECK(execute_register(&state, 0xde, 0xf9) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xde, 0xf9) == I8087_EXECUTED,
 	      "DE F9 FDIVP ST1,ST0 executes");
 	CHECK(raw_equal(state.reg[state.top], TEST_FIVE),
 	      "DE F9 computes ST1 as ST1 divided by ST0 before popping");
@@ -1077,7 +1077,7 @@ static int test_register_arithmetic_directions(void) {
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_TEN);
 	set_stack_value(&state, 1, TEST_TWO);
-	CHECK(execute_register(&state, 0xde, 0xe1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xde, 0xe1) == I8087_EXECUTED,
 	      "DE E1 FSUBRP ST1,ST0 executes");
 	CHECK(raw_equal(state.reg[state.top], TEST_EIGHT),
 	      "DE E1 computes ST1 as ST0 minus ST1 before popping");
@@ -1085,56 +1085,56 @@ static int test_register_arithmetic_directions(void) {
 }
 
 static int test_exception_wait_and_bus_seam(void) {
-	UPD8087_STATE state;
-	UPD8087_STATE compare_state;
+	I8087_STATE state;
+	I8087_STATE compare_state;
 	TEST_MEMORY memory;
-	UPD8087_OPERAND operand;
+	I8087_OPERAND operand;
 
 	reset_enabled(&state);
-	CHECK(execute_register(&state, 0xd8, 0xc0) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd8, 0xc0) == I8087_EXECUTED,
 	      "empty-stack instruction dispatches as an executed instruction");
-	CHECK((state.status & (UPD8087_STATUS_IE | UPD8087_STATUS_SF)) ==
-	      (UPD8087_STATUS_IE | UPD8087_STATUS_SF) &&
-	      !upd8087_interrupt_pending(&state) && !upd8087_wait_blocked(&state),
+	CHECK((state.status & (I8087_STATUS_IE | I8087_STATUS_SF)) ==
+	      (I8087_STATUS_IE | I8087_STATUS_SF) &&
+	      !i8087_interrupt_pending(&state) && !i8087_wait_blocked(&state),
 	      "masked stack fault is sticky but does not block WAIT");
 
 	reset_enabled(&compare_state);
-	CHECK(execute_register(&compare_state, 0xd8, 0xd0) == UPD8087_EXECUTED,
+	CHECK(execute_register(&compare_state, 0xd8, 0xd0) == I8087_EXECUTED,
 	      "empty-stack FCOM dispatches its masked fault path");
-	CHECK((compare_state.status & (UPD8087_STATUS_C0 | UPD8087_STATUS_C2 |
-	                       UPD8087_STATUS_C3 | UPD8087_STATUS_C1)) ==
-	      (UPD8087_STATUS_C0 | UPD8087_STATUS_C2 |
-	       UPD8087_STATUS_C3 | UPD8087_STATUS_C1),
+	CHECK((compare_state.status & (I8087_STATUS_C0 | I8087_STATUS_C2 |
+	                       I8087_STATUS_C3 | I8087_STATUS_C1)) ==
+	      (I8087_STATUS_C0 | I8087_STATUS_C2 |
+	       I8087_STATUS_C3 | I8087_STATUS_C1),
 	      "masked compare keeps C1 for a stack underflow");
 
-	upd8087_set_control(&state,
-	                   (uint16_t)(UPD8087_DEFAULT_CONTROL &
-                              (uint16_t)~UPD8087_STATUS_IE));
-	CHECK(upd8087_interrupt_pending(&state) &&
-	      (state.status & UPD8087_STATUS_IR) != 0 &&
-	      upd8087_wait_blocked(&state),
+	i8087_set_control(&state,
+	                   (uint16_t)(I8087_DEFAULT_CONTROL &
+                              (uint16_t)~I8087_STATUS_IE));
+	CHECK(i8087_interrupt_pending(&state) &&
+	      (state.status & I8087_STATUS_IR) != 0 &&
+	      i8087_wait_blocked(&state),
 	      "unmasking a sticky exception asserts the NDP request");
-	CHECK(execute_register(&state, 0xdb, 0xe1) == UPD8087_EXECUTED &&
-	      !upd8087_interrupt_pending(&state) && upd8087_wait_blocked(&state),
+	CHECK(execute_register(&state, 0xdb, 0xe1) == I8087_EXECUTED &&
+	      !i8087_interrupt_pending(&state) && i8087_wait_blocked(&state),
 	      "FDISI withdraws the external request but retains BUSY/IR");
-	CHECK(execute_register(&state, 0xdb, 0xe0) == UPD8087_EXECUTED &&
-	      upd8087_interrupt_pending(&state),
+	CHECK(execute_register(&state, 0xdb, 0xe0) == I8087_EXECUTED &&
+	      i8087_interrupt_pending(&state),
 	      "FENI reasserts a pending unmasked exception");
-	upd8087_acknowledge_interrupt(&state);
-	CHECK(!upd8087_interrupt_pending(&state) && upd8087_wait_blocked(&state) &&
-	      (upd8087_status(&state) &
-	       (UPD8087_STATUS_IR | UPD8087_STATUS_B)) ==
-	      (UPD8087_STATUS_IR | UPD8087_STATUS_B),
+	i8087_acknowledge_interrupt(&state);
+	CHECK(!i8087_interrupt_pending(&state) && i8087_wait_blocked(&state) &&
+	      (i8087_status(&state) &
+	       (I8087_STATUS_IR | I8087_STATUS_B)) ==
+	      (I8087_STATUS_IR | I8087_STATUS_B),
 	      "interrupt acknowledgement leaves the 8087 exception active");
-	CHECK(execute_register(&state, 0xdb, 0xe2) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xdb, 0xe2) == I8087_EXECUTED,
 	      "FCLEX executes");
-	CHECK((state.status & (UPD8087_STATUS_IE | UPD8087_STATUS_SF |
-	                       UPD8087_STATUS_IR)) == 0,
+	CHECK((state.status & (I8087_STATUS_IE | I8087_STATUS_SF |
+	                       I8087_STATUS_IR)) == 0,
 	      "FCLEX clears exception summary and stack-fault state");
-	CHECK(execute_register(&state, 0xdb, 0xe1) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xdb, 0xe1) == I8087_EXECUTED &&
 	      (state.control & 0x0080) != 0,
 	      "FDISI sets the original interrupt-enable mask");
-	CHECK(execute_register(&state, 0xdb, 0xe0) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xdb, 0xe0) == I8087_EXECUTED &&
 	      (state.control & 0x0080) == 0,
 	      "FENI clears the original interrupt-enable mask");
 
@@ -1143,29 +1143,29 @@ static int test_exception_wait_and_bus_seam(void) {
 	memset(&operand, 0, sizeof(operand));
 	operand.first_word = 0x0b7f;
 	operand.first_word_valid = true;
-	CHECK(upd8087_execute(&state, 0xd9, 0x28, &operand) == UPD8087_EXECUTED,
+	CHECK(i8087_execute(&state, 0xd9, 0x28, &operand) == I8087_EXECUTED,
 	      "two-byte memory form can consume the CPU first-word latch");
 	CHECK(state.control == 0x0b7f,
 	      "FLDCW consumes the little-endian first-word latch");
 	memset(&operand, 0, sizeof(operand));
 	operand.first_word_valid = true;
-	CHECK(upd8087_execute(&state, 0xd9, 0x00, &operand) ==
-	      UPD8087_EXEC_BUS_ERROR,
+	CHECK(i8087_execute(&state, 0xd9, 0x00, &operand) ==
+	      I8087_EXEC_BUS_ERROR,
 	      "multi-byte memory form requires the device bus after first word");
 	return 0;
 }
 
 static int test_instruction_slice(void) {
-	UPD8087_STATE state;
+	I8087_STATE state;
 	TEST_MEMORY memory;
 
 	memset(&memory, 0, sizeof(memory));
 	reset_enabled(&state);
-	CHECK(execute_register(&state, 0xd9, 0xe8) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xe8) == I8087_EXECUTED,
 	      "FLD1 executes");
-	CHECK(execute_register(&state, 0xd9, 0xe8) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xe8) == I8087_EXECUTED,
 	      "second FLD1 executes");
-	CHECK(execute_register(&state, 0xd8, 0xc1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd8, 0xc1) == I8087_EXECUTED,
 	      "register FADD executes");
 	CHECK(state.reg[state.top].signif == UINT64_C(0x8000000000000000) &&
 	      state.reg[state.top].sign_exp == 0x4000,
@@ -1176,22 +1176,22 @@ static int test_instruction_slice(void) {
 	memory.bytes[0x21] = 0;
 	memory.bytes[0x22] = 0x80;
 	memory.bytes[0x23] = 0x3f;
-	CHECK(execute_memory(&state, &memory, 0xd9, 0x00) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xd9, 0x00) == I8087_EXECUTED,
 	      "memory FLD executes");
 	CHECK(memory.reads == 4, "memory FLD reads one operand exactly");
-	CHECK(execute_memory(&state, &memory, 0xd9, 0x10) == UPD8087_EXECUTED,
+	CHECK(execute_memory(&state, &memory, 0xd9, 0x10) == I8087_EXECUTED,
 	      "memory FST executes");
 	CHECK(memory.writes == 4, "memory FST writes one operand exactly");
 	CHECK(memory.bytes[0x22] == 0x80 && memory.bytes[0x23] == 0x3f,
 	      "memory FST writes IEEE single value");
 
-	CHECK(execute_register(&state, 0xd9, 0xd0) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xd0) == I8087_EXECUTED,
 	      "FNOP executes");
-	CHECK(execute_register(&state, 0xdb, 0xe1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xdb, 0xe1) == I8087_EXECUTED,
 	      "FDISI executes");
-	CHECK(execute_register(&state, 0xdb, 0xe0) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xdb, 0xe0) == I8087_EXECUTED,
 	      "FENI executes");
-	CHECK(upd8087_classify(0x66, 0xc0) == UPD8087_SLOT_UNDEFINED,
+	CHECK(i8087_classify(0x66, 0xc0) == I8087_SLOT_UNDEFINED,
 	      "FPO2 is not an 8087 slot");
 	return 0;
 }
@@ -1201,7 +1201,7 @@ static int test_decoder_inventory(void) {
 	unsigned modrm;
 	unsigned defined = 0;
 	unsigned executed = 0;
-	UPD8087_STATE state;
+	I8087_STATE state;
 	TEST_MEMORY memory;
 
 	/* This is an independent transcription of the normative inventory.  It
@@ -1238,22 +1238,22 @@ static int test_decoder_inventory(void) {
 			unsigned rm = modrm & 7;
 			bool expected = ((modrm & 0xc0) != 0xc0) ?
 				MEMORY_FORM(opcode, reg) : REGISTER_FORM(opcode, reg, rm);
-			bool actual = upd8087_classify((uint8_t)opcode, (uint8_t)modrm) !=
-				UPD8087_SLOT_UNDEFINED;
+			bool actual = i8087_classify((uint8_t)opcode, (uint8_t)modrm) !=
+				I8087_SLOT_UNDEFINED;
 
 			CHECK(expected == actual, "production decoder differs from independent inventory");
 			if (actual) {
 				defined++;
-				CHECK(upd8087_instruction_cycles((uint8_t)opcode,
+				CHECK(i8087_instruction_cycles((uint8_t)opcode,
 					(uint8_t)modrm) != 0,
 					"every documented FPO1 slot has a nominal timing entry");
 				reset_enabled(&state);
 				memset(&memory, 0, sizeof(memory));
 				CHECK(((modrm & 0xc0) != 0xc0) ?
 					execute_memory(&state, &memory, (uint8_t)opcode,
-						(uint8_t)modrm) == UPD8087_EXECUTED :
+						(uint8_t)modrm) == I8087_EXECUTED :
 					execute_register(&state, (uint8_t)opcode,
-						(uint8_t)modrm) == UPD8087_EXECUTED,
+						(uint8_t)modrm) == I8087_EXECUTED,
 					"every documented FPO1 slot dispatches");
 				executed++;
 			}
@@ -1263,30 +1263,30 @@ static int test_decoder_inventory(void) {
 	#undef REGISTER_FORM
 	CHECK(defined == 1597, "documented FPO1 inventory count is 1597");
 	CHECK(executed == defined, "all documented FPO1 slots were exercised");
-	CHECK(upd8087_classify(0xd9, 0xf5) == UPD8087_SLOT_UNDEFINED,
+	CHECK(i8087_classify(0xd9, 0xf5) == I8087_SLOT_UNDEFINED,
 	      "reserved D9 F5 remains undefined");
-	CHECK(upd8087_classify(0xdf, 0xc0) == UPD8087_SLOT_UNDEFINED,
+	CHECK(i8087_classify(0xdf, 0xc0) == I8087_SLOT_UNDEFINED,
 	      "DF register encoding remains undefined");
-	CHECK(upd8087_classify(0x66, 0xc0) == UPD8087_SLOT_UNDEFINED,
+	CHECK(i8087_classify(0x66, 0xc0) == I8087_SLOT_UNDEFINED,
 	      "FPO2 is not an 8087 slot");
-	CHECK(upd8087_instruction_cycles(0xd9, 0xd0) != 0,
+	CHECK(i8087_instruction_cycles(0xd9, 0xd0) != 0,
 	      "FNOP has a timing entry");
-	CHECK(upd8087_instruction_cycles(0xd9, 0xf0) != 0,
+	CHECK(i8087_instruction_cycles(0xd9, 0xf0) != 0,
 	      "transcendental instruction has a timing entry");
 	return 0;
 }
 
 static int test_softfloat_context(void) {
-	UPD8087_STATE state;
+	I8087_STATE state;
 	uint_fast8_t rounding_mode;
 	uint_fast8_t detect_tininess;
 	uint_fast8_t exception_flags;
 	uint_fast8_t rounding_precision;
 
 	reset_enabled(&state);
-	CHECK(execute_register(&state, 0xd9, 0xe8) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xe8) == I8087_EXECUTED,
 	      "context test FLD1 executes");
-	CHECK(execute_register(&state, 0xd9, 0xe8) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd9, 0xe8) == I8087_EXECUTED,
 	      "context test second FLD1 executes");
 	rounding_mode = softfloat_round_max;
 	detect_tininess = softfloat_tininess_beforeRounding;
@@ -1296,7 +1296,7 @@ static int test_softfloat_context(void) {
 	softfloat_detectTininess = detect_tininess;
 	softfloat_exceptionFlags = exception_flags;
 	extF80_roundingPrecision = rounding_precision;
-	CHECK(execute_register(&state, 0xd8, 0xc1) == UPD8087_EXECUTED,
+	CHECK(execute_register(&state, 0xd8, 0xc1) == I8087_EXECUTED,
 	      "context test FADD executes");
 	CHECK(softfloat_roundingMode == rounding_mode &&
 	      softfloat_detectTininess == detect_tininess &&
@@ -1309,7 +1309,7 @@ static int test_softfloat_context(void) {
 /* M123: the precision control rounds 1/3 to 64, 53 and 24 significand
  * bits (FINIT's default is 64). */
 static int test_precision_control(void) {
-	static const UPD8087_RAW80 three = {UINT64_C(0xc000000000000000), 0x4000};
+	static const I8087_RAW80 three = {UINT64_C(0xc000000000000000), 0x4000};
 	static const struct {
 		uint16_t control;
 		uint64_t third;
@@ -1318,7 +1318,7 @@ static int test_precision_control(void) {
 	    {0x027f, UINT64_C(0xaaaaaaaaaaaaa800)}, /* PC 10: 53 bits */
 	    {0x007f, UINT64_C(0xaaaaab0000000000)}, /* PC 00: 24 bits */
 	};
-	UPD8087_STATE state;
+	I8087_STATE state;
 	unsigned i;
 
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -1327,7 +1327,7 @@ static int test_precision_control(void) {
 		set_stack_value(&state, 1, TEST_ONE);
 		set_stack_value(&state, 0, three);
 		/* D8 F9: FDIVR ST,ST(1), ST = ST(1) / ST */
-		CHECK(execute_register(&state, 0xd8, 0xf9) == UPD8087_EXECUTED,
+		CHECK(execute_register(&state, 0xd8, 0xf9) == I8087_EXECUTED,
 		      "precision test FDIVR executes");
 		CHECK(state.reg[state.top].signif == cases[i].third &&
 		          state.reg[state.top].sign_exp == 0x3ffd,
@@ -1340,7 +1340,7 @@ static int test_precision_control(void) {
  * ulp of the correctly rounded value (mpmath, 200 bits), set PE, leave the
  * host x87 control and status words as they were, and the series runs
  * again when the host path is off. */
-static bool within_ulps(UPD8087_RAW80 value, UPD8087_RAW80 expected, uint64_t ulps) {
+static bool within_ulps(I8087_RAW80 value, I8087_RAW80 expected, uint64_t ulps) {
 	uint64_t difference;
 
 	if (value.sign_exp != expected.sign_exp) {
@@ -1351,7 +1351,7 @@ static bool within_ulps(UPD8087_RAW80 value, UPD8087_RAW80 expected, uint64_t ul
 	return difference <= ulps;
 }
 
-static bool within_one_ulp(UPD8087_RAW80 value, UPD8087_RAW80 expected) {
+static bool within_one_ulp(I8087_RAW80 value, I8087_RAW80 expected) {
 	return within_ulps(value, expected, 1);
 }
 
@@ -1374,46 +1374,46 @@ static void host_x87_words(uint16_t *control, uint16_t *status) {
 #endif
 
 static int test_host_x87_transcendentals(void) {
-	static const UPD8087_RAW80 tan_quarter = {UINT64_C(0x82bc2d21e262af32), 0x3ffd};
-	static const UPD8087_RAW80 atan_half = {UINT64_C(0xed63382b0dda7b45), 0x3ffd};
-	static const UPD8087_RAW80 exp2_quarter_m1 = {UINT64_C(0xc1bf828c6dc54b7a), 0x3ffc};
-	static const UPD8087_RAW80 log2_three = {UINT64_C(0xcae00d1cfdeb43d0), 0x3fff};
-	static const UPD8087_RAW80 log2_five_quarters = {UINT64_C(0xa4d3c25e68dc57f2), 0x3ffd};
-	static const UPD8087_RAW80 three = {UINT64_C(0xc000000000000000), 0x4000};
-	UPD8087_STATE state;
+	static const I8087_RAW80 tan_quarter = {UINT64_C(0x82bc2d21e262af32), 0x3ffd};
+	static const I8087_RAW80 atan_half = {UINT64_C(0xed63382b0dda7b45), 0x3ffd};
+	static const I8087_RAW80 exp2_quarter_m1 = {UINT64_C(0xc1bf828c6dc54b7a), 0x3ffc};
+	static const I8087_RAW80 log2_three = {UINT64_C(0xcae00d1cfdeb43d0), 0x3fff};
+	static const I8087_RAW80 log2_five_quarters = {UINT64_C(0xa4d3c25e68dc57f2), 0x3ffd};
+	static const I8087_RAW80 three = {UINT64_C(0xc000000000000000), 0x4000};
+	I8087_STATE state;
 	uint16_t control_before;
 	uint16_t status_before;
 	uint16_t control_after;
 	uint16_t status_after;
 
-	if (!upd8087_host_fpu_available()) {
-		CHECK(!upd8087_host_fpu_active(), "no host x87 path without an x86 host");
+	if (!i8087_host_fpu_available()) {
+		CHECK(!i8087_host_fpu_active(), "no host x87 path without an x86 host");
 		fprintf(stdout, "8087 host x87: not available on this host\n");
 		return 0;
 	}
-	upd8087_set_host_fpu(true);
-	CHECK(upd8087_host_fpu_active(), "the host x87 path can be selected");
+	i8087_set_host_fpu(true);
+	CHECK(i8087_host_fpu_active(), "the host x87 path can be selected");
 	host_x87_clear_flags();
 	host_x87_words(&control_before, &status_before);
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_QUARTER);
-	CHECK(execute_register(&state, 0xd9, 0xf2) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf2) == I8087_EXECUTED &&
 	          raw_equal(state.reg[state.top], TEST_ONE) &&
 	          within_one_ulp(state.reg[(state.top + 1) & 7], tan_quarter) &&
-	          (state.status & UPD8087_STATUS_PE) != 0,
+	          (state.status & I8087_STATUS_PE) != 0,
 	      "host FPTAN gives tan(1/4) and pushes one");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 1, TEST_QUARTER);
 	set_stack_value(&state, 0, TEST_HALF);
-	CHECK(execute_register(&state, 0xd9, 0xf3) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf3) == I8087_EXECUTED &&
 	          within_one_ulp(state.reg[state.top], atan_half),
 	      "host FPATAN gives atan(1/2)");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_QUARTER);
-	CHECK(execute_register(&state, 0xd9, 0xf0) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf0) == I8087_EXECUTED &&
 	          within_one_ulp(state.reg[state.top], exp2_quarter_m1),
 	      "host F2XM1 gives 2^(1/4)-1");
 
@@ -1421,14 +1421,14 @@ static int test_host_x87_transcendentals(void) {
 	state.control |= 0x0c00; /* chop: a host control word unlike the default */
 	set_stack_value(&state, 1, TEST_ONE);
 	set_stack_value(&state, 0, three);
-	CHECK(execute_register(&state, 0xd9, 0xf1) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf1) == I8087_EXECUTED &&
 	          within_one_ulp(state.reg[state.top], log2_three),
 	      "host FYL2X gives log2(3)");
 
 	reset_enabled(&state);
 	set_stack_value(&state, 1, TEST_ONE);
 	set_stack_value(&state, 0, TEST_QUARTER);
-	CHECK(execute_register(&state, 0xd9, 0xf9) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf9) == I8087_EXECUTED &&
 	          within_one_ulp(state.reg[state.top], log2_five_quarters),
 	      "host FYL2XP1 gives log2(5/4)");
 
@@ -1436,8 +1436,8 @@ static int test_host_x87_transcendentals(void) {
 	CHECK(control_after == control_before && status_after == status_before,
 	      "the host x87 control and status words are restored");
 
-	upd8087_set_host_fpu(false);
-	CHECK(!upd8087_host_fpu_active(), "the host x87 path can be turned off");
+	i8087_set_host_fpu(false);
+	CHECK(!i8087_host_fpu_active(), "the host x87 path can be turned off");
 	return 0;
 }
 
@@ -1445,61 +1445,61 @@ static int test_host_x87_transcendentals(void) {
  * ulp of the correctly rounded values, also near y = x for FPATAN and for
  * small F2XM1 operands, and the guest precision control does not apply. */
 static int test_series_transcendentals(void) {
-	static const UPD8087_RAW80 tan_quarter = {UINT64_C(0x82bc2d21e262af32), 0x3ffd};
-	static const UPD8087_RAW80 atan_half = {UINT64_C(0xed63382b0dda7b45), 0x3ffd};
-	static const UPD8087_RAW80 atan_74_75 = {UINT64_C(0xc758058f0bad342a), 0x3ffe};
-	static const UPD8087_RAW80 exp2_quarter_m1 = {UINT64_C(0xc1bf828c6dc54b7a), 0x3ffc};
-	static const UPD8087_RAW80 exp2_tiny_m1 = {UINT64_C(0xb1722757b1b2935f), 0x3fec};
-	static const UPD8087_RAW80 log2_three = {UINT64_C(0xcae00d1cfdeb43d0), 0x3fff};
-	static const UPD8087_RAW80 log2_five_quarters = {UINT64_C(0xa4d3c25e68dc57f2), 0x3ffd};
-	static const UPD8087_RAW80 three = {UINT64_C(0xc000000000000000), 0x4000};
-	static const UPD8087_RAW80 seventy_four = {UINT64_C(0x9400000000000000), 0x4005};
-	static const UPD8087_RAW80 seventy_five = {UINT64_C(0x9600000000000000), 0x4005};
-	static const UPD8087_RAW80 tiny = {UINT64_C(0x8000000000000000), 0x3fed}; /* 2^-18 */
-	UPD8087_STATE state;
+	static const I8087_RAW80 tan_quarter = {UINT64_C(0x82bc2d21e262af32), 0x3ffd};
+	static const I8087_RAW80 atan_half = {UINT64_C(0xed63382b0dda7b45), 0x3ffd};
+	static const I8087_RAW80 atan_74_75 = {UINT64_C(0xc758058f0bad342a), 0x3ffe};
+	static const I8087_RAW80 exp2_quarter_m1 = {UINT64_C(0xc1bf828c6dc54b7a), 0x3ffc};
+	static const I8087_RAW80 exp2_tiny_m1 = {UINT64_C(0xb1722757b1b2935f), 0x3fec};
+	static const I8087_RAW80 log2_three = {UINT64_C(0xcae00d1cfdeb43d0), 0x3fff};
+	static const I8087_RAW80 log2_five_quarters = {UINT64_C(0xa4d3c25e68dc57f2), 0x3ffd};
+	static const I8087_RAW80 three = {UINT64_C(0xc000000000000000), 0x4000};
+	static const I8087_RAW80 seventy_four = {UINT64_C(0x9400000000000000), 0x4005};
+	static const I8087_RAW80 seventy_five = {UINT64_C(0x9600000000000000), 0x4005};
+	static const I8087_RAW80 tiny = {UINT64_C(0x8000000000000000), 0x3fed}; /* 2^-18 */
+	I8087_STATE state;
 
-	upd8087_set_host_fpu(false);
+	i8087_set_host_fpu(false);
 	reset_enabled(&state);
 	state.control = (uint16_t)((state.control & 0xfcff) | 0x0000); /* 24-bit precision */
 	set_stack_value(&state, 0, TEST_QUARTER);
-	CHECK(execute_register(&state, 0xd9, 0xf2) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf2) == I8087_EXECUTED &&
 	          within_ulps(state.reg[(state.top + 1) & 7], tan_quarter, 8),
 	      "series FPTAN tan(1/4), at 24-bit precision control");
 	reset_enabled(&state);
 	set_stack_value(&state, 1, TEST_QUARTER);
 	set_stack_value(&state, 0, TEST_HALF);
-	CHECK(execute_register(&state, 0xd9, 0xf3) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf3) == I8087_EXECUTED &&
 	          within_ulps(state.reg[state.top], atan_half, 8),
 	      "series FPATAN atan(1/2)");
 	reset_enabled(&state);
 	set_stack_value(&state, 1, seventy_four);
 	set_stack_value(&state, 0, seventy_five);
-	CHECK(execute_register(&state, 0xd9, 0xf3) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf3) == I8087_EXECUTED &&
 	          within_ulps(state.reg[state.top], atan_74_75, 8),
 	      "series FPATAN atan(74/75) near y = x");
 	reset_enabled(&state);
 	set_stack_value(&state, 0, TEST_QUARTER);
-	CHECK(execute_register(&state, 0xd9, 0xf0) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf0) == I8087_EXECUTED &&
 	          within_ulps(state.reg[state.top], exp2_quarter_m1, 8),
 	      "series F2XM1 2^(1/4)-1");
 	reset_enabled(&state);
 	set_stack_value(&state, 0, tiny);
-	CHECK(execute_register(&state, 0xd9, 0xf0) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf0) == I8087_EXECUTED &&
 	          within_ulps(state.reg[state.top], exp2_tiny_m1, 8),
 	      "series F2XM1 keeps the digits of 2^(2^-18)-1");
 	reset_enabled(&state);
 	set_stack_value(&state, 1, TEST_ONE);
 	set_stack_value(&state, 0, three);
-	CHECK(execute_register(&state, 0xd9, 0xf1) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf1) == I8087_EXECUTED &&
 	          within_ulps(state.reg[state.top], log2_three, 8),
 	      "series FYL2X log2(3)");
 	reset_enabled(&state);
 	set_stack_value(&state, 1, TEST_ONE);
 	set_stack_value(&state, 0, TEST_QUARTER);
-	CHECK(execute_register(&state, 0xd9, 0xf9) == UPD8087_EXECUTED &&
+	CHECK(execute_register(&state, 0xd9, 0xf9) == I8087_EXECUTED &&
 	          within_ulps(state.reg[state.top], log2_five_quarters, 8),
 	      "series FYL2XP1 log2(5/4)");
-	upd8087_set_host_fpu(true);
+	i8087_set_host_fpu(true);
 	return 0;
 }
 
@@ -1516,12 +1516,12 @@ static int run_core_tests(void) {
 int main(void) {
 	/* M123: the whole battery with the SoftFloat series, then (on x86
 	 * hosts) with the host x87 path. */
-	upd8087_set_host_fpu(false);
+	i8087_set_host_fpu(false);
 	if (run_core_tests()) {
 		return 1;
 	}
-	if (upd8087_host_fpu_available()) {
-		upd8087_set_host_fpu(true);
+	if (i8087_host_fpu_available()) {
+		i8087_set_host_fpu(true);
 		if (run_core_tests()) {
 			return 1;
 		}

@@ -349,7 +349,7 @@ struct GuiState {
 	int pending_sgp_mode = SGP_SPEED_MODEL_DEFAULT;
 	int pending_sgp_multiplier = 1;
 	bool pending_ndp8087_enabled = false;
-	int pending_ndp8087_clock_hz = static_cast<int>(UPD8087_DEFAULT_CLOCK_HZ);
+	int pending_ndp8087_clock_hz = static_cast<int>(I8087_DEFAULT_CLOCK_HZ);
 	bool pending_ndp8087_host_fpu = true;
 	bool pending_nmode_enable = false; /* M137 */
 	int pending_pacing_ms = 0;
@@ -1310,9 +1310,9 @@ static const char *settings_label(SettingsPanel panel) {
 static void open_settings_panel(SettingsPanel panel) {
 	switch (panel) {
 	case SettingsPanel::ndp8087:
-		g_gui.pending_ndp8087_enabled = np2cfg.upd8087_enable != 0;
-		g_gui.pending_ndp8087_clock_hz = static_cast<int>(np2cfg.upd8087_clock_hz);
-		g_gui.pending_ndp8087_host_fpu = np2cfg.upd8087_host_fpu != 0;
+		g_gui.pending_ndp8087_enabled = np2cfg.i8087_enable != 0;
+		g_gui.pending_ndp8087_clock_hz = static_cast<int>(np2cfg.i8087_clock_hz);
+		g_gui.pending_ndp8087_host_fpu = np2cfg.i8087_host_fpu != 0;
 		break;
 	case SettingsPanel::nmode:
 		g_gui.pending_nmode_enable = np2cfg.v1v2_nmode_enable == 0;
@@ -1456,15 +1456,15 @@ static bool apply_settings_panel(SettingsPanel panel, void (*reset)(void) = rese
 		return true;
 	case SettingsPanel::ndp8087:
 		// M123: host x87 changes on OK without a reset.
-		if ((np2cfg.upd8087_host_fpu != 0) != g_gui.pending_ndp8087_host_fpu) {
-			np2cfg.upd8087_host_fpu = g_gui.pending_ndp8087_host_fpu ? 1 : 0;
-			upd8087_set_host_fpu(np2cfg.upd8087_host_fpu != 0);
+		if ((np2cfg.i8087_host_fpu != 0) != g_gui.pending_ndp8087_host_fpu) {
+			np2cfg.i8087_host_fpu = g_gui.pending_ndp8087_host_fpu ? 1 : 0;
+			i8087_set_host_fpu(np2cfg.i8087_host_fpu != 0);
 			sysmng_update(SYS_UPDATECFG);
 		}
-		if (((np2cfg.upd8087_enable != 0) != g_gui.pending_ndp8087_enabled) ||
-		    (np2cfg.upd8087_clock_hz != static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz))) {
-			np2cfg.upd8087_enable = g_gui.pending_ndp8087_enabled ? 1 : 0;
-			np2cfg.upd8087_clock_hz = static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz);
+		if (((np2cfg.i8087_enable != 0) != g_gui.pending_ndp8087_enabled) ||
+		    (np2cfg.i8087_clock_hz != static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz))) {
+			np2cfg.i8087_enable = g_gui.pending_ndp8087_enabled ? 1 : 0;
+			np2cfg.i8087_clock_hz = static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz);
 			sysmng_update(SYS_UPDATECFG | SYS_UPDATECLOCK);
 			reset();
 		}
@@ -1565,19 +1565,19 @@ static void draw_settings_panel(void) {
 		const char *problem = nullptr;
 		switch (panel) {
 		case SettingsPanel::ndp8087: {
-			if ((g_gui.pending_ndp8087_clock_hz < static_cast<int>(UPD8087_MIN_CLOCK_HZ)) ||
-			    (g_gui.pending_ndp8087_clock_hz > static_cast<int>(UPD8087_MAX_CLOCK_HZ)) ||
-			    !upd8087_clock_valid(static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz))) {
+			if ((g_gui.pending_ndp8087_clock_hz < static_cast<int>(I8087_MIN_CLOCK_HZ)) ||
+			    (g_gui.pending_ndp8087_clock_hz > static_cast<int>(I8087_MAX_CLOCK_HZ)) ||
+			    !i8087_clock_valid(static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz))) {
 				problem = "8087 clock must be between 1000000 and 20000000 Hz.";
 			}
 			const bool requested_changed =
-			    ((np2cfg.upd8087_enable != 0) != g_gui.pending_ndp8087_enabled) ||
-			    (np2cfg.upd8087_clock_hz != static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz));
+			    ((np2cfg.i8087_enable != 0) != g_gui.pending_ndp8087_enabled) ||
+			    (np2cfg.i8087_clock_hz != static_cast<UINT32>(g_gui.pending_ndp8087_clock_hz));
 			ImGui::TextUnformatted("Intel 8087 (NDP)");
 			ImGui::Separator();
 			ImGui::Checkbox("Enable 8087", &g_gui.pending_ndp8087_enabled);
 			draw_ndp8087_clock_input(&g_gui.pending_ndp8087_clock_hz);
-			if (upd8087_host_fpu_available()) {
+			if (i8087_host_fpu_available()) {
 				ImGui::Checkbox("Host x87", &g_gui.pending_ndp8087_host_fpu);
 				ImGui::TextDisabled("FPTAN/FPATAN/F2XM1/FYL2X/FYL2XP1 on the host x87.");
 				ImGui::TextDisabled("Faster and closer to exact; results may differ from "
@@ -1585,8 +1585,8 @@ static void draw_settings_panel(void) {
 			} else {
 				ImGui::TextDisabled("Transcendentals: SoftFloat series (no host x87).");
 			}
-			ImGui::Text("Active: %s, %u Hz", upd8087.enabled ? "enabled" : "disabled",
-			            static_cast<unsigned int>(upd8087.clock_hz));
+			ImGui::Text("Active: %s, %u Hz", i8087.enabled ? "enabled" : "disabled",
+			            static_cast<unsigned int>(i8087.clock_hz));
 			if (requested_changed) {
 				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f),
 				                   "Requested values apply on guest reset.");
@@ -5184,7 +5184,8 @@ static void draw_advanced_settings_menu(void) {
 		ImGui::EndMenu();
 	}
 	ImGui::Separator();
-	if (ImGui::MenuItem(settings_label(SettingsPanel::ndp8087), nullptr, np2cfg.upd8087_enable != 0)) {
+	if (ImGui::MenuItem(settings_label(SettingsPanel::ndp8087), nullptr,
+	                    np2cfg.i8087_enable != 0)) {
 		open_settings_panel(SettingsPanel::ndp8087);
 	}
 	if (ImGui::MenuItem(settings_label(SettingsPanel::nmode), nullptr, np2cfg.v1v2_nmode_enable != 0)) {
@@ -10034,7 +10035,7 @@ BOOL gui_settings_hostfat_guard_selftest(const char *root) {
 	bmsiocfg = saved_bms;
 	emjvacfg = saved_emj;
 	sys_updates = saved_updates;
-	upd8087_set_host_fpu(saved_cfg.upd8087_host_fpu != 0);
+	i8087_set_host_fpu(saved_cfg.i8087_host_fpu != 0);
 	if (failure) {
 		std::fprintf(stderr, "selftest: %s\n", failure);
 		return FAILURE;
@@ -10078,21 +10079,22 @@ static BOOL settings_panel_apply_selftest(void) {
 	apply_settings_panel(SettingsPanel::nmode, count_reset);
 	const bool nmode_applied = np2cfg.v1v2_nmode_enable == 0 && np2cfg.boot_mode == BOOTMODE_AUTO && resets == 3;
 
-	np2cfg.upd8087_enable = 0;
-	np2cfg.upd8087_host_fpu = 1;
+	np2cfg.i8087_enable = 0;
+	np2cfg.i8087_host_fpu = 1;
 	open_settings_panel(SettingsPanel::ndp8087);
 	g_gui.pending_ndp8087_host_fpu = false;
 	apply_settings_panel(SettingsPanel::ndp8087, count_reset);
-	const bool host_fpu_applied = np2cfg.upd8087_host_fpu == 0 && !upd8087_host_fpu_active() && resets == 3;
+	const bool host_fpu_applied =
+	    np2cfg.i8087_host_fpu == 0 && !i8087_host_fpu_active() && resets == 3;
 	g_gui.pending_ndp8087_enabled = true;
 	apply_settings_panel(SettingsPanel::ndp8087, count_reset);
-	const bool ndp_applied = np2cfg.upd8087_enable == 1 && resets == 4;
+	const bool ndp_applied = np2cfg.i8087_enable == 1 && resets == 4;
 
 	g_gui = saved_gui;
 	np2cfg = saved_cfg;
 	np2oscfg = saved_oscfg;
 	sys_updates = saved_updates;
-	upd8087_set_host_fpu(saved_cfg.upd8087_host_fpu != 0);
+	i8087_set_host_fpu(saved_cfg.i8087_host_fpu != 0);
 	if (!sgp_staged || !sgp_applied || !pacing_reopened || !pacing_applied ||
 	    !nmode_staged || !nmode_applied || !host_fpu_applied || !ndp_applied) {
 		std::fprintf(stderr, "selftest: M193_SETTINGS_PANEL_APPLY\n");
