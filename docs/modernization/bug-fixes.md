@@ -63,6 +63,26 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M212 — Conditional transfers to the next address were charged as not taken
+
+- **Symptom/scope:** in the uPD9002's compatible mode on the PC-88VA, VA2
+  and VA3, a taken `JR cc`, `DJNZ`, `JP cc`, `CALL cc` or `RET cc` whose
+  target is the next address (`JR NZ,+0`, `DJNZ +0`) took the time of one not
+  taken, so delays written with them ran too fast. The PC-8801 and PC-8001
+  models and the FDD unit's CPU are not affected.
+- **Demonstrated cause:** `cpu/upd9002_upd70008.cpp` called a transfer taken
+  when the PC after it was not the next address, which cannot tell this case.
+  The same comparison kept the VA's data access history over such a
+  transfer, which changed the time of a following `JP cc`.
+- **Correction:** `BranchTaken()` decides from B or F before the instruction
+  runs, also after a DD or FD prefix. The cost values are unchanged.
+- **Verification:** ctest `vaeg_upd9002_brkem_upd70008` compares a transfer to
+  the next address with one 16 bytes further for all 29 opcodes, with and
+  without DD, taken and not, VA and VA2, H and S (464 cases). All 232 taken
+  cases failed before; none fails now.
+- **Task/commit:** [M212 task](../agents/tasks/M212_conditional_branch_cost.md);
+  [7df3f11f](https://github.com/nakatamaho/vaeg/commit/7df3f11fb5b5d10fdecf89874801c162d4a21408).
+
 ### M211 — SGP 1-bpp expansion with TP=1 combined the old destination
 
 - **Symptom/scope:** in 320x200 65536-colour mode, glyphs a commercial
