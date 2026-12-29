@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M212 — VA の uPD70008 の役で、条件分岐の時間を分岐したかどうかで正しく選ぶ
 
-Status: **G212 PASSED（保守者、2026-12-29、Windows 版 ca3abf9c）。**
+Status: **G212 PASSED（保守者、2026-12-29、Windows 版 ca3abf9c）; merged to `main` with `--no-ff` at [798e880b](https://github.com/nakatamaho/vaeg/commit/798e880b3558af1730ba254a16d7f6feba452e2a).**
 Branch: `milestone/m212-conditional-branch-cost`; commit prefix `M212:`.
 
 ## 依頼（保守者、2026-12-08）
