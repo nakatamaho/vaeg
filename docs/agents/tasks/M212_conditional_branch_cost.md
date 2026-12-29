@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M212 — VA の uPD70008 の役で、条件分岐の時間を分岐したかどうかで正しく選ぶ
 
-Status: **IN PROGRESS; G212 human gate PENDING.**
+Status: **G212 PASSED（保守者、2026-12-29、Windows 版 ca3abf9c）。**
 Branch: `milestone/m212-conditional-branch-cost`; commit prefix `M212:`.
 
 ## 依頼（保守者、2026-12-08）
@@ -86,10 +86,13 @@ SST と ZEX は、時間だけの変更なので実行していない。
 
 ## 統合キャンペーンの扱い
 
-メディア／デモの回帰と、実際の表示・画面自動化の 2 種は、NOT_RUN
-（マージの前に保守者に確認する）。
+メディア／デモの回帰と、実際の表示・画面自動化の 2 種は、**NOT_RUN
+（保守者が省略を選択、2026-12-29）**。PASS ではない。
 
 ## G212（人のゲート）
 
 標準のゲート。VA／VA2 の V1／V2 モードで、普段の BASIC やゲームの速さが
 変わらないことも見る。
+
+**合格（保守者、2026-12-29、Windows 版 ca3abf9c、SHA-256
+`5db2548ab0ce5394473b4307179621019bb96e414ccf78d319d635ab1737001a`）。**
