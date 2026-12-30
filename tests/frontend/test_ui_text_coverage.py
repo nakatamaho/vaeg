@@ -21,7 +21,7 @@
 # STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
 # IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
-"""Every Japanese text the menus look up has an entry in ui_text.cpp."""
+"""Every Japanese text of the GUI has an entry in ui_text.cpp."""
 
 import pathlib
 import re
@@ -88,6 +88,27 @@ class Coverage(unittest.TestCase):
             rest = re.sub(r"\bTR\(\s*" + LITERALS + r"\s*\)", "", STATIC_TABLE.sub("", body))
             self.assertEqual(sorted(japanese(re.findall(LITERALS, rest))), [],
                              "UI_TEXT_NOT_LOOKED_UP " + name)
+
+    def test_whole_gui(self):
+        """Dialogs and status texts too; self-tests keep the Japanese ones."""
+        excluded = (r"^[a-zA-Z][^\n;=]*?\b(?:\w*_selftest|draw_language_menu|load_gui_font)"
+                    r"\([^;{}]*\)\s*\{\n.*?^\}")
+        for path in ("sdl2/gui/gui.cpp", "sdl2/dropmedia.cpp", "sdl2/machine_status.c",
+                     "sdl2/kbdmap.c", "sdl2/mode_label.c"):
+            source = re.sub(excluded, "", read(path), flags=re.S | re.M)
+            source = re.sub(r"fprintf\(stderr.*?;", "", source, flags=re.S)
+            texts = japanese(re.findall(LITERALS, source))
+            if path.endswith("mode_label.c"):  # only the parts of "V1 標準" and so on
+                self.assertEqual(texts, {"標準", "ﾊｲｽﾋﾟｰﾄﾞ"})
+                texts = {mode + " " + text for mode in ("V1", "V2") for text in texts}
+            self.check(texts)
+            looked_up = STATIC_TABLE.sub("", source)
+            looked_up = re.sub(r"static constexpr char \w+\[\] =[^;]*;|"
+                               r"for \(const char \*label : \{.*?\}\)", "", looked_up, flags=re.S)
+            looked_up = re.sub(r"\b(?:TR|ui_text)\(\s*" + LITERALS + r"\s*\)", "", looked_up)
+            if path.endswith(("gui.cpp", "dropmedia.cpp", "machine_status.c")):
+                self.assertEqual(sorted(japanese(re.findall(LITERALS, looked_up))), [],
+                                 "UI_TEXT_NOT_LOOKED_UP " + path)
 
 
 if __name__ == "__main__":

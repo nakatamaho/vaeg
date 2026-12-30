@@ -25,6 +25,7 @@
 #include "compiler.h"
 #include "machine_status.h"
 #include "mode_label.h"
+#include "gui/ui_text.h"
 #include "np2info.h"
 #include "bkupmemva.h"
 #include "np2.h"
@@ -150,7 +151,7 @@ void machine_status_publish_info(void) {
 	machine_status_get(&status);
 	/* M198: the FH and later also name their memory-wait setting
 	 * ("V2 (8MHz, memory wait off)"); About moves it after "mode". */
-	snprintf(running, sizeof(running), "%s", status.mode);
+	snprintf(running, sizeof(running), "%s", ui_text(status.mode));
 	wait = pccore_88_memory_wait();
 	if (wait != PCCORE_88_MEMWAIT_NONE) {
 		const char *state = wait == PCCORE_88_MEMWAIT_ON ? "on" : "off";
@@ -170,7 +171,7 @@ void machine_status_publish_info(void) {
 	else
 		mode_label_format(next, sizeof(next), family, bkupmemva_get_88v1() != FALSE,
 		                  np2cfg.v1v2_standard != 0, pccore_88_clock4_setting());
-	np2info_set_mode_labels(status.machine, running, next);
+	np2info_set_mode_labels(status.machine, running, ui_text(next));
 }
 
 BOOL machine_status_layout(int window_height, int drawable_height, int status_height,
@@ -240,20 +241,20 @@ void machine_status_speed_line(char *text, size_t size, const VAEG_MACHINE_STATU
 	}
 	text[0] = '\0';
 	if (compact < 2)
-		snprintf(text, size, "%s | %s", status->machine, status->mode);
+		snprintf(text, size, "%s | %s", status->machine, ui_text(status->mode));
 	if ((flags & VAEG_DISPINFO_CPU_CLOCK) && compact < 3) {
 		machine_status_clock(clock, sizeof(clock), status->cpu_hz);
 		status_append(text, size, "%sCPU %s", text[0] ? " | " : "", clock);
 		if (accelerated && !paused && speed->valid && compact == 0)
-			status_append(text, size, " → 約%.1fMHz相当", speed->equivalent_mhz);
+			status_append(text, size, ui_text(" → 約%.1fMHz相当"), speed->equivalent_mhz);
 	}
 	if (paused)
-		status_append(text, size, "%s一時停止", text[0] ? " | " : "");
+		status_append(text, size, ui_text("%s一時停止"), text[0] ? " | " : "");
 	else if (accelerated) {
 		if (speed->valid)
-			status_append(text, size, "%s▶▶ %.1f倍", text[0] ? " | " : "", speed->speed);
+			status_append(text, size, ui_text("%s▶▶ %.1f倍"), text[0] ? " | " : "", speed->speed);
 		else
-			status_append(text, size, "%s▶▶ 計測中", text[0] ? " | " : "");
+			status_append(text, size, ui_text("%s▶▶ 計測中"), text[0] ? " | " : "");
 	}
 	if ((flags & VAEG_DISPINFO_SGP_CLOCK) && status->has_sgp && compact == 0) {
 		machine_status_clock(clock, sizeof(clock), status->sgp_hz);
@@ -261,15 +262,15 @@ void machine_status_speed_line(char *text, size_t size, const VAEG_MACHINE_STATU
 	}
 	if (flags & VAEG_DISPINFO_FPS) {
 		if (paused)
-			status_append(text, size, "%s描画 -- FPS", text[0] ? " | " : "");
+			status_append(text, size, ui_text("%s描画 -- FPS"), text[0] ? " | " : "");
 		else
-			status_append(text, size, "%s描画 %u.%u FPS", text[0] ? " | " : "",
+			status_append(text, size, ui_text("%s描画 %u.%u FPS"), text[0] ? " | " : "",
 			              (unsigned)(draw_fps / 10), (unsigned)(draw_fps % 10));
 	}
 	if ((flags & VAEG_DISPINFO_FRAME) && compact == 0)
 		status_append(text, size, " | FRAME %u", (unsigned)frames);
 	if (!text[0])
-		snprintf(text, size, "%s", status->mode);
+		snprintf(text, size, "%s", ui_text(status->mode));
 }
 
 void machine_status_line(char *text, size_t size, const VAEG_MACHINE_STATUS *status, UINT flags,
@@ -278,7 +279,7 @@ void machine_status_line(char *text, size_t size, const VAEG_MACHINE_STATUS *sta
 
 	if (text == NULL || size == 0 || status == NULL)
 		return;
-	snprintf(text, size, "%s | %s", status->machine, status->mode);
+	snprintf(text, size, "%s | %s", status->machine, ui_text(status->mode));
 	if (flags & VAEG_DISPINFO_CPU_CLOCK) {
 		machine_status_clock(clock, sizeof(clock), status->cpu_hz);
 		status_append(text, size, " | CPU %s", clock);

@@ -639,7 +639,7 @@ static BOOL save_screenshot(BOOL with_graphics_analysis) {
 		return (FAILURE);
 	}
 	if (timemng_gettime(&systime) != SUCCESS) {
-		g_gui.screenshot_status = "スクリーンショットの時刻取得に失敗しました。";
+		g_gui.screenshot_status = TR("スクリーンショットの時刻取得に失敗しました。");
 		return (FAILURE);
 	}
 	// M110: screenshots/ next to the executable (one directory for all
@@ -658,7 +658,7 @@ static BOOL save_screenshot(BOOL with_graphics_analysis) {
 		}
 	}
 	if (attempt == 1000) {
-		g_gui.screenshot_status = "スクリーンショット名を確保できません。";
+		g_gui.screenshot_status = TR("スクリーンショット名を確保できません。");
 		return (FAILURE);
 	}
 	if (!with_graphics_analysis) {
@@ -671,11 +671,11 @@ static BOOL save_screenshot(BOOL with_graphics_analysis) {
 		return SUCCESS;
 	}
 	if (scrnmng_save_guest_frame_with_analysis(path) != SUCCESS) {
-		g_gui.screenshot_status = "スクリーンショット保存に失敗しました: ";
+		g_gui.screenshot_status = TR("スクリーンショット保存に失敗しました: ");
 		g_gui.screenshot_status += SDL_GetError();
 		return (FAILURE);
 	}
-	g_gui.screenshot_status = "スクリーンショット（加工前）を保存しました: ";
+	g_gui.screenshot_status = TR("スクリーンショット（加工前）を保存しました: ");
 	g_gui.screenshot_status += path;
 	std::fprintf(stderr, "screenshot saved path=%s\n", path);
 	return (SUCCESS);
@@ -686,7 +686,7 @@ static bool generate_recording_path(void) {
 	char directory[MAX_PATH];
 	const UINT32 ticks = SDL_GetTicks();
 	if (timemng_gettime(&systime) != SUCCESS) {
-		g_gui.recording_status = "録画用の時刻を取得できません。";
+		g_gui.recording_status = TR("録画用の時刻を取得できません。");
 		return false;
 	}
 	(void)file_getappdir(directory, sizeof(directory), "recordings");
@@ -701,7 +701,7 @@ static bool generate_recording_path(void) {
 			return true;
 		}
 	}
-	g_gui.recording_status = "重複しない録画ファイル名を確保できません。";
+	g_gui.recording_status = TR("重複しない録画ファイル名を確保できません。");
 	return false;
 }
 
@@ -786,14 +786,14 @@ static void update_compression_notification(CompressionNotification &view,
 	if (view.notice_id != status.notice_id) {
 		view.notice_id = status.notice_id;
 		if (status.notice[0]) {
-			view.error_title = "圧縮を開始できませんでした。元の録画は残っています。";
+			view.error_title = TR("圧縮を開始できませんでした。元の録画は残っています。");
 			view.error_detail = status.notice;
 			view.details = false;
 		}
 	}
 	if (view.failure_id != status.failure_id) {
 		view.failure_id = status.failure_id;
-		view.error_title = "圧縮できませんでした。元の録画は残っています。";
+		view.error_title = TR("圧縮できませんでした。元の録画は残っています。");
 		view.error_detail = status.failure;
 		view.details = false;
 	}
@@ -807,7 +807,7 @@ static void update_compression_notification(CompressionNotification &view,
 		view.output = status.output;
 		view.completed_until = now + 6000;
 	} else if (status.state == VAEG_MP4_FAILED) {
-		view.error_title = "圧縮できませんでした。元の録画は残っています。";
+		view.error_title = TR("圧縮できませんでした。元の録画は残っています。");
 		view.error_detail = std::string(status.source) + "\n" + status.error;
 		view.details = false;
 	} else if (status.state == VAEG_MP4_CANCELLED) {
@@ -860,47 +860,47 @@ static void draw_compression_notification(const VAEG_MP4_STATUS &status, Uint64 
 	                     ImGuiWindowFlags_NoFocusOnAppearing)) {
 		if (active) {
 			if (status.state != VAEG_MP4_RUNNING) {
-				ImGui::TextUnformatted("圧縮を待機中…");
+				ImGui::TextUnformatted(TR("圧縮を待機中…"));
 			} else if (status.finishing) {
-				ImGui::TextUnformatted("仕上げ中…");
+				ImGui::TextUnformatted(TR("仕上げ中…"));
 			} else if (status.progress >= 0) {
-				ImGui::Text("圧縮中… %.0f%%", status.progress * 100);
+				ImGui::Text(TR("圧縮中… %.0f%%"), status.progress * 100);
 			} else {
 				constexpr char spinner[] = "|/-\\";
-				ImGui::Text("圧縮中… %c", spinner[(now / 150) % 4]);
+				ImGui::Text(TR("圧縮中… %c"), spinner[(now / 150) % 4]);
 			}
 			if (status.state == VAEG_MP4_RUNNING && status.progress >= 0)
 				ImGui::ProgressBar(static_cast<float>(status.progress), ImVec2(-1, 0));
 			if (status.pending)
-				ImGui::Text("待機 %u 件", status.pending);
-			if (ImGui::Button("中止##compression"))
+				ImGui::Text(TR("待機 %u 件"), status.pending);
+			if (ImGui::Button(TR("中止##compression")))
 				vaeg_recording_mp4_cancel();
 		} else if (completed) {
-			ImGui::TextUnformatted("圧縮しました");
+			ImGui::TextUnformatted(TR("圧縮しました"));
 			if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows))
 				view.completed_until = now + 6000;
-			if (ImGui::Button("保存先を開く")) {
+			if (ImGui::Button(TR("保存先を開く"))) {
 				try {
 					const auto dir = fs::u8path(view.output).parent_path().generic_u8string();
 					if (SDL_OpenURL(compression_directory_url(dir).c_str()) != 0)
 						throw std::runtime_error(SDL_GetError());
 				} catch (const std::exception &error) {
-					view.error_title = "保存先を開けませんでした。";
+					view.error_title = TR("保存先を開けませんでした。");
 					view.error_detail = error.what();
 				}
 			}
 		} else if (cancelled) {
-			ImGui::TextWrapped("圧縮を中止しました。元の録画は残っています。");
+			ImGui::TextWrapped(TR("圧縮を中止しました。元の録画は残っています。"));
 		}
 		if (!view.error_title.empty()) {
 			if (active || completed || cancelled)
 				ImGui::Separator();
 			ImGui::TextWrapped("%s", view.error_title.c_str());
-			if (ImGui::Button("詳細##compression"))
+			if (ImGui::Button(TR("詳細##compression")))
 				view.details = !view.details;
 			if (view.details)
 				ImGui::TextWrapped("%s", view.error_detail.c_str());
-			if (ImGui::Button("閉じる##compression_error")) {
+			if (ImGui::Button(TR("閉じる##compression_error"))) {
 				view.error_title.clear();
 				view.error_detail.clear();
 				view.details = false;
@@ -916,19 +916,19 @@ static void start_recording_from_dialog(void) {
 
 	vaeg_recording_get_capabilities(&capabilities);
 	if (!capabilities.backend_available) {
-		g_gui.recording_status = "このビルドでは録画を利用できません。";
+		g_gui.recording_status = TR("このビルドでは録画を利用できません。");
 		return;
 	}
 	if (g_gui.recording_source == VAEG_RECORDING_SOURCE_DISPLAYED) {
 		VAEG_RECORDING_VIDEO_DESCRIPTOR descriptor{};
 		UINT32 generation = 0;
 		if (scrnmng_get_displayed_recording_video_descriptor(&descriptor, &generation) != SUCCESS) {
-			g_gui.recording_status = "現在の描画方式では表示後の画面を録画できません。";
+			g_gui.recording_status = TR("現在の描画方式では表示後の画面を録画できません。");
 			return;
 		}
 	}
 	if (!parse_recording_frame_limit(g_gui.recording_frame_limit, &frame_limit)) {
-		g_gui.recording_status = "フレーム数は正の整数、または空欄を指定してください。";
+		g_gui.recording_status = TR("フレーム数は正の整数、または空欄を指定してください。");
 		return;
 	}
 	if (g_gui.recording_auto_path && !generate_recording_path()) {
@@ -937,13 +937,13 @@ static void start_recording_from_dialog(void) {
 	if (g_gui.recording_source == VAEG_RECORDING_SOURCE_NATIVE &&
 	    scrnmng_configure_native_recording(g_gui.recording_include_osd,
 	                                       g_gui.recording_follow_rotation) != SUCCESS) {
-		g_gui.recording_status = "録画中は設定を変更できません。";
+		g_gui.recording_status = TR("録画中は設定を変更できません。");
 		return;
 	}
 	recording_export_requested = g_gui.recording_create_mp4;
 	if (!vaeg_recording_session_start(g_gui.recording_path,
 	                                  static_cast<uint32_t>(g_gui.recording_source), frame_limit)) {
-		g_gui.recording_status = "録画開始に失敗しました: ";
+		g_gui.recording_status = TR("録画開始に失敗しました: ");
 		g_gui.recording_status += vaeg_recording_native_session_last_error();
 		return;
 	}
@@ -951,8 +951,8 @@ static void start_recording_from_dialog(void) {
 	vaeg_recording_runtime_clear_event();
 	g_gui.recording_open = false;
 	g_gui.recording_status = g_gui.recording_source == VAEG_RECORDING_SOURCE_DISPLAYED
-	                             ? "録画中（Displayed video / FFV1 + PCM）"
-	                             : "録画中（Native video / FFV1 + PCM）";
+	                             ? TR("録画中（Displayed video / FFV1 + PCM）")
+	                             : TR("録画中（Native video / FFV1 + PCM）");
 }
 
 enum class RecordingControlAction {
@@ -1110,7 +1110,7 @@ static void draw_recording_dialog(void) {
 	VAEG_RECORDING_CAPABILITIES capabilities{};
 	vaeg_recording_get_capabilities(&capabilities);
 	prepare_dialog(52.0f, 38.0f, ImGuiCond_Appearing);
-	if (!ImGui::Begin("録画の詳細設定", &g_gui.recording_open)) {
+	if (!ImGui::Begin(TR("録画の詳細設定"), &g_gui.recording_open)) {
 		ImGui::End();
 		return;
 	}
@@ -1118,26 +1118,26 @@ static void draw_recording_dialog(void) {
 	const float footer = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
 	ImGui::BeginChild("recording-settings", ImVec2(0, -footer));
 	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextUnformatted("形式: PCM音声 / MKV");
-	ImGui::TextDisabled("ゲスト時間基準。処理が追いつかない場合は実行速度が低下します。");
+	ImGui::TextUnformatted(TR("形式: PCM音声 / MKV"));
+	ImGui::TextDisabled(TR("ゲスト時間基準。処理が追いつかない場合は実行速度が低下します。"));
 	ImGui::BeginDisabled(active);
-	ImGui::TextUnformatted("圧縮方式");
-	ImGui::RadioButton("FFV1（可逆圧縮）", true);
+	ImGui::TextUnformatted(TR("圧縮方式"));
+	ImGui::RadioButton(TR("FFV1（可逆圧縮）"), true);
 	ImGui::BeginDisabled();
-	ImGui::RadioButton("H.264（ハードウェア・リアルタイム）", false);
+	ImGui::RadioButton(TR("H.264（ハードウェア・リアルタイム）"), false);
 	ImGui::EndDisabled();
-	ImGui::TextDisabled("リアルタイムH.264録画は未対応です。保存後のMP4変換は別の機能です。");
+	ImGui::TextDisabled(TR("リアルタイムH.264録画は未対応です。保存後のMP4変換は別の機能です。"));
 	ImGui::BeginDisabled(!vaeg_recording_mp4_available() && !g_gui.recording_create_mp4);
-	if (ImGui::Checkbox("圧縮する", &g_gui.recording_create_mp4)) {
+	if (ImGui::Checkbox(TR("圧縮する"), &g_gui.recording_create_mp4)) {
 		np2oscfg.recording_create_mp4 = g_gui.recording_create_mp4 ? 1 : 0;
 		sysmng_update(SYS_UPDATEOSCFG);
 	}
 	ImGui::EndDisabled();
-	ImGui::TextWrapped("変換方式: %s", vaeg_recording_mp4_backend());
-	ImGui::TextDisabled("元のMKVを残し、同名のMP4を別途作成します。既存MP4は上書きしません。");
-	ImGui::TextDisabled("H.264 / AAC、最大1280×720。変換はバックグラウンドで行います。");
-	ImGui::TextDisabled("アプリ終了時は変換を中止します（元のMKVは残ります）。");
-	ImGui::TextUnformatted("録画対象");
+	ImGui::TextWrapped(TR("変換方式: %s"), vaeg_recording_mp4_backend());
+	ImGui::TextDisabled(TR("元のMKVを残し、同名のMP4を別途作成します。既存MP4は上書きしません。"));
+	ImGui::TextDisabled(TR("H.264 / AAC、最大1280×720。変換はバックグラウンドで行います。"));
+	ImGui::TextDisabled(TR("アプリ終了時は変換を中止します（元のMKVは残ります）。"));
+	ImGui::TextUnformatted(TR("録画対象"));
 	if (ImGui::RadioButton("Native video", g_gui.recording_source == VAEG_RECORDING_SOURCE_NATIVE)) {
 		set_recording_source(VAEG_RECORDING_SOURCE_NATIVE);
 	}
@@ -1151,25 +1151,26 @@ static void draw_recording_dialog(void) {
 	}
 	ImGui::EndDisabled();
 	if (!displayed_available)
-		ImGui::TextDisabled("現在の描画方式ではDisplayed videoを利用できません。");
+		ImGui::TextDisabled(TR("現在の描画方式ではDisplayed videoを利用できません。"));
 	if (g_gui.recording_source == VAEG_RECORDING_SOURCE_DISPLAYED) {
-		ImGui::TextDisabled("シェーダー・余白・OSD・GUIを含む実際のクライアント画面を録画します。");
-		ImGui::TextDisabled("画面設定・サイズ変更・リセット時は保存して停止します。");
+		ImGui::TextDisabled(
+		    TR("シェーダー・余白・OSD・GUIを含む実際のクライアント画面を録画します。"));
+		ImGui::TextDisabled(TR("画面設定・サイズ変更・リセット時は保存して停止します。"));
 	}
-	ImGui::Checkbox("自動ファイル名", &g_gui.recording_auto_path);
-	ImGui::TextDisabled("実行ファイル横の recordings/ に日時付きで保存します。");
-	ImGui::TextDisabled("書き込めない場合はユーザーディレクトリを使用します。");
+	ImGui::Checkbox(TR("自動ファイル名"), &g_gui.recording_auto_path);
+	ImGui::TextDisabled(TR("実行ファイル横の recordings/ に日時付きで保存します。"));
+	ImGui::TextDisabled(TR("書き込めない場合はユーザーディレクトリを使用します。"));
 	ImGui::BeginDisabled(g_gui.recording_auto_path);
-	ImGui::TextUnformatted("保存先 (.mkv)");
+	ImGui::TextUnformatted(TR("保存先 (.mkv)"));
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::InputText("##recording-path", g_gui.recording_path, sizeof(g_gui.recording_path));
 	ImGui::EndDisabled();
 	ImGui::BeginDisabled(g_gui.recording_source == VAEG_RECORDING_SOURCE_DISPLAYED);
-	ImGui::Checkbox("OSDを含める", &g_gui.recording_include_osd);
-	ImGui::Checkbox("画面の回転に追従", &g_gui.recording_follow_rotation);
+	ImGui::Checkbox(TR("OSDを含める"), &g_gui.recording_include_osd);
+	ImGui::Checkbox(TR("画面の回転に追従"), &g_gui.recording_follow_rotation);
 	ImGui::EndDisabled();
-	ImGui::TextDisabled("録画中に回転を変更すると、現在の動画を保存して停止します。");
-	ImGui::TextUnformatted("フレーム数の上限（空欄は無制限）");
+	ImGui::TextDisabled(TR("録画中に回転を変更すると、現在の動画を保存して停止します。"));
+	ImGui::TextUnformatted(TR("フレーム数の上限（空欄は無制限）"));
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::InputText("##recording-frame-limit", g_gui.recording_frame_limit,
 	                 sizeof(g_gui.recording_frame_limit), ImGuiInputTextFlags_CharsDecimal);
@@ -1180,13 +1181,13 @@ static void draw_recording_dialog(void) {
 	}
 	const char *saved = vaeg_recording_native_session_output_path();
 	ImGui::BeginDisabled(active || !vaeg_recording_mp4_available());
-	ImGui::TextUnformatted("圧縮する録画 (.mkv)");
+	ImGui::TextUnformatted(TR("圧縮する録画 (.mkv)"));
 	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##compression-source", saved && *saved ? saved : "MKVのフルパス",
+	ImGui::InputTextWithHint("##compression-source", saved && *saved ? saved : TR("MKVのフルパス"),
 	                         g_gui.recording_compress_path, sizeof(g_gui.recording_compress_path));
 	const char *source = g_gui.recording_compress_path[0] ? g_gui.recording_compress_path : saved;
 	ImGui::BeginDisabled(!source || !*source);
-	if (ImGui::Button("保存済みの録画からMP4を作成"))
+	if (ImGui::Button(TR("保存済みの録画からMP4を作成")))
 		(void)vaeg_recording_mp4_enqueue(source);
 	ImGui::EndDisabled();
 	ImGui::EndDisabled();
@@ -1196,15 +1197,16 @@ static void draw_recording_dialog(void) {
 	ImGui::Separator();
 	const float button_padding = ImGui::GetStyle().FramePadding.x * 2.0f;
 	const float start_width =
-	    (std::max)(110.0f, ImGui::CalcTextSize("録画開始").x + button_padding);
-	const float close_width = (std::max)(110.0f, ImGui::CalcTextSize("閉じる").x + button_padding);
+	    (std::max)(110.0f, ImGui::CalcTextSize(TR("録画開始")).x + button_padding);
+	const float close_width =
+	    (std::max)(110.0f, ImGui::CalcTextSize(TR("閉じる")).x + button_padding);
 	ImGui::BeginDisabled(active || !capabilities.backend_available);
-	if (ImGui::Button("録画開始", ImVec2(start_width, 0))) {
+	if (ImGui::Button(TR("録画開始"), ImVec2(start_width, 0))) {
 		start_recording_from_dialog();
 	}
 	ImGui::EndDisabled();
 	ImGui::SameLine();
-	if (ImGui::Button("閉じる", ImVec2(close_width, 0))) {
+	if (ImGui::Button(TR("閉じる"), ImVec2(close_width, 0))) {
 		g_gui.recording_open = false;
 	}
 	ImGui::End();
@@ -1605,14 +1607,16 @@ static void draw_settings_panel(void) {
 			break;
 		}
 		case SettingsPanel::nmode:
-			ImGui::TextUnformatted("N モード (PC-88VA / VA2)");
+			ImGui::TextUnformatted(TR("N モード (PC-88VA / VA2)"));
 			ImGui::Separator();
-			ImGui::TextUnformatted(g_gui.pending_nmode_enable ? "N モード（N-BASIC）を有効にします。" :
-			                                                         "N モード（N-BASIC）を無効にします。");
-			ImGui::TextDisabled("vaeg の拡張です。実機の VA に N-BASIC はありません。");
-			ImGui::TextDisabled("ROM ディレクトリの n80.rom などが必要です。off のときは");
-			ImGui::TextDisabled("起動メニューの N を選べず、N-BASIC は表に出ません。");
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "OK でリセットして反映します。");
+			ImGui::TextUnformatted(g_gui.pending_nmode_enable
+			                           ? TR("N モード（N-BASIC）を有効にします。")
+			                           : TR("N モード（N-BASIC）を無効にします。"));
+			ImGui::TextDisabled(TR("vaeg の拡張です。実機の VA に N-BASIC はありません。"));
+			ImGui::TextDisabled(TR("ROM ディレクトリの n80.rom などが必要です。off のときは"));
+			ImGui::TextDisabled(TR("起動メニューの N を選べず、N-BASIC は表に出ません。"));
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f),
+			                   TR("OK でリセットして反映します。"));
 			break;
 		case SettingsPanel::sgp: {
 			static const char *modes[] = {"Model default", "Follow CPU", "Custom"};
@@ -1655,9 +1659,9 @@ static void draw_settings_panel(void) {
 		case SettingsPanel::pacing:
 			// M116: host pacing (PacingMs): the shortest time between two
 			// guest frames; 0 leaves the speed to the normal timing.
-			ImGui::TextUnformatted("ホストの待ち時間");
+			ImGui::TextUnformatted(TR("ホストの待ち時間"));
 			ImGui::Separator();
-			ImGui::TextUnformatted("1 フレームごとの最小間隔 (ms)");
+			ImGui::TextUnformatted(TR("1 フレームごとの最小間隔 (ms)"));
 			ImGui::SetNextItemWidth(unit * 9.0f);
 			ImGui::InputInt("##pacing-ms", &g_gui.pending_pacing_ms, 1, 8);
 			if (g_gui.pending_pacing_ms < 0)
@@ -1666,8 +1670,8 @@ static void draw_settings_panel(void) {
 				g_gui.pending_pacing_ms = VAEG_PACING_MS_MAX;
 			}
 			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-			ImGui::TextWrapped("0 で無効（ふつうは 0）。大きくするとホストの負荷は下がり、"
-			                   "エミュレーションは遅くなります。");
+			ImGui::TextWrapped(TR("0 で無効（ふつうは 0）。大きくするとホストの負荷は下がり、"
+			                      "エミュレーションは遅くなります。"));
 			ImGui::PopStyleColor();
 			break;
 		case SettingsPanel::hostfat: {
@@ -1750,7 +1754,7 @@ static void draw_settings_panel(void) {
 			ImGui::EndDisabled();
 			ImGui::SameLine();
 		}
-		if (ImGui::Button(hostdrv ? "閉じる" : "Cancel", ImVec2(button_width, 0.0f)) ||
+		if (ImGui::Button(hostdrv ? TR("閉じる") : "Cancel", ImVec2(button_width, 0.0f)) ||
 		    (!private_child && !g_gui.hostfat_error_open && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
 			open = false;
 			ImGui::CloseCurrentPopup();
@@ -1934,51 +1938,52 @@ static void apply_ems_settings(void (*reset)(void) = reset_guest) {
 
 static void draw_ems_config_dialog(void) {
 	if (g_gui.ems_config_request) {
-		ImGui::OpenPopup("EMS ボード##ems-config");
+		ImGui::OpenPopup(TR("EMS ボード##ems-config"));
 		g_gui.ems_config_request = false;
 	}
 	if (!g_gui.ems_config_open) {
 		return;
 	}
 	prepare_dialog(33.0f, 21.0f, ImGuiCond_Always, ImGuiCond_Always);
-	if (ImGui::BeginPopupModal("EMS ボード##ems-config", &g_gui.ems_config_open,
+	if (ImGui::BeginPopupModal(TR("EMS ボード##ems-config"), &g_gui.ems_config_open,
 	                           ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse)) {
 		const bool capacity_valid =
 		    !g_gui.pending_ems_enabled || ((g_gui.pending_ems_megabytes >= EMSIO_MIN_MEGABYTES) &&
 		                                   (g_gui.pending_ems_megabytes <= EMSIO_MAX_MEGABYTES));
 
-		static const char *io_styles[] = {"NEC 互換（08E1H〜08E9H）",
-		                                  "EMJ 互換（6nEEH〜7nEFH、メルコ EMJ-4000 など）"};
+		const char *const io_styles[] = {TR("NEC 互換（08E1H〜08E9H）"),
+		                                 TR("EMJ 互換（6nEEH〜7nEFH、メルコ EMJ-4000 など）")};
 		static const char *boards[] = {"0", "1", "2", "3", "4", "5", "6", "7",
 		                               "8", "9", "A", "B", "C", "D", "E", "F"};
 
-		ImGui::Checkbox("EMS ボードを使う", &g_gui.pending_ems_enabled);
+		ImGui::Checkbox(TR("EMS ボードを使う"), &g_gui.pending_ems_enabled);
 		ImGui::BeginDisabled(!g_gui.pending_ems_enabled);
 		ImGui::SetNextItemWidth(step_input_width(10));
-		ImGui::InputInt("容量 (MB)", &g_gui.pending_ems_megabytes, 1, 1);
+		ImGui::InputInt(TR("容量 (MB)"), &g_gui.pending_ems_megabytes, 1, 1);
 		ImGui::TextUnformatted("I/O");
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		ImGui::Combo("##ems-io", &g_gui.pending_ems_io, io_styles,
 		             static_cast<int>(std::size(io_styles)));
 		ImGui::BeginDisabled(g_gui.pending_ems_io != EMSVA_IO_EMJ);
 		ImGui::SetNextItemWidth(80.0f);
-		ImGui::Combo("ボード番号 (SW1)", &g_gui.pending_ems_sw1, boards,
+		ImGui::Combo(TR("ボード番号 (SW1)"), &g_gui.pending_ems_sw1, boards,
 		             static_cast<int>(std::size(boards)));
 		ImGui::EndDisabled();
 		ImGui::EndDisabled();
 		if (capacity_valid && g_gui.pending_ems_enabled) {
-			ImGui::Text("容量: %dMB", g_gui.pending_ems_megabytes);
+			ImGui::Text(TR("容量: %dMB"), g_gui.pending_ems_megabytes);
 		} else if (!capacity_valid) {
-			ImGui::Text("容量は %dMB から %dMB までです。", EMSIO_MIN_MEGABYTES,
+			ImGui::Text(TR("容量は %dMB から %dMB までです。"), EMSIO_MIN_MEGABYTES,
 			            EMSIO_MAX_MEGABYTES);
 		} else {
-			ImGui::TextUnformatted("容量: 使わない");
+			ImGui::TextUnformatted(TR("容量: 使わない"));
 		}
 		ImGui::Separator();
-		ImGui::TextWrapped("EMJ 互換では、ボード番号 n が I/O 6nEEH〜7nEFH を決めます。"
-		                   "ページフレームは I/O 153H が拡張スロットを選んでいるときだけ見えます。");
-		ImGui::TextWrapped("変更するとリセットし、EMS の内容は消えます。"
-		                   "ゲスト側に、選んだ I/O に合う EMS ドライバが必要です。");
+		ImGui::TextWrapped(
+		    TR("EMJ 互換では、ボード番号 n が I/O 6nEEH〜7nEFH を決めます。"
+		       "ページフレームは I/O 153H が拡張スロットを選んでいるときだけ見えます。"));
+		ImGui::TextWrapped(TR("変更するとリセットし、EMS の内容は消えます。"
+		                      "ゲスト側に、選んだ I/O に合う EMS ドライバが必要です。"));
 		const float button_width = 88.0f;
 		ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - (button_width * 2.0f + 8.0f));
 		ImGui::BeginDisabled(!capacity_valid);
@@ -2528,7 +2533,7 @@ static void start_hostdrv_from_picker(bool writable) {
 	    vaeg_hostdrv_gui_start(np2oscfg.hostdrv_dir, writable)) {
 		g_gui.hostdrv_error = nullptr;
 	} else {
-		g_gui.hostdrv_error = "接続できません。対応するローカルのフォルダーを選んでください。";
+		g_gui.hostdrv_error = TR("接続できません。対応するローカルのフォルダーを選んでください。");
 	}
 }
 
@@ -2538,29 +2543,29 @@ static void draw_hostdrv_config(void) {
 	    "ゲストで導入済み（読み取り専用）", "ゲストで導入済み（書き込み可）",
 	    "接続解除済み（ゲストに常駐中）"};
 	const auto status = vaeg_hostdrv_session_status();
-	ImGui::TextWrapped("%s", status_text[status]);
+	ImGui::TextWrapped("%s", TR(status_text[status]));
 	const bool available = vaeg_hostdrv_gui_available();
 	const bool private_ui = !scrnmng_client_capture_hides_paths();
 	if (!available) {
-		ImGui::TextWrapped("接続には VA のネイティブモードが必要です。");
+		ImGui::TextWrapped(TR("接続には VA のネイティブモードが必要です。"));
 	} else if (!private_ui) {
-		ImGui::TextWrapped("画面の収録中は共有先を表示・変更できません。");
+		ImGui::TextWrapped(TR("画面の収録中は共有先を表示・変更できません。"));
 	}
 	const bool valid_path = hostdrv_path_valid(np2oscfg.hostdrv_dir);
 	if (status == VAEG_HOSTDRV_DISCONNECTED && private_ui && np2oscfg.hostdrv_dir[0]) {
-		ImGui::TextWrapped("%s", valid_path ? np2oscfg.hostdrv_dir : hostdrv_path_error);
+		ImGui::TextWrapped("%s", valid_path ? np2oscfg.hostdrv_dir : TR(hostdrv_path_error));
 	}
 	const bool disconnected = status == VAEG_HOSTDRV_DISCONNECTED;
 	ImGui::BeginDisabled(!available || !disconnected);
 	ImGui::BeginDisabled(!private_ui);
-	if (ImGui::Button("フォルダーを選択…##hostdrv")) {
+	if (ImGui::Button(TR("フォルダーを選択…##hostdrv"))) {
 		open_folder_browser(np2oscfg.hostdrv_dir, true);
 	}
 	ImGui::EndDisabled();
 	// This preference neither exposes the folder nor grants access.
-	ImGui::Checkbox("書き込みを許可##hostdrv", &g_gui.hostdrv_write);
+	ImGui::Checkbox(TR("書き込みを許可##hostdrv"), &g_gui.hostdrv_write);
 	ImGui::BeginDisabled(!valid_path || !private_ui);
-	if (ImGui::Button("接続##hostdrv")) {
+	if (ImGui::Button(TR("接続##hostdrv"))) {
 		if (g_gui.hostdrv_write) {
 			g_gui.hostdrv_confirm = true;
 		} else {
@@ -2571,38 +2576,39 @@ static void draw_hostdrv_config(void) {
 	ImGui::EndDisabled();
 	ImGui::SameLine();
 	ImGui::BeginDisabled(status != VAEG_HOSTDRV_OFFERED_RO && status != VAEG_HOSTDRV_OFFERED_RW);
-	if (ImGui::Button("切り離し##hostdrv") && vaeg_hostdrv_gui_detach()) {
+	if (ImGui::Button(TR("切り離し##hostdrv")) && vaeg_hostdrv_gui_detach()) {
 		g_gui.hostdrv_write = false;
 		g_gui.hostdrv_error = nullptr;
 	}
 	ImGui::EndDisabled();
 	if (!disconnected) {
-		ImGui::TextWrapped("書き込み設定は、切り離してから変更できます。");
+		ImGui::TextWrapped(TR("書き込み設定は、切り離してから変更できます。"));
 	}
 	if (status == VAEG_HOSTDRV_REVOKED_RESIDENT) {
-		ImGui::TextWrapped("常駐情報が残っています。再接続するには、模擬 > リセットを実行してください。");
+		ImGui::TextWrapped(
+		    TR("常駐情報が残っています。再接続するには、模擬 > リセットを実行してください。"));
 	}
 	if (g_gui.hostdrv_error) {
 		ImGui::TextWrapped("%s", g_gui.hostdrv_error);
 	}
 	const char *last_refusal = vaeg_hostdrv_diag_last();
 	if (*last_refusal) {
-		ImGui::TextWrapped("最後の拒否理由: %s", last_refusal);
+		ImGui::TextWrapped(TR("最後の拒否理由: %s"), last_refusal);
 	}
-	ImGui::TextWrapped("接続後、ゲストで HOSTDRV /VAEG（オプションは大文字）を実行してください。"
-	                   "常駐中は HOSTDRV /VAEG /U またはマシンのリセットで切り離します。");
+	ImGui::TextWrapped(TR("接続後、ゲストで HOSTDRV /VAEG（オプションは大文字）を実行してください。"
+	                      "常駐中は HOSTDRV /VAEG /U またはマシンのリセットで切り離します。"));
 }
 
 static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout) {
-	const char *title = "HOSTDRV 書き込みの確認";
+	const char *title = TR("HOSTDRV 書き込みの確認");
 	if (g_gui.hostdrv_confirm && !ImGui::IsPopupOpen(title)) {
 		ImGui::OpenPopup(title);
 	}
 	if (!g_gui.hostdrv_confirm) {
 		return;
 	}
-	const char *cancel_label = "キャンセル";
-	const char *allow_label = "書き込みを許可して接続";
+	const char *cancel_label = TR("キャンセル");
+	const char *allow_label = TR("書き込みを許可して接続");
 	const ImGuiStyle &style = ImGui::GetStyle();
 	const ImVec2 work = ImGui::GetMainViewport()->WorkSize;
 	const float widest = (std::max)(ImGui::CalcTextSize(title).x, ImGui::CalcTextSize(allow_label).x);
@@ -2619,8 +2625,8 @@ static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout) {
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 3.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));
-		cancel_label = "取消";
-		allow_label = "書込を許可";
+		cancel_label = TR("取消");
+		allow_label = TR("書込を許可");
 	}
 	prepare_dialog(28.0f, 12.0f, ImGuiCond_Always, ImGuiCond_Always);
 	if (ImGui::BeginPopupModal(title, nullptr, flags)) {
@@ -2633,7 +2639,7 @@ static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout) {
 			if (compact) {
 				ImGui::TextWrapped("%s", title);
 			}
-			ImGui::TextWrapped("ゲストは、このフォルダー内のファイルを変更・削除できます。");
+			ImGui::TextWrapped(TR("ゲストは、このフォルダー内のファイルを変更・削除できます。"));
 			ImGui::TextWrapped("%s", np2oscfg.hostdrv_dir);
 			ImGui::EndChild();
 			const bool cancel = ImGui::Button(cancel_label) || ImGui::IsKeyPressed(ImGuiKey_Escape);
@@ -2671,7 +2677,8 @@ static void draw_hostdrv_confirm(HostdrvConfirmLayout *layout) {
 
 static void draw_folder_browser_popup(void) {
 	const bool hostdrv = g_gui.folder_browser_hostdrv;
-	const char *title = hostdrv ? "HOSTDRV フォルダーの選択" : "Select HOSTFAT folder##hostfat-browser";
+	const char *title =
+	    hostdrv ? TR("HOSTDRV フォルダーの選択") : "Select HOSTFAT folder##hostfat-browser";
 	if (g_gui.hostfat_browser_request) {
 		ImGui::OpenPopup(title);
 		g_gui.hostfat_browser_request = false;
@@ -2724,7 +2731,7 @@ static void draw_folder_browser_popup(void) {
 		if (hostdrv) {
 			can_select = hostdrv_path_valid(g_gui.hostfat_browser_dir);
 			if (!can_select) {
-				ImGui::TextWrapped("%s", hostdrv_path_error);
+				ImGui::TextWrapped("%s", TR(hostdrv_path_error));
 			}
 		}
 #endif
@@ -3474,7 +3481,7 @@ static bool draw_recent_dirs(int dir_kind, std::string &dir) {
 	}
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
-	if (ImGui::BeginCombo("##recent-dirs", "最近のフォルダ", ImGuiComboFlags_HeightLarge)) {
+	if (ImGui::BeginCombo("##recent-dirs", TR("最近のフォルダ"), ImGuiComboFlags_HeightLarge)) {
 		for (const auto &path : g_history[dir_kind]) {
 			if (ImGui::Selectable(path.c_str())) {
 				dir = path;
@@ -4371,7 +4378,7 @@ static void draw_new_fdd_dialog(void) {
 		// M113: new disks are unformatted D88 images (blank E5h sectors);
 		// the guest's FORMAT rewrites every track with its own sector layout,
 		// so one initial layout per media type is offered.
-		ImGui::Text("未フォーマット (D88)");
+		ImGui::Text(TR("未フォーマット (D88)"));
 		ImGui::RadioButton("2HD", &g_gui.new_fdd_format, NEWDISK_FDD_BLANK_2HD_1200);
 		ImGui::SameLine();
 		ImGui::RadioButton("2DD", &g_gui.new_fdd_format, NEWDISK_FDD_BLANK_2DD_720);
@@ -5742,7 +5749,7 @@ static void draw_tape_browser(void) {
 // ---- 2TD drives (M174)
 
 static const char *td2_slot_name(int slot) {
-	return (slot == TD2VA_SLOT_INTERNAL) ? "2TD1 (内蔵)" : "2TD2 (外付け)";
+	return (slot == TD2VA_SLOT_INTERNAL) ? TR("2TD1 (内蔵)") : TR("2TD2 (外付け)");
 }
 
 static void refresh_td2_browser(void) {
@@ -6512,7 +6519,7 @@ static void draw_native_crt_settings(void) {
 		return;
 	}
 	prepare_dialog(35.0f, 26.25f, ImGuiCond_FirstUseEver);
-	if (!ImGui::Begin("CRT設定###Shader settings", &g_gui.native_crt_settings_open)) {
+	if (!ImGui::Begin(TR("CRT設定###Shader settings"), &g_gui.native_crt_settings_open)) {
 		ImGui::End();
 		return;
 	}
@@ -6848,7 +6855,7 @@ static void begin_key_capture(int index) {
 	g_gui.capture_swallow = SDL_SCANCODE_UNKNOWN;
 	const KBDMAP_ENTRY *entry = kbdmap_entry(index);
 	g_gui.keyboard_status = "Capture: ";
-	g_gui.keyboard_status += (entry != nullptr) ? entry->label : "(unknown)";
+	g_gui.keyboard_status += (entry != nullptr) ? TR(entry->label) : "(unknown)";
 }
 
 static void clear_key_binding(int index) {
@@ -6904,7 +6911,7 @@ static void draw_keyboard_config(void) {
 				}
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
-				ImGui::TextUnformatted(entry->label);
+				ImGui::TextUnformatted(TR(entry->label));
 				ImGui::TableSetColumnIndex(1);
 				ImGui::TextUnformatted(guest);
 				ImGui::TableSetColumnIndex(2);
@@ -7492,23 +7499,24 @@ static void draw_machine_status(void) {
 			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
 			ImGui::TextUnformatted(full_line); // complete text, even in a narrow window
 			ImGui::Separator();
-			ImGui::Text("CPU: %.6f MHz (設定)", status.cpu_hz / 1000000.0);
+			ImGui::Text(TR("CPU: %.6f MHz (設定)"), status.cpu_hz / 1000000.0);
 			if (paused) {
-				ImGui::TextUnformatted("実行速度: 一時停止");
+				ImGui::TextUnformatted(TR("実行速度: 一時停止"));
 			} else if (measured.valid) {
-				ImGui::Text("実行速度: %.2f倍 (%.0f%%)", measured.speed, measured.speed * 100.0);
-				ImGui::Text("実効クロック換算: 約%.2f MHz相当", measured.equivalent_mhz);
+				ImGui::Text(TR("実行速度: %.2f倍 (%.0f%%)"), measured.speed,
+				            measured.speed * 100.0);
+				ImGui::Text(TR("実効クロック換算: 約%.2f MHz相当"), measured.equivalent_mhz);
 			} else {
-				ImGui::TextUnformatted("実行速度: 計測中");
+				ImGui::TextUnformatted(TR("実行速度: 計測中"));
 			}
 			if (accelerated) {
 				const UINT skip = taskmng_effective_drawskip(np2oscfg.DRAW_SKIP);
-				ImGui::Text("早送り: %s",
-				            taskmng_effective_nowait(FALSE) ? "キー押下中" : "No Wait");
+				ImGui::Text(TR("早送り: %s"),
+				            taskmng_effective_nowait(FALSE) ? TR("キー押下中") : "No Wait");
 				if (skip)
-					ImGui::Text("設定上の描画間引き: 1/%u", skip);
+					ImGui::Text(TR("設定上の描画間引き: 1/%u"), skip);
 				else
-					ImGui::TextUnformatted("設定上の描画間引き: 自動");
+					ImGui::TextUnformatted(TR("設定上の描画間引き: 自動"));
 			}
 			ImGui::Text("Base: %.6f MHz", status.base_hz / 1000000.0);
 			ImGui::Text("Multiplier: x%.2f",
@@ -7991,11 +7999,11 @@ static bool state_apply_save_result(const std::string &path, int result, const c
 	const std::string name = display_file_name(path.c_str());
 	if (error && strcmp(error, STATSAVE_HOSTDRV_RESIDENT) == 0) {
 		g_gui.state_save_error_message =
-		    "HOSTDRV が組み込まれているため、ステートを保存できません。\n"
-		    "DOS で HOSTDRV /VAEG /U を実行して外してから保存してください。\n" +
+		    TR("HOSTDRV が組み込まれているため、ステートを保存できません。\n"
+		       "DOS で HOSTDRV /VAEG /U を実行して外してから保存してください。\n") +
 		    name;
 	} else {
-		g_gui.state_save_error_message = "保存できませんでした: " + name;
+		g_gui.state_save_error_message = TR("保存できませんでした: ") + name;
 		if (error && error[0])
 			g_gui.state_save_error_message += std::string(" (") + error + ")";
 	}
@@ -8018,7 +8026,7 @@ static bool state_write(const std::string &path) {
 }
 
 static void state_save(const std::string &path) {
-	g_gui.state_status = state_write(path) ? "保存しました: " : "保存できませんでした: ";
+	g_gui.state_status = state_write(path) ? TR("保存しました: ") : TR("保存できませんでした: ");
 	g_gui.state_status += display_file_name(path.c_str());
 }
 
@@ -8028,13 +8036,13 @@ static const char *state_apply_load_result(const std::string &path, int result, 
 	g_gui.state_force_hostfat_available = false;
 	g_gui.state_force_hostfat_path.clear();
 	if (result != STATFLAG_SUCCESS) {
-		g_gui.state_status = "読み込めませんでした: " + path + " [M142_STATE_LOAD_RESULT]";
+		g_gui.state_status = TR("読み込めませんでした: ") + path + " [M142_STATE_LOAD_RESULT]";
 		if (error && error[0])
 			g_gui.state_status += std::string(" (") + error + ")";
 		g_gui.state_error_request = true;
 		return "M142_STATE_LOAD_RESULT";
 	}
-	g_gui.state_status = "読み込みました: " + display_file_name(path.c_str());
+	g_gui.state_status = TR("読み込みました: ") + display_file_name(path.c_str());
 	g_gui.state_error_request = false;
 	return nullptr;
 }
@@ -8139,7 +8147,7 @@ static void quick_save(void) {
 		ok = state_apply_save_result(quick_file(dir, 1), STATFLAG_FAILURE, nullptr);
 	fprintf(stderr, "quick save: %s in %u ms\n", ok ? "done" : "failed",
 	        static_cast<unsigned>(SDL_GetTicks() - start));
-	g_gui.state_status = ok ? "クイックセーブしました" : "クイックセーブできませんでした";
+	g_gui.state_status = ok ? TR("クイックセーブしました") : TR("クイックセーブできませんでした");
 	show_osd(g_gui.state_status);
 }
 
@@ -8152,17 +8160,17 @@ static void quick_load(int index) {
 	std::error_code ec;
 
 	if (!fs::is_regular_file(fs::u8path(path), ec)) {
-		g_gui.state_status = "クイックセーブがありません";
+		g_gui.state_status = TR("クイックセーブがありません");
 		show_osd(g_gui.state_status);
 		return;
 	}
 	if (!state_write(quick_undo_file(dir))) {
-		g_gui.state_status = "読み込みを中止しました [M142_STATE_UNDO_SAVE]";
+		g_gui.state_status = TR("読み込みを中止しました [M142_STATE_UNDO_SAVE]");
 		show_osd(g_gui.state_status);
 		return;
 	}
 	const bool loaded = state_load(path);
-	show_osd(loaded ? "クイックセーブ " + std::to_string(index) + " を読み込みました"
+	show_osd(loaded ? TR("クイックセーブ ") + std::to_string(index) + TR(" を読み込みました")
 	                : g_gui.state_status);
 }
 
@@ -8179,7 +8187,7 @@ static void quick_undo(void) {
 	// snapshot is never overwritten by another undo attempt.
 	if (fs::exists(fs::u8path(held), ec) || ec ||
 	    file_rename_atomic(undo.c_str(), held.c_str(), TRUE) != 0) {
-		g_gui.state_status = "取り消し用の状態を保護できません [M142_STATE_UNDO_HOLD]";
+		g_gui.state_status = TR("取り消し用の状態を保護できません [M142_STATE_UNDO_HOLD]");
 		show_osd(g_gui.state_status);
 		return;
 	}
@@ -8189,18 +8197,18 @@ static void quick_undo(void) {
 		(void)file_rename_atomic(held.c_str(), undo.c_str(), TRUE);
 		(void)file_rename_atomic(state_thumbnail_path(held).c_str(),
 		                         state_thumbnail_path(undo).c_str(), TRUE);
-		g_gui.state_status = "取り消し用の保存に失敗しました [M142_STATE_UNDO_SAVE]";
+		g_gui.state_status = TR("取り消し用の保存に失敗しました [M142_STATE_UNDO_SAVE]");
 		show_osd(g_gui.state_status);
 		return;
 	}
 	if (!state_load(held)) {
 		/* held is the requested target, undo is the pre-load machine. */
-		show_osd(g_gui.state_status + " (両方の状態を保存しています)");
+		show_osd(g_gui.state_status + TR(" (両方の状態を保存しています)"));
 		return;
 	}
 	file_delete(held.c_str());
 	file_delete(state_thumbnail_path(held).c_str());
-	show_osd("クイックロードの前に戻しました");
+	show_osd(TR("クイックロードの前に戻しました"));
 }
 
 static void draw_osd(void) {
@@ -8318,7 +8326,7 @@ static void draw_state_overview(void) {
 		return;
 	}
 	prepare_dialog(56.0f, 32.0f, ImGuiCond_Appearing);
-	if (ImGui::Begin("状態の一覧###state-overview", &g_gui.state_overview_open)) {
+	if (ImGui::Begin(TR("状態の一覧###state-overview"), &g_gui.state_overview_open)) {
 		ImGui::TextUnformatted(state_software_label().c_str());
 		ImGui::Separator();
 		const float spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -8330,14 +8338,14 @@ static void draw_state_overview(void) {
 			ImGui::PushID(slot);
 			ImGui::BeginGroup();
 			state_draw_thumbnail(path, width);
-			ImGui::Text("スロット %d", slot);
-			ImGui::TextDisabled("%s", when.empty() ? "空き" : when.c_str());
-			if (ImGui::SmallButton("保存")) {
+			ImGui::Text(TR("スロット %d"), slot);
+			ImGui::TextDisabled("%s", when.empty() ? TR("空き") : when.c_str());
+			if (ImGui::SmallButton(TR("保存"))) {
 				state_save(path);
 			}
 			ImGui::SameLine();
 			ImGui::BeginDisabled(when.empty());
-			if (ImGui::SmallButton("読み込み")) {
+			if (ImGui::SmallButton(TR("読み込み"))) {
 				state_load(path);
 			}
 			ImGui::EndDisabled();
@@ -8360,13 +8368,13 @@ static void draw_state_save_as(void) {
 	if (g_gui.state_save_as_request) {
 		g_gui.state_save_as_request = false;
 		g_gui.state_save_as_open = true;
-		ImGui::OpenPopup("名前を付けて保存###state-save-as");
+		ImGui::OpenPopup(TR("名前を付けて保存###state-save-as"));
 	}
 	if (!g_gui.state_save_as_open) {
 		return;
 	}
 	prepare_dialog(28.0f, 10.0f, ImGuiCond_Appearing);
-	if (ImGui::BeginPopupModal("名前を付けて保存###state-save-as", &g_gui.state_save_as_open)) {
+	if (ImGui::BeginPopupModal(TR("名前を付けて保存###state-save-as"), &g_gui.state_save_as_open)) {
 		ImGui::TextUnformatted(state_software_label().c_str());
 		ImGui::SetNextItemWidth(-1.0f);
 		if (ImGui::IsWindowAppearing()) {
@@ -8382,16 +8390,16 @@ static void draw_state_save_as(void) {
 				c = '_';
 			}
 		}
-		ImGui::TextDisabled("同じ名前のときは上書きします");
+		ImGui::TextDisabled(TR("同じ名前のときは上書きします"));
 		ImGui::BeginDisabled(name.empty());
-		if ((ImGui::Button("保存") || entered) && !name.empty()) {
+		if ((ImGui::Button(TR("保存")) || entered) && !name.empty()) {
 			state_save(join_path(state_software_dir(), (name + ".sav").c_str()));
 			g_gui.state_save_as_open = false;
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::EndDisabled();
 		ImGui::SameLine();
-		if (ImGui::Button("キャンセル")) {
+		if (ImGui::Button(TR("キャンセル"))) {
 			g_gui.state_save_as_open = false;
 			ImGui::CloseCurrentPopup();
 		}
@@ -8406,7 +8414,7 @@ static void draw_state_browser(void) {
 		return;
 	}
 	prepare_dialog(44.0f, 30.0f, ImGuiCond_Appearing);
-	if (ImGui::Begin("ファイルから読み込み###state-browser", &g_gui.state_browser_open)) {
+	if (ImGui::Begin(TR("ファイルから読み込み###state-browser"), &g_gui.state_browser_open)) {
 		const std::string root = state_root();
 		std::error_code ec;
 		std::vector<std::string> dirs;
@@ -8454,7 +8462,7 @@ static void draw_state_browser(void) {
 			state_thumbnail_tooltip(file);
 		}
 		ImGui::EndChild();
-		ImGui::TextDisabled("ダブルクリックで読み込み");
+		ImGui::TextDisabled(TR("ダブルクリックで読み込み"));
 		if (!g_gui.state_status.empty()) {
 			ImGui::Separator();
 			ImGui::TextWrapped("%s", g_gui.state_status.c_str());
@@ -8852,7 +8860,7 @@ BOOL gui_process_event(const void *event) {
 			if (kbdmap_set_binding(g_gui.capture_binding, scancode) == SUCCESS) {
 				const KBDMAP_ENTRY *entry = kbdmap_entry(g_gui.capture_binding);
 				g_gui.keyboard_status = "Bound ";
-				g_gui.keyboard_status += (entry != nullptr) ? entry->label : "(unknown)";
+				g_gui.keyboard_status += (entry != nullptr) ? TR(entry->label) : "(unknown)";
 				g_gui.keyboard_status += " to ";
 				g_gui.keyboard_status += binding_name(scancode);
 				sysmng_update(SYS_UPDATEOSCFG);

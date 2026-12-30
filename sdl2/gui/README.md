@@ -320,20 +320,20 @@ effects are procedural SDL draw operations and contain no MAME assets.
 
 ## Display Language
 
-`情報 -> 言語 / Language` switches the menus between Japanese and English at
+`情報 -> 言語 / Language` switches the GUI between Japanese and English at
 once. The choice is saved in `vaeg.cfg` as `GUI_language` (0 = Japanese, the
 default; 1 = English); any other value shows Japanese.
 
-The Japanese literal in `gui.cpp` or `dipsw.c` is the lookup key, and
+The Japanese literal in the source is the lookup key, and
 `ui_text.cpp` holds the English table. A text without an entry stays Japanese.
 To add one, write `TR("日本語")` where the text is drawn and add the pair to the
 table, keeping the printf conversions, the `##` ID suffix and the outer spaces.
 Look a static table up where it is drawn, not in its initializer.
 `vaeg_ui_text` and `vaeg_ui_text_coverage` check these rules.
 
-The menu bar, its submenus and the DIP switches are translated. Dialogs, the
-status bar and status messages set outside the menus are still in Japanese or
-in their original wording.
+Menus, dialogs, the status bar, status messages and the DIP switches are
+translated. Texts that are English in the source are shown as they are. A
+message already on screen keeps the language it was made in.
 
 ## Embedded Font
 
