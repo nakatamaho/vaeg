@@ -211,7 +211,9 @@ const char *vaeg_hostdrv_diag_last(void) {
     return diagnostic_last;
 }
 
-int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv) {
+int vaeg_hostdrv_session_start(const char *path, int writable, int remount, int argc, char **argv) {
+    using Policy = hostdrv::Service::OfferReset;
+    const auto policy = remount ? Policy::remount : Policy::revoke;
     if (bound || !path) {
         return 0;
     }
@@ -235,14 +237,14 @@ int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **
         }
         std::string native(length, '\0');
         return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, native.data(), length, nullptr, nullptr) == length &&
-            start_authorized(native.c_str(), writable != 0, true);
+            start_authorized(native.c_str(), writable != 0, true, policy);
     } catch (const std::bad_alloc &) {
         return 0;
     }
 #else
     (void)argc;
     (void)argv;
-    return start_authorized(path, writable != 0, true);
+    return start_authorized(path, writable != 0, true, policy);
 #endif
 }
 

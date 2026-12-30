@@ -29,7 +29,7 @@ extern "C" {
 #endif
 
 /* Emulator thread only: after startup reset, and after final core shutdown. */
-int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv);
+int vaeg_hostdrv_session_start(const char *path, int writable, int remount, int argc, char **argv);
 void vaeg_hostdrv_session_stop(void);
 
 /* NULL config path keeps diagnostics on stderr only. */

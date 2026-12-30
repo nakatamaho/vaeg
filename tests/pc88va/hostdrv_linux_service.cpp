@@ -160,6 +160,22 @@ int main() {
     const struct timespec timestamp[2]{{946684803, 0}, {946684803, 0}};
     check(utimensat(AT_FDCWD, (root / "A.TXT").c_str(), timestamp, 0) == 0, "TIME_SETUP");
 
+    for (bool writable : {false, true}) {
+        Exchange probe;
+        check(probe.service.enable(root.string(), writable, hostdrv::Service::OfferReset::remount) &&
+              probe.call(HD_QUERY) == 0, "REMOUNT_SETUP");
+        probe.generation = probe.dword(HD_GENERATION);
+        const auto caps = probe.word(HD_CAPS);
+        check(probe.call(HD_ATTACH) == 0 && probe.call(HD_DETACH) == 0 &&
+              probe.call(HD_UNREGISTER) == 0, "REMOUNT_RELEASE");
+        check(probe.call(HD_ATTACH) == 21 && probe.call(HD_QUERY) == 0 &&
+              probe.word(HD_CAPS) == caps && probe.dword(HD_GENERATION) > probe.generation, "REMOUNT_FRESH");
+        probe.generation = probe.dword(HD_GENERATION);
+        check(probe.call(HD_ATTACH) == 0 && probe.call(HD_STAT, "A.TXT") == 0, "REMOUNT_READ");
+        probe.service.revoke();
+        check(probe.call(HD_UNREGISTER) == 0 && probe.call(HD_QUERY) == 21, "REMOUNT_REVOKED");
+    }
+
     Exchange x;
     check(x.service.bind_lifecycle(), "BIND_LIFECYCLE");
     check(x.call(HD_QUERY) == 21 && x.service.enable(root.string()) && x.call(HD_QUERY) == 0, "QUERY");

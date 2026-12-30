@@ -304,7 +304,7 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
     case HD_UNREGISTER:
         if (!attached_ && guarded() && generation == installation_) {
             installation_ = 0;
-            writable_ = false;
+            if (!names_) writable_ = false;
             status = 0;
         }
         break;
@@ -314,7 +314,15 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
                 hostdrv_diag_report("HD_DETACH_OPEN_REFERENCES", HD_BUSY);
                 return HD_BUSY;
             }
-            revoke();
+            // Retain only the original root handle after a clean detach.
+            // The old generation still guards UNREGISTER until it completes.
+            if (offer_reset_ == OfferReset::remount && marks_.generation != token_max) {
+                attached_ = false;
+                ++marks_.generation;
+                next_token_ = 0;
+            } else {
+                revoke();
+            }
             status = 0;
         }
         break;

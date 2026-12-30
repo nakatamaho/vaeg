@@ -280,14 +280,14 @@ void cli(const fs::path &root) {
     check(vaeg_cli_parse(3, readonly, &options, error, sizeof error) == SUCCESS && !options.hostdrv_write,
           "CLI_DEFAULT_READONLY");
     open_error = ENOSYS;
-    check(!vaeg_hostdrv_session_start(path.c_str(), 1, 4, argv) && !bound_dispatch,
+    check(!vaeg_hostdrv_session_start(path.c_str(), 1, 0, 4, argv) && !bound_dispatch,
           "SESSION_REFUSES_WITHOUT_FALLBACK");
     int capture[2];
     check(pipe(capture) == 0, "LOG_PIPE");
     const int saved = dup(STDERR_FILENO);
     std::fflush(stderr);
     check(saved >= 0 && dup2(capture[1], STDERR_FILENO) >= 0 && close(capture[1]) == 0, "LOG_CAPTURE");
-    const bool started = vaeg_hostdrv_session_start(path.c_str(), 1, 4, argv) && bound_dispatch;
+    const bool started = vaeg_hostdrv_session_start(path.c_str(), 1, 0, 4, argv) && bound_dispatch;
     vaeg_hostdrv_session_stop();
     std::fflush(stderr);
     check(dup2(saved, STDERR_FILENO) >= 0 && close(saved) == 0, "LOG_RESTORE");

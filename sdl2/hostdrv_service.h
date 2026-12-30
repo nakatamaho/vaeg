@@ -39,7 +39,7 @@ public:
     };
 
     // Bind before enable; caller must unbind before destroying this service.
-    enum class OfferReset { revoke, retain_uninstalled };
+    enum class OfferReset { revoke, retain_uninstalled, remount };
 
     bool bind_lifecycle();
     bool enable(const std::string &path, bool writable = false, OfferReset reset = OfferReset::revoke);

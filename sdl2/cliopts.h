@@ -198,6 +198,7 @@ typedef struct {
 	const char *hostfat_path;
 	const char *hostdrv_path;
 	BOOL hostdrv_write;
+	BOOL hostdrv_remount;
 	const char *roms_path;
 	const char *extra_machine; /* M113: --extra-machine model directory */
 	UINT mkii_sw17;            /* M209: VAEG_CLI_MEMORY_WAIT_* */
