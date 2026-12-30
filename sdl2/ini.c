@@ -523,6 +523,7 @@ static const INITBL iniitem[] = {
     {"NativeCRT", INITYPE_BOOL, &np2oscfg.gui_native_crt, 0},
     {"NativeCRTFilter", INITYPE_BOOL, &np2oscfg.gui_native_filter, 0},
     {"GUI_ui_scale", INITYPE_UINT16, &np2oscfg.gui_ui_scale, 0},
+    {"GUI_language", INITYPE_UINT8, &np2oscfg.gui_language, 0},
     {"NativeCRTPreset", INITYPE_STR, np2oscfg.gui_shader_preset,
      sizeof(np2oscfg.gui_shader_preset)},
     {"NativeCRTParameters", INITYPE_STR, np2oscfg.gui_shader_parameters,

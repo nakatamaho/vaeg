@@ -113,6 +113,8 @@ typedef struct {
 	char hostdrv_dir[MAX_PATH];
 	/* M164: paper of the next printer PDF job, PRINTER_PDF_PAPER_*. */
 	BYTE printer_paper;
+	/* GUI display language, UI_LANGUAGE_* (0 = Japanese). */
+	BYTE gui_language;
 } NP2OSCFG;
 
 #if defined(SIZE_QVGA)

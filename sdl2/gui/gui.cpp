@@ -50,6 +50,7 @@
 
 #include "compiler.h"
 #include "gui/gui.h"
+#include "gui/ui_text.h"
 #include "codecnv.h"
 #include "memoryva.h"
 #include "io/hfplus.h"
@@ -121,6 +122,10 @@
 #include "timemng.h"
 #include "ymfmbridge.h"
 #include "librashader/shader_preset.h"
+
+/* The menu text in the selected language; the literal is the lookup key. Do not
+ * use it in a static initializer: the language can change at run time. */
+#define TR(text) ui_text(text)
 
 extern "C" {
 extern _RHYTHM rhythm;
@@ -744,19 +749,19 @@ static void draw_mp4_status(void) {
 	VAEG_MP4_STATUS status{};
 	vaeg_recording_mp4_get_status(&status);
 	if (status.state == VAEG_MP4_RUNNING) {
-		ImGui::TextWrapped("MP4変換中: %s", status.source);
+		ImGui::TextWrapped(TR("MP4変換中: %s"), status.source);
 		if (status.progress >= 0)
 			ImGui::ProgressBar(static_cast<float>(status.progress), ImVec2(-1, 0));
-		ImGui::Text("変換済み %lld ms / 待機 %u 件", static_cast<long long>(status.encoded_ms),
+		ImGui::Text(TR("変換済み %lld ms / 待機 %u 件"), static_cast<long long>(status.encoded_ms),
 		            status.pending);
 	} else if (status.state == VAEG_MP4_SUCCEEDED) {
-		ImGui::TextWrapped("MP4を作成しました: %s", status.output);
+		ImGui::TextWrapped(TR("MP4を作成しました: %s"), status.output);
 	} else if (status.state == VAEG_MP4_FAILED || status.state == VAEG_MP4_CANCELLED) {
-		ImGui::TextWrapped("MP4変換は未完了です（元のMKVは保持）: %s", status.error);
+		ImGui::TextWrapped(TR("MP4変換は未完了です（元のMKVは保持）: %s"), status.error);
 	}
 	if (status.notice[0])
 		ImGui::TextWrapped("MP4: %s", status.notice);
-	if ((status.state == VAEG_MP4_RUNNING || status.pending) && ImGui::Button("MP4変換を中止"))
+	if ((status.state == VAEG_MP4_RUNNING || status.pending) && ImGui::Button(TR("MP4変換を中止")))
 		vaeg_recording_mp4_cancel();
 }
 
@@ -965,9 +970,9 @@ struct RecordingControlState {
 };
 
 static float recording_toggle_width(void) {
-	return (std::max)((std::max)(ImGui::CalcTextSize("録画開始").x,
-	                             ImGui::CalcTextSize("録画停止").x),
-	                  ImGui::CalcTextSize("保存中...").x) +
+	return (std::max)((std::max)(ImGui::CalcTextSize(TR("録画開始")).x,
+	                             ImGui::CalcTextSize(TR("録画停止")).x),
+	                  ImGui::CalcTextSize(TR("保存中...")).x) +
 	       ImGui::GetStyle().FramePadding.x * 2.0f;
 }
 
@@ -979,7 +984,7 @@ static float recording_controls_width(void) {
 static bool recording_controls_leading(void) {
 	float preceding = ImGui::GetStyle().WindowPadding.x * 2.0f;
 	for (const char *label : {"模擬", "FDD", "HDD", "Tape", "Printer", "編集", "画面"}) {
-		preceding += ImGui::CalcTextSize(label).x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+		preceding += ImGui::CalcTextSize(TR(label)).x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
 	}
 	return preceding + recording_controls_width() > ImGui::GetWindowWidth();
 }
@@ -990,8 +995,8 @@ static RecordingControlAction draw_recording_controls(const RecordingControlStat
 	RecordingControlAction action = RecordingControlAction::None;
 	ImGui::PushID("recording-controls");
 	const char *label = state.finalizing
-	                        ? "保存中...###toggle"
-	                        : (state.active ? "録画停止###toggle" : "録画開始###toggle");
+	                        ? TR("保存中...###toggle")
+	                        : (state.active ? TR("録画停止###toggle") : TR("録画開始###toggle"));
 	ImGui::BeginDisabled(state.finalizing || (!state.active && !state.available));
 	if (ImGui::Button(label, ImVec2(recording_toggle_width(), 0))) {
 		action = RecordingControlAction::Toggle;
@@ -1002,24 +1007,24 @@ static RecordingControlAction draw_recording_controls(const RecordingControlStat
 		ImGui::OpenPopup("options-menu");
 	}
 	if (ImGui::IsItemHovered()) {
-		ImGui::SetTooltip("録画メニュー（詳細設定・状態）");
+		ImGui::SetTooltip(TR("録画メニュー（詳細設定・状態）"));
 	}
 	const ImVec2 work = ImGui::GetMainViewport()->WorkSize;
 	ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(work.x * 0.95f, work.y * 0.95f));
 	if (ImGui::BeginPopup("options-menu")) {
-		if (ImGui::MenuItem("詳細設定...")) {
+		if (ImGui::MenuItem(TR("詳細設定..."))) {
 			action = RecordingControlAction::Settings;
 		}
 		ImGui::Separator();
 		if (state.finalizing) {
-			ImGui::TextDisabled("保存処理中...");
+			ImGui::TextDisabled(TR("保存処理中..."));
 		}
 		if (state.active) {
-			ImGui::Text("録画時間 %llums / %llu フレーム",
+			ImGui::Text(TR("録画時間 %llums / %llu フレーム"),
 			            static_cast<unsigned long long>(state.elapsed_ms),
 			            static_cast<unsigned long long>(state.frames));
 		} else if (!state.available) {
-			ImGui::TextDisabled("このビルドでは録画を利用できません。");
+			ImGui::TextDisabled(TR("このビルドでは録画を利用できません。"));
 		}
 		if (!status.empty()) {
 			ImGui::TextWrapped("%s", status.c_str());
@@ -1042,7 +1047,7 @@ static void draw_recording_menu(void) {
 	    std::strcmp(output, g_gui.recording_path) != 0) {
 		SDL_strlcpy(g_gui.recording_path, output, sizeof(g_gui.recording_path));
 		if (active) {
-			g_gui.recording_status = "画面変更により録画を自動分割しました: ";
+			g_gui.recording_status = TR("画面変更により録画を自動分割しました: ");
 			g_gui.recording_status += output;
 		}
 	}
@@ -1050,18 +1055,18 @@ static void draw_recording_menu(void) {
 	if (!active && (was_active || event != VAEG_RECORDING_RUNTIME_EVENT_NONE)) {
 		const char *error = vaeg_recording_native_session_last_error();
 		if (event == VAEG_RECORDING_RUNTIME_SCREEN_SAVED) {
-			g_gui.recording_status = "画面設定が変更されたため録画を停止・保存しました: ";
+			g_gui.recording_status = TR("画面設定が変更されたため録画を停止・保存しました: ");
 			g_gui.recording_status += g_gui.recording_path;
 		} else if (event == VAEG_RECORDING_RUNTIME_SCREEN_EMPTY) {
 			g_gui.recording_status =
-			    "画面設定が変更されたため録画を停止しました（保存可能な区間なし）";
+			    TR("画面設定が変更されたため録画を停止しました（保存可能な区間なし）");
 		} else if (event != VAEG_RECORDING_RUNTIME_ERROR_STOPPED &&
 		           ((error == nullptr) || (error[0] == '\0') ||
 		            (std::strcmp(error, "none") == 0))) {
-			g_gui.recording_status = "録画を保存しました: ";
+			g_gui.recording_status = TR("録画を保存しました: ");
 			g_gui.recording_status += g_gui.recording_path;
 		} else if (!vaeg_recording_native_session_is_finalizing()) {
-			g_gui.recording_status = "録画に失敗しました: ";
+			g_gui.recording_status = TR("録画に失敗しました: ");
 			g_gui.recording_status += (error != nullptr) ? error : "unknown";
 		}
 		vaeg_recording_runtime_clear_event();
@@ -1080,9 +1085,9 @@ static void draw_recording_menu(void) {
 	} else if (action == RecordingControlAction::Toggle) {
 		if (active) {
 			if (vaeg_recording_native_session_request_stop()) {
-				g_gui.recording_status = "保存処理中...";
+				g_gui.recording_status = TR("保存処理中...");
 			} else {
-				g_gui.recording_status = "録画停止に失敗しました: ";
+				g_gui.recording_status = TR("録画停止に失敗しました: ");
 				g_gui.recording_status += vaeg_recording_native_session_last_error();
 			}
 		} else {
@@ -1297,9 +1302,12 @@ static std::string new_scsi_default_path(const std::string &directory, int drive
 static const char *settings_label(SettingsPanel panel) {
 	switch (panel) {
 	case SettingsPanel::ndp8087: return "8087…";
-	case SettingsPanel::nmode: return "N モード（N-BASIC）を使う";
-	case SettingsPanel::sgp: return "SGP 速度…";
-	case SettingsPanel::pacing: return "ホストの待ち時間…";
+	case SettingsPanel::nmode:
+		return TR("N モード（N-BASIC）を使う");
+	case SettingsPanel::sgp:
+		return TR("SGP 速度…");
+	case SettingsPanel::pacing:
+		return TR("ホストの待ち時間…");
 	case SettingsPanel::hostfat: return "HOSTFAT…";
 	case SettingsPanel::hostdrv: return "HOSTDRV…";
 	case SettingsPanel::none: return "";
@@ -2036,7 +2044,7 @@ static void draw_source_volumes(void) {
 
 	value = np2cfg.vol_fm;
 	ImGui::SetNextItemWidth(width);
-	if (ImGui::SliderInt("音源 (FM/SSG/ADPCM/リズム)", &value, 0, kMasterVolumeMax)) {
+	if (ImGui::SliderInt(TR("音源 (FM/SSG/ADPCM/リズム)"), &value, 0, kMasterVolumeMax)) {
 		apply_source_volume(value);
 	}
 	value = beep_volume();
@@ -2046,7 +2054,7 @@ static void draw_source_volumes(void) {
 	}
 	value = np2cfg.cmt_vol;
 	ImGui::SetNextItemWidth(width);
-	if (ImGui::SliderInt("テープ", &value, 0, 128)) {
+	if (ImGui::SliderInt(TR("テープ"), &value, 0, 128)) {
 		np2cfg.cmt_vol = static_cast<UINT8>(value);
 		cmt_setvol(np2cfg.cmt_vol);
 		sysmng_update(SYS_UPDATECFG);
@@ -2060,7 +2068,7 @@ static void draw_source_volumes(void) {
 	}
 	value = np2cfg.MOTORVOL;
 	ImGui::SetNextItemWidth(width);
-	if (ImGui::SliderInt("シーク音", &value, 0, 100)) {
+	if (ImGui::SliderInt(TR("シーク音"), &value, 0, 100)) {
 		np2cfg.MOTORVOL = static_cast<UINT8>(value);
 		fddmtrsnd_volume(np2cfg.MOTORVOL);
 		sysmng_update(SYS_UPDATECFG);
@@ -3407,10 +3415,10 @@ static std::string history_boot_label(const BootRecord &boot) {
 		const bool clock4 = (boot.clock == PCCORE_88_CLOCK_FOLLOW_HS)
 		                        ? boot.standard
 		                        : (boot.clock == PCCORE_88_CLOCK_4MHZ);
-		mode = mode_label_format(label, sizeof(label), family, boot.v1, boot.standard, clock4);
+		mode = TR(mode_label_format(label, sizeof(label), family, boot.v1, boot.standard, clock4));
 	}
 	if (boot.mode == BOOTMODE_AUTO) {
-		mode = "自動";
+		mode = TR("自動");
 	}
 	const std::string machine =
 	    !boot.extra.empty() ? boot.extra
@@ -3420,7 +3428,7 @@ static std::string history_boot_label(const BootRecord &boot) {
 		display = (boot.monitor_15khz != 0) ? ", 15 kHz" : ", 24 kHz";
 	}
 	if (boot.rotate == VAEG_ROTATE_RIGHT) {
-		display += ", 右 90°";
+		display += TR(", 右 90°");
 	}
 	return name + "  (" + machine + ", " + mode + display + ")";
 }
@@ -3434,7 +3442,7 @@ static void draw_history_menu(const char *label, int kind, Select select) {
 	history_load();
 	std::vector<std::string> &list = g_history[kind];
 	if (list.empty()) {
-		ImGui::TextDisabled("なし");
+		ImGui::TextDisabled(TR("なし"));
 	}
 	for (std::size_t index = 0; index < list.size(); index++) {
 		const std::string path = list[index];
@@ -3449,7 +3457,7 @@ static void draw_history_menu(const char *label, int kind, Select select) {
 		}
 	}
 	ImGui::Separator();
-	if (ImGui::MenuItem("履歴を消す", nullptr, false, !list.empty())) {
+	if (ImGui::MenuItem(TR("履歴を消す"), nullptr, false, !list.empty())) {
 		list.clear();
 		history_save();
 	}
@@ -4408,10 +4416,10 @@ static void draw_speed_control(void) {
 	const int speed = (np2oscfg.speed_percent == 0) ? 100 : np2oscfg.speed_percent;
 	int value = np2oscfg.NOWAIT ? SPEED_FULL : speed;
 
-	ImGui::TextUnformatted("実行速度");
+	ImGui::TextUnformatted(TR("実行速度"));
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
 	if (ImGui::SliderInt("##speed", &value, SPEED_MIN, SPEED_FULL,
-	                     np2oscfg.NOWAIT ? "最大 (No Wait)" : "%d%%",
+	                     np2oscfg.NOWAIT ? TR("最大 (No Wait)") : "%d%%",
 	                     ImGuiSliderFlags_AlwaysClamp)) {
 		value = ((value + 5) / 10) * 10;
 		if (value > SPEED_MAX) {
@@ -4423,7 +4431,7 @@ static void draw_speed_control(void) {
 		}
 		sysmng_update(SYS_UPDATEOSCFG);
 	}
-	if (ImGui::MenuItem("実行速度を 100% に戻す", nullptr, false,
+	if (ImGui::MenuItem(TR("実行速度を 100% に戻す"), nullptr, false,
 	                    (np2oscfg.NOWAIT != 0) || (speed != 100))) {
 		np2oscfg.NOWAIT = 0;
 		np2oscfg.speed_percent = 100;
@@ -4469,7 +4477,7 @@ static void draw_cpu_clock_menu(void) {
 	char clock[32];
 	machine_status_get(&status);
 	machine_status_clock(clock, sizeof(clock), status.cpu_hz);
-	std::snprintf(heading, sizeof(heading), "CPU クロック (%s)###cpu-clock", clock);
+	std::snprintf(heading, sizeof(heading), TR("CPU クロック (%s)###cpu-clock"), clock);
 	if (!ImGui::BeginMenu(heading)) {
 		return;
 	}
@@ -4484,7 +4492,7 @@ static void draw_cpu_clock_menu(void) {
 		const bool selected = !matched && (np2cfg.multiple == preset.multiple) &&
 		                      (speed == preset.speed);
 		matched = matched || selected;
-		if (ImGui::MenuItem(preset.label, nullptr, selected)) {
+		if (ImGui::MenuItem(TR(preset.label), nullptr, selected)) {
 			set_cpu_clock(preset.multiple, preset.speed);
 		}
 	}
@@ -4507,19 +4515,19 @@ static void draw_cpu_clock_menu(void) {
 		if (ImGui::MenuItem(label, nullptr, selected))
 			set_cpu_clock(preset_multiple, preset_speed);
 	}
-	if (ImGui::BeginMenu("任意", true)) {
+	if (ImGui::BeginMenu(TR("任意"), true)) {
 		int value = static_cast<int>(multiple);
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
-		if (ImGui::SliderInt("倍率", &value, 1, PCCORE_CPU_MULTIPLE_MAX, "x%d",
+		if (ImGui::SliderInt(TR("倍率"), &value, 1, PCCORE_CPU_MULTIPLE_MAX, "x%d",
 		                     ImGuiSliderFlags_AlwaysClamp)) {
 			set_cpu_clock(static_cast<UINT>(value), speed);
 		}
 		value = static_cast<int>(speed);
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
-		if (ImGui::SliderInt("速度", &value, 10, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+		if (ImGui::SliderInt(TR("速度"), &value, 10, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
 			set_cpu_clock(multiple, static_cast<UINT>(((value + 2) / 5) * 5));
 		}
-		ImGui::TextDisabled("3.9936 MHz × 倍率 × 速度");
+		ImGui::TextDisabled(TR("3.9936 MHz × 倍率 × 速度"));
 		ImGui::EndMenu();
 	}
 	ImGui::EndMenu();
@@ -4539,7 +4547,7 @@ static void scan_extra_roms(void) {
 static std::string extra_rom_item(const EXTRAROM_FILE &file) {
 	std::string text = file.label;
 	if (file.mame[0] == '\0') {
-		text += "  [MAME と不一致]";
+		text += TR("  [MAME と不一致]");
 	} else if (file.mame_bad_dump) {
 		text += "  [BAD_DUMP]";
 	}
@@ -4551,10 +4559,10 @@ static void extra_rom_tooltip(const EXTRAROM_FILE &file) {
 		return;
 	}
 	ImGui::BeginTooltip();
-	ImGui::Text("%s  (%u バイト)", file.file, static_cast<unsigned>(file.size));
+	ImGui::Text(TR("%s  (%u バイト)"), file.file, static_cast<unsigned>(file.size));
 	ImGui::Text("SHA-1 %s", file.sha1);
 	if (file.banner[0] != '\0') {
-		ImGui::Text("版表示: %s", file.banner);
+		ImGui::Text(TR("版表示: %s"), file.banner);
 	}
 	if (file.mame[0] != '\0') {
 		ImGui::Text("MAME: %s%s%s%s", file.mame, (file.mame_bios[0] != '\0') ? " (" : "",
@@ -4574,7 +4582,7 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	EXTRAROM_PROFILE profile;
 
 	if (!extrarom_profile(machine.name, &profile) || !profile.startable) {
-		ImGui::TextDisabled("起動はまだできません");
+		ImGui::TextDisabled(TR("起動はまだできません"));
 		return;
 	}
 	const bool ready = extrarom_startable(&machine);
@@ -4654,7 +4662,8 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 		select_extra_machine(machine.name, BOOTMODE_N, v1, profile.v2 ? standard : true);
 	}
 	if (!ready) {
-		ImGui::TextDisabled(profile.n_role ? "BASIC の ROM がありません" : "n88.rom がありません");
+		ImGui::TextDisabled(profile.n_role ? TR("BASIC の ROM がありません")
+		                                   : TR("n88.rom がありません"));
 	}
 	draw_dipsw_menu(machine.name); // M207
 }
@@ -4668,13 +4677,13 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 static const char *dipsw_hint(UINT8 kind) {
 	switch (kind) {
 	case DIPSW_MODE:
-		return "起動のモード項目で選びます";
+		return TR("起動のモード項目で選びます");
 	case DIPSW_UNSUPPORTED:
-		return "未対応（vaeg ではまだ動きを再現していません）";
+		return TR("未対応（vaeg ではまだ動きを再現していません）");
 	case DIPSW_RESERVED:
-		return "予約・未使用";
+		return TR("予約・未使用");
 	case DIPSW_MONITOR:
-		return "表示メニューのモニタ設定と同じ（リセット）";
+		return TR("表示メニューのモニタ設定と同じ（リセット）");
 	default:
 		return nullptr;
 	}
@@ -4708,10 +4717,10 @@ static void draw_dipsw_menu(const char *machine) {
 		return;
 	}
 	ImGui::Separator();
-	if (!ImGui::BeginMenu("ディップスイッチ")) {
+	if (!ImGui::BeginMenu(TR("ディップスイッチ"))) {
 		return;
 	}
-	ImGui::MenuItem("スイッチ", "出荷時", false, false);
+	ImGui::MenuItem(TR("スイッチ"), TR("出荷時"), false, false);
 	ImGui::Separator();
 	const UINT32 bits = dipsw_get(model);
 	for (UINT i = 0; i < model->count; i++) {
@@ -4720,13 +4729,13 @@ static void draw_dipsw_menu(const char *machine) {
 		const bool on = (bits & mask) != 0;
 		char label[96];
 		if (item.bank == 0) {
-			snprintf(label, sizeof(label), "SW%u %s", item.number, item.function);
+			snprintf(label, sizeof(label), "SW%u %s", item.number, TR(item.function));
 		} else {
-			snprintf(label, sizeof(label), "SW%u-%u %s", item.bank, item.number, item.function);
+			snprintf(label, sizeof(label), "SW%u-%u %s", item.bank, item.number, TR(item.function));
 		}
 		const char *factory = item.factory == DIPSW_FACTORY_ON    ? "ON"
 		                      : item.factory == DIPSW_FACTORY_OFF ? "OFF"
-		                                                          : "不明";
+		                                                          : TR("不明");
 		const bool enabled = item.kind == DIPSW_LIVE || item.kind == DIPSW_MONITOR;
 		const bool shown_on = (item.kind == DIPSW_MODE || item.kind == DIPSW_RESERVED) ? false : on;
 		if (ImGui::MenuItem(label, factory, shown_on, enabled)) {
@@ -4740,34 +4749,34 @@ static void draw_dipsw_menu(const char *machine) {
 		const char *hint = dipsw_hint(item.kind);
 		if (item.kind == DIPSW_LIVE && item.bank == 1 && item.number == 1 && item.on != nullptr &&
 		    strcmp(item.on, "N-BASIC") == 0) {
-			hint = "起動のモード項目で N を選ぶと ON になります";
+			hint = TR("起動のモード項目で N を選ぶと ON になります");
 		}
-		dipsw_tooltip(item.on, item.off, item.note, hint);
+		dipsw_tooltip(TR(item.on), TR(item.off), TR(item.note), hint);
 	}
 	if (model->jumper_count > 0) {
 		ImGui::Separator();
-		ImGui::MenuItem("ジャンパ", "出荷時", false, false);
+		ImGui::MenuItem(TR("ジャンパ"), TR("出荷時"), false, false);
 		ImGui::Separator();
 	}
 	for (UINT j = 0; j < model->jumper_count; j++) {
 		const DIPSW_JUMPER &jumper = model->jumpers[j];
 		const UINT position = dipsw_jumper_get(model, j);
-		const char *now = position < jumper.count ? jumper.options[position] : "不明";
+		const char *now = position < jumper.count ? TR(jumper.options[position]) : TR("不明");
 		const char *factory =
-		    jumper.factory < jumper.count ? jumper.options[jumper.factory] : "不明";
+		    jumper.factory < jumper.count ? TR(jumper.options[jumper.factory]) : TR("不明");
 		char label[160];
-		snprintf(label, sizeof(label), "%s: %s##jumper%u", jumper.name, now, j);
+		snprintf(label, sizeof(label), "%s: %s##jumper%u", TR(jumper.name), now, j);
 		const bool open = ImGui::BeginMenu(label);
-		dipsw_tooltip(nullptr, nullptr, jumper.note, dipsw_hint(jumper.kind));
+		dipsw_tooltip(nullptr, nullptr, TR(jumper.note), dipsw_hint(jumper.kind));
 		if (!open) {
 			continue;
 		}
-		ImGui::MenuItem("位置", "出荷時", false, false);
+		ImGui::MenuItem(TR("位置"), TR("出荷時"), false, false);
 		ImGui::Separator();
 		const bool enabled = jumper.kind == DIPSW_MONITOR;
 		for (UINT k = 0; k < jumper.count; k++) {
 			const char *mark = (k == jumper.factory) ? "○" : "";
-			if (ImGui::MenuItem(jumper.options[k], mark, k == position, enabled)) {
+			if (ImGui::MenuItem(TR(jumper.options[k]), mark, k == position, enabled)) {
 				select_monitor(k == 0); // options: S (15 kHz), H (24 kHz)
 			}
 		}
@@ -4778,8 +4787,8 @@ static void draw_dipsw_menu(const char *machine) {
 		ImGui::EndMenu();
 	}
 	ImGui::Separator();
-	ImGui::TextDisabled("変更は次のリセットから");
-	if (ImGui::MenuItem("出荷時の設定に戻す")) {
+	ImGui::TextDisabled(TR("変更は次のリセットから"));
+	if (ImGui::MenuItem(TR("出荷時の設定に戻す"))) {
 		dipsw_reset_factory(model);
 		sysmng_update(SYS_UPDATECFG);
 	}
@@ -4795,7 +4804,7 @@ static void draw_extra_rom_files(const EXTRAROM_MACHINE &machine) {
 		return;
 	}
 	if (machine.missing[0] != '\0') {
-		ImGui::TextDisabled("不足: %s", machine.missing);
+		ImGui::TextDisabled(TR("不足: %s"), machine.missing);
 	}
 	for (UINT role = 0; role < EXTRAROM_ROLES; role++) {
 		const EXTRAROM_FILE *files[EXTRAROM_MAX_FILES];
@@ -4826,8 +4835,8 @@ static void draw_extra_rom_files(const EXTRAROM_MACHINE &machine) {
 		ImGui::EndMenu();
 	}
 	for (UINT i = 0; (i < machine.ignored) && (i < EXTRAROM_MAX_IGNORED); i++) {
-		ImGui::TextDisabled("使わない: %s (%s)", machine.skipped[i].file,
-		                    reasons[machine.skipped[i].reason]);
+		ImGui::TextDisabled(TR("使わない: %s (%s)"), machine.skipped[i].file,
+		                    TR(reasons[machine.skipped[i].reason]));
 	}
 	ImGui::EndMenu();
 }
@@ -4835,9 +4844,9 @@ static void draw_extra_rom_files(const EXTRAROM_MACHINE &machine) {
 static void draw_extra_rom_machine(const EXTRAROM_MACHINE &machine) {
 	std::string title = machine.name;
 	if (!machine.known) {
-		title += " (機種不明)";
+		title += TR(" (機種不明)");
 	} else if (machine.missing[0] != '\0') {
-		title += " (不足あり)";
+		title += TR(" (不足あり)");
 	}
 	if (!ImGui::BeginMenu(title.c_str())) {
 		return;
@@ -4858,9 +4867,9 @@ static void draw_extra_rom_menu(void) {
 	char dir[MAX_PATH];
 	extrarom_dir(dir, sizeof(dir));
 	if (g_extra_machines.empty()) {
-		ImGui::TextDisabled("ROM がありません");
+		ImGui::TextDisabled(TR("ROM がありません"));
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-			ImGui::SetTooltip("%s/<機種名>/<役割>.rom", dir);
+			ImGui::SetTooltip(TR("%s/<機種名>/<役割>.rom"), dir);
 		}
 	}
 	for (const auto &machine : g_extra_machines) {
@@ -4872,8 +4881,8 @@ static void draw_extra_rom_menu(void) {
 /* M137: the hint on a greyed N item (VA/VA2 boots). */
 static void nmode_unavailable_tooltip(void) {
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-		ImGui::SetTooltip("N モード: feature not available\n"
-		                  "模擬 > 詳細設定 > N モード（N-BASIC）を使う で on/off できます。");
+		ImGui::SetTooltip(TR("N モード: feature not available\n"
+		                     "模擬 > 詳細設定 > N モード（N-BASIC）を使う で on/off できます。"));
 	}
 }
 
@@ -4887,7 +4896,7 @@ static void draw_boot_menu(void) {
 		const char *model;
 	} machines[] = {{"PC-88VA2/VA3", str_VA2}, {"PC-88VA", str_VA1}};
 
-	if (!ImGui::BeginMenu("起動")) {
+	if (!ImGui::BeginMenu(TR("起動"))) {
 		g_n80_scanned = false;
 		return;
 	}
@@ -4907,7 +4916,7 @@ static void draw_boot_menu(void) {
 			continue;
 		}
 		// 自動: a disk without a V3 IPL starts the V1/V2 mode last chosen.
-		if (ImGui::MenuItem("自動", nullptr, current && (boot_mode == BOOTMODE_AUTO))) {
+		if (ImGui::MenuItem(TR("自動"), nullptr, current && (boot_mode == BOOTMODE_AUTO))) {
 			select_boot(machine.model, BOOTMODE_AUTO, v1, standard, nullptr);
 		}
 		for (const auto &mode : modes) {
@@ -4915,7 +4924,7 @@ static void draw_boot_menu(void) {
 			char label[32];
 			mode_label_format(label, sizeof(label), VAEG_MODE_LABEL_FULL_HS, mode.v1, mode.standard,
 			                  mode.standard);
-			if (ImGui::MenuItem(label, nullptr,
+			if (ImGui::MenuItem(TR(label), nullptr,
 			                    current && (boot_mode == BOOTMODE_V1V2) && (v1 == mode.v1) &&
 			                        (standard == mode.standard))) {
 				select_boot(machine.model, BOOTMODE_V1V2, mode.v1, mode.standard, nullptr);
@@ -4999,7 +5008,7 @@ static void boot_from_history(const BootRecord &chosen) {
 	// after the menu was drawn.
 	const HistoryBootPlan plan = history_boot_plan(chosen);
 	if (!plan.startable) {
-		g_gui.boot_status = "起動できませんでした。見つからないファイル:\n" + plan.missing;
+		g_gui.boot_status = TR("起動できませんでした。見つからないファイル:\n") + plan.missing;
 		return;
 	}
 	// M124: the running session ends here; record its display (this only
@@ -5015,7 +5024,7 @@ static void boot_from_history(const BootRecord &chosen) {
 		} else if (!mount_fdd_path(drive, boot.fdd[drive], boot.fdd_image[drive],
 		                           boot.fdd_member[drive])) {
 			// M116: do not reset into the previous disk; say why instead.
-			g_gui.boot_status = "起動できませんでした: " + g_gui.fdd_status;
+			g_gui.boot_status = TR("起動できませんでした: ") + g_gui.fdd_status;
 			fprintf(stderr, "最近の起動: %s\n", g_gui.fdd_status.c_str());
 			return;
 		}
@@ -5028,7 +5037,7 @@ static void boot_from_history(const BootRecord &chosen) {
 	// M196: 2TD1/2TD2 as recorded; a record without them leaves them
 	for (int slot = 0; boot.td2_recorded && (slot < TD2VA_SLOTS); slot++) {
 		if (!restore_td2_from_history(slot, boot.td2[slot], boot.td2_member[slot])) {
-			g_gui.boot_status = "起動できませんでした: " + g_gui.td2_status;
+			g_gui.boot_status = TR("起動できませんでした: ") + g_gui.td2_status;
 			fprintf(stderr, "最近の起動: %s\n", g_gui.td2_status.c_str());
 			return;
 		}
@@ -5042,7 +5051,7 @@ static void boot_from_history(const BootRecord &chosen) {
 		(void)load_tape_path(boot.tape);
 	}
 	if (!plan.missing.empty()) {
-		g_gui.boot_status = "見つからないメディアを除いて起動:\n" + plan.missing;
+		g_gui.boot_status = TR("見つからないメディアを除いて起動:\n") + plan.missing;
 	}
 	// M124: the monitor applies at the reset below; the rotation at once
 	if (boot.monitor_15khz >= 0) {
@@ -5060,7 +5069,7 @@ static void boot_from_history(const BootRecord &chosen) {
 }
 
 static void draw_recent_boots_menu(void) {
-	if (!ImGui::BeginMenu("最近の起動")) {
+	if (!ImGui::BeginMenu(TR("最近の起動"))) {
 		return;
 	}
 	history_load();
@@ -5069,14 +5078,15 @@ static void draw_recent_boots_menu(void) {
 		ImGui::Separator();
 	}
 	if (g_recent_boots.empty()) {
-		ImGui::TextDisabled("なし");
+		ImGui::TextDisabled(TR("なし"));
 	}
 	for (std::size_t index = 0; index < g_recent_boots.size(); index++) {
 		const BootRecord boot = g_recent_boots[index];
 		const HistoryBootPlan plan = history_boot_plan(boot);
-		const std::string label = history_boot_label(boot) +
-		                          (plan.startable && !plan.missing.empty() ? " (一部なし)" : "") +
-		                          "##boot" + std::to_string(index);
+		const std::string label =
+		    history_boot_label(boot) +
+		    (plan.startable && !plan.missing.empty() ? TR(" (一部なし)") : "") + "##boot" +
+		    std::to_string(index);
 		// M137: a VA N boot needs N mode enabled in 詳細設定.
 		const bool nmode_blocked =
 		    (boot.mode == BOOTMODE_N) && boot.extra.empty() && (np2cfg.v1v2_nmode_enable == 0);
@@ -5088,12 +5098,13 @@ static void draw_recent_boots_menu(void) {
 		} else if (!plan.missing.empty() &&
 		           ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
 			ImGui::SetTooltip("%s\n%s",
-			                  plan.startable ? "以下を除いて起動します:" : "見つからないファイル:",
+			                  plan.startable ? TR("以下を除いて起動します:")
+			                                 : TR("見つからないファイル:"),
 			                  plan.missing.c_str());
 		}
 	}
 	ImGui::Separator();
-	if (ImGui::MenuItem("履歴を消す", nullptr, false, !g_recent_boots.empty())) {
+	if (ImGui::MenuItem(TR("履歴を消す"), nullptr, false, !g_recent_boots.empty())) {
 		g_recent_boots.clear();
 		history_save();
 	}
@@ -5103,10 +5114,10 @@ static void draw_recent_boots_menu(void) {
 static void draw_td2_drive_count_menu(void);
 
 static void draw_advanced_settings_menu(void) {
-	if (!ImGui::BeginMenu("詳細設定")) {
+	if (!ImGui::BeginMenu(TR("詳細設定"))) {
 		return;
 	}
-	if (ImGui::BeginMenu("メインメモリ容量")) {
+	if (ImGui::BeginMenu(TR("メインメモリ容量"))) {
 		const UINT16 capacities[] = {256, 384, 512, 640};
 		for (UINT16 capacity : capacities) {
 			char label[16];
@@ -5115,14 +5126,14 @@ static void draw_advanced_settings_menu(void) {
 				save_main_ram_settings(capacity, np2cfg.main_ram_auto != 0);
 			}
 		}
-		ImGui::TextDisabled("変更は次のリセットで反映");
-		ImGui::TextDisabled("現在の実装容量: %u KB", pccore_mainram_limit() / 1024);
+		ImGui::TextDisabled(TR("変更は次のリセットで反映"));
+		ImGui::TextDisabled(TR("現在の実装容量: %u KB"), pccore_mainram_limit() / 1024);
 		ImGui::EndMenu();
 	}
-	if (ImGui::MenuItem("バックアップメモリへ自動反映", nullptr, np2cfg.main_ram_auto != 0)) {
+	if (ImGui::MenuItem(TR("バックアップメモリへ自動反映"), nullptr, np2cfg.main_ram_auto != 0)) {
 		save_main_ram_settings(np2cfg.main_ram, np2cfg.main_ram_auto == 0);
 	}
-	if (ImGui::MenuItem("HDD から起動", nullptr, np2cfg.boot_fixed_disk != 0)) {
+	if (ImGui::MenuItem(TR("HDD から起動"), nullptr, np2cfg.boot_fixed_disk != 0)) {
 		save_boot_fixed_disk(np2cfg.boot_fixed_disk == 0);
 	}
 	draw_td2_drive_count_menu();
@@ -5130,14 +5141,15 @@ static void draw_advanced_settings_menu(void) {
 	// models, read at the next reset by the M209 wait model.
 	{
 		const bool applicable = extrarom_memory_wait_item(np2cfg.extra_machine) != FALSE;
-		if (ImGui::MenuItem("メモリーウエイト (FH 以降・PC-98DO)", nullptr,
+		if (ImGui::MenuItem(TR("メモリーウエイト (FH 以降・PC-98DO)"), nullptr,
 		                    np2cfg.n88_memory_wait != 0, applicable)) {
 			np2cfg.n88_memory_wait = (np2cfg.n88_memory_wait != 0) ? 0 : 1;
 			sysmng_update(SYS_UPDATECFG);
 		}
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-			ImGui::SetTooltip(applicable ? "次のリセットで反映 (速さが変わるのは PC-8801MA だけ)"
-			                             : "この機種の初期設定にはありません");
+			ImGui::SetTooltip(applicable
+			                      ? TR("次のリセットで反映 (速さが変わるのは PC-8801MA だけ)")
+			                      : TR("この機種の初期設定にはありません"));
 		}
 	}
 	// M115: PCG-8100/8800 (character generator and three tones) in V1/V2
@@ -5147,10 +5159,10 @@ static void draw_advanced_settings_menu(void) {
 		sysmng_update(SYS_UPDATECFG);
 		pccore_redraw();
 	}
-	if (ImGui::MenuItem("I/O バンクメモリ…", nullptr, bmsiocfg.enabled != FALSE)) {
+	if (ImGui::MenuItem(TR("I/O バンクメモリ…"), nullptr, bmsiocfg.enabled != FALSE)) {
 		open_bms_config_dialog();
 	}
-	if (ImGui::MenuItem("EMS ボード…", nullptr, np2cfg.EXTMEM != 0)) {
+	if (ImGui::MenuItem(TR("EMS ボード…"), nullptr, np2cfg.EXTMEM != 0)) {
 		open_ems_config_dialog();
 	}
 	// M149: Digital Arts HyPER-FRAME+ (C bus, 640x400 24-bit frame
@@ -5158,7 +5170,7 @@ static void draw_advanced_settings_menu(void) {
 	// like an empty slot, so the toggle takes effect immediately.
 	// M150: PC-8801-17 Video Art Board (88-compatible sessions). The ports
 	// stay attached; off behaves as an empty slot, so no reset is needed.
-	if (ImGui::MenuItem("PC-8801-17 ビデオアートボード", nullptr, np2cfg.vab_enable != 0)) {
+	if (ImGui::MenuItem(TR("PC-8801-17 ビデオアートボード"), nullptr, np2cfg.vab_enable != 0)) {
 		np2cfg.vab_enable = (np2cfg.vab_enable != 0) ? 0 : 1;
 		sysmng_update(SYS_UPDATECFG);
 	}
@@ -5170,14 +5182,13 @@ static void draw_advanced_settings_menu(void) {
 		    "右上に出力",
 		    "HyperFrame+ ON",
 		    "HyperFrame+ OFF"};
-		if (ImGui::MenuItem("有効", nullptr, enabled)) {
+		if (ImGui::MenuItem(TR("有効"), nullptr, enabled)) {
 			np2cfg.hfplus_enable = enabled ? 0 : 1;
 			sysmng_update(SYS_UPDATECFG);
 		}
 		ImGui::Separator();
 		for (UINT view = 0; view < HFPLUS_VIEW_COUNT; view++) {
-			if (ImGui::MenuItem(hfview[view], nullptr,
-			                    hfplus_view == view, enabled)) {
+			if (ImGui::MenuItem(TR(hfview[view]), nullptr, hfplus_view == view, enabled)) {
 				hfplus_view = (UINT8)view;
 			}
 		}
@@ -5204,17 +5215,17 @@ static void draw_advanced_settings_menu(void) {
 		open_settings_panel(SettingsPanel::hostdrv);
 	}
 #elif defined(__APPLE__) && !defined(__EMSCRIPTEN__)
-	ImGui::MenuItem(settings_label(SettingsPanel::hostdrv), "macOS では利用不可", false, false);
+	ImGui::MenuItem(settings_label(SettingsPanel::hostdrv), TR("macOS では利用不可"), false, false);
 #endif
 	ImGui::EndMenu();
 }
 
 static void draw_emulate_menu(void) {
-	if (!ImGui::BeginMenu("模擬")) {
+	if (!ImGui::BeginMenu(TR("模擬"))) {
 		g_n80_scanned = false;
 		return;
 	}
-	if (ImGui::MenuItem("リセット")) {
+	if (ImGui::MenuItem(TR("リセット"))) {
 		reset_guest();
 	}
 	draw_boot_menu();
@@ -5225,14 +5236,14 @@ static void draw_emulate_menu(void) {
 	ImGui::Separator();
 	draw_advanced_settings_menu();
 	ImGui::Separator();
-	if (ImGui::MenuItem("終了")) {
+	if (ImGui::MenuItem(TR("終了"))) {
 		taskmng_exit();
 	}
 	ImGui::EndMenu();
 }
 
 static void draw_edit_menu(void) {
-	if (ImGui::BeginMenu("編集")) {
+	if (ImGui::BeginMenu(TR("編集"))) {
 #if defined(__APPLE__)
 		const char *copy_shortcut = "Cmd+C";
 		const char *shortcut = "Cmd+V";
@@ -5240,13 +5251,13 @@ static void draw_edit_menu(void) {
 		const char *copy_shortcut = "Ctrl+Shift+C";
 		const char *shortcut = "Ctrl+V";
 #endif
-		if (ImGui::MenuItem("画面の文字をコピー", copy_shortcut)) {
+		if (ImGui::MenuItem(TR("画面の文字をコピー"), copy_shortcut)) {
 			copy_screen_text();
 		}
-		if (ImGui::MenuItem("貼り付け", shortcut)) {
+		if (ImGui::MenuItem(TR("貼り付け"), shortcut)) {
 			kbdpaste_start_clipboard();
 		}
-		if (ImGui::MenuItem("貼り付けの取り消し", nullptr, false,
+		if (ImGui::MenuItem(TR("貼り付けの取り消し"), nullptr, false,
 		                    kbdpaste_active() ? true : false)) {
 			kbdpaste_cancel();
 		}
@@ -5395,7 +5406,7 @@ static void draw_fdd_disk_menu(int drive) {
 		sources.push_back({source_drive, path, image, files});
 	}
 	char label[32];
-	std::snprintf(label, sizeof(label), "FDD%d ディスク", drive + 1);
+	std::snprintf(label, sizeof(label), TR("FDD%d ディスク"), drive + 1);
 	if (sources.empty() || !ImGui::BeginMenu(label)) {
 		return;
 	}
@@ -5410,7 +5421,8 @@ static void draw_fdd_disk_menu(int drive) {
 			ImGui::Separator();
 			const std::string origin = fdd_archive_origin(source.drive, source.path);
 			ImGui::TextDisabled(
-			    archive ? "FDD%d のアーカイブ: %s" : "FDD%d のファイル: %s", source.drive + 1,
+			    archive ? TR("FDD%d のアーカイブ: %s") : TR("FDD%d のファイル: %s"),
+			    source.drive + 1,
 			    display_file_name(archive && !origin.empty() ? origin.c_str() : source.path.c_str())
 			        .c_str());
 		}
@@ -5427,7 +5439,7 @@ static void draw_fdd_disk_menu(int drive) {
 					}
 				} else {
 					item = std::to_string(k + 1) + ": ";
-					item += names[k].empty() ? "(名前なし)" : names[k];
+					item += names[k].empty() ? TR("(名前なし)") : names[k];
 				}
 				item += "##" + std::to_string(source.drive) + "-" + std::to_string(f) + "-" +
 				        std::to_string(k);
@@ -5455,7 +5467,7 @@ static void draw_fdd_mount_state(int drive) {
 		inserting = path[0] != '\0';
 	}
 	if ((path == nullptr) || (path[0] == '\0')) {
-		ImGui::TextDisabled("FDD%d: なし", drive + 1);
+		ImGui::TextDisabled(TR("FDD%d: なし"), drive + 1);
 		return;
 	}
 	std::string name = display_file_name(path);
@@ -5463,8 +5475,8 @@ static void draw_fdd_mount_state(int drive) {
 	const std::vector<std::string> &members = archive_member_paths(path, DROPMEDIA_IMAGE_FDD);
 	for (std::size_t i = 0; (members.size() > 1) && (i < members.size()); i++) {
 		if (members[i] == path) {
-			name += " [アーカイブ " + std::to_string(i + 1) + "/" + std::to_string(members.size()) +
-			        "]";
+			name += TR(" [アーカイブ ") + std::to_string(i + 1) + "/" +
+			        std::to_string(members.size()) + "]";
 		}
 	}
 	// M120: which disk of a multi-image D88 file
@@ -5476,7 +5488,7 @@ static void draw_fdd_mount_state(int drive) {
 		name += " [" + d88_disk_label(image, names) + "]";
 	}
 	if (inserting) {
-		ImGui::Text("FDD%d: %s (挿入中)", drive + 1, name.c_str());
+		ImGui::Text(TR("FDD%d: %s (挿入中)"), drive + 1, name.c_str());
 	} else {
 		ImGui::Text("FDD%d: %s", drive + 1, name.c_str());
 	}
@@ -5497,7 +5509,7 @@ static void draw_hdd_mount_state(int drive) {
 		label += static_cast<char>('1' + hdd_slot(drive));
 	}
 	if ((path == nullptr) || (path[0] == '\0')) {
-		ImGui::TextDisabled("%s: なし", label.c_str());
+		ImGui::TextDisabled(TR("%s: なし"), label.c_str());
 		return;
 	}
 	const std::string name = display_file_name(path);
@@ -5512,25 +5524,25 @@ static void open_td2_dialog(int slot);
 
 static void draw_fdd_menu(void) {
 	if (ImGui::BeginMenu("FDD")) {
-		if (ImGui::MenuItem("FDD1 開く…")) {
+		if (ImGui::MenuItem(TR("FDD1 開く…"))) {
 			open_fdd_dialog(0);
 		}
-		draw_history_menu("FDD1 履歴", HIST_FDD1, [](const std::string &path) {
+		draw_history_menu(TR("FDD1 履歴"), HIST_FDD1, [](const std::string &path) {
 			mount_fdd_path(0, path);
 		});
-		if (ImGui::MenuItem("FDD1 取り出し")) {
+		if (ImGui::MenuItem(TR("FDD1 取り出し"))) {
 			eject_fdd(0);
 		}
 		draw_fdd_disk_menu(0);
 		draw_fdd_mount_state(0);
 		ImGui::Separator();
-		if (ImGui::MenuItem("FDD2 開く…")) {
+		if (ImGui::MenuItem(TR("FDD2 開く…"))) {
 			open_fdd_dialog(1);
 		}
-		draw_history_menu("FDD2 履歴", HIST_FDD2, [](const std::string &path) {
+		draw_history_menu(TR("FDD2 履歴"), HIST_FDD2, [](const std::string &path) {
 			mount_fdd_path(1, path);
 		});
-		if (ImGui::MenuItem("FDD2 取り出し")) {
+		if (ImGui::MenuItem(TR("FDD2 取り出し"))) {
 			eject_fdd(1);
 		}
 		draw_fdd_disk_menu(1);
@@ -5542,11 +5554,11 @@ static void draw_fdd_menu(void) {
 			ImGui::TextWrapped("%s", dropmedia_status());
 		}
 		ImGui::Separator();
-		if (ImGui::BeginMenu("新しい FDD/2TD イメージ")) {
+		if (ImGui::BeginMenu(TR("新しい FDD/2TD イメージ"))) {
 			// Every new disk is unformatted; the guest formats it with its
 			// own sector layout (a 2DD becomes 640 or 720 KB, a 2D 320 or
 			// 360 KB), so one entry per media type is enough.
-			ImGui::TextDisabled("未フォーマット");
+			ImGui::TextDisabled(TR("未フォーマット"));
 			if (ImGui::MenuItem("2HD…")) {
 				open_new_fdd_dialog(NEWDISK_FDD_BLANK_2HD_1200);
 			}
@@ -5875,7 +5887,7 @@ static void draw_td2_disk_menu(int slot) {
 		}
 	}
 	char label[32];
-	std::snprintf(label, sizeof(label), "2TD%d ディスク", slot + 1);
+	std::snprintf(label, sizeof(label), TR("2TD%d ディスク"), slot + 1);
 	if (files.empty() || !ImGui::BeginMenu(label)) {
 		return;
 	}
@@ -5988,25 +6000,25 @@ static void draw_td2_mount_state(int slot) {
 	if ((UINT)slot >= td2va_drives()) {
 		if (np2cfg.td2img[slot][0] != '\0') {
 			const std::string file = display_file_name(np2cfg.td2img[slot]);
-			ImGui::TextDisabled("%s: %s (ドライブなし)", label, file.c_str());
+			ImGui::TextDisabled(TR("%s: %s (ドライブなし)"), label, file.c_str());
 		} else {
-			ImGui::TextDisabled("%s: ドライブなし", label);
+			ImGui::TextDisabled(TR("%s: ドライブなし"), label);
 		}
 		return;
 	}
 	const OEMCHAR *path = td2va_path(static_cast<UINT>(slot));
 	if (path == nullptr) {
-		ImGui::TextDisabled("%s: なし", label);
+		ImGui::TextDisabled(TR("%s: なし"), label);
 		return;
 	}
 	const std::string file = display_file_name(path);
 	const char *media = td2va_media_name(static_cast<UINT>(slot));
 	if ((media != nullptr) && (std::strcmp(media, "2TD") != 0)) {
 		// M174: 3.5" 2DD/2HD media, which the 2TD drive only reads
-		ImGui::Text("%s: %s (%s 読み取り専用)", label, file.c_str(), media);
+		ImGui::Text(TR("%s: %s (%s 読み取り専用)"), label, file.c_str(), media);
 	} else {
 		ImGui::Text("%s: %s%s", label, file.c_str(),
-		            td2va_protected(static_cast<UINT>(slot)) ? " (書込禁止)" : "");
+		            td2va_protected(static_cast<UINT>(slot)) ? TR(" (書込禁止)") : "");
 	}
 	if (ImGui::IsItemHovered()) {
 		ImGui::SetTooltip("%s", path);
@@ -6019,16 +6031,16 @@ static void draw_td2_drive_items(void) {
 	for (int slot = 0; slot < TD2VA_SLOTS; slot++) {
 		char item[32];
 		ImGui::Separator();
-		std::snprintf(item, sizeof(item), "2TD%d 開く…", slot + 1);
+		std::snprintf(item, sizeof(item), TR("2TD%d 開く…"), slot + 1);
 		if (ImGui::MenuItem(item)) {
 			open_td2_dialog(slot);
 		}
-		std::snprintf(item, sizeof(item), "2TD%d 履歴", slot + 1);
+		std::snprintf(item, sizeof(item), TR("2TD%d 履歴"), slot + 1);
 		draw_history_menu(item, HIST_TD2_1 + slot, [slot](const std::string &path) {
 			(void)insert_td2_path(slot, path);
 		});
 		draw_td2_disk_menu(slot);
-		std::snprintf(item, sizeof(item), "2TD%d 取り出し", slot + 1);
+		std::snprintf(item, sizeof(item), TR("2TD%d 取り出し"), slot + 1);
 		if (ImGui::MenuItem(item, nullptr, false,
 		                    (td2va_path(static_cast<UINT>(slot)) != nullptr) ||
 		                        (np2cfg.td2img[slot][0] != '\0'))) {
@@ -6043,53 +6055,53 @@ static void draw_td2_drive_items(void) {
 
 /* 模擬 > 詳細設定 > 2TD ドライブ数 (M174). */
 static void draw_td2_drive_count_menu(void) {
-	if (!ImGui::BeginMenu("2TD ドライブ数")) {
+	if (!ImGui::BeginMenu(TR("2TD ドライブ数"))) {
 		return;
 	}
 	static const char *const kCounts[] = {"なし", "1 台（内蔵）", "2 台（内蔵＋外付け）"};
 	for (int n = 0; n < 3; n++) {
-		if (ImGui::MenuItem(kCounts[n], nullptr, np2cfg.td2_drives == n)) {
+		if (ImGui::MenuItem(TR(kCounts[n]), nullptr, np2cfg.td2_drives == n)) {
 			np2cfg.td2_drives = static_cast<UINT8>(n);
 			sysmng_update(SYS_UPDATECFG);
 		}
 	}
-	ImGui::TextDisabled("変更は次のリセットで反映");
-	ImGui::TextDisabled("現在の実装台数: %u", td2va_drives());
+	ImGui::TextDisabled(TR("変更は次のリセットで反映"));
+	ImGui::TextDisabled(TR("現在の実装台数: %u"), td2va_drives());
 	ImGui::Separator();
 	// Like the RAM size: on, the BIOS setup's 大容量FDのドライブ数 is set to
 	// the drive count at every reset; off, it keeps what the PC-key setup
 	// menu stored.
-	if (ImGui::MenuItem("BIOS 設定へ強制反映", nullptr, np2cfg.td2_auto != 0)) {
+	if (ImGui::MenuItem(TR("BIOS 設定へ強制反映"), nullptr, np2cfg.td2_auto != 0)) {
 		np2cfg.td2_auto = (np2cfg.td2_auto != 0) ? 0 : 1;
 		sysmng_update(SYS_UPDATECFG);
 	}
 	static const char *const kBios[] = {"なし", "1 台", "2 台", "なし (3)"};
 	const int bios = bkupmemva_get_td2();
 	if (bios < 0) {
-		ImGui::TextDisabled("BIOS 設定: 未初期化");
+		ImGui::TextDisabled(TR("BIOS 設定: 未初期化"));
 	} else {
-		ImGui::TextDisabled("BIOS 設定: %s", kBios[bios]);
+		ImGui::TextDisabled(TR("BIOS 設定: %s"), TR(kBios[bios]));
 	}
-	ImGui::TextDisabled("VA2/VA3 のみ (ROM の INT B9h)");
+	ImGui::TextDisabled(TR("VA2/VA3 のみ (ROM の INT B9h)"));
 	ImGui::EndMenu();
 }
 
 static void draw_tape_menu(void) {
 	if (ImGui::BeginMenu("Tape")) {
-		if (ImGui::MenuItem("読み込み・録音…")) {
+		if (ImGui::MenuItem(TR("読み込み・録音…"))) {
 			open_tape_dialog();
 		}
-		draw_history_menu("履歴", HIST_TAPE, [](const std::string &path) {
+		draw_history_menu(TR("履歴"), HIST_TAPE, [](const std::string &path) {
 			(void)load_tape_path(path);
 		});
-		if (ImGui::MenuItem("巻き戻し", nullptr, false, cmt_inserted() != FALSE)) {
+		if (ImGui::MenuItem(TR("巻き戻し"), nullptr, false, cmt_inserted() != FALSE)) {
 			cmt_rewind();
 		}
-		if (ImGui::MenuItem("取り出し", nullptr, false, cmt_inserted() != FALSE)) {
+		if (ImGui::MenuItem(TR("取り出し"), nullptr, false, cmt_inserted() != FALSE)) {
 			cmt_eject();
 			g_gui.tape_loaded.clear();
 		}
-		if (ImGui::MenuItem("録音を止める", nullptr, false, cmt_saving() != FALSE)) {
+		if (ImGui::MenuItem(TR("録音を止める"), nullptr, false, cmt_saving() != FALSE)) {
 			stop_tape_recording();
 		}
 		bool fast = np2cfg.cmt_fast != 0;
@@ -6100,21 +6112,21 @@ static void draw_tape_menu(void) {
 		ImGui::Separator();
 		if (cmt_inserted()) {
 			const std::string name = display_file_name(g_gui.tape_loaded.c_str());
-			ImGui::Text("テープ: %s", name.c_str());
-			ImGui::Text("%u / %u バイト", static_cast<unsigned>(cmt_position()),
+			ImGui::Text(TR("テープ: %s"), name.c_str());
+			ImGui::Text(TR("%u / %u バイト"), static_cast<unsigned>(cmt_position()),
 			            static_cast<unsigned>(cmt_length()));
 		} else {
-			ImGui::TextDisabled("テープなし");
+			ImGui::TextDisabled(TR("テープなし"));
 		}
 		if (cmt_saving()) {
 			const std::string name = display_file_name(g_gui.tape_recording.c_str());
-			ImGui::Text("録音中: %s (%u バイト)", name.c_str(),
+			ImGui::Text(TR("録音中: %s (%u バイト)"), name.c_str(),
 			            static_cast<unsigned>(cmt_saved_bytes()));
 		}
 		if (!g_gui.tape_status.empty()) {
 			ImGui::TextWrapped("%s", g_gui.tape_status.c_str());
 		}
-		ImGui::TextDisabled("V1/V2 BASIC 用 (vaeg 独自)");
+		ImGui::TextDisabled(TR("V1/V2 BASIC 用 (vaeg 独自)"));
 		ImGui::EndMenu();
 	}
 }
@@ -6280,7 +6292,7 @@ static void draw_printer_browser(void) {
 }
 
 static const char *printer_paper_label(UINT paper) {
-	return (paper == PRINTER_PDF_PAPER_C15) ? "15×11 インチ連続用紙" : "A4 縦";
+	return (paper == PRINTER_PDF_PAPER_C15) ? TR("15×11 インチ連続用紙") : TR("A4 縦");
 }
 
 static void draw_printer_menu(void) {
@@ -6288,13 +6300,13 @@ static void draw_printer_menu(void) {
 		return;
 	}
 	const bool attached = printer_pdf_attached() != FALSE;
-	if (ImGui::MenuItem("PDF に印刷… (PC-PR201:160dpi)", nullptr, false, !attached)) {
+	if (ImGui::MenuItem(TR("PDF に印刷… (PC-PR201:160dpi)"), nullptr, false, !attached)) {
 		open_printer_dialog();
 	}
-	if (ImGui::MenuItem("PDF を閉じる", nullptr, false, attached)) {
+	if (ImGui::MenuItem(TR("PDF を閉じる"), nullptr, false, attached)) {
 		stop_printer_pdf();
 	}
-	if (ImGui::BeginMenu("用紙")) {
+	if (ImGui::BeginMenu(TR("用紙"))) {
 		for (UINT paper = PRINTER_PDF_PAPER_A4; paper < PRINTER_PDF_PAPER_COUNT; paper++) {
 			if (ImGui::MenuItem(printer_paper_label(paper), nullptr,
 			                    np2oscfg.printer_paper == paper)) {
@@ -6309,18 +6321,18 @@ static void draw_printer_menu(void) {
 	ImGui::Separator();
 	if (attached) {
 		const std::string name = display_file_name(printer_pdf_path());
-		ImGui::Text("印刷中: %s (%u ページ)", name.c_str(), printer_pdf_page_count());
-		ImGui::Text("用紙: %s", printer_paper_label(printer_pdf_paper()));
+		ImGui::Text(TR("印刷中: %s (%u ページ)"), name.c_str(), printer_pdf_page_count());
+		ImGui::Text(TR("用紙: %s"), printer_paper_label(printer_pdf_paper()));
 		if (printer_pdf_paper() != np2oscfg.printer_paper) {
-			ImGui::TextDisabled("用紙の変更は次の印刷から使います");
+			ImGui::TextDisabled(TR("用紙の変更は次の印刷から使います"));
 		}
 	} else {
-		ImGui::TextDisabled("PDF 出力なし");
+		ImGui::TextDisabled(TR("PDF 出力なし"));
 	}
 	if (!g_gui.printer_status.empty()) {
 		ImGui::TextWrapped("%s", g_gui.printer_status.c_str());
 	}
-	ImGui::TextDisabled("終了時 PDF を閉じます");
+	ImGui::TextDisabled(TR("終了時 PDF を閉じます"));
 	ImGui::EndMenu();
 }
 
@@ -6330,14 +6342,14 @@ static void draw_harddisk_menu(void) {
 	}
 	for (int drive = 0; drive < 2; drive++) {
 		const std::string name = std::string("SASI-") + static_cast<char>('1' + drive);
-		if (ImGui::MenuItem((name + " 開く…").c_str())) {
+		if (ImGui::MenuItem((name + TR(" 開く…")).c_str())) {
 			open_hdd_dialog(drive);
 		}
-		draw_history_menu((name + " 履歴").c_str(), HIST_SASI1 + drive,
+		draw_history_menu((name + TR(" 履歴")).c_str(), HIST_SASI1 + drive,
 		                  [drive](const std::string &path) {
 			                  mount_hdd_path(drive, path);
 		                  });
-		if (ImGui::MenuItem((name + " 外す").c_str())) {
+		if (ImGui::MenuItem((name + TR(" 外す")).c_str())) {
 			remove_hdd(drive);
 		}
 		draw_hdd_mount_state(drive);
@@ -6351,19 +6363,20 @@ static void draw_harddisk_menu(void) {
 		}
 	}
 	char heading[48];
-	std::snprintf(heading, sizeof(heading), "SCSI (使用中 %d 台)###scsi", in_use);
+	std::snprintf(heading, sizeof(heading), TR("SCSI (使用中 %d 台)###scsi"), in_use);
 	if (ImGui::BeginMenu(heading)) {
 		for (int drive = 0; drive < SCSIHDD_MAX; drive++) {
 			const int encoded = 0x20 | drive;
 			const std::string id = std::string("ID ") + std::to_string(drive);
 			if (ImGui::BeginMenu(id.c_str())) {
-				if (ImGui::MenuItem("開く…")) {
+				if (ImGui::MenuItem(TR("開く…"))) {
 					open_hdd_dialog(encoded);
 				}
-				draw_history_menu("履歴", HIST_SCSI0 + drive, [encoded](const std::string &path) {
-					mount_hdd_path(encoded, path);
-				});
-				if (ImGui::MenuItem("外す")) {
+				draw_history_menu(TR("履歴"), HIST_SCSI0 + drive,
+				                  [encoded](const std::string &path) {
+					                  mount_hdd_path(encoded, path);
+				                  });
+				if (ImGui::MenuItem(TR("外す"))) {
 					remove_hdd(encoded);
 				}
 				draw_hdd_mount_state(encoded);
@@ -6373,10 +6386,10 @@ static void draw_harddisk_menu(void) {
 		ImGui::EndMenu();
 	}
 	ImGui::Separator();
-	if (ImGui::MenuItem("新しい SASI イメージ…")) {
+	if (ImGui::MenuItem(TR("新しい SASI イメージ…"))) {
 		open_new_sasi_dialog(0);
 	}
-	if (ImGui::MenuItem("新しい SCSI イメージ…")) {
+	if (ImGui::MenuItem(TR("新しい SCSI イメージ…"))) {
 		open_new_scsi_dialog(0);
 	}
 	ImGui::EndMenu();
@@ -6462,17 +6475,17 @@ static void set_native_crt_mode(bool filtered) {
 static void draw_renderer_selection(void) {
 	bool enabled = scrnmng_native_active() != FALSE;
 	bool filtered = enabled && scrnmng_native_filter_enabled() != FALSE;
-	if (ImGui::BeginMenu("描画方式")) {
-		if (ImGui::MenuItem("標準（SDL）", nullptr, !enabled)) {
+	if (ImGui::BeginMenu(TR("描画方式"))) {
+		if (ImGui::MenuItem(TR("標準（SDL）"), nullptr, !enabled)) {
 			np2oscfg.gui_native_filter = 1;
 			scrnmng_request_native_crt(FALSE, TRUE);
 			sysmng_update(SYS_UPDATEOSCFG);
 			g_gui.native_crt_status = "SDL selected";
 		}
-		if (ImGui::MenuItem("CRT効果（librashader）", nullptr, filtered)) {
+		if (ImGui::MenuItem(TR("CRT効果（librashader）"), nullptr, filtered)) {
 			set_native_crt_mode(true);
 		}
-		if (ImGui::MenuItem("加工なし（librashader）", nullptr, enabled && !filtered)) {
+		if (ImGui::MenuItem(TR("加工なし（librashader）"), nullptr, enabled && !filtered)) {
 			set_native_crt_mode(false);
 		}
 		ImGui::EndMenu();
@@ -6480,7 +6493,7 @@ static void draw_renderer_selection(void) {
 	const char *renderer_status = scrnmng_native_status();
 	if (std::strcmp(renderer_status, "SDL") != 0 &&
 	    std::strcmp(renderer_status, "Native CRT ON") != 0) {
-		ImGui::TextWrapped("描画状態: %s", renderer_status);
+		ImGui::TextWrapped(TR("描画状態: %s"), renderer_status);
 	}
 #if !defined(_WIN32) || !defined(VAEG_ENABLE_LIBRASHADER)
 	if (np2oscfg.gui_native_crt && !enabled) {
@@ -6488,7 +6501,7 @@ static void draw_renderer_selection(void) {
 	}
 #endif
 	if (enabled && filtered) {
-		if (ImGui::MenuItem("CRT設定…")) {
+		if (ImGui::MenuItem(TR("CRT設定…"))) {
 			g_gui.native_crt_settings_open = true;
 		}
 	}
@@ -6976,13 +6989,13 @@ static void load_default_va_font(void) {
 }
 
 static void draw_screen_menu(void) {
-	if (ImGui::BeginMenu("画面", !vaeg_recording_session_is_displayed())) {
+	if (ImGui::BeginMenu(TR("画面"), !vaeg_recording_session_is_displayed())) {
 		const char *screenshot_shortcut =
 		    (np2oscfg.F12KEY == KBDMAP_F12_SCREENSHOT) ? "PrintScreen / F12" : "PrintScreen";
-		if (ImGui::MenuItem("スクリーンショットを保存", screenshot_shortcut)) {
+		if (ImGui::MenuItem(TR("スクリーンショットを保存"), screenshot_shortcut)) {
 			save_screenshot(FALSE);
 		}
-		if (ImGui::MenuItem("スクリーンショットを保存（加工前）")) {
+		if (ImGui::MenuItem(TR("スクリーンショットを保存（加工前）"))) {
 			save_screenshot(TRUE);
 		}
 		if (!g_gui.screenshot_status.empty()) {
@@ -6990,70 +7003,71 @@ static void draw_screen_menu(void) {
 		}
 		ImGui::Separator();
 		draw_renderer_selection();
-		if (!scrnmng_native_active() && ImGui::BeginMenu("エフェクト")) {
+		if (!scrnmng_native_active() && ImGui::BeginMenu(TR("エフェクト"))) {
 			static const char *labels[] = {"加工なし", "線形補間", "走査線", "CRT 簡易"};
 			for (int value = 0; value < VAEG_EFFECT_COUNT; value++) {
-				if (ImGui::MenuItem(labels[value], nullptr, np2oscfg.gui_effect == value)) {
+				if (ImGui::MenuItem(TR(labels[value]), nullptr, np2oscfg.gui_effect == value)) {
 					set_display_effect(value);
 				}
 			}
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("拡大方法")) {
+		if (ImGui::BeginMenu(TR("拡大方法"))) {
 			static const char *labels[] = {"等倍", "合わせる", "合わせる (8 ドット単位)", "整数倍",
 			                               "引き伸ばし"};
 			for (int value = 0; value < VAEG_SCALING_COUNT; value++) {
-				if (ImGui::MenuItem(labels[value], nullptr, np2oscfg.gui_scaling == value)) {
+				if (ImGui::MenuItem(TR(labels[value]), nullptr, np2oscfg.gui_scaling == value)) {
 					set_display_scaling(value);
 				}
 			}
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("ウィンドウサイズ")) {
-			if (ImGui::MenuItem("等倍", nullptr, np2oscfg.gui_scale == 1)) {
+		if (ImGui::BeginMenu(TR("ウィンドウサイズ"))) {
+			if (ImGui::MenuItem(TR("等倍"), nullptr, np2oscfg.gui_scale == 1)) {
 				set_display_scale(1);
 			}
-			if (ImGui::MenuItem("2倍", nullptr, np2oscfg.gui_scale == 2)) {
+			if (ImGui::MenuItem(TR("2倍"), nullptr, np2oscfg.gui_scale == 2)) {
 				set_display_scale(2);
 			}
-			if (ImGui::MenuItem("3倍", nullptr, np2oscfg.gui_scale == 3)) {
+			if (ImGui::MenuItem(TR("3倍"), nullptr, np2oscfg.gui_scale == 3)) {
 				set_display_scale(3);
 			}
-			if (ImGui::MenuItem("4倍", nullptr, np2oscfg.gui_scale == 4)) {
+			if (ImGui::MenuItem(TR("4倍"), nullptr, np2oscfg.gui_scale == 4)) {
 				set_display_scale(4);
 			}
 			ImGui::Separator();
-			if (ImGui::MenuItem("任意…", nullptr, np2oscfg.gui_scale == 0 || np2oscfg.gui_scale > 4,
+			if (ImGui::MenuItem(TR("任意…"), nullptr,
+			                    np2oscfg.gui_scale == 0 || np2oscfg.gui_scale > 4,
 			                    scrnmng_get_display_mode() == VAEG_DISPLAY_WINDOWED)) {
 				open_custom_size_dialog();
 			}
 			ImGui::EndMenu();
 		}
 		bool aspect = np2oscfg.gui_aspect != 0;
-		if (ImGui::MenuItem("縦横比の補正", nullptr, aspect)) {
+		if (ImGui::MenuItem(TR("縦横比の補正"), nullptr, aspect)) {
 			set_display_aspect(!aspect);
 		}
 		const bool rotated = np2oscfg.gui_rotate == VAEG_ROTATE_RIGHT;
-		if (ImGui::MenuItem("右に 90° 回転", nullptr, rotated)) {
+		if (ImGui::MenuItem(TR("右に 90° 回転"), nullptr, rotated)) {
 			set_display_rotation(rotated ? VAEG_ROTATE_NONE : VAEG_ROTATE_RIGHT);
 		}
 		const bool fullscreen = scrnmng_get_display_mode() != VAEG_DISPLAY_WINDOWED;
-		if (ImGui::MenuItem("全画面表示", nullptr, fullscreen)) {
+		if (ImGui::MenuItem(TR("全画面表示"), nullptr, fullscreen)) {
 			set_display_mode(fullscreen ? VAEG_DISPLAY_WINDOWED : VAEG_DISPLAY_EXCLUSIVE);
 		}
 		ImGui::Separator();
 		// The monitor's horizontal frequency (DIP switch SW1, read by the ROM
 		// at reset) and how its picture is shown.
-		if (ImGui::BeginMenu(np2cfg.monitor_15khz ? "モニタ: 15 kHz" : "モニタ: 24 kHz")) {
-			if (ImGui::MenuItem("24 kHz (リセット)", nullptr, np2cfg.monitor_15khz == 0)) {
+		if (ImGui::BeginMenu(np2cfg.monitor_15khz ? TR("モニタ: 15 kHz") : TR("モニタ: 24 kHz"))) {
+			if (ImGui::MenuItem(TR("24 kHz (リセット)"), nullptr, np2cfg.monitor_15khz == 0)) {
 				select_monitor(false);
 			}
-			if (ImGui::MenuItem("15 kHz (リセット)", nullptr, np2cfg.monitor_15khz != 0)) {
+			if (ImGui::MenuItem(TR("15 kHz (リセット)"), nullptr, np2cfg.monitor_15khz != 0)) {
 				select_monitor(true);
 			}
 			ImGui::Separator();
 			// Analog or digital RGB output; display only, no reset.
-			if (ImGui::MenuItem("デジタル RGB (8色)", nullptr, np2cfg.monitor_digital != 0)) {
+			if (ImGui::MenuItem(TR("デジタル RGB (8色)"), nullptr, np2cfg.monitor_digital != 0)) {
 				vaeg_recording_runtime_screen_changed();
 				np2cfg.monitor_digital = np2cfg.monitor_digital ? 0 : 1;
 				sysmng_update(SYS_UPDATECFG);
@@ -7061,7 +7075,7 @@ static void draw_screen_menu(void) {
 			}
 			ImGui::Separator();
 			// 15 kHz scanlines: gaps as on a CRT, or filled as on an LCD.
-			if (ImGui::MenuItem("15 kHz 走査線: 隙間あり (CRT)", nullptr,
+			if (ImGui::MenuItem(TR("15 kHz 走査線: 隙間あり (CRT)"), nullptr,
 			                    np2cfg.monitor_15khz_fill == 0)) {
 				if (np2cfg.monitor_15khz_fill != 0)
 					vaeg_recording_runtime_screen_changed();
@@ -7069,7 +7083,7 @@ static void draw_screen_menu(void) {
 				sysmng_update(SYS_UPDATECFG);
 				pccore_redraw();
 			}
-			if (ImGui::MenuItem("15 kHz 走査線: 埋める (液晶)", nullptr,
+			if (ImGui::MenuItem(TR("15 kHz 走査線: 埋める (液晶)"), nullptr,
 			                    np2cfg.monitor_15khz_fill != 0)) {
 				if (np2cfg.monitor_15khz_fill == 0)
 					vaeg_recording_runtime_screen_changed();
@@ -7081,15 +7095,15 @@ static void draw_screen_menu(void) {
 		}
 		// V1/V2 at 24 kHz: the VA's own picture or a PC-8801-style one (8x8
 		// text doubled, 200-line graphics with scanline gaps).
-		if (ImGui::BeginMenu("V1/V2 表示")) {
-			if (ImGui::MenuItem("VA 標準", nullptr, np2cfg.v1v2_8801_display == 0)) {
+		if (ImGui::BeginMenu(TR("V1/V2 表示"))) {
+			if (ImGui::MenuItem(TR("VA 標準"), nullptr, np2cfg.v1v2_8801_display == 0)) {
 				if (np2cfg.v1v2_8801_display != 0)
 					vaeg_recording_runtime_screen_changed();
 				np2cfg.v1v2_8801_display = 0;
 				sysmng_update(SYS_UPDATECFG);
 				pccore_redraw();
 			}
-			if (ImGui::MenuItem("PC-8801 風", nullptr, np2cfg.v1v2_8801_display != 0)) {
+			if (ImGui::MenuItem(TR("PC-8801 風"), nullptr, np2cfg.v1v2_8801_display != 0)) {
 				if (np2cfg.v1v2_8801_display == 0)
 					vaeg_recording_runtime_screen_changed();
 				np2cfg.v1v2_8801_display = 1;
@@ -7098,36 +7112,36 @@ static void draw_screen_menu(void) {
 			}
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("フレームスキップ")) {
+		if (ImGui::BeginMenu(TR("フレームスキップ"))) {
 			static const char *labels[] = {"自動", "全フレーム", "1/2 フレーム", "1/3 フレーム",
 			                               "1/4 フレーム"};
 			for (int value = 0; value < static_cast<int>(std::size(labels)); value++) {
-				if (ImGui::MenuItem(labels[value], nullptr, np2oscfg.DRAW_SKIP == value)) {
+				if (ImGui::MenuItem(TR(labels[value]), nullptr, np2oscfg.DRAW_SKIP == value)) {
 					np2oscfg.DRAW_SKIP = static_cast<BYTE>(value);
 					sysmng_update(SYS_UPDATEOSCFG);
 				}
 			}
 			ImGui::EndMenu();
 		}
-		if (ImGui::BeginMenu("フォント")) {
+		if (ImGui::BeginMenu(TR("フォント"))) {
 			char path[MAX_PATH];
 			const char *va_filename = romva_default_font_filename();
 			const bool va_available = font_preset_path(va_filename, path, sizeof(path));
 			const bool va_selected = np2cfg.fontfile[0] == '\0';
-			if (ImGui::MenuItem("VA 標準", nullptr, va_selected, va_available)) {
+			if (ImGui::MenuItem(TR("VA 標準"), nullptr, va_selected, va_available)) {
 				load_default_va_font();
 			}
 			if (!va_available) {
-				ImGui::TextDisabled("ROM ディレクトリに %s がありません", va_filename);
+				ImGui::TextDisabled(TR("ROM ディレクトリに %s がありません"), va_filename);
 			}
 			const bool pc98_available = font_preset_path(pc98fontromname, path, sizeof(path));
 			const bool pc98_selected =
 			    np2cfg.fontfile[0] && !file_cmpname(file_getname(np2cfg.fontfile), pc98fontromname);
-			if (ImGui::MenuItem("98font 互換", nullptr, pc98_selected, pc98_available)) {
+			if (ImGui::MenuItem(TR("98font 互換"), nullptr, pc98_selected, pc98_available)) {
 				load_font_preset(pc98fontromname);
 			}
 			if (!pc98_available) {
-				ImGui::TextDisabled("ROM ディレクトリに 98font.rom がありません");
+				ImGui::TextDisabled(TR("ROM ディレクトリに 98font.rom がありません"));
 			}
 			ImGui::EndMenu();
 		}
@@ -7168,50 +7182,51 @@ static void draw_key_menu(void) {
 	if (!ImGui::BeginMenu("Key")) {
 		return;
 	}
-	if (ImGui::BeginMenu("カーソル割り当て")) {
+	if (ImGui::BeginMenu(TR("カーソル割り当て"))) {
 		static const char *labels[] = {"通常", "テンキー 8/4/6/2", "ジョイスティック", "マウス"};
 		const int current = cursor_assignment();
 		for (int i = 0; i < static_cast<int>(std::size(labels)); i++) {
-			if (ImGui::MenuItem(labels[i], nullptr, current == i)) {
+			if (ImGui::MenuItem(TR(labels[i]), nullptr, current == i)) {
 				set_cursor_assignment(i);
 			}
 		}
 		ImGui::EndMenu();
 	}
-	if (ImGui::BeginMenu("ホストの配列")) {
+	if (ImGui::BeginMenu(TR("ホストの配列"))) {
 		if (ImGui::MenuItem("JIS", nullptr, std::string(kbdmap_layout_name()) == "jis")) {
 			set_keyboard_layout("jis");
 		}
 		if (ImGui::MenuItem("US", nullptr, std::string(kbdmap_layout_name()) == "us")) {
 			set_keyboard_layout("us");
 		}
-		if (ImGui::MenuItem("カスタム", nullptr, std::string(kbdmap_layout_name()) == "custom")) {
+		if (ImGui::MenuItem(TR("カスタム"), nullptr,
+		                    std::string(kbdmap_layout_name()) == "custom")) {
 			set_keyboard_layout("custom");
 		}
 		ImGui::EndMenu();
 	}
-	if (ImGui::BeginMenu("かな入力")) {
-		if (ImGui::MenuItem("JIS かな", nullptr,
+	if (ImGui::BeginMenu(TR("かな入力"))) {
+		if (ImGui::MenuItem(TR("JIS かな"), nullptr,
 		                    std::string(kbdmap_kana_input_name()) == "jis-kana")) {
 			set_kana_input("jis-kana");
 		}
-		if (ImGui::MenuItem("ローマ字かな", nullptr,
+		if (ImGui::MenuItem(TR("ローマ字かな"), nullptr,
 		                    std::string(kbdmap_kana_input_name()) == "roman")) {
 			set_kana_input("roman");
 		}
 		ImGui::EndMenu();
 	}
 	const bool letter_keypad = kbdmap_letter_keypad_enabled() ? true : false;
-	if (ImGui::MenuItem("テンキー代用 (YUI/HJK/NM,.)", nullptr, letter_keypad)) {
+	if (ImGui::MenuItem(TR("テンキー代用 (YUI/HJK/NM,.)"), nullptr, letter_keypad)) {
 		kbdmap_set_letter_keypad(!letter_keypad);
 		sysmng_update(SYS_UPDATEOSCFG);
 	}
 	if (ImGui::IsItemHovered()) {
 		ImGui::SetTooltip(
-		    "Y U I = 7 8 9\nH J K = 4 5 6\nN M , = 1 2 3\n    . = 0\nカーソル割り当てとは独立");
+		    TR("Y U I = 7 8 9\nH J K = 4 5 6\nN M , = 1 2 3\n    . = 0\nカーソル割り当てとは独立"));
 	}
-	if (ImGui::BeginMenu("F12 の割り当て")) {
-		if (ImGui::MenuItem("マウス", nullptr, np2oscfg.F12KEY == 0)) {
+	if (ImGui::BeginMenu(TR("F12 の割り当て"))) {
+		if (ImGui::MenuItem(TR("マウス"), nullptr, np2oscfg.F12KEY == 0)) {
 			set_f12_key(0);
 		}
 		if (ImGui::MenuItem("COPY", nullptr, np2oscfg.F12KEY == 1)) {
@@ -7220,54 +7235,55 @@ static void draw_key_menu(void) {
 		if (ImGui::MenuItem("STOP", nullptr, np2oscfg.F12KEY == 2)) {
 			set_f12_key(2);
 		}
-		if (ImGui::MenuItem("テンキー =", nullptr, np2oscfg.F12KEY == 3)) {
+		if (ImGui::MenuItem(TR("テンキー ="), nullptr, np2oscfg.F12KEY == 3)) {
 			set_f12_key(3);
 		}
-		if (ImGui::MenuItem("テンキー ,", nullptr, np2oscfg.F12KEY == 4)) {
+		if (ImGui::MenuItem(TR("テンキー ,"), nullptr, np2oscfg.F12KEY == 4)) {
 			set_f12_key(4);
 		}
-		if (ImGui::MenuItem("PC キー", nullptr, np2oscfg.F12KEY == 5)) {
+		if (ImGui::MenuItem(TR("PC キー"), nullptr, np2oscfg.F12KEY == 5)) {
 			set_f12_key(5);
 		}
-		if (ImGui::MenuItem("最大速度", nullptr, np2oscfg.F12KEY == KBDMAP_F12_FULL_SPEED)) {
+		if (ImGui::MenuItem(TR("最大速度"), nullptr, np2oscfg.F12KEY == KBDMAP_F12_FULL_SPEED)) {
 			set_f12_key(KBDMAP_F12_FULL_SPEED);
 		}
-		if (ImGui::MenuItem("スクリーンショット", nullptr,
+		if (ImGui::MenuItem(TR("スクリーンショット"), nullptr,
 		                    np2oscfg.F12KEY == KBDMAP_F12_SCREENSHOT)) {
 			set_f12_key(KBDMAP_F12_SCREENSHOT);
 		}
-		if (ImGui::MenuItem("一時停止", nullptr, np2oscfg.F12KEY == KBDMAP_F12_PAUSE)) {
+		if (ImGui::MenuItem(TR("一時停止"), nullptr, np2oscfg.F12KEY == KBDMAP_F12_PAUSE)) {
 			set_f12_key(KBDMAP_F12_PAUSE);
 		}
-		if (ImGui::MenuItem("クイックセーブ (Shift+F12 で読み込み)", nullptr,
+		if (ImGui::MenuItem(TR("クイックセーブ (Shift+F12 で読み込み)"), nullptr,
 		                    np2oscfg.F12KEY == KBDMAP_F12_QUICKSAVE)) {
 			set_f12_key(KBDMAP_F12_QUICKSAVE);
 		}
 		ImGui::EndMenu();
 	}
-	if (ImGui::MenuItem("キーの割り当て…")) {
+	if (ImGui::MenuItem(TR("キーの割り当て…"))) {
 		g_gui.keyboard_config_open = true;
 	}
 	ImGui::Separator();
 	bool capture = np2oscfg.MOUSE_SW != 0;
-	const char *capture_shortcut = (np2oscfg.F12KEY == 0) ? "F12 / 中ボタン" : "中ボタン";
-	if (ImGui::MenuItem("マウスを捕捉", capture_shortcut, capture)) {
+	const char *capture_shortcut = (np2oscfg.F12KEY == 0) ? TR("F12 / 中ボタン") : TR("中ボタン");
+	if (ImGui::MenuItem(TR("マウスを捕捉"), capture_shortcut, capture)) {
 		set_mouse_capture(!capture);
 	}
-	if (ImGui::BeginMenu("コントローラポート")) {
-		if (ImGui::MenuItem("なし", nullptr, mouseifvacfg.device == MOUSEIFVA_NONE)) {
+	if (ImGui::BeginMenu(TR("コントローラポート"))) {
+		if (ImGui::MenuItem(TR("なし"), nullptr, mouseifvacfg.device == MOUSEIFVA_NONE)) {
 			set_mouse_device(MOUSEIFVA_NONE);
 		}
-		if (ImGui::MenuItem("ジョイスティック", nullptr, mouseifvacfg.device == MOUSEIFVA_JOYPAD)) {
+		if (ImGui::MenuItem(TR("ジョイスティック"), nullptr,
+		                    mouseifvacfg.device == MOUSEIFVA_JOYPAD)) {
 			set_mouse_device(MOUSEIFVA_JOYPAD);
 		}
-		if (ImGui::MenuItem("マウス", nullptr, mouseifvacfg.device == MOUSEIFVA_MOUSE)) {
+		if (ImGui::MenuItem(TR("マウス"), nullptr, mouseifvacfg.device == MOUSEIFVA_MOUSE)) {
 			set_mouse_device(MOUSEIFVA_MOUSE);
 		}
 		ImGui::EndMenu();
 	}
 	bool rapid = np2cfg.MOUSERAPID != 0;
-	if (ImGui::MenuItem("連射ボタン", nullptr, rapid)) {
+	if (ImGui::MenuItem(TR("連射ボタン"), nullptr, rapid)) {
 		set_mouse_rapid(!rapid);
 	}
 	if (mousemng_status()[0] != '\0') {
@@ -7278,12 +7294,12 @@ static void draw_key_menu(void) {
 }
 
 static void draw_sound_menu(void) {
-	if (!ImGui::BeginMenu("音")) {
+	if (!ImGui::BeginMenu(TR("音"))) {
 		return;
 	}
 	// 全体の音量: the final mix (M110); the sources' balance is below.
 	int master = np2oscfg.master_volume;
-	ImGui::TextUnformatted("全体の音量");
+	ImGui::TextUnformatted(TR("全体の音量"));
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
 	if (ImGui::SliderInt("##master-volume", &master, 0, 100, "%d%%",
 	                     ImGuiSliderFlags_AlwaysClamp)) {
@@ -7292,28 +7308,28 @@ static void draw_sound_menu(void) {
 		sysmng_update(SYS_UPDATEOSCFG);
 	}
 	const bool muted = soundmng_isenabled() ? false : true;
-	if (ImGui::MenuItem("ミュート", nullptr, muted)) {
+	if (ImGui::MenuItem(TR("ミュート"), nullptr, muted)) {
 		np2oscfg.sound_enabled = muted ? 1 : 0;
 		soundmng_setenabled(np2oscfg.sound_enabled ? TRUE : FALSE);
 		sysmng_update(SYS_UPDATEOSCFG);
 	}
-	if (ImGui::BeginMenu("個別の音量")) {
+	if (ImGui::BeginMenu(TR("個別の音量"))) {
 		draw_source_volumes();
 		ImGui::EndMenu();
 	}
 	ImGui::Separator();
-	if (ImGui::BeginMenu("FM 音源ボード")) {
+	if (ImGui::BeginMenu(TR("FM 音源ボード"))) {
 		const bool va1 = milstr_cmp(np2cfg.model, str_VA1) == 0;
 		if (va1 && ImGui::MenuItem("OPN", nullptr, np2cfg.SOUND_SW == FMBOARD_VA_OPN)) {
 			select_sound_hardware(FMBOARD_VA_OPN);
 		}
-		if (ImGui::MenuItem("OPNA (VA2/VA3、VA + サウンドボード II)", nullptr,
+		if (ImGui::MenuItem(TR("OPNA (VA2/VA3、VA + サウンドボード II)"), nullptr,
 		                    np2cfg.SOUND_SW == FMBOARD_VA_OPNA)) {
 			select_sound_hardware(FMBOARD_VA_OPNA);
 		}
 		ImGui::EndMenu();
 	}
-	if (ImGui::BeginMenu("FM の方式")) {
+	if (ImGui::BeginMenu(TR("FM の方式"))) {
 		const UINT backend = opngen_getbackend();
 		if (ImGui::MenuItem("ymfm", nullptr, backend == OPN_BACKEND_YMFM)) {
 			select_opn_backend(OPN_BACKEND_YMFM);
@@ -7323,34 +7339,35 @@ static void draw_sound_menu(void) {
 		}
 		ImGui::EndMenu();
 	}
-	if ((opngen_getbackend() == OPN_BACKEND_YMFM) && ImGui::BeginMenu("ymfm の精度")) {
+	if ((opngen_getbackend() == OPN_BACKEND_YMFM) && ImGui::BeginMenu(TR("ymfm の精度"))) {
 		const UINT fidelity = ymfm_opn_getfidelity();
-		if (ImGui::MenuItem("最小 (約 166 kHz、既定)", nullptr,
+		if (ImGui::MenuItem(TR("最小 (約 166 kHz、既定)"), nullptr,
 		                    fidelity == YMFMBRIDGE_FIDELITY_MINIMUM)) {
 			select_ymfm_fidelity(YMFMBRIDGE_FIDELITY_MINIMUM);
 		}
-		if (ImGui::MenuItem("中 (約 333 kHz)", nullptr, fidelity == YMFMBRIDGE_FIDELITY_MEDIUM)) {
+		if (ImGui::MenuItem(TR("中 (約 333 kHz)"), nullptr,
+		                    fidelity == YMFMBRIDGE_FIDELITY_MEDIUM)) {
 			select_ymfm_fidelity(YMFMBRIDGE_FIDELITY_MEDIUM);
 		}
-		if (ImGui::MenuItem("最大 (約 998 kHz、高負荷)", nullptr,
+		if (ImGui::MenuItem(TR("最大 (約 998 kHz、高負荷)"), nullptr,
 		                    fidelity == YMFMBRIDGE_FIDELITY_MAXIMUM)) {
 			select_ymfm_fidelity(YMFMBRIDGE_FIDELITY_MAXIMUM);
 		}
 		ImGui::EndMenu();
 	}
-	if (ImGui::BeginMenu("サンプリング周波数")) {
+	if (ImGui::BeginMenu(TR("サンプリング周波数"))) {
 		if (ImGui::MenuItem("11.025 kHz", nullptr, np2cfg.samplingrate == 11025)) {
 			select_sampling_rate(11025);
 		}
 		if (ImGui::MenuItem("22.05 kHz", nullptr, np2cfg.samplingrate == 22050)) {
 			select_sampling_rate(22050);
 		}
-		if (ImGui::MenuItem("44.1 kHz (推奨)", nullptr, np2cfg.samplingrate == 44100)) {
+		if (ImGui::MenuItem(TR("44.1 kHz (推奨)"), nullptr, np2cfg.samplingrate == 44100)) {
 			select_sampling_rate(44100);
 		}
 		ImGui::EndMenu();
 	}
-	if (ImGui::BeginMenu("バッファ")) {
+	if (ImGui::BeginMenu(TR("バッファ"))) {
 		bool preset_selected = false;
 		for (const int preset : kSoundBufferPresets) {
 			char label[32];
@@ -7363,14 +7380,14 @@ static void draw_sound_menu(void) {
 			}
 		}
 		char custom_label[48];
-		std::snprintf(custom_label, sizeof(custom_label), "任意… (%u ms)", np2cfg.delayms);
+		std::snprintf(custom_label, sizeof(custom_label), TR("任意… (%u ms)"), np2cfg.delayms);
 		if (ImGui::MenuItem(custom_label, nullptr, !preset_selected)) {
 			open_sound_buffer_dialog();
 		}
 		ImGui::EndMenu();
 	}
 	bool motor = np2cfg.MOTOR != 0;
-	if (ImGui::MenuItem("シーク音", nullptr, motor)) {
+	if (ImGui::MenuItem(TR("シーク音"), nullptr, motor)) {
 		np2cfg.MOTOR = motor ? 0 : 1;
 		if (np2cfg.MOTOR == 0) {
 			fddmtrsnd_stop();
@@ -7378,7 +7395,7 @@ static void draw_sound_menu(void) {
 		sysmng_update(SYS_UPDATECFG);
 	}
 	bool tape_sound = np2cfg.CMTSND != 0;
-	if (ImGui::MenuItem("テープ音", nullptr, tape_sound)) {
+	if (ImGui::MenuItem(TR("テープ音"), nullptr, tape_sound)) {
 		np2cfg.CMTSND = tape_sound ? 0 : 1;
 		cmt_setvol(np2cfg.cmt_vol);
 		sysmng_update(SYS_UPDATECFG);
@@ -7413,8 +7430,8 @@ static void draw_pause_overlay(void) {
 	                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
 	                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
 	                     ImGuiWindowFlags_NoNav)) {
-		ImGui::TextUnformatted("一時停止中");
-		if (ImGui::Button("再開")) {
+		ImGui::TextUnformatted(TR("一時停止中"));
+		if (ImGui::Button(TR("再開"))) {
 			taskmng_toggle_pause();
 		}
 	}
@@ -7514,22 +7531,41 @@ static void draw_machine_status(void) {
 	ImGui::PopStyleVar(2);
 }
 
+/* In both languages, so that it can be found from either. */
+static void draw_language_menu(void) {
+	static const struct {
+		const char *label;
+		int language;
+	} languages[] = {{"日本語", UI_LANGUAGE_JAPANESE}, {"English", UI_LANGUAGE_ENGLISH}};
+	if (!ImGui::BeginMenu("言語 / Language")) {
+		return;
+	}
+	for (const auto &entry : languages) {
+		if (ImGui::MenuItem(entry.label, nullptr, ui_text_language() == entry.language)) {
+			np2oscfg.gui_language = static_cast<BYTE>(entry.language);
+			ui_text_set_language(entry.language);
+			sysmng_update(SYS_UPDATEOSCFG);
+		}
+	}
+	ImGui::EndMenu();
+}
+
 static void draw_info_menu(void) {
 	// 情報 alone at the right end of the menu bar, or right after the other
 	// menus when the window is too narrow.
 	const ImGuiStyle &style = ImGui::GetStyle();
-	const float width = ImGui::CalcTextSize("情報").x + style.ItemSpacing.x * 2.0f;
+	const float width = ImGui::CalcTextSize(TR("情報")).x + style.ItemSpacing.x * 2.0f;
 	const float right = ImGui::GetWindowContentRegionMax().x - width;
 	if (right > ImGui::GetCursorPosX()) {
 		ImGui::SetCursorPosX(right);
 	}
-	if (ImGui::BeginMenu("情報")) {
-		if (ImGui::MenuItem("機種・動作情報", nullptr, np2oscfg.machine_status != 0)) {
+	if (ImGui::BeginMenu(TR("情報"))) {
+		if (ImGui::MenuItem(TR("機種・動作情報"), nullptr, np2oscfg.machine_status != 0)) {
 			np2oscfg.machine_status = !np2oscfg.machine_status;
 			sysmng_update(SYS_UPDATEOSCFG);
 			scrnmng_front_panel_changed();
 		}
-		if (ImGui::MenuItem("前面パネル (ランプ)", nullptr,
+		if (ImGui::MenuItem(TR("前面パネル (ランプ)"), nullptr,
 		                    np2oscfg.front_panel != FRONTPANEL_OFF)) {
 			np2oscfg.front_panel =
 			    np2oscfg.front_panel != FRONTPANEL_OFF ? FRONTPANEL_OFF : FRONTPANEL_SIMPLE;
@@ -7538,65 +7574,66 @@ static void draw_info_menu(void) {
 		}
 		ImGui::Separator();
 		bool show_fdd = (np2oscfg.DISPCLK & VAEG_DISPINFO_FDD) != 0;
-		if (ImGui::MenuItem("FDD を表示", nullptr, show_fdd)) {
+		if (ImGui::MenuItem(TR("FDD を表示"), nullptr, show_fdd)) {
 			np2oscfg.DISPCLK ^= VAEG_DISPINFO_FDD;
 			scrnmng_refresh_title();
 			sysmng_update(SYS_UPDATEOSCFG);
 		}
 		bool show_fps = (np2oscfg.DISPCLK & VAEG_DISPINFO_FPS) != 0;
-		if (ImGui::MenuItem("FPS を表示", nullptr, show_fps)) {
+		if (ImGui::MenuItem(TR("FPS を表示"), nullptr, show_fps)) {
 			np2oscfg.DISPCLK ^= VAEG_DISPINFO_FPS;
 			scrnmng_refresh_title();
 			sysmng_update(SYS_UPDATEOSCFG);
 		}
 		bool show_cpu_clock = (np2oscfg.DISPCLK & VAEG_DISPINFO_CPU_CLOCK) != 0;
-		if (ImGui::MenuItem("CPU クロックを表示", nullptr, show_cpu_clock)) {
+		if (ImGui::MenuItem(TR("CPU クロックを表示"), nullptr, show_cpu_clock)) {
 			np2oscfg.DISPCLK ^= VAEG_DISPINFO_CPU_CLOCK;
 			scrnmng_refresh_title();
 			sysmng_update(SYS_UPDATEOSCFG);
 		}
 		bool show_sgp_clock = (np2oscfg.DISPCLK & VAEG_DISPINFO_SGP_CLOCK) != 0;
-		if (ImGui::MenuItem("SGP クロックを表示", nullptr, show_sgp_clock)) {
+		if (ImGui::MenuItem(TR("SGP クロックを表示"), nullptr, show_sgp_clock)) {
 			np2oscfg.DISPCLK ^= VAEG_DISPINFO_SGP_CLOCK;
 			scrnmng_refresh_title();
 			sysmng_update(SYS_UPDATEOSCFG);
 		}
 		bool show_frame = (np2oscfg.DISPCLK & VAEG_DISPINFO_FRAME) != 0;
-		if (ImGui::MenuItem("フレームを表示", nullptr, show_frame)) {
+		if (ImGui::MenuItem(TR("フレームを表示"), nullptr, show_frame)) {
 			np2oscfg.DISPCLK ^= VAEG_DISPINFO_FRAME;
 			scrnmng_set_framedisp((np2oscfg.DISPCLK & VAEG_DISPINFO_FRAME) ? TRUE : FALSE);
 			sysmng_update(SYS_UPDATEOSCFG);
 		}
 		bool show_video = (np2oscfg.DISPCLK & VAEG_DISPINFO_VIDEO) != 0;
-		if (ImGui::MenuItem("ビデオ情報を表示", nullptr, show_video)) {
+		if (ImGui::MenuItem(TR("ビデオ情報を表示"), nullptr, show_video)) {
 			vaeg_recording_runtime_screen_changed();
 			np2oscfg.DISPCLK ^= VAEG_DISPINFO_VIDEO;
 			sysmng_update(SYS_UPDATEOSCFG);
 		}
 		bool show_framebuffer = (np2oscfg.DISPCLK & VAEG_DISPINFO_FRAMEBUFFER) != 0;
-		if (ImGui::MenuItem("FB 情報を表示", nullptr, show_framebuffer)) {
+		if (ImGui::MenuItem(TR("FB 情報を表示"), nullptr, show_framebuffer)) {
 			vaeg_recording_runtime_screen_changed();
 			np2oscfg.DISPCLK ^= VAEG_DISPINFO_FRAMEBUFFER;
 			sysmng_update(SYS_UPDATEOSCFG);
 		}
 		ImGui::Separator();
 		bool show_text = scrndrawva_layer_enabled(VAEG_VA_LAYER_TEXT) != FALSE;
-		if (ImGui::MenuItem("テキストを表示", nullptr, show_text)) {
+		if (ImGui::MenuItem(TR("テキストを表示"), nullptr, show_text)) {
 			set_info_layer(VAEG_VA_LAYER_TEXT, !show_text);
 		}
 		bool show_sprite = scrndrawva_layer_enabled(VAEG_VA_LAYER_SPRITE) != FALSE;
-		if (ImGui::MenuItem("スプライトを表示", nullptr, show_sprite)) {
+		if (ImGui::MenuItem(TR("スプライトを表示"), nullptr, show_sprite)) {
 			set_info_layer(VAEG_VA_LAYER_SPRITE, !show_sprite);
 		}
 		bool show_graphics0 = scrndrawva_layer_enabled(VAEG_VA_LAYER_GRAPHICS0) != FALSE;
-		if (ImGui::MenuItem("グラフィック 0 を表示", nullptr, show_graphics0)) {
+		if (ImGui::MenuItem(TR("グラフィック 0 を表示"), nullptr, show_graphics0)) {
 			set_info_layer(VAEG_VA_LAYER_GRAPHICS0, !show_graphics0);
 		}
 		bool show_graphics1 = scrndrawva_layer_enabled(VAEG_VA_LAYER_GRAPHICS1) != FALSE;
-		if (ImGui::MenuItem("グラフィック 1 を表示", nullptr, show_graphics1)) {
+		if (ImGui::MenuItem(TR("グラフィック 1 を表示"), nullptr, show_graphics1)) {
 			set_info_layer(VAEG_VA_LAYER_GRAPHICS1, !show_graphics1);
 		}
 		ImGui::Separator();
+		draw_language_menu();
 		if (ImGui::MenuItem("About")) {
 			open_about_dialog();
 		}
@@ -8186,7 +8223,7 @@ static void draw_osd(void) {
 
 static std::string state_software_label(void) {
 	if (state_software_media().empty()) {
-		return "共通 (メディアなし)";
+		return TR("共通 (メディアなし)");
 	}
 	return display_file_name(g_gui.state_software_media.c_str());
 }
@@ -8197,8 +8234,8 @@ static void draw_state_slots(bool save) {
 		const std::string path = state_slot_file(slot);
 		const std::string when = state_file_time(path);
 		char label[64];
-		std::snprintf(label, sizeof(label), "スロット %d", slot);
-		if (ImGui::MenuItem(label, when.empty() ? "空き" : when.c_str(), false,
+		std::snprintf(label, sizeof(label), TR("スロット %d"), slot);
+		if (ImGui::MenuItem(label, when.empty() ? TR("空き") : when.c_str(), false,
 		                    save || !when.empty())) {
 			if (save) {
 				state_save(path);
@@ -8211,14 +8248,14 @@ static void draw_state_slots(bool save) {
 }
 
 static void draw_state_menu(void) {
-	if (!ImGui::BeginMenu("状態")) {
+	if (!ImGui::BeginMenu(TR("状態"))) {
 		return;
 	}
-	if (ImGui::BeginMenu("保存")) {
+	if (ImGui::BeginMenu(TR("保存"))) {
 		draw_state_slots(true);
 		ImGui::EndMenu();
 	}
-	if (ImGui::BeginMenu("読み込み")) {
+	if (ImGui::BeginMenu(TR("読み込み"))) {
 		draw_state_slots(false);
 		ImGui::EndMenu();
 	}
@@ -8226,23 +8263,23 @@ static void draw_state_menu(void) {
 	const bool on_f12 = np2oscfg.F12KEY == KBDMAP_F12_QUICKSAVE;
 	const std::string dir = state_software_dir();
 	const std::string newest = quick_file(dir, 1);
-	if (ImGui::MenuItem("クイックセーブ", on_f12 ? "F12" : nullptr)) {
+	if (ImGui::MenuItem(TR("クイックセーブ"), on_f12 ? "F12" : nullptr)) {
 		g_gui.quick_used = false;
 		quick_save();
 	}
-	if (ImGui::MenuItem("クイックロード", on_f12 ? "Shift+F12" : nullptr, false,
+	if (ImGui::MenuItem(TR("クイックロード"), on_f12 ? "Shift+F12" : nullptr, false,
 	                    !state_file_time(newest).empty())) {
 		quick_load(1);
 	}
 	state_thumbnail_tooltip(newest);
-	if (ImGui::BeginMenu("クイックロードの一覧")) {
-		ImGui::TextDisabled("新しい順");
+	if (ImGui::BeginMenu(TR("クイックロードの一覧"))) {
+		ImGui::TextDisabled(TR("新しい順"));
 		for (int index = 1; index <= kQuickSlots; index++) {
 			const std::string path = quick_file(dir, index);
 			const std::string when = state_file_time(path);
 			char label[32];
 			std::snprintf(label, sizeof(label), "%d", index);
-			const char *shortcut = when.empty() ? "空き" : when.c_str();
+			const char *shortcut = when.empty() ? TR("空き") : when.c_str();
 			if (ImGui::MenuItem(label, shortcut, false, !when.empty())) {
 				quick_load(index);
 			}
@@ -8250,21 +8287,21 @@ static void draw_state_menu(void) {
 		}
 		ImGui::Separator();
 		const bool undo = !state_file_time(quick_undo_file(dir)).empty();
-		if (ImGui::MenuItem("読み込む前の状態に戻す", nullptr, false, undo)) {
+		if (ImGui::MenuItem(TR("読み込む前の状態に戻す"), nullptr, false, undo)) {
 			quick_undo();
 		}
 		state_thumbnail_tooltip(quick_undo_file(dir));
 		ImGui::EndMenu();
 	}
-	if (ImGui::MenuItem("一覧…")) {
+	if (ImGui::MenuItem(TR("一覧…"))) {
 		g_gui.state_overview_open = true;
 	}
 	ImGui::Separator();
-	if (ImGui::MenuItem("名前を付けて保存…")) {
+	if (ImGui::MenuItem(TR("名前を付けて保存…"))) {
 		g_gui.state_save_as_name[0] = '\0';
 		g_gui.state_save_as_request = true;
 	}
-	if (ImGui::MenuItem("ファイルから読み込み…")) {
+	if (ImGui::MenuItem(TR("ファイルから読み込み…"))) {
 		g_gui.state_browser_dir = state_software_dir();
 		g_gui.state_browser_open = true;
 	}
@@ -8699,6 +8736,7 @@ BOOL gui_initialize(void *window, void *renderer, const char *argv0) {
 		return FAILURE;
 	}
 
+	ui_text_set_language(np2oscfg.gui_language);
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
 	ImGuiIO &io = ImGui::GetIO();
@@ -9024,7 +9062,7 @@ void gui_draw(void) {
 		                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
 		                 ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings |
 		                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
-			ImGui::TextUnformatted("画面上端でメニュー表示");
+			ImGui::TextUnformatted(TR("画面上端でメニュー表示"));
 		}
 		ImGui::End();
 	}

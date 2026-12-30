@@ -524,7 +524,8 @@ set(VAEG_SDL2_SOURCES
     sdl2/pr201_pdf.c
     sdl2/pr201_raster.cpp
     sdl2/fontmng.c
-    sdl2/gui/gui.cpp)
+    sdl2/gui/gui.cpp
+    sdl2/gui/ui_text.cpp)
 if(VAEG_ENABLE_RECORDING)
     list(APPEND VAEG_SDL2_SOURCES
         sdl2/recording/recording_ffmpeg_capabilities.cpp
@@ -1324,6 +1325,13 @@ if(VAEG_ENABLE_TESTS)
     target_include_directories(vaeg_mode_label_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdl2")
     add_test(NAME vaeg_mode_label COMMAND vaeg_mode_label_test)
     set_tests_properties(vaeg_mode_label PROPERTIES LABELS "romless;frontend")
+    add_executable(vaeg_ui_text_test tests/frontend/test_ui_text.cpp sdl2/gui/ui_text.cpp)
+    target_include_directories(vaeg_ui_text_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdl2")
+    target_compile_features(vaeg_ui_text_test PRIVATE cxx_std_17)
+    add_test(NAME vaeg_ui_text COMMAND vaeg_ui_text_test)
+    add_test(NAME vaeg_ui_text_coverage
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/frontend/test_ui_text_coverage.py")
+    set_tests_properties(vaeg_ui_text vaeg_ui_text_coverage PROPERTIES LABELS "romless;frontend")
 
     add_executable(vaeg_pr201_cli_test tests/pr201/cli.c sdl2/cliopts.c)
     target_include_directories(vaeg_pr201_cli_test PRIVATE ${VAEG_INCLUDE_DIRS})
