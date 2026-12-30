@@ -276,18 +276,23 @@ void cli(const fs::path &root) {
           options.hostdrv_path == argv[3], "CLI_ACCEPTS_EXPLICIT_PAIR");
     check(vaeg_cli_parse(2, argv, &options, error, sizeof error) == FAILURE &&
           std::strstr(error, "--hostdrv-write requires --hostdrv-dir"), "CLI_REQUIRES_SAME_INVOCATION");
+    char minix_opt[] = "--hostdrv-minix";
+    char *exact[] = {program, minix_opt, opt, path.data(), nullptr};
+    check(vaeg_cli_parse(2, exact, &options, error, sizeof error) == FAILURE &&
+          vaeg_cli_parse(4, exact, &options, error, sizeof error) == SUCCESS &&
+          options.hostdrv_minix && !options.hostdrv_write, "CLI_MINIX_REQUIRES_ROOT");
     char *readonly[] = {program, opt, path.data(), nullptr};
     check(vaeg_cli_parse(3, readonly, &options, error, sizeof error) == SUCCESS && !options.hostdrv_write,
           "CLI_DEFAULT_READONLY");
     open_error = ENOSYS;
-    check(!vaeg_hostdrv_session_start(path.c_str(), 1, 0, 4, argv) && !bound_dispatch,
+    check(!vaeg_hostdrv_session_start(path.c_str(), 1, 0, 0, 4, argv) && !bound_dispatch,
           "SESSION_REFUSES_WITHOUT_FALLBACK");
     int capture[2];
     check(pipe(capture) == 0, "LOG_PIPE");
     const int saved = dup(STDERR_FILENO);
     std::fflush(stderr);
     check(saved >= 0 && dup2(capture[1], STDERR_FILENO) >= 0 && close(capture[1]) == 0, "LOG_CAPTURE");
-    const bool started = vaeg_hostdrv_session_start(path.c_str(), 1, 0, 4, argv) && bound_dispatch;
+    const bool started = vaeg_hostdrv_session_start(path.c_str(), 1, 0, 0, 4, argv) && bound_dispatch;
     vaeg_hostdrv_session_stop();
     std::fflush(stderr);
     check(dup2(saved, STDERR_FILENO) >= 0 && close(saved) == 0, "LOG_RESTORE");

@@ -49,6 +49,9 @@ struct HostName {
 };
 
 // Input is actual raw spelling as UTF-8; returns nothing on invalid UTF-8.
+// MINIX keys are exact, unpadded UTF-8 components. No DOS aliasing.
+std::optional<HostName> minix_name(std::string_view raw);
+std::optional<std::vector<DosName>> minix_path(std::string_view path);
 std::optional<HostName> host_name(std::string_view raw);
 std::optional<DosName> alias_name(const HostName &name, unsigned number);
 

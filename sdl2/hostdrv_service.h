@@ -42,7 +42,8 @@ public:
     enum class OfferReset { revoke, retain_uninstalled, remount };
 
     bool bind_lifecycle();
-    bool enable(const std::string &path, bool writable = false, OfferReset reset = OfferReset::revoke);
+    bool enable(const std::string &path, bool writable = false, OfferReset reset = OfferReset::revoke,
+                bool minix_names = false);
     void revoke();
     // Caller must prove the prior DOS image and its references were discarded.
     void discard_dos_image();
@@ -72,7 +73,7 @@ private:
         unsigned sync_error = 0;
 #endif
     };
-    using Result = std::array<std::uint8_t, 21>; // packed metadata (10), DOS name (11)
+    using Result = std::array<std::uint8_t, 24>; // metadata (10), name (11 or 14)
     using Snapshot = std::vector<Result>;
 
     unsigned execute(const std::uint8_t *request, std::uint8_t *reply);
@@ -101,6 +102,7 @@ private:
     std::uint32_t next_token_ = 0;
     bool attached_ = false;
     bool writable_ = false;
+    bool minix_names_ = false;
     OfferReset offer_reset_ = OfferReset::revoke;
     bool time_warning_logged_ = false;
 };

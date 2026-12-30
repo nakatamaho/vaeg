@@ -187,7 +187,7 @@ bool Service::bind_lifecycle() {
     return !guarded() && !names_ && hostdrv_bind_lifecycle(&ops, this);
 }
 
-bool Service::enable(const std::string &path, bool writable, OfferReset reset) {
+bool Service::enable(const std::string &path, bool writable, OfferReset reset, bool minix_names) {
     if (guarded() || names_ || marks_.generation == token_max) {
         return false;
     }
@@ -202,7 +202,8 @@ bool Service::enable(const std::string &path, bool writable, OfferReset reset) {
     if (!root) {
         return false;
     }
-    names_.emplace(std::move(*root));
+    names_.emplace(std::move(*root), minix_names);
+    minix_names_ = minix_names;
     writable_ = writable;
     offer_reset_ = reset;
     time_warning_logged_ = false;
@@ -285,11 +286,13 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
         reason = "HD_QUERY_NO_OFFER";
         if (names_) {
             hostdrv_put32(reply + HD_GENERATION, marks_.generation);
-            hostdrv_put16(reply + HD_CAPS, writable_ ? (HD_CAP_RW | HD_CAP_TIME) : HD_CAP_RO);
+            const unsigned caps = writable_ ? (HD_CAP_RW | HD_CAP_TIME) : HD_CAP_RO;
+            hostdrv_put16(reply + HD_CAPS, caps | (minix_names_ ? HD_CAP_MINIX : 0));
             status = 0;
         }
         break;
     case HD_ATTACH:
+        if (hostdrv_get16(req + HD_OPTIONS) != (minix_names_ ? HD_MINIX_NAME : 0)) break;
         if (guarded()) {
             hostdrv_diag_report("HD_ATTACH_RESIDENT", HD_BUSY);
             return HD_BUSY;
@@ -329,6 +332,10 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
     default:
         if (attached_ && generation == installation_) {
 #if defined(__linux__) || defined(_WIN32)
+            if (minix_names_ && req[HD_OPCODE] >= HD_MKDIR && req[HD_OPCODE] <= HD_SET_ATTR) {
+                status = 5; // DOS wildcard and mutation semantics do not apply.
+                break;
+            }
             status = writable_ ? operate_rw(req, reply) : operate(req, reply);
             if (status == PlatformRoot::uncertain) {
                 hostdrv_diag_report("HD_OPERATION_UNCERTAIN", HD_UNCERTAIN);
@@ -359,8 +366,9 @@ unsigned Service::execute(const std::uint8_t *req, std::uint8_t *reply) {
 
 void Service::find_result(const Result &result, std::uint8_t *reply) {
     std::memcpy(reply + HD_SIZE, result.data(), 10);
-    std::memcpy(reply + HD_HEADER, result.data() + 10, 11);
-    hostdrv_put16(reply + HD_OUTPUT, 11);
+    const auto width = hostdrv_get16(reply + HD_CAPACITY);
+    std::memcpy(reply + HD_HEADER, result.data() + 10, width);
+    hostdrv_put16(reply + HD_OUTPUT, width);
 }
 
 unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
@@ -453,7 +461,8 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
     }
     case HD_FIND_FIRST: {
         const std::string_view pattern(payload + path.size(), 11);
-        if (!valid_template(pattern)) {
+        if (hostdrv_get16(req + HD_CAPACITY) != (minix_names_ ? HD_MINIX_NAME : 11) ||
+            (!minix_names_ && !valid_template(pattern))) {
             return 31;
         }
         std::vector<Namespace::Item> items;
@@ -464,14 +473,14 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
         Snapshot found;
         for (const auto &entry : items) {
             const auto attr = attributes(entry.info, entry.hidden, writable_);
-            if ((options & 0x1e) == 8 || (attr & 0x16 & ~options) || !matches(entry.name, pattern)) {
+            if ((options & 0x1e) == 8 || (attr & 0x16 & ~options) || (!minix_names_ && !matches(entry.name, pattern))) {
                 continue;
             }
-            Result result;
+            Result result{};
             if (!dos_metadata(result.data(), entry.info, entry.hidden, writable_)) {
                 return 31;
             }
-            std::memcpy(result.data() + 10, entry.name.data(), 11);
+            std::memcpy(result.data() + 10, entry.name.data(), entry.name.size());
             found.push_back(result);
         }
         if (found.empty()) {
@@ -498,6 +507,7 @@ unsigned Service::operate(const std::uint8_t *req, std::uint8_t *reply) {
         if (req[HD_OPCODE] == HD_FIND_RELEASE) {
             searches_.erase(search);
         } else {
+            if (hostdrv_get16(req + HD_CAPACITY) != (minix_names_ ? HD_MINIX_NAME : 11)) return 31;
             if (offset >= search->second.size()) {
                 return 18;
             }
@@ -605,8 +615,8 @@ unsigned Service::open_rw(const std::uint8_t *req, std::uint8_t *reply) {
     file.denies_write = deny_write;
     if (!entry) {
         const unsigned collision = action == 0x10 ? 80 : 5;
-        auto raw = host_spelling(target.spelling);
-        auto name = raw ? host_name(*raw) : std::nullopt;
+        auto raw = minix_names_ ? std::optional<std::string>(target.spelling) : host_spelling(target.spelling);
+        auto name = raw ? (minix_names_ ? minix_name(*raw) : host_name(*raw)) : std::nullopt;
 #ifdef _WIN32
         constexpr auto create_mask = PlatformRoot::file_attributes;
 #else

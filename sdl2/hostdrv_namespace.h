@@ -47,7 +47,7 @@ using PlatformRoot = LinuxRoot;
 // a guest-supplied raw host pathname. Returned Handles are anchored pins.
 class Namespace {
 public:
-    explicit Namespace(PlatformRoot root);
+    explicit Namespace(PlatformRoot root, bool minix_names = false);
 
     enum Error : unsigned { ok = 0, missing = 2, bad_path = 3, resources = 4, denied = 5, io = 31 };
     struct Item {
@@ -117,6 +117,7 @@ private:
                   std::set<DosName> *protected_keys = nullptr, std::set<DosName> *pending_keys = nullptr);
     Error describe(const Location &location, Item &item) const;
     PlatformRoot root_;
+    bool minix_names_;
     std::list<Directory> directories_;
     std::size_t issued_ = 0;
 };

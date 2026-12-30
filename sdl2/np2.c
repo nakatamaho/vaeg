@@ -372,6 +372,7 @@ static void usage(const char *progname) {
 	printf("\t--scsi4 path|none   --scsi5 path|none   --scsi6 path|none\n");
 	printf("\t--hostfat-dir path  read-only PC-Engine HOSTFAT snapshot\n");
 	printf("\t--hostdrv-dir path  session-only DOS HOSTDRV, read-only by default (Linux, Windows local NTFS)\n");
+	printf("\t--hostdrv-minix     exact MINIX names up to 14 bytes (requires --hostdrv-dir)\n");
 	printf("\t--hostdrv-remount   keep the selected root after clean guest unmount (requires --hostdrv-dir)\n");
 	printf("\t--hostdrv-write     opt in to HOSTDRV writes (Linux / Windows local NTFS; requires --hostdrv-dir)\n");
 	printf("\t--roms path         ROM directory override\n");
@@ -2677,7 +2678,7 @@ int main(int argc, char **argv) {
 		vaeg_hostdrv_gui_enable(!options.smoke && !options.debug_script && !options.headless_input_script);
 		if (options.hostdrv_path != NULL &&
 		    (pccore_main_cpu_is_upd780() ||
-		     !vaeg_hostdrv_session_start(options.hostdrv_path, options.hostdrv_write, options.hostdrv_remount, argc, argv))) {
+		     !vaeg_hostdrv_session_start(options.hostdrv_path, options.hostdrv_write, options.hostdrv_remount, options.hostdrv_minix, argc, argv))) {
 			fprintf(stderr, options.hostdrv_write ?
 			        "Error: writable HOSTDRV requires native VA and a supported local directory with strict resolution\n" :
 			        "Error: HOSTDRV requires native VA and an authorized local directory\n");

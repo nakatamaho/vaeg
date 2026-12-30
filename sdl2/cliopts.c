@@ -688,6 +688,8 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 				return set_error(error, error_size, "--hostdrv-dir requires a non-empty path", value);
 			}
 			options->hostdrv_path = value;
+		} else if (!strcmp(argument, "--hostdrv-minix")) {
+			options->hostdrv_minix = TRUE;
 		} else if (!strcmp(argument, "--hostdrv-remount")) {
 			options->hostdrv_remount = TRUE;
 		} else if (!strcmp(argument, "--hostdrv-write")) {
@@ -763,6 +765,9 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 			                  "positional FDD arguments were removed; use --fdd1 or --fdd2",
 			                  argument));
 		}
+	}
+	if (options->hostdrv_minix && !options->hostdrv_path) {
+		return set_error(error, error_size, "--hostdrv-minix requires --hostdrv-dir", NULL);
 	}
 	if (options->hostdrv_remount && !options->hostdrv_path) {
 		return set_error(error, error_size, "--hostdrv-remount requires --hostdrv-dir", NULL);

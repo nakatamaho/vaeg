@@ -194,7 +194,8 @@ int hostdrv_request_valid(const uint8_t p[HD_PACKET]) {
 	    !zero_bytes(p + HD_STATUS, HD_HEADER - HD_STATUS) ||
 	    path > 127 || (path && op != HD_STAT && op != HD_OPEN && op != HD_FIND_FIRST) ||
 	    (count && op != HD_READ) || (offset && op != HD_READ && op != HD_FIND_NEXT) ||
-	    (options && op != HD_OPEN && op != HD_FIND_FIRST)) {
+	    (options && op != HD_OPEN && op != HD_FIND_FIRST &&
+	     !(op == HD_ATTACH && options == HD_MINIX_NAME))) {
 		return 0;
 	}
 	if ((token != 0) != (op == HD_READ || op == HD_CLOSE || op == HD_FSTAT ||
@@ -224,14 +225,15 @@ int hostdrv_request_valid(const uint8_t p[HD_PACKET]) {
 		if (options & ~0x3fU) {
 			return 0;
 		}
-		expected_input = path + 11;
-		expected_capacity = 11;
+		/* MINIX lists all names without a DOS wildcard template. */
+		expected_input = capacity == HD_MINIX_NAME ? path : path + 11;
+		expected_capacity = capacity == HD_MINIX_NAME ? HD_MINIX_NAME : 11;
 		break;
 	case HD_FIND_NEXT:
 		if (!offset || offset > 4096) {
 			return 0;
 		}
-		expected_capacity = 11;
+		expected_capacity = capacity == HD_MINIX_NAME ? HD_MINIX_NAME : 11;
 		break;
 	default:
 		break;
@@ -282,8 +284,9 @@ int hostdrv_response_valid(uint32_t port, const uint8_t request[HD_PACKET],
 	}
 	if (op == HD_QUERY) {
 		const unsigned caps = hostdrv_get16(p + HD_CAPS);
+		const unsigned access = caps & ~HD_CAP_MINIX;
 		if (!hostdrv_get32(p + HD_GENERATION) ||
-		    (caps != HD_CAP_RO && caps != HD_CAP_RW && caps != (HD_CAP_RW | HD_CAP_TIME))) {
+		    (access != HD_CAP_RO && access != HD_CAP_RW && access != (HD_CAP_RW | HD_CAP_TIME))) {
 			return 0;
 		}
 		memcpy(expected + HD_GENERATION, p + HD_GENERATION, 4);
@@ -366,7 +369,7 @@ int hostdrv_response_valid(uint32_t port, const uint8_t request[HD_PACKET],
 		break;
 	case HD_FIND_FIRST:
 	case HD_FIND_NEXT:
-		expected_output = 11;
+		expected_output = hostdrv_get16(request + HD_CAPACITY);
 		break;
 	default:
 		break;
