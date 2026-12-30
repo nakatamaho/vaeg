@@ -85,6 +85,24 @@ Branch: `milestone/m199-3301-attr-mode`; commit prefix `M199:`.
   [M214](M214_mkii_hardware.md) に回し、G199 の条件にしない。
 - 行数を増やす表示、27 色、表示停止時の色は [M213](M213_crtc_rows_dma_stop.md)。
 
+### 測定ディスク（ATTRPRB2）
+
+`python3 z80-measurement/build.py --assembler <z80asm-1.8> --carrier attrprb
+--output-dir <scratch> build` で `m199-attrprb2.d88` ができる（Git には
+入れない）。スペースで進み、予告画面で N を押すと飛ばす。
+
+| 画面 | 30h | 属性パラメータ | 内容 |
+|---|---|---|---|
+| S1、S2 | 01h | 13h | 25 種の属性を 1 行ずつ、S2 は逆順 |
+| S3、S4 | 01h | 53h | 同上 |
+| S5、S6 | 03h | 13h、53h | 同上（正順だけ） |
+| S7、S8 | 01h | 53h、13h | 開始桁の順、重複、範囲外など 12 例（A〜L） |
+| S9 | 01h | 53h | 13 行目だけ C8h、ほかは 00h。前のフレームの状態が続くか |
+| SA | 01h | 53h | すべて 00h |
+| SB、SC、SD | 01h、01h、03h | 93h、B3h、93h | 非透過モード |
+
+文字が出ないかもしれない S9〜SD は、条件をグラフィックにも書く。
+
 ## G199（人のゲート、案）
 
 標準のゲートに加えて、透過モノクロと透過カラーの属性が正しく描かれ、
