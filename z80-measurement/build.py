@@ -547,7 +547,7 @@ def hardware_images(image, *, r2=False):
 
 
 SOUND_DIR = HERE.parent / 'tools/hardware/sound'
-TEXT_PROBES = {'attrprb': 'm199-attrprb2.d88'}
+TEXT_PROBES = {'attrprb': 'm199-attrprb2.d88', 'crtcprb': 'm213-crtcprb.d88'}
 SOUND_IMAGE = 'm209-sound.d88'
 
 
