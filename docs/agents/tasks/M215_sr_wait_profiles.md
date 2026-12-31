@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M215 — SR 以降の機種と PC-8001mkIISR のウェイト
 
-Status: **IMPLEMENTED; G215 human gate PENDING.**
+Status: **IMPLEMENTED; G215 PASSED（保守者、2027-01-01、Windows 版 ed08b1c4）; not merged yet.**
 Branch: `milestone/m215-sr-waits`（main `bcad337f` から）; commit prefix `M215:`.
 
 ## 依頼（保守者、2026-12-30）
@@ -116,3 +116,8 @@ VA の費用表（M209）が測っていない命令の差で、原因は分か�
 この作業では変えていない。
 
 ローカルの ctest は失敗 0。PC-8801 系と PC-8001 系の実機では測っていない。
+
+## G215 の結果
+
+**合格（保守者、2027-01-01、Windows 版 ed08b1c4、SHA-256
+`471c85245998efa4a083c5d45b99820aeafd1d85b42e5aca3fffbb837a73104a`）。**
