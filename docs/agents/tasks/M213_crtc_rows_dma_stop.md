@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M213 — CRTC の行数・DMA の転送量・表示停止時の色
 
-Status: **IMPLEMENTED（2026-12-31、実機の測定に合わせた）; G213 human gate PENDING.**
+Status: **IMPLEMENTED（2026-12-31、実機の測定に合わせた）; G213 human gate PASSED（保守者、2026-12-31、build 8cdfaa4b）。**
 Branch: `milestone/m213-crtc-rows-dma`; commit prefix `M213:`.
 
 ## 依頼（保守者、2026-12-30）
@@ -135,10 +135,11 @@ V1、V2）で動かした写真と動画から読んだ。すべて 24 kHz。
 - VA2 の S7 の下半分の白い横じま、S5 と S7 の色が時々変わる動き、S6 の
   32 行目より下に見える余分な行。
 
-## G213（人のゲート、案）
+## G213（人のゲート）
 
 標準のゲートに加えて、プローブの画面が実機の写真と合うこと、25 行と
 20 行の普段の画面、VRTC と S モードの速さが変わらないことを確かめる。
 
-全メディアとデモの再ビルド検証と、実画面の自動検証は **NOT_RUN (maintainer
+2026-12-31 に保守者が合格とした（build 8cdfaa4b）。全メディアとデモの再ビルド
+検証と、実画面の自動検証は **NOT_RUN (maintainer
 opted out)**（保守者、2026-12-31）。
