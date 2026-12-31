@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M199 — uPD3301 のテキスト属性を属性モードに従って解釈する
 
-Status: **IMPLEMENTED（2026-12-31、実機の測定に合わせた）; G199 human gate PENDING.**
+Status: **IMPLEMENTED（2026-12-31、実機の測定に合わせた）; G199 human gate PASSED（保守者、2026-12-31、build b80acddd）。**
 Branch: `milestone/m199-3301-attr-mode`; commit prefix `M199:`.
 
 ## 依頼（保守者、2026-12-07）
@@ -173,3 +173,6 @@ VA の ROM は、CRTC が 53h なら TSP の画面表の属性モードを 3、1
 標準のゲートに加えて、透過モノクロと透過カラーの属性が正しく描かれ、
 N88-BASIC の画面（ファンクションキーの行を含む）が変わらないことを
 確かめる。
+
+2026-12-31 に保守者が合格とした（build b80acddd）。全メディアとデモの再ビルド
+検証と、実画面の自動検証は **NOT_RUN (maintainer opted out)**。
