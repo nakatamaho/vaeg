@@ -84,6 +84,8 @@ S6 の走査線は合計 444 本、S7 と S8 は 448 本で、25 行のときの
 
 CRTCPRB を PC-8801MA（V1S 4 MHz、V2 8 MHz）、PC-88VA と PC-88VA2（どちらも
 V1、V2）で動かした写真と動画から読んだ。すべて 24 kHz。
+主な写真と動画のコマ、ディスクの作り直し方は
+[m213-photos](../../modernization/m213-photos/README.md)にある。
 
 | 画面 | PC-8801MA | PC-88VA、PC-88VA2 |
 |---|---|---|
