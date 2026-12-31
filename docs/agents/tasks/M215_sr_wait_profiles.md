@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M215 — SR 以降の機種と PC-8001mkIISR のウェイト
 
-Status: **IMPLEMENTED; G215 PASSED（保守者、2027-01-01、Windows 版 ed08b1c4）; not merged yet.**
+Status: **IMPLEMENTED; G215 PASSED（保守者、2027-01-01、Windows 版 ed08b1c4）; merged to `main` with `--no-ff` at [d37282df](https://github.com/nakatamaho/vaeg/commit/d37282dfbe7d303b7c22c117ca2c2c536c8242c0).**
 Branch: `milestone/m215-sr-waits`（main `bcad337f` から）; commit prefix `M215:`.
 
 ## 依頼（保守者、2026-12-30）
