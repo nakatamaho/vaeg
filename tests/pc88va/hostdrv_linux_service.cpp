@@ -60,6 +60,7 @@ struct Exchange {
     std::uint32_t generation = 0;
     std::uint16_t seq = 0;
     int busy = 0;
+    bool exact = false;
 
     unsigned call(unsigned op, std::string_view path = {}, unsigned options = 0,
                   std::uint32_t token = 0, std::uint32_t offset = 0) {
@@ -77,12 +78,12 @@ struct Exchange {
         if (!path.empty()) {
             memcpy(packet.data() + HD_HEADER, path.data(), path.size());
         }
-        if (op == HD_FIND_FIRST) {
+        if (op == HD_FIND_FIRST && !exact) {
             memcpy(packet.data() + HD_HEADER + input, "???????????", 11);
             input += 11;
         }
         if (op == HD_FIND_FIRST || op == HD_FIND_NEXT) {
-            capacity = 11;
+            capacity = exact ? HD_MINIX_NAME : 11;
         } else if (op == HD_SPACE) {
             capacity = 16;
         } else if (op == HD_READ) {
@@ -159,6 +160,69 @@ int main() {
     check(setenv("TZ", "UTC0", 1) == 0, "TZ");
     const struct timespec timestamp[2]{{946684803, 0}, {946684803, 0}};
     check(utimensat(AT_FDCWD, (root / "A.TXT").c_str(), timestamp, 0) == 0, "TIME_SETUP");
+
+    {
+        const auto share = scratch.path / "minix";
+        check(fs::create_directory(share), "MINIX_ROOT");
+        const std::set<std::string> expected{".profile", "Makefile", "makefile", "foo.tar.gz",
+                                             "abcdefghij.txt", "My Test", "winchester.c"};
+        for (const auto &leaf : expected) std::ofstream(share / leaf) << "test";
+        std::ofstream(share / "abcdefghij.txtX") << "hidden";
+        Exchange m;
+        m.exact = true;
+        check(m.service.enable(share.string(), false, hostdrv::Service::OfferReset::remount, true) &&
+              m.call(HD_QUERY) == 0 && m.word(HD_CAPS) == (HD_CAP_RO | HD_CAP_MINIX), "MINIX_QUERY");
+        m.generation = m.dword(HD_GENERATION);
+        check(m.call(HD_ATTACH) == 21 && m.call(HD_ATTACH, {}, HD_MINIX_NAME) == 0, "MINIX_ATTACH");
+        for (const auto &leaf : expected) check(m.call(HD_STAT, leaf) == 0, "MINIX_STAT");
+        check(m.call(HD_STAT, "MAKEFILE") == 2 && m.call(HD_STAT, "abcdefghij.txtX") != 0 &&
+              m.call(HD_STAT, "..\\A.TXT") != 0 && m.call(HD_STAT, "a/b") != 0, "MINIX_INVALID");
+        check(m.call(HD_FIND_FIRST, {}, 0x16) == 0, "MINIX_FIND");
+        auto token = m.dword(HD_TOKEN);
+        std::set<std::string> seen;
+        unsigned index = 0;
+        do {
+            auto entry = m.payload();
+            check(entry.size() == HD_MINIX_NAME, "MINIX_RECORD_SIZE");
+            seen.emplace(entry.substr(0, entry.find('\0')));
+        } while (!m.call(HD_FIND_NEXT, {}, 0, token, ++index));
+        check(seen == expected && index == expected.size(), "MINIX_ENUMERATION");
+        // A host save by rename puts a new file under a known name.
+        const auto replace = [&](const std::string &text) {
+            std::ofstream(share / ".save") << text;
+            fs::rename(share / ".save", share / "Makefile");
+        };
+        replace("replaced");
+        check(m.call(HD_STAT, "Makefile") == 0 && m.dword(HD_SIZE) == 8, "MINIX_REPLACED");
+        fs::remove(share / "Makefile");
+        check(m.call(HD_STAT, "Makefile") == 2, "MINIX_REMOVED");
+        replace("again");
+        check(m.call(HD_STAT, "Makefile") == 0 && m.dword(HD_SIZE) == 5, "MINIX_RECREATED");
+        // Names that are gone do not use up the binding limit (8192).
+        for (unsigned round = 0; round < 3; ++round) {
+            const auto name = [&](unsigned i) { return share / ("n" + std::to_string(round * 3000 + i)); };
+            for (unsigned i = 0; i < 3000; ++i) std::ofstream(name(i)) << "x";
+            check(m.call(HD_STAT, "Makefile") == 0, "MINIX_CHURN");
+            for (unsigned i = 0; i < 3000; ++i) fs::remove(name(i));
+        }
+        check(m.call(HD_FIND_RELEASE, {}, 0, token) == 0 && m.call(HD_DETACH) == 0 &&
+              m.call(HD_UNREGISTER) == 0, "MINIX_DETACH");
+    }
+    for (bool writable : {false, true}) {
+        Exchange probe;
+        check(probe.service.enable(root.string(), writable, hostdrv::Service::OfferReset::remount) &&
+              probe.call(HD_QUERY) == 0, "REMOUNT_SETUP");
+        probe.generation = probe.dword(HD_GENERATION);
+        const auto caps = probe.word(HD_CAPS);
+        check(probe.call(HD_ATTACH) == 0 && probe.call(HD_DETACH) == 0 &&
+              probe.call(HD_UNREGISTER) == 0, "REMOUNT_RELEASE");
+        check(probe.call(HD_ATTACH) == 21 && probe.call(HD_QUERY) == 0 &&
+              probe.word(HD_CAPS) == caps && probe.dword(HD_GENERATION) > probe.generation, "REMOUNT_FRESH");
+        probe.generation = probe.dword(HD_GENERATION);
+        check(probe.call(HD_ATTACH) == 0 && probe.call(HD_STAT, "A.TXT") == 0, "REMOUNT_READ");
+        probe.service.revoke();
+        check(probe.call(HD_UNREGISTER) == 0 && probe.call(HD_QUERY) == 21, "REMOUNT_REVOKED");
+    }
 
     Exchange x;
     check(x.service.bind_lifecycle(), "BIND_LIFECYCLE");

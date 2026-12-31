@@ -152,7 +152,8 @@ void record_diagnostic(const char *reason, unsigned status, const char *origin, 
 }
 
 bool start_authorized(const char *path, bool writable, bool report_path,
-                      hostdrv::Service::OfferReset reset = hostdrv::Service::OfferReset::revoke) {
+                      hostdrv::Service::OfferReset reset = hostdrv::Service::OfferReset::revoke,
+                      bool minix_names = false) {
     hostdrv_diag_clear();
     if (bound || !path || !*path || !session.bind_lifecycle()) {
         hostdrv_diag_report("HD_START_BLOCKED", 0);
@@ -160,7 +161,7 @@ bool start_authorized(const char *path, bool writable, bool report_path,
     }
     bound = true;
     try {
-        if (session.enable(path, writable, reset)) {
+        if (session.enable(path, writable, reset, minix_names)) {
             hostdrv_bind_exclusive_transport(hostdrv::Service::dispatch, &session);
             if (writable && report_path) {
                 std::fputs("HOSTDRV: writable session for ", stderr);
@@ -211,7 +212,9 @@ const char *vaeg_hostdrv_diag_last(void) {
     return diagnostic_last;
 }
 
-int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **argv) {
+int vaeg_hostdrv_session_start(const char *path, int writable, int remount, int minix_names, int argc, char **argv) {
+    using Policy = hostdrv::Service::OfferReset;
+    const auto policy = remount ? Policy::remount : Policy::revoke;
     if (bound || !path) {
         return 0;
     }
@@ -235,14 +238,14 @@ int vaeg_hostdrv_session_start(const char *path, int writable, int argc, char **
         }
         std::string native(length, '\0');
         return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, native.data(), length, nullptr, nullptr) == length &&
-            start_authorized(native.c_str(), writable != 0, true);
+            start_authorized(native.c_str(), writable != 0, true, policy, minix_names != 0);
     } catch (const std::bad_alloc &) {
         return 0;
     }
 #else
     (void)argc;
     (void)argv;
-    return start_authorized(path, writable != 0, true);
+    return start_authorized(path, writable != 0, true, policy, minix_names != 0);
 #endif
 }
 

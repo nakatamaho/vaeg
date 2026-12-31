@@ -58,7 +58,8 @@ Namespace::Error backend_error(int reason, Namespace::Error fallback = Namespace
 
 } // namespace
 
-Namespace::Namespace(PlatformRoot root) : root_(std::move(root)) {}
+Namespace::Namespace(PlatformRoot root, bool minix_names)
+    : root_(std::move(root)), minix_names_(minix_names) {}
 
 Namespace::Error Namespace::directory(const PlatformRoot::Handle &pin, std::string_view raw, Directory *&result) {
     for (auto &dir : directories_) {
@@ -123,7 +124,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
         if (i && entry.raw_name == scan[i - 1].raw_name) {
             return io;
         }
-        auto name = host_name(entry.raw_name);
+        auto name = minix_names_ ? minix_name(entry.raw_name) : host_name(entry.raw_name);
         if (!name) {
             continue;
         }
@@ -209,7 +210,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
             auto &next = staged[index];
             if (next.issued.empty() &&
                 (next.entry.raw == old->raw ||
-                 (found->second.size() == 1 && prior_count[found->first] == 1 && old->folded &&
+                 (!minix_names_ && found->second.size() == 1 && prior_count[found->first] == 1 && old->folded &&
                   next.name.folded == old->folded))) {
                 const auto association = next.entry.pin.same_object(old->pin);
                 if (association.match == Identity::error) {
@@ -226,7 +227,8 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     std::set<DosName> added;
     // Reserve all native names in raw byte order before allocating aliases.
     for (auto &next : staged) {
-        if (next.issued.empty() && next.name.native && !dir.entries.count(*next.name.native) &&
+        if (next.issued.empty() && next.name.native &&
+            (minix_names_ || !dir.entries.count(*next.name.native)) &&
             !automatically_reserved(*next.name.native) && !pending.count(*next.name.native) &&
             added.insert(*next.name.native).second) {
             next.issued = *next.name.native;
@@ -234,7 +236,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     }
     std::map<std::pair<std::string, std::string>, unsigned> next_number;
     for (auto &next : staged) {
-        if (!next.issued.empty()) {
+        if (minix_names_ || !next.issued.empty()) {
             continue;
         }
         auto &number = next_number[{next.name.prefix, next.name.extension}];
@@ -249,7 +251,10 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
             }
         } while (next.issued.empty());
     }
-    if (added.size() > max_issued - issued_) {
+    // MINIX names are plain pathnames: a name always means the file that has it
+    // now (a host editor may save by rename), and unused names are not kept.
+    const auto kept = minix_names_ ? issued_ - dir.entries.size() : issued_;
+    if ((minix_names_ ? staged.size() : added.size()) > max_issued - kept) {
         return io;
     }
 
@@ -257,11 +262,14 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     // Keep tombstones even when an old native name is available again.
     std::map<DosName, std::optional<Entry>> replacement;
     for (auto &next : staged) {
+        if (next.issued.empty()) continue; // Never alias a delete-pending MINIX key.
         next.entry.folded = std::move(next.name.folded);
         replacement.emplace(std::move(next.issued), std::move(next.entry));
     }
-    for (const auto &old : dir.entries) {
-        replacement.try_emplace(old.first, std::nullopt);
+    if (!minix_names_) {
+        for (const auto &old : dir.entries) {
+            replacement.try_emplace(old.first, std::nullopt);
+        }
     }
     dir.entries.swap(replacement);
     if (keys) {
@@ -273,12 +281,12 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     if (pending_keys) {
         pending_keys->swap(pending);
     }
-    issued_ += added.size();
+    issued_ = kept + (minix_names_ ? dir.entries.size() : added.size());
     return ok;
 }
 
 Namespace::Error Namespace::locate(std::string_view path, Location &result) {
-    const auto parts = dos_path(path);
+    const auto parts = minix_names_ ? minix_path(path) : dos_path(path);
     if (!parts) {
         return bad_path;
     }
@@ -448,11 +456,11 @@ unsigned Namespace::parent_for(std::string_view path, Target &target, std::set<D
 }
 
 unsigned Namespace::target_for(std::string_view path, Target &target) {
-    auto parts = dos_path(path);
+    auto parts = minix_names_ ? minix_path(path) : dos_path(path);
     if (!parts || parts->empty()) {
         return denied;
     }
-    const auto offset = dos_leaf_offset(path);
+    const auto offset = minix_names_ ? path.rfind('\\') + 1 : dos_leaf_offset(path);
     target.spelling = path.substr(offset);
     target.key = std::move(parts->back());
     std::set<DosName> pending;

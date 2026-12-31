@@ -254,6 +254,37 @@ std::optional<std::string> host_spelling(std::string_view component) {
     return result;
 }
 
+std::optional<HostName> minix_name(std::string_view raw) {
+    if (raw.empty() || raw.size() > 14 || raw == "." || raw == ".." ||
+        raw.find_first_of("/\\:") != raw.npos) return std::nullopt;
+    for (std::size_t i = 0; i < raw.size();) {
+        unsigned scalar;
+        if (!utf8_next(raw, i, scalar) || scalar < 32 || scalar == 127) return std::nullopt;
+    }
+    std::string key(raw);
+#ifdef _WIN32
+    if (raw.back() == ' ' || raw.back() == '.' || raw.find_first_of("<>\"|?*") != raw.npos)
+        return std::nullopt;
+    for (auto &c : key) c = upper(c);
+    if (reserved(key.substr(0, key.find('.')))) return std::nullopt;
+#endif
+    return HostName{std::move(key), std::string(raw), {}, {}};
+}
+
+std::optional<std::vector<DosName>> minix_path(std::string_view path) {
+    if (path.size() > 127 || (!path.empty() && path.back() == '\\')) return std::nullopt;
+    std::vector<DosName> parts;
+    while (!path.empty()) {
+        const auto end = path.find('\\');
+        auto name = minix_name(path.substr(0, end));
+        if (!name) return std::nullopt;
+        parts.push_back(std::move(*name->native));
+        if (end == path.npos) break;
+        path.remove_prefix(end + 1);
+    }
+    return parts;
+}
+
 std::optional<HostName> host_name(std::string_view raw) {
     if (raw.empty() || raw == "." || raw == "..") {
         return std::nullopt;

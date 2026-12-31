@@ -97,6 +97,18 @@ resident-state guard; a full machine reset also clears that guard. State
 save/load is refused while guarded. After a full machine reset, press 接続
 again and reinstall in the guest without quitting vaeg.
 
+MINIX: Use a guest with the matching HOSTDRV filesystem driver. Start
+vaeg with `--hostdrv-dir <folder> --hostdrv-minix`, then run
+`mount -r /dev/host /host` in MINIX. This mode preserves case and accepts
+1 to 14 UTF-8 bytes per component. Longer names are hidden without aliases.
+Host filesystem restrictions still apply. Omit --hostdrv-minix for DOS.
+For write access, add --hostdrv-write and omit -r from the guest command.
+The guest can then create and change files; removing or renaming them and
+making directories is refused in this mode.
+The independent --hostdrv-remount option keeps the selected folder and
+access mode available after a clean guest unmount for another mount
+during the same session. Leave it off for one-time access.
+
 SQEMM98.SYS is the Open Watcom-built PC-88VA EMS manager for vaeg's EMS
 Board. It loads between EMMVA01.SYS and EMMVA02.SYS; those adapter drivers
 and the optional RDEMS.SYS RAM-disk driver are supplied through the separate
