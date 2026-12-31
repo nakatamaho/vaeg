@@ -55,7 +55,7 @@ static int n80_guest_io_selftest(void) {
 	                               0x71,  0x50,  0x52,  0x53,  0x54,  0x55,  0x56,  0x57,  0x58,
 	                               0x59,  0x5a,  0x5b,  0x00,  0x01,  0x02,  0x03,  0x0c,  0x0d,
 	                               0x0e,  0x0f,  0x04,  0x0b,  0x100, 0x101, 0x102, 0x103, 0x10c,
-	                               0x10d, 0x10e, 0x10f, 0x104, 0x10b, 0x64,  0x68};
+	                               0x10d, 0x10e, 0x10f, 0x104, 0x10b, 0x64,  0x65,  0x68};
 	const UINT8 saved_pcg = np2cfg.pcg_enable;
 	const BYTE saved_boot_switch = backupmem[0x1fc2];
 	const BOOL saved_sr_present = memoryn80_sr_present;
@@ -95,7 +95,7 @@ static int n80_guest_io_selftest(void) {
 					                 (n80 && (port == 0x30 || port == 0x5c || port == 0x71 ||
 					                          (role == 4 && port == 0x33)))
 					           : ((port == 0x30 || port == 0x50 || port == 0x51 || port == 0x64 ||
-					               port == 0x68) &&
+					               port == 0x65 || port == 0x68) &&
 					              family) ||
 					                 (n80 && (port == 0x31 || port == 0x71 ||
 					                          (port >= 0x52 && port <= 0x5f) ||
@@ -186,6 +186,8 @@ static int n80_guest_io_selftest(void) {
 						      (port == 0x51 && (n80_crtc.frames || n80_crtc.interrupt_request)) ||
 						      (port == 0x64 &&
 						       (n80_crtc_dma.address != 0xf3c1 || n80_crtc_dma.high_next != 1)) ||
+						      (port == 0x65 && (n80_crtc_dma.block.terminal != 0x00c1 ||
+						                        n80_crtc_dma.high_next != 1)) ||
 						      (port == 0x68 && (n80_crtc_dma.mode != 0xc1 ||
 						                        n80_crtc_dma.high_next || n80_crtc.dma_started)) ||
 						      (port == 0x30 && n80_crtc.width80 != 1))))

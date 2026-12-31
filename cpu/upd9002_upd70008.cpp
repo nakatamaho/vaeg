@@ -1158,8 +1158,8 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			return port == 0x30 || port == 0x5c || port == 0x71 ||
 			       (port == 0x33 && memoryn80.model == 2);
 		}
-		if (family &&
-		    (port == 0x30 || port == 0x50 || port == 0x51 || port == 0x64 || port == 0x68)) {
+		if (family && (port == 0x30 || port == 0x50 || port == 0x51 || port == 0x64 ||
+		               port == 0x65 || port == 0x68)) {
 			return true;
 		}
 		if (!n80) {

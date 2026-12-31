@@ -32,12 +32,24 @@ extern "C" {
 #endif
 
 /* This is not a complete 8257, a bus scheduler, or part of the uPD3301 LSI.
- * Count/status/other-channel ports are deliberately not claimed. Initialize
+ * Status/other-channel ports are deliberately not claimed. Initialize
  * before use; this struct is not a SAV wire format. The board supplies the
  * reset address rather than assuming one ROM or one BASIC startup mode. */
+/* M213: the autoloaded transfer block. The transfer runs on from frame to
+ * frame and returns to the start address at the end of the block, whatever
+ * the CRTC's frame size (PC-8801MA: a block of two screens shows them in
+ * turn). Kept as uint16_t throughout: it is a state-file section. */
+typedef struct {
+	uint16_t terminal;   /* port 65h: read/write bits, then bytes - 1 */
+	uint16_t programmed; /* 0 until port 65h is written: no wrapping */
+	uint16_t position;   /* bytes of the block before this frame's first */
+	uint16_t reserved;
+} PC88_TEXT_DMA_BLOCK;
+
 typedef struct {
 	uint16_t address;
 	uint8_t high_next, mode;
+	PC88_TEXT_DMA_BLOCK block;
 } PC88_TEXT_DMA;
 
 typedef uint8_t (*PC88_TEXT_PEEK)(void *opaque, uint32_t address);
@@ -64,8 +76,13 @@ void pc88_text_dma_reset(PC88_TEXT_DMA *dma, uint16_t initial_address);
 /* Exact 8-bit port numbers only; return zero for an unimplemented port. */
 int pc88_text_dma_write(PC88_TEXT_DMA *dma, unsigned port, uint8_t value);
 int pc88_text_dma_enabled(const PC88_TEXT_DMA *dma);
+/* Frames of frame_bytes each have been transferred. */
+void pc88_text_dma_advance(PC88_TEXT_DMA *dma, uint64_t frames, uint32_t frame_bytes);
+/* Byte offset from the start address of a byte of the current frame. */
+uint32_t pc88_text_dma_offset(const PC88_TEXT_DMA *dma, uint32_t offset);
 PC88_TEXT_ADDRESS pc88_text_dma_resolve(const PC88_TEXT_DMA *dma, uint32_t offset, int fast_active);
-/* A read-only backing-memory view, not a CPU-bus access or DMA transfer.
+/* The current frame's bytes: offset passes through pc88_text_dma_offset.
+ * A read-only backing-memory view, not a CPU-bus access or DMA transfer.
  * Independent of DMA enable so display-copy/debug consumers can inspect data.
  * Return zero on a missing/short selected source; leave output unchanged.
  * Never silently fall back from selected fast RAM to main RAM. When a peek

@@ -264,7 +264,6 @@ static void exec_emul(void) {
 	tsp.emul_chars = (UINT8)(tsp.parambuf[1] + 2);
 	tsp.emul_attrs = (UINT8)(tsp.parambuf[2] + 1);
 	tsp.emul_rows = (UINT8)(tsp.parambuf[3] + 1);
-	maketextva_emul_start();
 	tsp.status &= ~STATUS_BUSY;
 }
 
@@ -657,6 +656,7 @@ void tsp_reset(void) {
 	ibf_held = FALSE;
 	vb_held = FALSE;
 	ZeroMemory(&tsp, sizeof(tsp));
+	maketextva_3301_reset();
 	//tsp.paramfunc = paramfunc_nop;
 	tsp.paramfunc = PARAMFUNC_NOP;
 	tsp_dirty = TRUE;

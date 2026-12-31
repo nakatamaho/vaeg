@@ -728,6 +728,7 @@ static void drawscreenva(BOOL guest_boundary) {
 
 	if (!vaeg_recording_native_tap_requires_guest_composition(drawframe) &&
 	    !(guest_boundary && vaeg_recording_native_session_is_active())) {
+		maketextva_skip_frame();
 		return;
 	}
 
@@ -740,8 +741,10 @@ static void drawscreenva(BOOL guest_boundary) {
 		 * device runs the 20-raster rows. The VA route keeps its own
 		 * TSP-driven line count. */
 		const unsigned crtcrasters = upd3301_rows(&n80_crtc) * upd3301_scanlines(&n80_crtc);
-		lines = (UINT16)(crtcrasters *
-		                 ((videova_hsyncmode() == VIDEOVA_24_8KHZ && crtcrasters > 200) ? 1 : 2));
+		lines =
+		    (UINT16)(crtcrasters *
+		             ((videova_hsyncmode() == VIDEOVA_24_8KHZ && !n80_crtc_lines_doubled()) ? 1
+		                                                                                    : 2));
 	} else if (videova_hsyncmode() != VIDEOVA_24_8KHZ) {
 		lines *= 2;
 	}

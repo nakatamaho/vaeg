@@ -71,12 +71,34 @@ int main(void) {
 		      "PC88_TEXT_DMA_DISPLAY_GATE");
 	}
 	for (port = 0; port < 65536; port++) {
-		if (port == 0x64 || port == 0x68)
+		if (port == 0x64 || port == 0x65 || port == 0x68)
 			continue;
 		b = a;
 		CHECK(!pc88_text_dma_write(&b, port, 0x84) && !memcmp(&a, &b, sizeof(a)),
 		      "PC88_TEXT_DMA_PORT_SCOPE");
 	}
+	/* M213: port 65h is bytes - 1 below the read bit; two frames of 2050
+	 * bytes in a block of 4100 alternate, a block of one frame stands still,
+	 * and nothing wraps before the count is written. */
+	pc88_text_dma_reset(&a, 0xf000);
+	pc88_text_dma_advance(&a, 3, 3000);
+	CHECK(pc88_text_dma_offset(&a, 70000) == 70000, "PC88_TEXT_DMA_NO_COUNT");
+	CHECK(pc88_text_dma_write(&a, 0x65, 0x03) && a.high_next &&
+	          pc88_text_dma_write(&a, 0x65, 0x90) && !a.high_next && a.block.terminal == 0x9003 &&
+	          a.address == 0xf000,
+	      "PC88_TEXT_DMA_COUNT");
+	CHECK(pc88_text_dma_offset(&a, 4099) == 4099 && pc88_text_dma_offset(&a, 4100) == 0,
+	      "PC88_TEXT_DMA_COUNT_WRAP");
+	pc88_text_dma_advance(&a, 1, 2050);
+	CHECK(pc88_text_dma_offset(&a, 0) == 2050 && pc88_text_dma_offset(&a, 2050) == 0,
+	      "PC88_TEXT_DMA_SECOND_SCREEN");
+	pc88_text_dma_advance(&a, 1, 2050);
+	CHECK(pc88_text_dma_offset(&a, 0) == 0, "PC88_TEXT_DMA_FIRST_SCREEN");
+	pc88_text_dma_advance(&a, 5, 4100);
+	CHECK(pc88_text_dma_offset(&a, 0) == 0, "PC88_TEXT_DMA_ONE_SCREEN");
+	pc88_text_dma_advance(&a, 1, 2050);
+	pc88_text_dma_write(&a, 0x65, 0x03);
+	CHECK(pc88_text_dma_offset(&a, 0) == 0, "PC88_TEXT_DMA_COUNT_RESTART");
 	for (i = 0; i < sizeof(main_ram); i++)
 		main_ram[i] = (uint8_t)(i ^ (i >> 8));
 	for (i = 0; i < sizeof(fast_ram); i++)

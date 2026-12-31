@@ -30,6 +30,7 @@
 #include "memoryva.h"
 #include "cpu/upd9002/memory.h"
 #include "n80_crtc.h"
+#include "vram/pc88_text.h"
 #include "videova.h"
 
 UPD3301 n80_crtc;
@@ -125,6 +126,13 @@ static void IOOUTCALL n80_crtc_o_dma_address(UINT port, REG8 dat) {
 	}
 }
 
+static void IOOUTCALL n80_crtc_o_dma_count(UINT port, REG8 dat) {
+	(void)port;
+	if (n80_crtc_active()) {
+		pc88_text_dma_write(&n80_crtc_dma, 0x65, (uint8_t)dat);
+	}
+}
+
 static void IOOUTCALL n80_crtc_o_dma_control(UINT port, REG8 dat) {
 	(void)port;
 	if (n80_crtc_active()) {
@@ -140,6 +148,7 @@ void n80_crtc_bind(void) {
 	iocore_attachinp(0x50, n80_crtc_i_param);
 	iocore_attachinp(0x51, n80_crtc_i_status);
 	iocore_attachout(0x64, n80_crtc_o_dma_address);
+	iocore_attachout(0x65, n80_crtc_o_dma_count);
 	iocore_attachout(0x68, n80_crtc_o_dma_control);
 }
 
@@ -152,6 +161,16 @@ static void n80_crtc_sync_monitor(void) {
 	if (n80_crtc.hires != hires) {
 		upd3301_clock_configure(&n80_crtc, N80_CRTC_CLOCK_HZ, hires);
 	}
+}
+
+/*
+ * M213: at 24 kHz a frame of up to 200 lines (the 15 kHz row heights) is
+ * shown with every line twice; more lines are shown as they are, as on the
+ * PC-8801MA with 32 rows of 12 lines and 50 rows of 8.
+ */
+BOOL n80_crtc_lines_doubled(void) {
+	return (videova_hsyncmode() == VIDEOVA_24_8KHZ) &&
+	       (upd3301_rows(&n80_crtc) * upd3301_scanlines(&n80_crtc) <= 200);
 }
 
 void n80_crtc_advance_machine(SINT32 machine_clocks) {
@@ -168,6 +187,10 @@ void n80_crtc_advance_machine(SINT32 machine_clocks) {
 	                    (uint32_t)((UINT64)machine_clocks * N80_CRTC_CLOCK_HZ / pccore.realclock),
 	                    &crossed) &&
 	    crossed > 0) {
+		if (upd3301_display_active(&n80_crtc)) {
+			pc88_text_dma_advance(&n80_crtc_dma, crossed,
+			                      upd3301_rows(&n80_crtc) * pc88_text_row_pitch(&n80_crtc));
+		}
 		pic_setirq(2);
 	}
 }
@@ -397,10 +420,12 @@ void n80_crtc_irq_acknowledge(void) {
 /* The N80 model maps the guest F000h-FFFFh text window into the TVRAM
  * image (textmem 6000h-6FFFh); the real device DMA reads that memory.
  * Addresses below F000h read the main-RAM backing without side effects.
- * M203: a PC-8801 at S has no high-speed text RAM; the DMA reads main RAM. */
+ * M203: a PC-8801 at S has no high-speed text RAM; the DMA reads main RAM.
+ * M213: otherwise a PC-8801's DMA reads the 4 KiB high-speed text RAM at
+ * every address, repeating (PC-8801MA in V2, DMA from D000h). */
 static uint8_t n80_crtc_text_peek(void *opaque, uint32_t address) {
 	(void)opaque;
-	if (address >= 0xf000 && memoryva_n88_fast_text()) {
+	if ((address >= 0xf000 || (memoryva_pc8801 && !memoryva_pc8001)) && memoryva_n88_fast_text()) {
 		return textmem[0x6000 + (address & 0x0fff)];
 	}
 	return upd9002_mainram_read(0x10000 + address);

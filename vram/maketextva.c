@@ -96,7 +96,6 @@ typedef struct {
 	_TEXTVAFRAME _frame[TEXTVA_FRAMES];
 	UINT8 emu_color;     // uPD3301 emulation: colour carried to the next row
 	UINT8 emu_deco;      // uPD3301 emulation: decoration carried to the next row
-	UINT8 emu_active;    // emu_color/emu_deco are initialised for this emulation
 	UINT8 glyphs_hidden; // M134: VA text off in V1/V2 mode: cells keep their background
 	UINT8 m3_fg;         // attribute mode 3: colour and shape records in force (M117)
 	UINT8 m3_bg;
@@ -431,7 +430,7 @@ static BYTE independent_code[80];
 
 static void makeline_3301_raster(const BYTE *row, UINT chars, const UINT8 *color, const UINT8 *deco,
                                  UINT16 rwchar, BOOL independent);
-static const BYTE *maketextva_3301_row(UINT32 offset);
+static const BYTE *maketextva_3301_row(UINT32 local);
 
 static BOOL independent_text_active(void) {
 	return n80_crtc_active() && upd3301_display_active(&n80_crtc) != 0;
@@ -612,9 +611,11 @@ static void makeline_3301(const BYTE *v, UINT16 rwchar) {
  * ROM leaves the emulation stopped (EXIT) with rows of characters only, 80
  * bytes apart (nontransparent B3h, ATTRPRB2 on the PC-88VA and PC-88VA2).
  * The characters show in the frame's colour. */
-static BOOL plain_3301_row(UINT32 local) {
-	return memoryva_88_mode && !n80_crtc_active() && !tsp.emul && (work.frameno == 0) &&
-	       maketextva_bytelocal_usable(local);
+static const BYTE *plain_3301_row(UINT32 local) {
+	if (!memoryva_88_mode || n80_crtc_active() || tsp.emul || (work.frameno != 0)) {
+		return NULL;
+	}
+	return maketextva_3301_row(local);
 }
 
 static void makeline_3301_plain(const BYTE *v, UINT16 rwchar) {
@@ -637,17 +638,10 @@ static void begin_3301(void) {
 	UINT8 deco[EMU3301_MAXCHARS];
 	UINT y;
 
-	if (!work.emu_active) {
-		/* White, no decoration (X88000 starts from attribute E0h). */
-		work.emu_color = 7;
-		work.emu_deco = 0;
-		work.emu_active = 1;
-	}
 	for (y = 0; y < tsp.emul_rows; y++) {
-		const UINT32 local = (f->rsa >> 1) + (f->vw >> 1) * y;
-		if (maketextva_bytelocal_usable(local)) {
-			decode_3301(maketextva_3301_row(maketextva_bytelocal(local)) + 2, f->mode & 0x07, chars,
-			            color, deco, &work.emu_color, &work.emu_deco);
+		const BYTE *v = maketextva_3301_row((f->rsa >> 1) + (f->vw >> 1) * y);
+		if (v != NULL) {
+			decode_3301(v + 2, f->mode & 0x07, chars, color, deco, &work.emu_color, &work.emu_deco);
 		}
 	}
 }
@@ -726,7 +720,12 @@ static void makeline_3301_raster(const BYTE *row, UINT chars, const UINT8 *color
 			const BOOL n0_24k = !independent && pc8001_va_route_24k();
 			const BOOL ank8 = !independent && !n0_24k &&
 			                  (videova_8801_display() || ((pcg != NULL) && !(videova.txtmode & 0x04)));
-			const BOOL indep_double = independent && (work.lineheight >= 16);
+			/* M213: more, lower rows (32 of 12 lines, 50 of 8) cut the
+			 * doubled glyph off at the row's height (PC-8801MA). */
+			const BOOL indep_double =
+			    independent &&
+			    ((work.lineheight >= 16) ||
+			     ((videova_hsyncmode() == VIDEOVA_24_8KHZ) && !n80_crtc_lines_doubled()));
 			/* The 10-raster rows keep the 8x8 font one-to-one at every CRT
 			 * rate: the 15 kHz CRT shows the two blank rasters (the scanline
 			 * look) and the 24 kHz CRT presents each raster twice
@@ -910,69 +909,20 @@ static void selectframe(int no) {
 	work.m3_shape = 0;
 }
 
-/* M199: a VA or VA2 whose attributes are all 00h shows white text after a
- * restart. Frames are not composed for every guest frame, so the restart is
- * not left to maketextva_begin's check of tsp.emul alone. */
-void maketextva_emul_start(void) {
-	work.emu_active = 0;
+/* White, no decoration (X88000 starts from attribute E0h). M213: at a machine
+ * reset only. The state outlives a stopped or restarted uPD3301: with OUT
+ * 51h,00h or the DMA off the PC-88VA and PC-88VA2 keep drawing monochrome
+ * graphics in the last colour. */
+void maketextva_3301_reset(void) {
+	work.emu_color = 7;
+	work.emu_deco = 0;
 }
 
-void maketextva_begin(BOOL *scrn200) {
+/* The split-screen control table's fields. */
+static void load_frames(void) {
+	const BYTE *fbinfo = textmem + tsp.texttable;
 	int i;
-	BYTE *fbinfo;
 
-#if defined(SLEEP_HACK)
-	/* M203: the independent uPD3301 route may read main RAM, whose writes
-	 * do not mark textmem dirty; a blank frame must not stop its drawing. */
-	if (work.allzero && !textmem_dirty && !tsp_dirty && !videova_textmerge() &&
-	    !independent_text_active()) {
-		work.sleep = TRUE;
-	} else {
-		work.sleep = FALSE;
-	}
-	textmem_dirty = FALSE;
-	tsp_dirty = FALSE;
-	work.allzero = TRUE;
-#endif
-
-	work.y = 0;
-	work.screeny = 0;
-	if (!tsp.emul) {
-		/* uPD3301 attributes carry across frames while emulating. */
-		work.emu_active = 0;
-	}
-	work.lineheight = tsp.lineheight;
-	if (work.lineheight > TEXTVA_LINEHEIGHTMAX) {
-		work.lineheight = TEXTVA_LINEHEIGHTMAX;
-	}
-	if (independent_text_active()) {
-		/* The independent route carries its own attribute state and takes
-		 * the character height from the device, not from stale TSP state.
-		 * A 200-line screen occupies the doubled surface, as the VA route's
-		 * 200-line modes do (X88000: a scanline count divisible by eight and
-		 * 25 rows is the 400-line screen). At the 24 kHz CRT the
-		 * sub-16-raster rows present every raster twice (the doubled
-		 * 16-of-20 text look), so their compose height doubles too;
-		 * drawscreenva composes exactly this raster count. */
-		/* M203, M199: the attribute state carries over from the previous
-		 * frame (PC-8801MA, ATTRPRB and ATTRPRB2: a colour set in row 13
-		 * only also colours the rows above it). Frames are not composed
-		 * every guest frame, so the state at the end of this frame's rows,
-		 * from the last start, stands for the previous one. */
-		n80_crtc.last_attribute =
-		    independent_frame_carry(n80_crtc.last_attribute, (videova.txtmode8 & 0x02) != 0);
-		independent_carry = n80_crtc.last_attribute;
-		work.lineheight = (int)upd3301_scanlines(&n80_crtc);
-		if (videova_hsyncmode() == VIDEOVA_24_8KHZ && upd3301_scanlines(&n80_crtc) < 16) {
-			work.lineheight *= 2;
-		}
-		if (work.lineheight > TEXTVA_LINEHEIGHTMAX) {
-			work.lineheight = TEXTVA_LINEHEIGHTMAX;
-		}
-	}
-
-	// 分割画面制御テーブルの情報をコピー
-	fbinfo = textmem + tsp.texttable;
 	for (i = 0; i < TEXTVA_FRAMES; i++) {
 		TEXTVAFRAME f;
 		WORD d;
@@ -995,6 +945,65 @@ void maketextva_begin(BOOL *scrn200) {
 
 		fbinfo += 0x0020;
 	}
+}
+
+/* A guest frame that is not composed still moves the attribute state on. */
+void maketextva_skip_frame(void) {
+	if (tsp.emul && memoryva_88_mode && !n80_crtc_active()) {
+		load_frames();
+		begin_3301();
+	}
+}
+
+void maketextva_begin(BOOL *scrn200) {
+#if defined(SLEEP_HACK)
+	/* M203: the independent uPD3301 route may read main RAM, whose writes
+	 * do not mark textmem dirty; a blank frame must not stop its drawing. */
+	if (work.allzero && !textmem_dirty && !tsp_dirty && !videova_textmerge() &&
+	    !independent_text_active()) {
+		work.sleep = TRUE;
+	} else {
+		work.sleep = FALSE;
+	}
+	textmem_dirty = FALSE;
+	tsp_dirty = FALSE;
+	work.allzero = TRUE;
+#endif
+
+	work.y = 0;
+	work.screeny = 0;
+	work.lineheight = tsp.lineheight;
+	if (work.lineheight > TEXTVA_LINEHEIGHTMAX) {
+		work.lineheight = TEXTVA_LINEHEIGHTMAX;
+	}
+	if (independent_text_active()) {
+		/* The independent route carries its own attribute state and takes
+		 * the character height from the device, not from stale TSP state.
+		 * A 200-line screen occupies the doubled surface, as the VA route's
+		 * 200-line modes do (X88000: a scanline count divisible by eight and
+		 * 25 rows is the 400-line screen). At the 24 kHz CRT the
+		 * 200-line screens present every raster twice (the doubled
+		 * 16-of-20 text look), so their compose height doubles too;
+		 * drawscreenva composes exactly this raster count. */
+		/* M203, M199: the attribute state carries over from the previous
+		 * frame (PC-8801MA, ATTRPRB and ATTRPRB2: a colour set in row 13
+		 * only also colours the rows above it). Frames are not composed
+		 * every guest frame, so the state at the end of this frame's rows,
+		 * from the last start, stands for the previous one. */
+		n80_crtc.last_attribute =
+		    independent_frame_carry(n80_crtc.last_attribute, (videova.txtmode8 & 0x02) != 0);
+		independent_carry = n80_crtc.last_attribute;
+		work.lineheight = (int)upd3301_scanlines(&n80_crtc);
+		if (n80_crtc_lines_doubled()) {
+			work.lineheight *= 2;
+		}
+		if (work.lineheight > TEXTVA_LINEHEIGHTMAX) {
+			work.lineheight = TEXTVA_LINEHEIGHTMAX;
+		}
+	}
+
+	// 分割画面制御テーブルの情報をコピー
+	load_frames();
 
 	selectframe(0);
 	if (tsp.emul) {
@@ -1023,13 +1032,19 @@ UINT32 maketextva_bytelocal(UINT32 local) {
  * real TSP's output for these addresses is not documented.
  */
 /*
- * Source of an emulated 3301 row at TVRAM byte `offset`. M131 hardware
+ * Source of an emulated 3301 row at the local address `local`. M131 hardware
  * shows the CPU-bank-0 text in V1/V2, H and S, with either TMODE value.
  * TMODE selects the CPU bank only; underlying main RAM is not a display
  * source. Rendering and text copy share this selection.
  */
-static const BYTE *maketextva_3301_row(UINT32 offset) {
-	return textmem + offset;
+/* The two hidden lead cells are not shown and may lie outside the usable
+ * range: M213, text from F000h (local 2FFEh) shows its first row on the
+ * PC-88VA and PC-88VA2. NULL when the row is not displayed. */
+static const BYTE *maketextva_3301_row(UINT32 local) {
+	if (!maketextva_bytelocal_usable(local + 2)) {
+		return NULL;
+	}
+	return textmem + maketextva_bytelocal(local + 2) - 2;
 }
 
 /*
@@ -1045,6 +1060,7 @@ const BYTE *maketextva_3301_text(UINT row) {
 	unsigned i;
 	int status;
 	UINT32 local;
+	const BYTE *v;
 
 	if (independent_text_active()) {
 		if (row >= rows || upd3301_columns(&n80_crtc) != 80) {
@@ -1068,10 +1084,8 @@ const BYTE *maketextva_3301_text(UINT row) {
 	}
 	frame = textmem + ((tsp.texttable + tsp.emul_frame * 32) & (sizeof(textmem) - 32));
 	local = (LOADINTELWORD(frame + 0x10) >> 1) + (LOADINTELWORD(frame + 0x08) >> 1) * row;
-	if (!maketextva_bytelocal_usable(local)) {
-		return NULL;
-	}
-	return maketextva_3301_row(maketextva_bytelocal(local)) + 2;
+	v = maketextva_3301_row(local);
+	return (v != NULL) ? v + 2 : NULL;
 }
 
 BOOL maketextva_bytelocal_usable(UINT32 local) {
@@ -1087,6 +1101,7 @@ void maketextva_blankraster(void) {
 void maketextva_raster(void) {
 	UINT x;
 	BYTE *v;   // TVRAM
+	const BYTE *row3301;
 	BYTE *b;   // bitmap
 	BYTE *lb;  // linebitmap
 	BYTE *lbs; // linebitmap 当該ラインの左端
@@ -1161,21 +1176,25 @@ void maketextva_raster(void) {
 				 * local byte values; see maketextva_bytelocal(). */
 				const UINT32 local = (f->rsa >> 1) + (f->vw >> 1) * work.texty;
 
-				if ((work.texty < tsp.emul_rows) && maketextva_bytelocal_usable(local)) {
-					v = (BYTE *)maketextva_3301_row(maketextva_bytelocal(local));
-					makeline_3301(v, f->rwchar);
+				row3301 = maketextva_3301_row(local);
+				if ((work.texty < tsp.emul_rows) && (row3301 != NULL)) {
+					makeline_3301(row3301, f->rwchar);
 					if (!(videova.txtmode8 & 0x01)) {
 						widen40_3301(f->rwchar);
 					}
 				} else {
-					ZeroMemory(linebitmap, sizeof(linebitmap));
-					ZeroMemory(linecolor, sizeof(linecolor));
-					ZeroMemory(linebasecolor, sizeof(linebasecolor));
-				}
-			} else if (plain_3301_row((f->rsa >> 1) + (f->vw >> 1) * work.texty)) {
-				const UINT32 local = (f->rsa >> 1) + (f->vw >> 1) * work.texty;
+					/* M213: no text, but monochrome graphics keep the
+					 * colour in force (the uPD3301 or its DMA stopped);
+					 * a PC-8801MA shows them black. */
+					const BYTE kept = n80_crtc_active() ? 0 : (BYTE)(8 + (work.emu_color & 7));
 
-				makeline_3301_plain(maketextva_3301_row(maketextva_bytelocal(local)), f->rwchar);
+					ZeroMemory(linebitmap, sizeof(linebitmap));
+					FillMemory(linecolor, sizeof(linecolor), kept);
+					FillMemory(linebasecolor, sizeof(linebasecolor), kept);
+				}
+			} else if ((row3301 = plain_3301_row((f->rsa >> 1) + (f->vw >> 1) * work.texty)) !=
+			           NULL) {
+				makeline_3301_plain(row3301, f->rwchar);
 				if (!(videova.txtmode8 & 0x01)) {
 					widen40_3301(f->rwchar);
 				}

@@ -425,6 +425,31 @@ land.
   RS-232C switches are listed but not emulated.
 - **Milestone/task/commit:** [M207 task](../agents/tasks/M207_pc_key_setup_survey.md).
 
+### M213 — uPD3301 rows, text DMA block and stopped display
+
+- **Symptom/scope:** PC-8801 models at 24 kHz showed only the upper part of a
+  32- or 50-row screen, with each row twice as high; a text DMA block of two
+  screens (the 27-colour alternation) showed the first one only; in V1H and V2
+  text DMA from below F000h showed main RAM. On the VA and VA2 in V1/V2,
+  monochrome graphics turned black when the CRTC or its DMA was stopped, and
+  a text screen from F000h lacked its first row and that row's colours.
+- **Demonstrated cause:** rows of fewer than 16 lines were always doubled;
+  port 65h was ignored; the DMA source was chosen by address. The VA route
+  cleared the cell colours with the text, reset them whenever the TSP
+  emulation restarted, and checked the address range at the two hidden cells
+  before the first shown one.
+- **Correction:** only frames of up to 200 lines are doubled; the DMA block
+  runs on across frames and wraps at its count (state section `N80DMA`,
+  optional); the high-speed text RAM repeats over the DMA's addresses; the VA
+  route keeps the last colour and checks the first shown cell.
+- **Verification:** `vaeg_pc88_text_dma`, the port role test, selftests
+  `M213_*`; vaeg's CRTCPRB screens compared with photographs of the
+  PC-8801MA, PC-88VA and PC-88VA2.
+- **Open:** a PC-8801MA fills 50 rows with one attribute pair with solid
+  colours, and the VA and VA2 show fixed patterns for text at D000h; neither
+  rule is known and vaeg does not reproduce them (see the task).
+- **Milestone/task/commit:** [M213 task](../agents/tasks/M213_crtc_rows_dma_stop.md).
+
 ### M199 — uPD3301 text attributes did not follow the attribute mode
 
 - **Symptom/scope:** in V1/V2 mode and on the PC-8801 models, the same
