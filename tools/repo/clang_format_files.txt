@@ -237,6 +237,8 @@ sdl2/g75_screen.c
 sdl2/g75_screen.h
 sdl2/gui/gui.cpp
 sdl2/gui/gui.h
+sdl2/gui/ui_text.cpp
+sdl2/gui/ui_text.h
 sdl2/headless_input.c
 sdl2/headless_input.h
 sdl2/hostfat_manager.cpp
@@ -445,3 +447,4 @@ vram/scrndrawva.h
 vram/sdrawva.c
 vram/sdrawva.h
 tests/frontend/test_mode_label.c
+tests/frontend/test_ui_text.cpp

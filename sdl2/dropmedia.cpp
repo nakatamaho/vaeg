@@ -53,6 +53,7 @@
 #include "dosio.h"
 #include "dropmedia.h"
 #include "gui/gui.h"
+#include "gui/ui_text.h"
 #include "io/td2img.h"
 #include "io/td2va.h"
 #include "np2.h"
@@ -972,7 +973,7 @@ static void mount_candidate(const DiskCandidate &image, std::size_t drive) {
  * drive; they stay extracted and are offered in the FDD ディスク menus. */
 static std::string other_disks_status(std::size_t count) {
 	return std::to_string(count) +
-	       " more disk image(s) in the archive: choose them from FDD1/FDD2 ディスク.";
+	       ui_text(" more disk image(s) in the archive: choose them from FDD1/FDD2 ディスク.");
 }
 
 static void mount_candidates(std::vector<DiskCandidate> *images, std::size_t first_drive) {
@@ -1044,7 +1045,7 @@ static void mount_td2_candidates(std::vector<DiskCandidate> *images) {
 		if (slot >= configured) {
 			append_status_line("2TD image " + image.basename + " not inserted: no 2TD" +
 			                   std::to_string(slot + 1) +
-			                   " drive; set 模擬 > 詳細設定 > 2TD ドライブ数 and reset.");
+			                   ui_text(" drive; set 模擬 > 詳細設定 > 2TD ドライブ数 and reset."));
 			continue;
 		}
 		if (slot < td2va_drives()) {
@@ -1079,7 +1080,7 @@ static void mount_td2_candidates(std::vector<DiskCandidate> *images) {
 	if (kept != 0) {
 		append_status_line(
 		    std::to_string(kept) +
-		    " more 2TD image(s) in the archive: choose them from 2TD1/2TD2 ディスク.");
+		    ui_text(" more 2TD image(s) in the archive: choose them from 2TD1/2TD2 ディスク."));
 	}
 }
 
@@ -1412,7 +1413,7 @@ extern "C" BOOL dropmedia_extract_td2(const char *path, const char *member, char
 	g_status = "2TD image " + chosen->basename + " from " + fs::u8path(path).filename().u8string();
 	if (images.size() > 1) {
 		g_status += " (" + std::to_string(images.size() - 1) +
-		            " more: choose them from 2TD1/2TD2 ディスク)";
+		            ui_text(" more: choose them from 2TD1/2TD2 ディスク)");
 	}
 	return TRUE;
 #else
