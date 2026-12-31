@@ -21,55 +21,72 @@ OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 OF THE POSSIBILITY OF SUCH DAMAGE.
 -->
 
-# PC-8801 S-mode waits (M180, M181)
+# PC-8801 and PC-8001 waits (M180, M181, M209, M210, M215)
 
-At S (4 MHz) the main CPU of a PC-8801 family machine is slower than its
-instruction times alone: it loses time to bus waits, and while GVRAM is
-selected its memory accesses wait for the display. vaeg models both by time,
-from the CRTC frame, not by averaged per-access constants. Tasks:
-[`M180`](../agents/tasks/M180_8801_wait.md),
-[`M181`](../agents/tasks/M181_8801_port_sound.md).
+The main CPU of these machines is slower than its instruction times alone:
+it stops while the text DMA moves a byte, some models add a clock to memory
+reads, and while GVRAM is selected its memory accesses wait for the display.
+Tasks: [`M180`](../agents/tasks/M180_8801_wait.md),
+[`M181`](../agents/tasks/M181_8801_port_sound.md),
+[`M209`](../agents/tasks/M209_wait_tuning.md),
+[`M210`](../agents/tasks/M210_n80_mkii_wait.md),
+[`M215`](../agents/tasks/M215_sr_wait_profiles.md).
 
 ## Scope
 
-The waits apply to the PC-8801 family models other than the VA (the plain
-PC-8801 and the other models started from `extra/`, see
-[PC-8801 machines](pc8801-machines.md)) **at S (4 MHz)**, and, since
-[M184](../agents/tasks/M184_n80_wait.md), to the PC-8001mkII/SR (4 MHz, no
-H/S input). Since [M210](../agents/tasks/M210_n80_mkii_wait.md) the bus waits
-of the PC-8001 family and the plain PC-8801 are those M209 measured on the
-PC-8801mkII; see [below](#pc-8001-family-and-pc-8801-m210).
+| Machine and mode | Memory waits | Text DMA | GVRAM wait |
+|---|---|---|---|
+| PC-8801, mkII | M1: 1 clock (mkII also SW1-7, M209) | yes | yes |
+| PC-8801mkIISR to MR, V1S | M1: 1 clock while the text is displayed, else none (M215) | yes | yes |
+| PC-8801mkIISR to MR, V1H and V2 | none | none | none |
+| PC-8801FH, MH, FA, MA, FE, MA2, PC-98DO | those measured on the MA (M209; the others M215) | in V1S | in V1S |
+| PC-8801FE2, MC at 4 MHz | as the MA (M215) | in V1S | in V1S |
+| PC-8801FE2, MC at 8 MHz (8MHzH) | none | in V1S | in V1S |
+| PC-8001, PC-8001mkII | M1: 1 clock (M210) | yes | mkII only (M184) |
+| PC-8001mkIISR (N, N80, N80SR) | none (M215) | yes | yes (M184) |
+| PC-88VA, VA2, VA3 | separate model (M135, M209) | none | none |
 
-| Machine and mode | Bus waits | GVRAM wait |
+Only the mkII and the MA were measured. The rest is `[INFERRED]`.
+The memory waits are in `CurrentWaitProfile` and `MemoryWait` of
+`cpu/upd9002_upd70008.cpp`, the text DMA in `n80_crtc_bus_stall()` of
+`io/n80_crtc.c`.
+
+## Published benchmark (M215)
+
+Program 1-b of a [benchmark page](https://web.archive.org/web/20040828041520/http://cdlmaster.ld.infoseek.co.jp/data88/bench88.htm)
+(primes up to 10000 in machine code; 24 kHz on the PC-8801, 15 kHz on the
+PC-8001, 80 columns by 25 rows) was timed by its author on many machines.
+Its instructions take 135,589,321 clocks, with 20,069,915 opcode fetches and
+4,943,787 other instruction bytes. The same instructions were run in vaeg and
+timed by the guest clock, with interrupts off:
+
+| Machine and mode | Published (s) | vaeg (s) |
 |---|---|---|
-| PC-8801 family (not the VA), S | yes | yes |
-| PC-8801 family (not the VA), H (8 MHz) | none | none |
-| PC-88VA / VA2 / VA3, every mode (V1/V2 S or H, V3) | none | none |
-| PC-8001mkII / SR (N, N80, N80SR) | those of the PC-8801mkII (M210) | yes (M184) |
-| PC-8001 (model 0, firmware path, no independent CRTC) | those of the PC-8801mkII (M210) | none |
+| PC-8801, mkII | 51.95 | 51.94 |
+| mkII, text stopped | 38.97 | 38.98 |
+| PC-8001mkII | 54.23 | 54.23 |
+| same, text stopped | 38.97 | 38.98 |
+| PC-8001mkIISR | 47.24 | 47.24 |
+| same, text stopped | 33.95 | 33.95 |
+| PC-8801mkIISR V1S | 51.95 | 51.94 |
+| same, text stopped | 33.95 | 33.95 |
+| PC-8801mkIISR V1H, V2 | 33.95 | 33.95 |
+| PC-8801MA V2, 8 MHz | 20.10 | 20.11 |
+| PC-8801MA V1S, 8 MHz | 25.81 | 25.65 |
+| PC-8801MC V2, 8MHzH | 16.97 | 16.98 |
+| PC-88VA V2 (not changed) | 14.54 | 12.69 |
 
-The code checks, in `BusWaitsApply` of the main-CPU bridge
-(`cpu/upd9002_upd70008.cpp`, used by `BusStall` and `GvramWait`), the
-independent main uPD780C being active and either the PC-8001 family with the
-independent CRTC route (`n80_crtc_active()`: mkII/SR) or a PC-8801 model
-(`memoryva_pc8801`) at S (`pccore_88_standard()`).
+The PC-8801MH gives the MA's times at 8 MHz, and 51.94 s in V1S at 4 MHz.
+The PC-88VA is 12.8% too fast in this program; its cost table (M209) covers
+other instructions, and this milestone does not change it.
 
-## Bus waits
+The published times are the only evidence for the PC-8801mkIISR to MR and the
+PC-8001mkIISR. On the MA in V1S at 4 MHz M209 measured the M1 wait with the
+text stopped too; that rule is kept for the MA and the models that follow it.
 
-| Item | Model |
-|---|---|
-| Share, text displayed | 27% of the time (`N80_CRTC_BUS_SHARE`, 270 per mille) while the CRTC displays text with its DMA (`upd3301_display_active`: display started, port 68h channel enabled) |
-| Share, text stopped | 16% (`N80_CRTC_BUS_SHARE_STOPPED`, 160 per mille) once software has stopped it: a CRTC reset left unrestarted, as programs drawing only graphics do, or the DMA disabled (M181) |
-| Spread | evenly over the CRTC frame, in one slot per text byte (rows x (columns + 2 x attribute pairs); 25 x 120 = 3000 for the usual screen); each slot holds the bus for the share of its length |
-| Charge | at each bus cycle of the CPU (memory read or write, I/O), for the slots that started since its last one; the remainder carries |
-| Monitor | the same shares at 24 kHz and at 15 kHz |
-| Effect | CPU-timed code runs about 1.37 times slower than without waits with the text displayed, 1.19 times with it stopped, whatever it executes and wherever it is in memory |
-
-Evenly spread waits keep CPU-timed tones at a steady pitch. A pause of the
-waits in VRTC would make such tones warble at the frame rate, and a burst
-at the start of each character row would roughen them.
-
-Function: `n80_crtc_bus_stall()` in `io/n80_crtc.c`.
+Until M215 the mkIISR to MR, and the FH and later except the MA, lost a fixed
+share of the time in V1S (27% with the text displayed, M180; 16% stopped,
+M181), and had no memory wait at 8 MHz.
 
 ## PC-8001 family and PC-8801 (M210)
 
@@ -89,8 +106,9 @@ Per text byte (rows x (columns + 2 x attribute pairs)) it takes **6 clocks at
 M209 measured at 24 kHz only and kept 28% of the display period for 15 kHz and
 20 rows too; at 15 kHz that was 22% of the frame instead of 28%.
 
-The PC-8001, PC-8001mkII and mkIISR (N, N80, N80SR) and the plain PC-8801 now
-use the PC-8801mkII's timing `[INFERRED]`; none of them was measured:
+The PC-8001, PC-8001mkII and mkIISR (N, N80, N80SR) and the plain PC-8801
+use the PC-8801mkII's timing, but since M215 the PC-8001mkIISR has no M1 wait
+`[INFERRED]`; none of them was measured:
 
 | Item | Value |
 |---|---|
@@ -111,7 +129,7 @@ bit 5), played in vaeg from N-BASIC at 80 columns and 25 rows:
 | Machine | Monitor | Display period | VRTC | Mean |
 |---|---|---|---|---|
 | PC-8001 | 15 kHz | 958 Hz | 1497 Hz | 1079 Hz |
-| PC-8001mkIISR | 15 kHz | 958 Hz | 1497 Hz | 1076 Hz |
+| PC-8001mkIISR (before M215, with the M1 wait) | 15 kHz | 958 Hz | 1497 Hz | 1076 Hz |
 | PC-8801mkII | 15 kHz | 958 Hz | 1497 Hz | 1076 Hz |
 | PC-8801mkII | 24 kHz | 1079 Hz | 1497 Hz | 1124 Hz |
 
@@ -178,13 +196,13 @@ frame rate about 22 dB below every harmonic, heard as a muddy tone.
 
 ## Tests
 
-- selftest `88-bus-share`: one frame takes 27%, half a frame half of it
-  wherever it starts, 16% with the DMA stopped and with the CRTC stopped,
-  nothing on the VA; on the PC-8001mkII 6 clocks a text byte and nothing
-  once stopped.
+- selftest `88-bus-share`: 6 clocks a text byte in one frame on the PC-8801
+  at S and on the PC-8001mkII; nothing with the DMA stopped, with the CRTC
+  stopped, at H, or on the VA.
 - ctest `vaeg_upd9002_brkem_upd70008`: the M1 wait and the text DMA of the
-  PC-8001 family at either value of the VA's speed input, and the four
-  PC-8801FH losses.
+  PC-8001 family at either value of the VA's speed input, the four
+  PC-8801FH losses, the mkIISR's M1 wait in V1S by the state of the DMA and
+  the CRTC, and the waits of every model with the memory-wait item.
 - selftest `88-gvram-wait`: 30 clocks in the display period at 15 kHz, 16
   at 24 kHz, 3 in VRTC, none with the graphics off.
 - selftest `88-beep`: 0/1 on the PC-8801, symmetric on the VA,
@@ -198,17 +216,13 @@ frame rate about 22 dB below every harmonic, heard as a muddy tone.
 
 ## Status of the values
 
-None of these values was measured on a PC-8801. The 27% share, the
-GVRAM waits (30, 16 and 3 clocks) and the frame timings were chosen so that CPU-timed
-sounds and speeds agree with the maintainer's memory of the plain
-PC-8801 at V1S. The 16% share with the text stopped (M181) and the 27%
-share were checked against reference timings of one CPU-timed loop, with
-the text displayed and stopped, from a self-booting test disk that times
-it by its pitch (within 0.5%) and against VRTC. All of them are to be
-measured on the machines:
+The memory waits and the text DMA were measured on a PC-8801mkII and a
+PC-8801MA (M209); the other models borrow them or follow published times, as
+the table under Scope says. The GVRAM waits (30, 16 and 3 clocks) and the
+frame timings were chosen so that speeds agree with the maintainer's memory of
+the plain PC-8801 at V1S. Still to be measured on the machines:
 
-- the bus-wait shares with the text displayed and stopped, and whether
-  they change in VRTC;
+- the mkIISR to MR and the PC-8001mkIISR themselves;
 - the values of the GVRAM wait, whether the 24 kHz display halves it, and
   whether selecting GVRAM slows every access as modelled
   ([issue #91](https://github.com/nakatamaho/vaeg/issues/91)).

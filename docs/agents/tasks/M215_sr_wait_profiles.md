@@ -23,8 +23,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M215 — SR 以降の機種と PC-8001mkIISR のウェイト
 
-Status: **PLANNED; implementation NOT_STARTED; G215 human gate PENDING.**
-Branch: `milestone/m215-sr-waits`（未作成）; commit prefix `M215:`.
+Status: **IMPLEMENTED; G215 human gate PENDING.**
+Branch: `milestone/m215-sr-waits`（main `bcad337f` から）; commit prefix `M215:`.
 
 ## 依頼（保守者、2026-12-30）
 
@@ -93,3 +93,26 @@ PC-8801 系は 24 kHz、PC-8001 系は 15 kHz、80 桁 25 行での実測。
 
 標準のゲートに加えて、PC-88VA 以外の上の表の各条件が公開値の 1% 以内に入ること、
 PC-8001mkIISR と mkIISR V1S のゲームの速さと音に違和感がないこと。
+
+## 実装（2026-12-31）
+
+- PC-8001mkIISR は M1 の待ちなし、文字表示の DMA だけにした。
+- PC-8801mkIISR〜MR の V1S は、文字を表示している間だけ M1 に 1 と、
+  1 バイト 6 クロックの DMA。止まっていれば待ちなし。V1H と V2 は待ちなし。
+- FH、MH、FA、FE、MA2、PC-98DO は、4 MHz も 8 MHz も MA と同じ待ちにした
+  （メモリーウエイトの設定も効く）。資料の筆者の記述による `[INFERRED]`。
+- FE2 と MC の 8 MHz は 8MHzH とみなして待ちなし、4 MHz は MA と同じ。
+  8MHzS を選べるようにするのは [M201](M201_8801_mode_clock.md)。
+- M180 の 27% と M181 の 16% は使う機種がなくなったので削除した。
+- IN 40h の VRTC は、PC-8801 の全機種で文字表示の DMA と同じ時刻から返す。
+- GVRAM の待ち（項目 6）は変えていない。
+
+1-b と同じ命令を割り込み禁止で走らせ、ゲストのクロックで測った。PC-8801 系と
+PC-8001 系の 12 条件はすべて公開値の 0.7% 以内。表は
+[ウェイトの文書](../../modernization/pc8801-s-mode-waits.md#published-benchmark-m215)。
+
+**PC-88VA の V2（項目 5）は 12.69 秒で、公開値 14.54 秒より 12.8% 速い。**
+VA の費用表（M209）が測っていない命令の差で、原因は分かっていない。
+この作業では変えていない。
+
+ローカルの ctest は失敗 0。PC-8801 系と PC-8001 系の実機では測っていない。

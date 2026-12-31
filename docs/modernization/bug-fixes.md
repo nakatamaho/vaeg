@@ -63,6 +63,27 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M215 — SR-generation machines ran at the wrong speed
+
+- **Symptom/scope:** against published times of one machine-code program, the
+  PC-8001mkIISR ran about 15% too slowly; the PC-8801mkIISR to MR in V1S ran
+  about 10% too fast with the text displayed and 19% too slowly with it
+  stopped; the FH and later except the MA had no waits at 8 MHz.
+- **Demonstrated cause:** the PC-8001mkIISR borrowed the PC-8801mkII's wait in
+  M1 (M210), and the PC-8801 models still used the averaged shares of M180 and
+  M181, which are not the text DMA's cost. The published times fit no memory
+  wait plus the text DMA, and, for V1S with the text displayed, one clock in M1.
+- **Correction:** `CurrentWaitProfile` in `cpu/upd9002_upd70008.cpp` and
+  `n80_crtc_bus_stall` in `io/n80_crtc.c`: the values above; the FH and later
+  use the MA's waits, except the FE2 and MC at 8 MHz (8MHzH, none). Inferred:
+  these machines were not measured.
+- **Verification:** the program's instructions run in vaeg within 0.7% of the
+  published time in all 12 PC-8801 and PC-8001 conditions; ctest
+  `vaeg_upd9002_brkem_upd70008` (`M215_SR_M1`, `M215_MW_MODEL`) and selftest
+  `88-bus-share`.
+- **Milestone/task/commit:** [M215 task](../agents/tasks/M215_sr_wait_profiles.md),
+  [68e6a14e](https://github.com/nakatamaho/vaeg/commit/68e6a14e9b4e5e48bef56ab3dfb2c94263620e71).
+
 ### M212 — Conditional transfers to the next address were charged as not taken
 
 - **Symptom/scope:** in the uPD9002's compatible mode on the PC-88VA, VA2
