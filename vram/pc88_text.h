@@ -42,7 +42,9 @@ enum {
 	PC88_TEXT_REVERSE = 1,
 	PC88_TEXT_GRAPHIC = 2,
 	PC88_TEXT_OVERLINE = 4,
-	PC88_TEXT_UNDERLINE = 8
+	PC88_TEXT_UNDERLINE = 8,
+	/* The colour is the glyph row's number modulo 8 (GRB), not `color`. */
+	PC88_TEXT_RASTER_COLOR = 16
 };
 typedef struct {
 	uint8_t character, color, flags;
@@ -62,9 +64,9 @@ unsigned pc88_text_row_pitch(const UPD3301 *crtc);
 int pc88_text_decode_row(const UPD3301 *crtc, const PC88_TEXT_DMA *dma,
                          const PC88_TEXT_MEMORY *memory, unsigned row, uint8_t carry,
                          PC88_TEXT_ROW *output);
-/* As pc88_text_decode_row; nonzero mono (port 30h bit 1) shows every
- * cell in white, ignores attributes with bit 3 set and decodes the others
- * as decorations (bit 7 semigraphics), in either attribute mode. */
+/* As pc88_text_decode_row, which has port 30h bit 1 clear; nonzero mono is
+ * that bit set: every cell white, bit 7 of a decoration semigraphics. The
+ * attribute mode decides how the bytes are read (M199, PC-8801MA). */
 int pc88_text_decode_row_mono(const UPD3301 *crtc, const PC88_TEXT_DMA *dma,
                               const PC88_TEXT_MEMORY *memory, unsigned row, uint8_t carry, int mono,
                               PC88_TEXT_ROW *output);

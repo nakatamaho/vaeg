@@ -111,7 +111,9 @@ void upd3301_command(UPD3301 *c, uint8_t value) {
 		c->display_started = 1;
 		c->reverse = value & 1;
 		reset_counter(c);
-		c->last_attribute = 0xe0;
+		/* M199: a PC-8801MA whose attributes are all 00h in the colour
+		 * attribute mode shows nothing: no colour until one is set. */
+		c->last_attribute = 0;
 		c->interrupt_request = 0;
 		break;
 	case 0x40:

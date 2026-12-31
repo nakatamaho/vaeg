@@ -8,6 +8,7 @@
 #include "iocore.h"
 #include "iocoreva.h"
 #include "memoryva.h"
+#include "../vram/maketextva.h"
 #include "machine/timing.h"
 
 enum {
@@ -263,6 +264,7 @@ static void exec_emul(void) {
 	tsp.emul_chars = (UINT8)(tsp.parambuf[1] + 2);
 	tsp.emul_attrs = (UINT8)(tsp.parambuf[2] + 1);
 	tsp.emul_rows = (UINT8)(tsp.parambuf[3] + 1);
+	maketextva_emul_start();
 	tsp.status &= ~STATUS_BUSY;
 }
 

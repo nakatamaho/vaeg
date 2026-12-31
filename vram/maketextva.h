@@ -10,6 +10,8 @@ extern BYTE textbasecolorraster[]; /* foreground before reverse, for hidden N80 
 void maketextva_initialize(void);
 void maketextva(void);
 
+/* The TSP's EMUL command: the uPD3301 attribute state starts white. */
+void maketextva_emul_start(void);
 void maketextva_begin(BOOL *scrn200);
 void maketextva_raster(void);
 void maketextva_blankraster(void);

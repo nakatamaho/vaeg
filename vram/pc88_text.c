@@ -45,6 +45,7 @@ int pc88_text_decode_row_mono(const UPD3301 *c, const PC88_TEXT_DMA *dma,
                               const PC88_TEXT_MEMORY *memory, unsigned row, uint8_t carry, int mono,
                               PC88_TEXT_ROW *output) {
 	uint8_t bytes[144];
+	uint8_t starts[80];
 	PC88_TEXT_ROW decoded;
 	unsigned mode, pitch, pairs, i, next = 0;
 	unsigned color = carry >> 5;
@@ -69,47 +70,45 @@ int pc88_text_decode_row_mono(const UPD3301 *c, const PC88_TEXT_DMA *dma,
 		color = 7;
 		secret = blink = reverse = graphic = 0;
 	}
+	/* M199 (ATTRPRB2, PC-8801MA V1S and V2): the CRTC marks the columns the
+	 * pairs name, seven bits each, and takes the attribute bytes in memory
+	 * order, one at each marked column from the left. Columns out of order
+	 * are therefore sorted, repeated ones count once, and the cells before
+	 * the first marked column keep the previous row's state. N-88 BASIC ends
+	 * its lists with 80h, which marks column 0. */
+	memset(starts, 0, sizeof(starts));
+	for (i = 0; i < pairs; i++) {
+		const unsigned column = bytes[80 + i * 2] & 0x7f;
+		if (column < sizeof(starts))
+			starts[column] = 1;
+	}
 	/* Attribute positions count 80 columns: in 40-column mode the odd
 	 * positions are not displayed but still take their pair (M180). */
 	for (unsigned x = 0; x < (c->width80 ? decoded.count : decoded.count * 2u); x++) {
 		PC88_TEXT_CELL *cell = &decoded.cells[c->width80 ? x : x / 2];
-		if (next < pairs) {
-			/* A nonzero first position is an end-position list; zero selects
-			 * start positions. Like RatchText, consume at most one pair per
-			 * displayed cell, including duplicate/out-of-order positions. */
-			unsigned trigger =
-			    bytes[80] == 0 ? bytes[80 + next * 2] : (next ? bytes[80 + (next - 1) * 2] : 0);
-			if (x >= trigger) {
-				const uint8_t attr = bytes[81 + next * 2];
-				next++;
-				/* M203: with port 30h bit 1 set (monochrome; N88-BASIC's
-				 * setting on the PC-8801 family) the PC-8801MA ignores an
-				 * attribute with bit 3 set, the previous state continues,
-				 * and reads one with bit 3 clear as a decoration, bit 7
-				 * semigraphics, whatever the attribute mode (ATTRPRB in
-				 * V1H; memory shown while LSX-Dodgers loads, issue #97).
-				 * Otherwise the validated VA-route semantics: bit 3 selects
-				 * the colour attribute in every attribute mode; bit 4 adds
-				 * semigraphics. */
-				if (mono) {
-					if (!(attr & 8)) {
-						graphic = attr & 0x80;
-						secret = attr & 1;
-						blink = attr & 2;
-						reverse = attr & 4;
-						overline = attr & 16;
-						underline = attr & 32;
-					}
-				} else if (attr & 8) {
+		if (starts[x]) {
+			const uint8_t attr = bytes[81 + next * 2];
+			next++;
+			/* Bit 3 has a meaning in the colour attribute mode only. There
+			 * it selects a colour (bit 4 adds semigraphics), or with port
+			 * 30h bit 1 set the byte is ignored (M203). In the monochrome
+			 * mode every byte is a decoration (M199). Bit 7 of a decoration
+			 * is semigraphics with port 30h bit 1 set. */
+			if (mode == 2 && (attr & 8)) {
+				if (!mono) {
 					color = attr >> 5;
 					graphic = attr & 16;
-				} else {
-					secret = attr & 1;
-					blink = attr & 2;
-					reverse = attr & 4;
-					overline = attr & 16;
-					underline = attr & 32;
 				}
+			} else {
+				if (mono)
+					graphic = attr & 0x80;
+				else if (mode == 0)
+					graphic = 0;
+				secret = attr & 1;
+				blink = attr & 2;
+				reverse = attr & 4;
+				overline = attr & 16;
+				underline = attr & 32;
 			}
 		}
 		if (!c->width80 && (x & 1)) {
@@ -122,7 +121,10 @@ int pc88_text_decode_row_mono(const UPD3301 *c, const PC88_TEXT_DMA *dma,
 		cell->color = (uint8_t)(mono ? 7 : color);
 		cell->flags =
 		    (uint8_t)((graphic ? PC88_TEXT_GRAPHIC : 0) | (overline ? PC88_TEXT_OVERLINE : 0) |
-		              (underline ? PC88_TEXT_UNDERLINE : 0));
+		              (underline ? PC88_TEXT_UNDERLINE : 0) |
+		              /* M199: without colour attributes the colour inputs carry
+		               * the glyph row number. */
+		              ((!mono && mode == 0) ? PC88_TEXT_RASTER_COLOR : 0));
 		if (!!reverse ^ !!c->reverse ^
 		    !!(c->cursor_enabled && upd3301_cursor_phase(c) && x == c->cursor_x &&
 		       row == c->cursor_y))
