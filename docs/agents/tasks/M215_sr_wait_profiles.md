@@ -123,3 +123,20 @@ VA の費用表（M209）が測っていない命令の差で、原因は分か�
 `471c85245998efa4a083c5d45b99820aeafd1d85b42e5aca3fffbb837a73104a`）。**
 
 メディア／デモの回帰と画面の自動テスト: NOT_RUN（保守者の判断で省略、2027-01-01）。
+
+## 公開
+
+保守者の承認（2027-01-01）で、M215 までを
+[Rel.20270101](https://github.com/nakatamaho/vaeg/releases/tag/rel-20270101) として
+公開した。タグ `rel-20270101` は
+[dfa9a298](https://github.com/nakatamaho/vaeg/commit/dfa9a2984237b7e2be41839b03b18ae9a71a14d9)。
+Linux、Windows、macOS のパッケージは
+[GitHub の実行](https://github.com/nakatamaho/vaeg/actions/runs/53047016010)で作った。
+タグのコミットの件名に `[skip ci]` があると、タグの push ではリリースの処理が
+始まらない。今回は同じワークフローを手動で始めた。
+
+| パッケージ | SHA-256 |
+|---|---|
+| `vaeg-20270101-m215-windows-x64.zip` | `29ef5e0bd987f55ec25f7b8e76df599f3930d046bb016dd3fc469d4e612a1b2d` |
+| `vaeg-20270101-m215-linux-x86_64.tar.gz` | `984edced1e7c6af1168dac5c71703c55bcac51e827ea756e3d766dadebd121a1` |
+| `vaeg-20270101-m215-macos-arm64.tar.gz` | `d56d6b91e9279e1c066d14d648d1c333d2254678dea6718d30200edb4706e29d` |
