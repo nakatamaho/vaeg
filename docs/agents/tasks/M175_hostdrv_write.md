@@ -109,3 +109,13 @@ static MinGW SHA-256 `07322afc…`). Integration campaigns NOT_RUN. No
 release authorized.
 
 Merged to `main` with `--no-ff` at [839cce7f](https://github.com/nakatamaho/vaeg/commit/839cce7f9888db3776f393dd4d6ce774673eb114).
+
+M175a (PR #102) added `--hostdrv-minix` (14-byte names for a matching
+guest driver) and `--hostdrv-remount`, merged with `--no-ff` at
+[09222da6](https://github.com/nakatamaho/vaeg/commit/09222da641e83c71077404ff4a7bfa373f2321fb).
+The review found that a host file replaced or recreated during a session
+disappeared from the guest in MINIX mode; fixed before the merge in
+[54b353f2](https://github.com/nakatamaho/vaeg/commit/54b353f2efc5d4566d98953f89bfdd4f87946065)
+with new cases in `tests/pc88va/hostdrv_linux_service.cpp`. That fix has
+not been checked with a MINIX guest or on Windows at run time. The
+media/demo and presenter campaigns are NOT_RUN (maintainer opted out).
