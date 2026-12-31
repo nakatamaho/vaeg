@@ -196,32 +196,14 @@ void n80_crtc_advance_machine(SINT32 machine_clocks) {
 }
 
 /*
- * M180: at S the main CPU of a PC-8801 family machine loses a share of the
- * time to bus waits, whatever it executes: CPU-timed loops in main RAM and
- * GVRAM drawing slow alike. The waits are spread evenly over the frame, one
- * slot per text byte (rows x (columns + 2 x attribute pairs)), so that
- * CPU-timed tones keep a steady pitch; a pause in VRTC would make them
- * warble at the frame rate. The CPU is charged, at its next bus cycle, for
- * the slots that started since its last one.
- *
- * M181: the share depends on whether the CRTC displays text with its DMA
- * (upd3301_display_active): N80_CRTC_BUS_SHARE (27%, a loop 1.37 times as
- * long) while it does, N80_CRTC_BUS_SHARE_STOPPED (16%, 1.19 times) after
- * software has stopped it, as games and demos drawing only graphics do
- * (a CRTC reset left unrestarted). Both are reference values, the same at
- * 15 kHz and 24 kHz; see docs/modernization/pc8801-s-mode-waits.md.
+ * At S the main CPU of a PC-8801 family machine, and that of the PC-8001
+ * family, stops while the text DMA moves a byte: in the display period only,
+ * and not at all once software has stopped the display. The CPU is charged,
+ * at its next bus cycle, for the time that passed since its last one.
+ * M215: this replaced the averaged reference shares of M180 and M181 on the
+ * last machines that used them (mkIISR to MR, and the FH and later except
+ * the MA). See docs/modernization/pc8801-s-mode-waits.md.
  */
-#define N80_CRTC_BUS_SHARE 270u
-#define N80_CRTC_BUS_SHARE_STOPPED 160u
-
-/* Slots started in the frame up to phase (device time). */
-static uint64_t bus_slots(uint64_t phase, uint64_t slot, uint64_t count) {
-	const uint64_t n = (phase + slot - 1) / slot;
-	return (n < count) ? n : count;
-}
-
-/* M210: the PC-8001mkII/SR borrow the measured PC-8801mkII timing
- * (inferred: no PC-8001 was measured). They have no H/S or clock input. */
 /* M210: text DMA time per byte in 0.1 ns. 4 MHz: 6 clocks, which gives all four
  * losses measured on a PC-8801FH at 4 MHz in N and V1S (24.98 and 28.13% for
  * 25 rows, 20.35 and 22.16% for 20 rows, at 24 and 15 kHz) and M209's mkII
@@ -265,14 +247,6 @@ UINT32 n80_crtc_followed_share(void) {
 	    upd3301_cycle_us(c) - upd3301_sync_us(c), TRUE);
 }
 
-BOOL n80_crtc_r2_timing(void) {
-	if (memoryva_pc8001) {
-		return n80_crtc_active();
-	}
-	return memoryva_88_mode && memoryva_pc8801 &&
-	       (pccore_mkii_timing() || pccore_ma_timing());
-}
-
 /* Use the same leading VRTC interval for IN 40h and DMA. */
 static uint64_t frame_phase(uint64_t pending, uint64_t cycle) {
 	return (pending + cycle - n80_crtc.clock_remaining % cycle) % cycle;
@@ -296,14 +270,8 @@ static uint64_t display_time(uint64_t t, uint64_t cycle, uint64_t sync) {
 
 UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
 	const UPD3301 *c = &n80_crtc;
-	uint64_t cycle;
-	uint64_t slot;
-	uint64_t count;
-	uint64_t pending;
-	uint64_t now;
-	uint64_t delta;
-	uint64_t phase;
-	uint64_t slots;
+	uint64_t cycle, sync, count, pending, now, delta, end, active, stall;
+	unsigned share;
 
 	if (!n80_crtc_active() || !upd3301_clock_valid(c) || (pccore.realclock == 0)) {
 		return 0;
@@ -319,43 +287,20 @@ UINT32 n80_crtc_bus_stall(SINT32 pending_machine_clocks) {
 	if (!delta || !count || (cycle < count)) {
 		return 0;
 	}
-	if (n80_crtc_r2_timing()) {
-		/* The DMA's bytes are the same in every frame, so its share of the
-		 * display time depends on the monitor and the rows. No stopped share. */
-		const unsigned share =
-		    n80_crtc_text_dma_share((UINT)count, upd3301_cycle_us(c) - upd3301_sync_us(c),
-		                            memoryva_pc8001 || pccore_88_clock4());
-		const uint64_t sync = (uint64_t)c->clock_hz * upd3301_sync_us(c);
-		uint64_t end, active;
-		if (!upd3301_display_active(c) || (!memoryva_pc8001 && !pccore_88_standard()))
-			return 0;
-		end = (delta / cycle + 1) * cycle + frame_phase(pending, cycle);
-		active = display_time(end, cycle, sync) - display_time(end - delta, cycle, sync);
-		n80_crtc_bus_carry += (active / 1000u) * share * pccore.realclock;
-		slots = n80_crtc_bus_carry / (10000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
-		n80_crtc_bus_carry %= 10000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
-		return (UINT32)slots;
+	if (!upd3301_display_active(c) || (!memoryva_pc8001 && !pccore_88_standard())) {
+		return 0;
 	}
-	slot = cycle / count;
-	/* The frame phase now; the device was advanced to the slice's start. */
-	pending %= cycle;
-	phase = cycle - ((pending < c->clock_remaining) ? (c->clock_remaining - pending)
-	                                                 : (cycle - (pending - c->clock_remaining) % cycle));
-	slots = (delta / cycle) * count;
-	delta %= cycle;
-	if (delta <= phase) {
-		slots += bus_slots(phase, slot, count) - bus_slots(phase - delta, slot, count);
-	} else {
-		slots += count - bus_slots(cycle - (delta - phase), slot, count) + bus_slots(phase, slot, count);
-	}
-	/* Device time (4 MHz clocks x 1e6, here x 1e3) to machine clocks, the
-	 * remainder carried. */
-	n80_crtc_bus_carry += slots * (slot / 1000u) *
-	                      (upd3301_display_active(c) ? N80_CRTC_BUS_SHARE : N80_CRTC_BUS_SHARE_STOPPED) *
-	                      pccore.realclock;
-	slots = n80_crtc_bus_carry / (1000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
-	n80_crtc_bus_carry %= 1000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
-	return (UINT32)slots;
+	/* The DMA's bytes are the same in every frame, so its share of the
+	 * display time depends on the monitor and the rows. */
+	share = n80_crtc_text_dma_share((UINT)count, upd3301_cycle_us(c) - upd3301_sync_us(c),
+	                                memoryva_pc8001 || pccore_88_clock4());
+	sync = (uint64_t)c->clock_hz * upd3301_sync_us(c);
+	end = (delta / cycle + 1) * cycle + frame_phase(pending, cycle);
+	active = display_time(end, cycle, sync) - display_time(end - delta, cycle, sync);
+	n80_crtc_bus_carry += (active / 1000u) * share * pccore.realclock;
+	stall = n80_crtc_bus_carry / (10000000u * (uint64_t)N80_CRTC_CLOCK_HZ);
+	n80_crtc_bus_carry %= 10000000u * (uint64_t)N80_CRTC_CLOCK_HZ;
+	return (UINT32)stall;
 }
 
 /*

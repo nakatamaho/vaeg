@@ -15422,9 +15422,9 @@ static int test_88_portsound_bandlimit(void) {
 }
 
 /*
- * M180: at S the PC-8801's main CPU loses 27% of the time to bus waits
- * (n80_crtc_bus_stall), spread over the frame; the VA loses nothing.
- * M181: 16% once the text display stops, with the DMA or the CRTC.
+ * M215: at S the PC-8801's main CPU loses 6 clocks of 4 MHz per text byte
+ * (n80_crtc_bus_stall) in the display period; nothing at H, once the text
+ * display stops, with the DMA or the CRTC, or on the VA.
  */
 /*
  * M185: the display state of the independent CRTC saves and loads at both
@@ -15491,11 +15491,11 @@ static int test_88_bus_share(void) {
 	UINT8 saved_model;
 	UINT64 frame;
 	UINT64 expected;
-	UINT64 stopped;
 	UINT64 total;
-	UINT32 half;
+	const UINT8 saved_a = sysportva.a;
 	int i;
 
+	sysportva.a &= (UINT8)~0x20; /* S */
 	memoryva_88_mode = TRUE;
 	memoryva_pc8801 = TRUE;
 	memoryva_pc8001 = FALSE;
@@ -15503,28 +15503,26 @@ static int test_88_bus_share(void) {
 	n80_crtc.dma_started = 1;
 	n80_crtc.display_started = 1;
 	frame = (UINT64)pccore.realclock * upd3301_cycle_us(&n80_crtc) / 1000000u;
-	expected = frame * 270 / 1000; /* 27.0% of the frame */
+	expected = (UINT64)pccore.realclock * (25 * 120 * 6) / 3993600u;
 	(void)n80_crtc_bus_stall(0);
 	total = 0;
 	for (i = 1; i <= 100; i++) {
 		total += n80_crtc_bus_stall((SINT32)(frame * i / 100));
 	}
 	if ((pccore.realclock == 0) || (total + expected / 100 < expected) || (total > expected + expected / 100))
-		problem = "M180_BUS_FRAME_SHARE";
-	/* Half a frame takes half the share, wherever it starts. */
-	half = n80_crtc_bus_stall((SINT32)(frame + frame / 2));
-	if (!problem && ((UINT64)half + expected / 50 < expected / 2 || (UINT64)half > expected / 2 + expected / 50))
-		problem = "M180_BUS_NOT_SPREAD";
-	stopped = frame * 160 / 1000; /* 16.0% of the frame */
+		problem = "M215_BUS_FRAME_SHARE";
 	n80_crtc.dma_started = 0;
-	total = n80_crtc_bus_stall((SINT32)(frame * 3 + frame / 2));
-	if (!problem && (total + stopped / 50 < stopped * 2 || total > stopped * 2 + stopped / 50))
-		problem = "M181_BUS_DMA_STOPPED_SHARE";
+	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 2)) != 0)
+		problem = "M215_BUS_DMA_STOPPED_CHARGED";
 	n80_crtc.dma_started = 1;
 	n80_crtc.display_started = 0; /* a CRTC reset left unrestarted */
-	total = n80_crtc_bus_stall((SINT32)(frame * 5 + frame / 2));
-	if (!problem && (total + stopped / 50 < stopped * 2 || total > stopped * 2 + stopped / 50))
-		problem = "M181_BUS_DISPLAY_STOPPED_SHARE";
+	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 3)) != 0)
+		problem = "M215_BUS_DISPLAY_STOPPED_CHARGED";
+	n80_crtc.display_started = 1;
+	sysportva.a |= 0x20; /* H */
+	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 4)) != 0)
+		problem = "M215_BUS_H_CHARGED";
+	sysportva.a &= (UINT8)~0x20;
 	memoryva_pc8801 = FALSE; /* the VA */
 	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 6)) != 0)
 		problem = "M180_BUS_VA_CHARGED";
@@ -15553,6 +15551,7 @@ static int test_88_bus_share(void) {
 	if (!problem && n80_crtc_bus_stall((SINT32)(frame * 6)) != 0)
 		problem = "M184_BUS_PC8001_PLAIN_CHARGED";
 	memoryn80.model = saved_model;
+	sysportva.a = saved_a;
 	n80_crtc_reset();
 	n80_crtc = saved_crtc;
 	memoryva_88_mode = saved_mode;
@@ -15960,6 +15959,7 @@ static int test_88_memory_wait(void) {
 	const UINT8 saved_setting = np2cfg.n88_memory_wait;
 	const UINT saved_state = pccore_88_memory_wait();
 	const UPD3301 saved_crtc = n80_crtc;
+	const UINT8 saved_a = sysportva.a;
 	const char *problem = NULL;
 	UINT64 frame;
 	UINT64 off_total;
@@ -15994,6 +15994,7 @@ static int test_88_memory_wait(void) {
 	if (!problem && pccore_88_memory_wait() != PCCORE_88_MEMWAIT_NONE)
 		problem = "M198_MEMWAIT_NOT_APPLICABLE";
 	/* M209 charges the extra cycles in the CPU adapter, not the CRTC. */
+	sysportva.a &= (UINT8)~0x20; /* S */
 	memoryva_88_mode = TRUE;
 	memoryva_pc8801 = TRUE;
 	memoryva_pc8001 = FALSE;
@@ -16021,6 +16022,7 @@ static int test_88_memory_wait(void) {
 	np2cfg.n88_memory_wait = (UINT8)(saved_state == PCCORE_88_MEMWAIT_ON);
 	pccore_set_88_memory_wait(saved_state != PCCORE_88_MEMWAIT_NONE);
 	np2cfg.n88_memory_wait = saved_setting;
+	sysportva.a = saved_a;
 	return problem ? fail("88-memory-wait", problem) : SUCCESS;
 }
 

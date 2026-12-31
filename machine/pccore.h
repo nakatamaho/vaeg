@@ -270,7 +270,10 @@ void pccore_set_88_dip_ports(BOOL applicable, UINT8 mask30, UINT8 value30, UINT8
 REG8 pccore_88_dip_port(UINT port, REG8 value);
 UINT pccore_88_memory_wait(void);
 BOOL pccore_ma_memory_wait(void);
+/* M215: the FH and later (the machines with the memory-wait item) use the
+ * PC-8801MA's waits; the FE2 and MC have none at 8 MHz (8MHzH). */
 BOOL pccore_ma_timing(void);
+BOOL pccore_ma_no_wait_8mhz(void);
 BOOL pccore_mkii_timing(void);
 void pccore_set_mkii_sw17(BOOL on);
 BOOL pccore_mkii_sw17(void);

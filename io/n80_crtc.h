@@ -50,9 +50,6 @@ void n80_crtc_bind(void);
  * per the source model's unconditional per-frame request. */
 BOOL n80_crtc_lines_doubled(void);
 void n80_crtc_advance_machine(SINT32 machine_clocks);
-/* M180: machine clocks the main CPU waits for the bus at this moment,
- * pending_machine_clocks after the device's last advance. */
-BOOL n80_crtc_r2_timing(void);
 /* M210: the plain PC-8001 keeps the VA firmware's display. Its writes to the
  * CRTC and text DMA ports are only followed here, for the text DMA's time. */
 void n80_crtc_follow_out(UINT8 port, UINT8 dat);
