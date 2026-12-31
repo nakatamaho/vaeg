@@ -576,7 +576,7 @@ static int wait_carry_selftest(void) {
 		fprintf(stderr, "M209_MW_CARRY_MODE\n");
 		return FAILURE;
 	}
-	strcpy(np2cfg.extra_machine, "PC-8801MA2");
+	strcpy(np2cfg.extra_machine, "PC-8801MC"); /* M215: 8MHzH */
 	pccore_set_88_memory_wait(TRUE);
 	if (step_clocks() != 4) {
 		fprintf(stderr, "M209_MW_CARRY_INACTIVE\n");
@@ -603,7 +603,7 @@ static int display_wait_selftest(void) {
 	n80_crtc.display_started = n80_crtc.dma_started = 1;
 	sync = (SINT32)(((UINT64)hz * upd3301_sync_us(&n80_crtc) + 999999) / 1000000);
 	frame = (SINT32)((UINT64)hz * upd3301_cycle_us(&n80_crtc) / 1000000);
-	if (!n80_crtc_r2_timing() || !n80_crtc_vrtc(sync - 1) || n80_crtc_vrtc(sync) ||
+	if (!n80_crtc_vrtc(sync - 1) || n80_crtc_vrtc(sync) ||
 	    n80_crtc_bus_stall(sync - 1) != 0) {
 		fprintf(stderr, "M209_VRTC_BOUNDARY\n");
 		result = FAILURE;
@@ -645,7 +645,7 @@ static int display_wait_selftest(void) {
 	return result;
 }
 
-/* M210: the PC-8001 family takes the PC-8801mkII's waits in every mode, at
+/* M210: the PC-8001 family (M215: except the mkIISR's M1) takes the PC-8801mkII's waits in every mode, at
  * its 4 MHz and whatever the VA's speed input says. The plain PC-8001 has no
  * CRTC of its own: its text DMA follows the VA's frame. */
 static int n80_wait_selftest(void) {
@@ -665,7 +665,8 @@ static int n80_wait_selftest(void) {
 			memoryn80.model = (UINT8)model;
 			nop = memory_clocks(0x00, 0);
 			store = memory_clocks(0x77, 0xc000);
-			if (nop != 16 * 5 || store != 16 * 8) {
+			/* M215: the mkIISR (model 2) does not wait in M1. */
+			if (nop != 16 * (model == 2 ? 4 : 5) || store != 16 * (model == 2 ? 7 : 8)) {
 				fprintf(stderr, "M210_N80_M1 model=%u speed=%u nop=%d write=%d\n", model, speed,
 				        (int)nop, (int)store);
 				result = FAILURE;
@@ -719,9 +720,46 @@ static int n80_wait_selftest(void) {
 	return result;
 }
 
+/* M215: the mkIISR to MR (no DIP SW1-7, no memory-wait item) wait one clock
+ * in M1 at V1S while the text is displayed, and not at all at V1H/V2 or once
+ * the DMA or the CRTC has stopped. The CRTC clock is off (pccore.realclock),
+ * so only the M1 wait is counted here. */
+static int sr_wait_selftest(void) {
+	const UPD3301 crtc = n80_crtc;
+	const UINT8 saved_a = sysportva.a;
+	const BYTE saved_v1 = backupmem[0x1fc5];
+	UINT i;
+	int result = SUCCESS;
+	memoryva_88_plane = 3;
+	memoryva_88_alu.gvam = 0;
+	backupmem[0x1fc5] |= 0x01; /* V1 */
+	for (i = 0; i < 8; i++) {
+		const BOOL standard = (i & 1) != 0, dma = (i & 2) != 0, crtc_on = (i & 4) != 0;
+		SINT32 nop, wanted;
+		n80_crtc_reset();
+		n80_crtc.dma_started = dma ? 1 : 0;
+		n80_crtc.display_started = crtc_on ? 1 : 0;
+		np2cfg.v1v2_standard = standard ? 1 : 0;
+		pccore_set_88_fixed_4mhz();
+		nop = memory_clocks(0x00, 0);
+		wanted = 16 * 2 * ((standard && dma && crtc_on) ? 5 : 4);
+		if (nop != wanted) {
+			fprintf(stderr, "M215_SR_M1 standard=%d dma=%d crtc=%d nop=%d wanted=%d\n", (int)standard,
+			        (int)dma, (int)crtc_on, (int)nop, (int)wanted);
+			result = FAILURE;
+		}
+	}
+	pccore_set_88_clock(FALSE);
+	sysportva.a = saved_a;
+	n80_crtc = crtc;
+	backupmem[0x1fc5] = saved_v1;
+	return result;
+}
+
 static int memory_wait_selftest(void) {
-	static const char *const unmeasured[] = {"PC-8801FH", "PC-8801MH", "PC-8801FA", "PC-8801MA2",
-	                                         "PC-8801FE", "PC-8801FE2", "PC-8801MC", "PC-98DO"};
+	/* M215: the MA's waits, but the last two have none at 8 MHz (8MHzH). */
+	static const char *const as_ma[] = {"PC-8801FH",  "PC-8801MH", "PC-8801FA",  "PC-8801FE",
+	                                    "PC-8801MA2", "PC-98DO",   "PC-8801FE2", "PC-8801MC"};
 	char saved_machine[sizeof(np2cfg.extra_machine)];
 	const UINT32 saved_realclock = pccore.realclock;
 	const UINT8 saved_wait = np2cfg.n88_memory_wait, saved_clock = np2cfg.n88_clock;
@@ -762,12 +800,20 @@ static int memory_wait_selftest(void) {
 		if (display_wait_selftest() != SUCCESS)
 			result = FAILURE;
 		np2cfg.n88_memory_wait = 1;
-		for (j = 0; j < NELEMENTS(unmeasured); ++j) {
-			strcpy(np2cfg.extra_machine, unmeasured[j]);
+		for (j = 0; j < NELEMENTS(as_ma); ++j) {
+			const BOOL no_wait = j >= 6 && cases[i].clock == PCCORE_88_CLOCK_8MHZ;
+			SINT32 model_off, model_on;
+			strcpy(np2cfg.extra_machine, as_ma[j]);
+			np2cfg.n88_memory_wait = 0;
 			pccore_set_88_memory_wait(TRUE);
-			if (pccore_88_memory_wait() != PCCORE_88_MEMWAIT_ON ||
-			    memory_clocks(cases[i].opcode, 0xb000) != cases[i].plain) {
-				fprintf(stderr, "M209_MW_UNMEASURED model=%s case=%u\n", unmeasured[j], i);
+			model_off = memory_clocks(cases[i].opcode, 0xb000);
+			np2cfg.n88_memory_wait = 1;
+			pccore_set_88_memory_wait(TRUE);
+			model_on = memory_clocks(cases[i].opcode, 0xb000);
+			if (model_off != (no_wait ? cases[i].plain : cases[i].off) ||
+			    model_on != (no_wait ? cases[i].plain : cases[i].on)) {
+				fprintf(stderr, "M215_MW_MODEL model=%s case=%u off=%d on=%d\n", as_ma[j], i,
+				        (int)model_off, (int)model_on);
 				result = FAILURE;
 			}
 		}
@@ -831,6 +877,8 @@ static int memory_wait_selftest(void) {
 		fprintf(stderr, "M209_MKII_INACTIVE\n");
 		result = FAILURE;
 	}
+	if (sr_wait_selftest() != SUCCESS)
+		result = FAILURE;
 	if (n80_wait_selftest() != SUCCESS)
 		result = FAILURE;
 	memoryva_pc8801 = FALSE;

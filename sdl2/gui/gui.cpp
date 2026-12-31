@@ -5155,7 +5155,7 @@ static void draw_advanced_settings_menu(void) {
 		}
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
 			ImGui::SetTooltip(applicable
-			                      ? TR("次のリセットで反映 (速さが変わるのは PC-8801MA だけ)")
+			                      ? TR("次のリセットで反映 (FE2 と MC は 4MHz のときだけ速さが変わる)")
 			                      : TR("この機種の初期設定にはありません"));
 		}
 	}

@@ -880,7 +880,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		const SINT32 elapsed = before - CPU_REMCLOCK;
 		// R2: no VA I/O bus surcharge on these two inputs. Keep the
 		// device read and all its other bits; sample VRTC on the DMA clock.
-		if (main_upd780_active_ && n80_crtc_r2_timing() && (port == 0x40 || port == 0x31)) {
+		if (main_upd780_active_ && n80_crtc_active() && (port == 0x40 || port == 0x31)) {
 			if (port == 0x40) {
 				const bool high = n80_crtc_vrtc(pccore_slice_elapsed(counter_.GetRemainclock()));
 				return (value & ~0x20u) | (high ? 0x20u : 0u);
@@ -924,8 +924,10 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			return WaitProfile::Off;
 		}
 		if (memoryva_pc8001) {
-			// M210: the PC-8001 family borrows the mkII's M1 wait (inferred).
-			return WaitProfile::MkII;
+			// M210: the PC-8001 and mkII borrow the PC-8801mkII's M1 wait
+			// (inferred). M215: the PC-8001mkIISR has none (inferred from a
+			// published benchmark).
+			return memoryn80.model == 2 ? WaitProfile::Off : WaitProfile::MkII;
 		}
 		if (!memoryva_pc8801) {
 			return WaitProfile::Off;
@@ -934,10 +936,16 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 			return WaitProfile::MkII;
 		}
 		if (!pccore_ma_timing()) {
-			return WaitProfile::Off;
+			// M215: the mkIISR to MR wait in M1 at V1S while the text DMA
+			// runs, and not at all otherwise (inferred, as above).
+			return pccore_88_standard() && upd3301_display_active(&n80_crtc) ? WaitProfile::MkII
+			                                                                : WaitProfile::Off;
 		}
 		if (pccore_88_clock4()) {
 			return pccore_88_standard() ? WaitProfile::Ma4S : WaitProfile::Ma4H;
+		}
+		if (pccore_ma_no_wait_8mhz()) {
+			return WaitProfile::Off;
 		}
 		return pccore_88_standard() ? WaitProfile::Ma8S : WaitProfile::Ma8H;
 	}
@@ -1086,7 +1094,7 @@ class MainCpuBridge final : public IMemoryAccess, public IIOAccess {
 		return memoryva_pc8801 && pccore_88_standard();
 	}
 
-	// M180: on a PC-8801 family machine at S each bus cycle is charged the bus waits that fell since the
+	// M180: on a PC-8801 family machine at S each bus cycle is charged the text DMA time that fell since the
 	// last one (n80_crtc_bus_stall). The CPU's position in the frame is the
 	// time consumed in this slice, including the instruction in progress.
 	void BusStall() {

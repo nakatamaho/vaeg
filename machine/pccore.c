@@ -273,10 +273,14 @@ BOOL pccore_mkii_sw17(void) {
 }
 
 static UINT8 pccore_88_memwait = PCCORE_88_MEMWAIT_NONE;
-static BOOL ma_timing;
+static BOOL ma_timing, ma_no_wait_8mhz;
 
 BOOL pccore_ma_timing(void) {
 	return ma_timing;
+}
+
+BOOL pccore_ma_no_wait_8mhz(void) {
+	return ma_no_wait_8mhz;
 }
 
 /* M198: called at reset, after the machine's ROMs are applied; the setting
@@ -285,8 +289,12 @@ void pccore_set_88_memory_wait(BOOL applicable) {
 	pccore_88_memwait = (UINT8)(!applicable              ? PCCORE_88_MEMWAIT_NONE
 	                            : np2cfg.n88_memory_wait ? PCCORE_88_MEMWAIT_ON
 	                                                     : PCCORE_88_MEMWAIT_OFF);
-	/* Latch the measured model even when the setup switch is OFF. */
-	ma_timing = applicable && !milstr_cmp(np2cfg.extra_machine, "PC-8801MA");
+	/* Latch the model even when the setup switch is OFF. M215: the machines
+	 * with the setup item run as the measured PC-8801MA (inferred). The FE2
+	 * and MC run their 8 MHz as 8MHzH, without the memory waits. */
+	ma_timing = applicable;
+	ma_no_wait_8mhz = applicable && (!milstr_cmp(np2cfg.extra_machine, "PC-8801FE2") ||
+	                                 !milstr_cmp(np2cfg.extra_machine, "PC-8801MC"));
 }
 
 BOOL pccore_ma_memory_wait(void) {
