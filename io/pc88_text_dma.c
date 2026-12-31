@@ -40,6 +40,17 @@ int pc88_text_dma_write(PC88_TEXT_DMA *dma, unsigned port, uint8_t value) {
 		dma->high_next ^= 1;
 		return 1;
 	}
+	if (port == 0x65) {
+		/* The 8257 has one byte flip-flop for all its registers. */
+		if (dma->high_next)
+			dma->block.terminal = (uint16_t)((dma->block.terminal & 0xff) | ((uint16_t)value << 8));
+		else
+			dma->block.terminal = (uint16_t)((dma->block.terminal & 0xff00) | value);
+		dma->block.programmed = 1;
+		dma->block.position = 0;
+		dma->high_next ^= 1;
+		return 1;
+	}
 	if (port == 0x68) {
 		dma->mode = value;
 		dma->high_next = 0;
@@ -50,6 +61,25 @@ int pc88_text_dma_write(PC88_TEXT_DMA *dma, unsigned port, uint8_t value) {
 
 int pc88_text_dma_enabled(const PC88_TEXT_DMA *dma) {
 	return (dma->mode & 0x84) == 0x84;
+}
+
+static uint32_t block_bytes(const PC88_TEXT_DMA *dma) {
+	return (dma->block.terminal & 0x3fffu) + 1;
+}
+
+void pc88_text_dma_advance(PC88_TEXT_DMA *dma, uint64_t frames, uint32_t frame_bytes) {
+	uint32_t bytes;
+	if (!dma->block.programmed)
+		return;
+	bytes = block_bytes(dma);
+	dma->block.position =
+	    (uint16_t)((dma->block.position + (frames % bytes) * (frame_bytes % bytes)) % bytes);
+}
+
+uint32_t pc88_text_dma_offset(const PC88_TEXT_DMA *dma, uint32_t offset) {
+	if (!dma->block.programmed)
+		return offset;
+	return (uint32_t)(((uint64_t)dma->block.position + offset) % block_bytes(dma));
 }
 
 PC88_TEXT_ADDRESS pc88_text_dma_resolve(const PC88_TEXT_DMA *dma, uint32_t offset,
@@ -68,6 +98,7 @@ int pc88_text_dma_peek(const PC88_TEXT_DMA *dma, const PC88_TEXT_MEMORY *memory,
 	size_t size;
 	if (!dma || !memory || !value)
 		return 0;
+	offset = pc88_text_dma_offset(dma, offset);
 	if (memory->peek) {
 		*value = memory->peek(memory->peek_opaque, (uint32_t)((dma->address + offset) & 0xffff));
 		return 1;

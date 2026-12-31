@@ -48,6 +48,7 @@ void n80_crtc_bind(void);
 /* Advance the device by machine-clock-domain time (pccore.realclock units)
  * and raise the VRTC interrupt (pic_setirq(2)) on each device frame boundary,
  * per the source model's unconditional per-frame request. */
+BOOL n80_crtc_lines_doubled(void);
 void n80_crtc_advance_machine(SINT32 machine_clocks);
 /* M180: machine clocks the main CPU waits for the bus at this moment,
  * pending_machine_clocks after the device's last advance. */

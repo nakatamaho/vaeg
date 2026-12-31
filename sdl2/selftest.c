@@ -10923,6 +10923,9 @@ static const char *test_n80_disp_sav(const char *path, const char *oldpath) {
 	upd3301_command(&n80_crtc, 0x00);
 	upd3301_parameter_write(&n80_crtc, 0x4e);
 	upd3301_parameter_write(&n80_crtc, 0x18);
+	pc88_text_dma_write(&n80_crtc_dma, 0x65, 0x6f); /* M213: two screens, on the second */
+	pc88_text_dma_write(&n80_crtc_dma, 0x65, 0x97);
+	pc88_text_dma_advance(&n80_crtc_dma, 1, 3000);
 	pc88_text_dma_write(&n80_crtc_dma, 0x68, 0x84);
 	n80_crtc.dma_started = (uint8_t)pc88_text_dma_enabled(&n80_crtc_dma);
 	pc88_text_dma_write(&n80_crtc_dma, 0x64, 0x37);
@@ -10941,6 +10944,13 @@ static const char *test_n80_disp_sav(const char *path, const char *oldpath) {
 		if (statsave_load(path) != STATFLAG_SUCCESS || memcmp(&before, &n80_crtc, sizeof(before)) ||
 		    memcmp(&dma_before, &n80_crtc_dma, sizeof(dma_before))) {
 			problem = "M144A_N80_DISP_SAV_CONTINUATION";
+		}
+		/* Files from before M213 have no transfer block. */
+		if (!problem &&
+		    (strip_statsave_section(path, oldpath, "N80DMA") != SUCCESS ||
+		     statsave_load(oldpath) != STATFLAG_SUCCESS || n80_crtc_dma.block.programmed ||
+		     n80_crtc_dma.block.position || n80_crtc_dma.address != dma_before.address)) {
+			problem = "M213_N80_DMA_SAV_OLD";
 		}
 	}
 	if (!problem && read_whole_file(path, &data, &size) != SUCCESS) {
@@ -12124,6 +12134,27 @@ static int test_n88_main_text_after_blank(void) {
 	if (!problem && !n88_main_text_lit()) {
 		problem = "M203_N88_TEXT_AFTER_BLANK";
 	}
+	/* M213: the row heights at 24 kHz, and the DMA source of V1H and V2. */
+	videova.crtmode = 1;
+	n80_crtc.reset[1] = 0x98;
+	n80_crtc.reset[2] = 0x67; /* 25 rows of 8 lines */
+	if (!problem && !n80_crtc_lines_doubled()) {
+		problem = "M213_N88_200_LINES";
+	}
+	n80_crtc.reset[1] = 0x9f;
+	n80_crtc.reset[2] = 0x6b; /* 32 rows of 12 lines */
+	if (!problem && n80_crtc_lines_doubled()) {
+		problem = "M213_N88_384_LINES";
+	}
+	textmem[0x6123] = 0x5a;
+	upd9002_mainram_write(0x1d123, 0xa5);
+	if (!problem && n80_crtc_memory()->peek(NULL, 0xd123) != 0xa5) {
+		problem = "M213_N88_V1S_DMA_SOURCE";
+	}
+	sysportva.a = (UINT8)(sysportva.a | 0x20); /* H */
+	if (!problem && n80_crtc_memory()->peek(NULL, 0xd123) != 0x5a) {
+		problem = "M213_N88_V2_DMA_SOURCE";
+	}
 	pccore_term();
 	soundmng_deinitialize();
 	memoryva_88_mode = saved_88;
@@ -13062,7 +13093,7 @@ static BYTE attribute_mode_dot(BYTE code, const BYTE *list, UINT count, UINT mod
 	CopyMemory(textmem + 0x63c8 + 80, list, count);
 	STOREINTELWORD(textmem + 0x0a, 0xf000 | mode);
 	videova.txtmode8 = port30;
-	maketextva_emul_start();
+	maketextva_3301_reset();
 	tsp_dirty = TRUE;
 	maketextva_begin(&scrn200);
 	for (i = 0; i <= line; i++) {
@@ -13126,12 +13157,45 @@ static const char *check_3301_attribute_modes(void) {
 		attribute_mode_dot(0x20, reversed, sizeof(reversed), 3, 0x01, 0, 0, 0);
 		textmem[0x63c8 + 120 + 80] = 0;
 		textmem[0x63c8 + 120 + 81] = 0xc8;
-		maketextva_emul_start();
+		maketextva_3301_reset();
 		tsp_dirty = TRUE;
 		maketextva_begin(&scrn200);
 		maketextva_raster();
 		if (textraster[0] != 14) {
 			return "the colour did not continue from the previous frame";
+		}
+	}
+	/* M213: text from F000h: only the hidden lead cells lie below the usable
+	 * range, so row 0 is shown (reversed blanks). */
+	{
+		const UINT16 saved_rsa = LOADINTELWORD(textmem + 0x10);
+		const BOOL saved_88 = memoryva_88_mode;
+		BOOL shown;
+
+		ZeroMemory(textmem + 0x6000, 120);
+		textmem[0x6000 + 81] = 0x04;
+		STOREINTELWORD(textmem + 0x10, 0x5ffc);
+		maketextva_3301_reset();
+		tsp_dirty = TRUE;
+		maketextva_begin(&scrn200);
+		maketextva_raster();
+		shown = (textraster[0] == 15) && (maketextva_3301_text(0) == textmem + 0x6000);
+		/* The uPD3301 stopped: no text, the graphics colour stays. */
+		textmem[0x6000 + 81] = 0xc8;
+		memoryva_88_mode = TRUE;
+		maketextva_skip_frame();
+		memoryva_88_mode = saved_88;
+		STOREINTELWORD(textmem + 0x10, 0x2800);
+		tsp_dirty = TRUE;
+		maketextva_begin(&scrn200);
+		maketextva_raster();
+		if (shown &&
+		    ((textraster[0] != 0) || (textcolorraster[0] != 14) || (textcolorraster[639] != 14))) {
+			return "M213_VA_STOPPED_COLOUR";
+		}
+		STOREINTELWORD(textmem + 0x10, saved_rsa);
+		if (!shown) {
+			return "M213_VA_FIRST_ROW";
 		}
 	}
 	/* Emulation stopped, 80-byte rows: one byte a character, no attributes. */

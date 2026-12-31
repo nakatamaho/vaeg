@@ -141,6 +141,8 @@ static const SFENTRY np2tbl[] = {
     {"N80BOOT", 0, STATFLAG_BIN, &memoryn80_boot, sizeof(memoryn80_boot)},
     {"N80VIDEO", 1, STATFLAG_BIN, memoryn80_video, sizeof(memoryn80_video)},
     {"N80DISP", 1, STATFLAG_N80_DISP, NULL, N80_DISP_STATE_SIZE},
+    /* M213: after N80DISP, whose loading clears it; absent in older files. */
+    {"N80DMA", 0, STATFLAG_BIN, &n80_crtc_dma.block, sizeof(n80_crtc_dma.block)},
 
     {"SYSPORTVA", 0, STATFLAG_BIN, &sysportva, sizeof(sysportva)},
     {"VIDEOVA", 0, STATFLAG_BIN, &videova, sizeof(videova)},
