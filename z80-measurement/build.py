@@ -394,7 +394,7 @@ def check_lsx_log_limit(resident, symbols):
             raise FormatError('Z80DIAG_LSX_LIMIT_COMPARE', f'{name} must use an immediate operand')
 
 
-def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False, r2=False, sound=False):
+def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False, r2=False, sound=False, probe=None):
     r1 = r1 or r2  # shared hardware carrier
     assembler = validate_assembler(assembler)
     from zexbuild import BuildError, assemble_with_symbols, build_stock
@@ -425,6 +425,14 @@ def lsx_programs(assembler, *, wait=False, clock_qa=False, r1=False, r2=False, s
                 raise FormatError('SOUND_LAYOUT', 'resident bounds or build ID')
             tag = hashlib.sha256(auto).hexdigest()[:8].upper().encode()
             return {'AUTOEXEC.COM': auto.replace(marker, marker[:-8] + tag)}
+        if probe:
+            # The library is replaced first: it holds the flags include.
+            library = (source / 'probelib.asm').read_text(encoding='ascii')
+            resident, _ = assemble(probe, probelib=library, flags=flags)
+            auto, _ = assemble('autoexec', loader=pack(resident))
+            if len(resident) > 0x1000:  # below the graphics planes at C000h
+                raise FormatError('TEXT_PROBE_LAYOUT', 'resident bounds')
+            return {'AUTOEXEC.COM': auto}
         snapshot = (source / 'snapshot.asm').read_text(encoding='ascii').replace(
             '    include "flags.asm"', flags)
         resident, resident_symbols = assemble('run', files=files, snapshot=snapshot, waitboot='')
@@ -539,6 +547,7 @@ def hardware_images(image, *, r2=False):
 
 
 SOUND_DIR = HERE.parent / 'tools/hardware/sound'
+TEXT_PROBES = {'attrprb': 'm199-attrprb2.d88', 'crtcprb': 'm213-crtcprb.d88'}
 SOUND_IMAGE = 'm209-sound.d88'
 
 
@@ -551,6 +560,13 @@ def sound_disk(assembler, *, cached_only=False):
             raise FormatError('SOUND_WK40', name)
     return base.add({**lsx_programs(assembler, sound=True),
                      'LSXLIC.TXT': lsx_input('LICENSE.TXT', cached_only=cached_only)})
+
+
+def text_probe_disk(assembler, probe):
+    base = lsx_base(cached_only=False)
+    check_lsx_colour(base.files())
+    return base.add({**lsx_programs(assembler, probe=probe),
+                     'LSXLIC.TXT': lsx_input('LICENSE.TXT', cached_only=False)})
 
 
 def sound_distribution(raw):
@@ -1024,7 +1040,7 @@ def main(argv=None):
     parser.add_argument('--assembler', help='path to z80asm 1.8 (default: search PATH)')
     parser.add_argument('--nasm', help='path to NASM (default: search PATH)')
     parser.add_argument('--carrier', default='lsx', choices=(
-        'lsx', 'msdos4', 'waitprb', 'both', 'all', 'vaeg-clock-qa', 'waitprb-r1', 'waitprb-r2', 'sound'))
+        'lsx', 'msdos4', 'waitprb', 'both', 'all', 'vaeg-clock-qa', 'waitprb-r1', 'waitprb-r2', 'sound', *TEXT_PROBES))
     parser.add_argument('--ndisasm', help='path to the DOS QA prerequisite ndisasm (default: PATH)')
     parser.add_argument('--check', action='store_true',
                         help='verify images offline (hardware: --carrier waitprb-r1, waitprb-r2 or sound)')
@@ -1145,17 +1161,19 @@ def main(argv=None):
         else:
             for carrier, name in (('lsx', LSX_IMAGE_NAME), ('msdos4', DOS_IMAGE_NAME),
                                   ('waitprb', WAIT_IMAGE_NAME), ('waitprb-r1', R1_PREFIX),
-                                  ('waitprb-r2', R2_PREFIX), ('sound', SOUND_IMAGE),
+                                  ('waitprb-r2', R2_PREFIX), ('sound', SOUND_IMAGE), *TEXT_PROBES.items(),
                                   ('vaeg-clock-qa', 'vaeg-clock-qa.d88')):
                 r2 = carrier == 'waitprb-r2'
                 r1 = r2 or carrier == 'waitprb-r1'
                 qa = carrier == 'vaeg-clock-qa'
-                if (r1 or qa or carrier == 'sound') and args.carrier != carrier:
+                if (r1 or qa or carrier == 'sound' or carrier in TEXT_PROBES) and args.carrier != carrier:
                     continue
                 if args.carrier not in (carrier, 'all') and not (args.carrier == 'both' and carrier != 'waitprb'):
                     continue
                 if carrier == 'sound':
                     disk = sound_disk(args.assembler)
+                elif carrier in TEXT_PROBES:
+                    disk = text_probe_disk(args.assembler, carrier)
                 elif carrier == 'msdos4':
                     disk = build_dos(args.assembler, args.nasm)
                 else:

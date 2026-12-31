@@ -9183,8 +9183,9 @@ static int test_tsp_sync_reverse(void) {
 	return (SUCCESS);
 }
 
-/* M203, issue #95: on the VA and VA2 port 30h bit 1 selects monochrome
- * text attributes in V1/V2 mode whatever the CRTC's attribute mode. Code
+/* M203, issue #95: on the VA and VA2 port 30h bit 1 selects another layout
+ * of the text attributes in V1/V2 mode, here in the CRTC's colour attribute
+ * mode (M199 covers the monochrome one). Code
  * 01h in column 4 (its glyph's top row cleared) under one attribute from
  * column 0; returns the first dot of the cell's top raster. */
 static int mono_attribute_dot(BYTE port30, BYTE attr) {
@@ -9193,7 +9194,7 @@ static int mono_attribute_dot(BYTE port30, BYTE attr) {
 
 	ZeroMemory(textmem, 0x8000);
 	STOREINTELWORD(textmem + 0x08, 240);
-	STOREINTELWORD(textmem + 0x0a, 0xf002);
+	STOREINTELWORD(textmem + 0x0a, 0xf003);
 	STOREINTELWORD(textmem + 0x10, 0x678c);
 	STOREINTELWORD(textmem + 0x14, 400);
 	STOREINTELWORD(textmem + 0x16, 656);
@@ -13046,6 +13047,124 @@ static int test_emulation_speed(void) {
 }
 
 /* M103c: TSP uPD3301 emulation commands and the 88-mode TVRAM window. */
+/* M199: one row of the emulated screen, `list` its first pairs (the rest at
+ * column 80); returns the colour of cell `cell` at raster `line`. */
+static BYTE attribute_mode_dot(BYTE code, const BYTE *list, UINT count, UINT mode, BYTE port30,
+                               UINT cell, UINT dot, UINT line) {
+	BOOL scrn200;
+	UINT i;
+
+	ZeroMemory(textmem + 0x63c8, 25 * 120);
+	FillMemory(textmem + 0x63c8, 80, code);
+	for (i = 0; i < 20; i++) {
+		textmem[0x63c8 + 80 + i * 2] = 80;
+	}
+	CopyMemory(textmem + 0x63c8 + 80, list, count);
+	STOREINTELWORD(textmem + 0x0a, 0xf000 | mode);
+	videova.txtmode8 = port30;
+	maketextva_emul_start();
+	tsp_dirty = TRUE;
+	maketextva_begin(&scrn200);
+	for (i = 0; i <= line; i++) {
+		maketextva_raster();
+	}
+	return textraster[cell * 8 + dot];
+}
+
+/* ATTRPRB2 on the PC-88VA and PC-88VA2: the split screen's attribute mode
+ * and port 30h bit 1 both select how the bytes are read. */
+static const char *check_3301_attribute_modes(void) {
+	static const struct {
+		const char *name;
+		BYTE code, attr, mode, port30, dot, line, expected;
+	} cases[] = {
+	    /* Mode 2, colour layout: E8h lines above and below, 28h above. */
+	    {"mode 2 E8h upper line", 0x20, 0xe8, 2, 0x01, 0, 0, 15},
+	    {"mode 2 E8h under line", 0x20, 0xe8, 2, 0x01, 0, 15, 15},
+	    {"mode 2 28h upper line", 0x20, 0x28, 2, 0x01, 0, 0, 15},
+	    {"mode 2 28h no under line", 0x20, 0x28, 2, 0x01, 0, 15, 0},
+	    {"mode 2 48h under line", 0x20, 0x48, 2, 0x01, 0, 15, 15},
+	    /* 98h: semigraphics, the right blocks over the whole cell. */
+	    {"mode 2 98h left blocks hidden", 0x0f, 0x98, 2, 0x01, 0, 1, 0},
+	    {"mode 2 98h right blocks doubled", 0xf0, 0x98, 2, 0x01, 0, 1, 15},
+	    {"mode 2 18h not doubled", 0x0f, 0x18, 2, 0x01, 0, 1, 15},
+	    {"mode 2 0Ch not reversed", 0x20, 0x0c, 2, 0x01, 0, 1, 0},
+	    /* Mode 2, port 30h bit 1: every byte a decoration. */
+	    {"mode 2 mono 0Ch reversed", 0x20, 0x0c, 2, 0x03, 0, 1, 15},
+	    {"mode 2 mono E8h semigraphics", 0x0f, 0xe8, 2, 0x03, 0, 1, 15},
+	    {"mode 2 mono E8h not doubled", 0x0f, 0xe8, 2, 0x03, 4, 1, 0},
+	    /* Mode 3, port 30h bit 1: bit 2 a green background. */
+	    {"mode 3 mono 0Ch green", 0x20, 0x0c, 3, 0x03, 0, 1, 12},
+	    {"mode 3 0Ch black", 0x20, 0x0c, 3, 0x01, 0, 1, 0},
+	};
+	/* The next pair waits for its own column: 20 after 40 is passed. */
+	static const BYTE passed[] = {0, 0x04, 40, 0x00, 20, 0x04};
+	/* A first column other than 0 leaves the cells before it alone. */
+	static const BYTE late[] = {10, 0x04};
+	BOOL scrn200;
+	UINT i;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		const BYTE list[2] = {0, cases[i].attr};
+		if (attribute_mode_dot(cases[i].code, list, 2, cases[i].mode, cases[i].port30, 3,
+		                       cases[i].dot, cases[i].line) != cases[i].expected) {
+			return cases[i].name;
+		}
+	}
+	if ((attribute_mode_dot(0x20, passed, sizeof(passed), 3, 0x01, 39, 0, 1) != 15) ||
+	    (attribute_mode_dot(0x20, passed, sizeof(passed), 3, 0x01, 40, 0, 1) != 0) ||
+	    (attribute_mode_dot(0x20, passed, sizeof(passed), 3, 0x01, 79, 0, 1) != 0)) {
+		return "a passed column did not stop the attribute walk";
+	}
+	if ((attribute_mode_dot(0x20, late, sizeof(late), 3, 0x01, 9, 0, 1) != 0) ||
+	    (attribute_mode_dot(0x20, late, sizeof(late), 3, 0x01, 10, 0, 1) != 15)) {
+		return "the first column was not waited for";
+	}
+	/* The state continues from the previous frame: yellow in row 1 only. */
+	{
+		static const BYTE reversed[] = {0, 0x04};
+		attribute_mode_dot(0x20, reversed, sizeof(reversed), 3, 0x01, 0, 0, 0);
+		textmem[0x63c8 + 120 + 80] = 0;
+		textmem[0x63c8 + 120 + 81] = 0xc8;
+		maketextva_emul_start();
+		tsp_dirty = TRUE;
+		maketextva_begin(&scrn200);
+		maketextva_raster();
+		if (textraster[0] != 14) {
+			return "the colour did not continue from the previous frame";
+		}
+	}
+	/* Emulation stopped, 80-byte rows: one byte a character, no attributes. */
+	{
+		const BOOL saved_88 = memoryva_88_mode;
+		BYTE *font = cgromva_font('A');
+		const BYTE saved_font = *font;
+		BOOL plain;
+
+		ZeroMemory(textmem + 0x63c8, 25 * 120);
+		textmem[0x63c8 + 80] = 'A';
+		STOREINTELWORD(textmem + 0x08, 160);
+		STOREINTELWORD(textmem + 0x0a, 0xf002);
+		tsp.emul = 0;
+		memoryva_88_mode = TRUE;
+		*font = 0x80;
+		tsp_dirty = TRUE;
+		maketextva_begin(&scrn200);
+		for (i = 0; i < 17; i++) {
+			maketextva_raster(); /* row 1, raster 0 */
+		}
+		plain = (textraster[0] == 15) && (textraster[1] == 0) && (textraster[8] == 0);
+		*font = saved_font;
+		memoryva_88_mode = saved_88;
+		tsp.emul = 1;
+		STOREINTELWORD(textmem + 0x08, 240);
+		if (!plain) {
+			return "rows without attributes were not drawn byte by byte";
+		}
+	}
+	return NULL;
+}
+
 static int test_tsp_3301_emulation(void) {
 	const UINT8 saved_standard = np2cfg.v1v2_standard;
 	const UINT8 saved_ms26 = backupmem[0x1fc6];
@@ -13107,7 +13226,7 @@ static int test_tsp_3301_emulation(void) {
 	if (problem == NULL) {
 		ZeroMemory(textmem, 0x8000);
 		STOREINTELWORD(textmem + 0x08, 240);    /* vw */
-		STOREINTELWORD(textmem + 0x0a, 0xf002); /* mode 2, fg 15, bg 0 */
+		STOREINTELWORD(textmem + 0x0a, 0xf003); /* mode 3 (colour), fg 15, bg 0 */
 		STOREINTELWORD(textmem + 0x10, 0x678c); /* rsa: (33C8h - 2) * 2 */
 		STOREINTELWORD(textmem + 0x14, 400);    /* rh */
 		STOREINTELWORD(textmem + 0x16, 656);    /* rw: 84 fetched characters */
@@ -13134,7 +13253,7 @@ static int test_tsp_3301_emulation(void) {
 		{
 			static const BYTE fkey[] = {5, 0x00, 17, 0x04, 19, 0x00, 80, 0x24};
 			for (i = 0; i < 20; i++) {
-				textmem[0x63c8 + 320 + i * 2] = 80;
+				textmem[0x63c8 + 320 + i * 2] = 0x80;
 				textmem[0x63c8 + 321 + i * 2] = 0x00;
 			}
 			for (i = 0; i < sizeof(fkey); i++) {
@@ -13172,7 +13291,7 @@ static int test_tsp_3301_emulation(void) {
 		/* A new emulation starts white: a reversed space in row 0 shows the
 		 * initial colour (8 + 7) before the real row 0 is restored. */
 		{
-			BYTE saved[120];
+			BYTE saved[25 * 120];
 			CopyMemory(saved, textmem + 0x63c8, sizeof(saved));
 			ZeroMemory(textmem + 0x63c8, sizeof(saved));
 			textmem[0x63c8 + 81] = 0x04;
@@ -13273,6 +13392,14 @@ static int test_tsp_3301_emulation(void) {
 			}
 		}
 		videova.txtmode8 = 0x01;
+		if (problem == NULL) {
+			BYTE saved[25 * 120];
+			CopyMemory(saved, textmem + 0x63c8, sizeof(saved));
+			problem = check_3301_attribute_modes();
+			CopyMemory(textmem + 0x63c8, saved, sizeof(saved));
+			STOREINTELWORD(textmem + 0x0a, 0xf003);
+			videova.txtmode8 = 0x01;
+		}
 		/* M131 hardware: all four VA modes display fast text independently
 		 * of TMODE. CPU banking remains available in V1S as well as H/V2. */
 		{

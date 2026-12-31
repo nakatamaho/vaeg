@@ -66,7 +66,8 @@ int main(void) {
 					CHECK(out.count == (width ? 80 : 40) && out.cell_width == (width ? 8 : 16),
 					      "PC88_TEXT_CELL_GEOMETRY");
 					for (x = 0; x < out.count; x++)
-						CHECK(out.cells[x].character == row + 1 && !out.cells[x].flags &&
+						CHECK(out.cells[x].character == row + 1 &&
+						          out.cells[x].flags == (mode ? 0 : PC88_TEXT_RASTER_COLOR) &&
 						          out.cells[x].color == (mode ? row % 8 : 7),
 						      "PC88_TEXT_ROW_PITCH");
 				}
@@ -76,13 +77,14 @@ int main(void) {
 	pc88_text_dma_reset(&dma, 0);
 	c.reset[4] = 0x41;
 	memset(ram, 'A', sizeof(ram));
-	/* Equivalent two-colour start-position and end-position lists. */
+	/* A list of starts, and N-88 BASIC's list of ends: its closing 80h marks
+	 * column 0. */
 	for (width = 0; width < 2; width++) {
 		c.width80 = (uint8_t)width;
 		for (mode = 0; mode < 2; mode++) {
 			ram[80] = mode ? 3 : 0;
 			ram[81] = 0x28;
-			ram[82] = mode ? 80 : 3;
+			ram[82] = mode ? 0x80 : 3;
 			ram[83] = 0x48;
 			CHECK(pc88_text_decode_row(&c, &dma, &memory, 0, 0xe0, &out) == PC88_TEXT_OK,
 			      "PC88_TEXT_POSITION_LIST");
@@ -91,11 +93,49 @@ int main(void) {
 				      "PC88_TEXT_POSITION_LIST");
 		}
 	}
-	/* Duplicate positions consume one pair per position, not a sorted or
-	 * catch-up walk. In 40-column mode the CRTC still runs 80 positions: the
-	 * odd ones are not displayed but take their pair (M180). */
+	/* M199 (ATTRPRB2 on the PC-8801MA, cases A-K): the columns, seven bits
+	 * each, are marked and sorted, a repeated one counts once, and the
+	 * attributes are taken in memory order. Cells before the first marked
+	 * column keep the carried state. Colour 7 is
+	 * the carried white. */
+	{
+		static const struct {
+			uint8_t column[8];
+			uint8_t color[8]; /* of the cells 0-9, 10-19, ... */
+		} cases[] = {
+		    {{0, 10, 20, 30, 40, 50, 60, 70}, {1, 2, 3, 4, 5, 6, 1, 2}},
+		    {{0, 70, 60, 50, 40, 30, 20, 10}, {1, 2, 3, 4, 5, 6, 1, 2}},
+		    {{10, 20, 30, 40, 50, 60, 70, 80}, {7, 1, 2, 3, 4, 5, 6, 1}},
+		    {{50, 10, 30, 70, 80, 80, 80, 80}, {7, 1, 1, 2, 2, 3, 3, 4}},
+		    {{0, 20, 20, 40, 60, 80, 80, 80}, {1, 1, 2, 2, 3, 3, 4, 4}},
+		    {{0, 0, 20, 40, 60, 80, 80, 80}, {1, 1, 2, 2, 3, 3, 4, 4}},
+		    {{0, 0x8a, 0x94, 0x9e, 0xa8, 80, 80, 80}, {1, 2, 3, 4, 5, 5, 5, 5}},
+		    {{0, 20, 80, 90, 40, 80, 80, 80}, {1, 1, 2, 2, 3, 3, 3, 3}},
+		    {{0, 20, 0, 40, 60, 80, 80, 80}, {1, 1, 2, 2, 3, 3, 4, 4}},
+		    {{0x80, 20, 40, 60, 80, 80, 80, 80}, {1, 1, 2, 2, 3, 3, 4, 4}},
+		};
+		static const uint8_t value[8] = {0x28, 0x48, 0x68, 0x88, 0xa8, 0xc8, 0x28, 0x48};
+		c.reset[4] = 0x47;
+		for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+			for (width = 0; width < 2; width++) {
+				c.width80 = (uint8_t)width;
+				for (x = 0; x < 8; x++) {
+					ram[80 + x * 2] = cases[i].column[x];
+					ram[81 + x * 2] = value[x];
+				}
+				CHECK(pc88_text_decode_row(&c, &dma, &memory, 0, 0xe0, &out) == PC88_TEXT_OK,
+				      "PC88_TEXT_COLUMN_ORDER");
+				for (x = 0; x < out.count; x++)
+					CHECK(out.cells[x].color == cases[i].color[x * (width ? 1 : 2) / 10],
+					      "PC88_TEXT_COLUMN_ORDER");
+			}
+	}
+	/* In 40-column mode the CRTC still runs 80 columns: the odd ones are
+	 * not displayed but take their attribute (M180). */
 	c.reset[4] = 0x42;
-	ram[80] = ram[82] = ram[84] = 0;
+	ram[80] = 0;
+	ram[82] = 1;
+	ram[84] = 2;
 	ram[81] = 0x28;
 	ram[83] = 0x48;
 	ram[85] = 0x68;
@@ -242,9 +282,8 @@ int main(void) {
 	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xa0, 1, &out) == PC88_TEXT_OK &&
 	          out.cells[0].color == 7 && !out.cells[0].flags,
 	      "PC88_TEXT_MONO_WHITE");
-	/* Bit 3 set: the colour rule without bit 1; ignored with bit 1 in the
-	 * monochrome mode (PC-8801MA, ATTRPRB), the carried state continues. */
-	c.reset[4] = 0;
+	/* Colour attribute mode, bit 3 set: the colour rule without bit 1;
+	 * ignored with bit 1 (PC-8801MA, ATTRPRB), the carried state continues. */
 	CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xe0, 0, &saved) == PC88_TEXT_OK &&
 	          saved.cells[0].color == 5 && !saved.cells[0].flags,
 	      "PC88_TEXT_COLOUR_ATTRIBUTE");
@@ -252,6 +291,24 @@ int main(void) {
 	          out.cells[0].color == 7 && out.cells[0].flags == PC88_TEXT_GRAPHIC &&
 	          out.carry == 0xf0,
 	      "PC88_TEXT_MONO_COLOUR_IGNORED");
+	/* M199 (ATTRPRB2 on the PC-8801MA): in the monochrome attribute mode bit
+	 * 3 has no meaning, every byte is a decoration. Bit 7 is semigraphics
+	 * with port 30h bit 1 only; without it the colour is the glyph row. */
+	c.reset[4] = 0;
+	for (i = 0; i < 256; i++) {
+		const unsigned deco = (i & 4 ? PC88_TEXT_REVERSE : 0) | (i & 16 ? PC88_TEXT_OVERLINE : 0) |
+		                      (i & 32 ? PC88_TEXT_UNDERLINE : 0);
+		ram[dma.address] = 'A';
+		ram[dma.address + 81] = (uint8_t)i;
+		for (mode = 0; mode < 2; mode++) {
+			CHECK(pc88_text_decode_row_mono(&c, &dma, &memory, 0, 0xf0, (int)mode, &out) ==
+			              PC88_TEXT_OK &&
+			          out.cells[0].flags == (deco | (mode ? (i & 128 ? PC88_TEXT_GRAPHIC : 0)
+			                                              : PC88_TEXT_RASTER_COLOR)) &&
+			          out.cells[0].character == ((i & 1) ? 0 : 'A') && out.cells[0].color == 7,
+			      "PC88_TEXT_MONOCHROME_MODE");
+		}
+	}
 	/* Compose device time, display/DMA gates, row decoding and the 40-column
 	 * cursor mask without a host frame callback or a VA cursor sprite. */
 	{
@@ -273,6 +330,6 @@ int main(void) {
 		      "PC88_TEXT_CLOCK_CURSOR");
 	}
 	puts(
-	    "pc88 text: 3200 pitched rows, 8192 cursor cases, 65536 raster cases, clock/cursor composition, monochrome attributes PASS");
+	    "pc88 text: 3200 pitched rows, 8192 cursor cases, 65536 raster cases, clock/cursor composition, column order, monochrome attributes PASS");
 	return 0;
 }

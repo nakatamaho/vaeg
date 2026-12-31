@@ -425,6 +425,32 @@ land.
   RS-232C switches are listed but not emulated.
 - **Milestone/task/commit:** [M207 task](../agents/tasks/M207_pc_key_setup_survey.md).
 
+### M199 — uPD3301 text attributes did not follow the attribute mode
+
+- **Symptom/scope:** in V1/V2 mode and on the PC-8801 models, the same
+  attribute bytes gave the same coloured screen whether the CRTC was in the
+  monochrome (13h) or the colour (53h) attribute mode; E8h in monochrome was
+  plain white text (issue #95). Attribute columns out of order, repeated or
+  not starting at 0 were placed wrongly, a colour did not continue into the
+  next frame, all-00h attributes were white on a PC-8801, and on the VA and
+  VA2 a CRTC mode without attributes (B3h) showed kanji garbage.
+- **Demonstrated cause:** neither text route looked at the attribute mode
+  with port 30h bit 1 clear, both used one X88000-derived column walk, and
+  the carried state restarted every frame. The VA route read the ROM's
+  80-byte rows as two-byte characters while the TSP emulation was stopped.
+- **Correction:** separate rules for the PC-8801 and the VA routes, as
+  measured with ATTRPRB2 on the PC-8801MA, PC-88VA and PC-88VA2; the tables
+  are in the task. The PC-8801's monochrome mode with port 30h bit 1 clear
+  colours each dot by its glyph row.
+- **Verification:** `vaeg_pc88_text` (column orders, all 256 monochrome
+  attributes), selftest `check_3301_attribute_modes`; vaeg's probe screens
+  compared with the machines' photographs.
+- **Open:** the VA's rule for lists of end columns is `[DERIVED]`: vaeg keeps
+  the former reading for lists that end with bit 7 set, as N88-BASIC's do.
+  The PC-8801MA's nontransparent modes (93h, B3h) follow no rule that could
+  be read from the screens and stay undrawn.
+- **Milestone/task/commit:** [M199 task](../agents/tasks/M199_3301_attribute_mode.md).
+
 ### M203 — PC-8801 monochrome text was drawn in colour
 
 - **Symptom/scope:** on the PC-8801mkII and on the PC-8801MA in V1S, the
@@ -451,10 +477,9 @@ land.
   the MA model in V1H matches the machine's video row for row; a unit test
   (`vaeg_pc88_text`) fails without the change.
 - **Open:** vaeg's default memory switch (DBh) gives 20 rows, where the
-  loaded code overwrites the function-key row; the colour output with port
-  30h bit 1 clear and the monochrome mode (seen in colour on the MA) is not
-  modelled; whether the attribute state also continues across frames in
-  colour is not measured (vaeg restarts it at E0h there).
+  loaded code overwrites the function-key row. The other two items left
+  here, and the rule for the monochrome attribute mode (bit 3 is not ignored
+  there, contrary to "either attribute mode" above), are settled by M199.
 - **Milestone/task/commit:** [M203 task](../agents/tasks/M203_lsx_v1.md).
 
 ### M203 — The mkIISR to MR had no V1H and ran V2 at S

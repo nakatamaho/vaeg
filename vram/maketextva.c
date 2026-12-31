@@ -386,11 +386,20 @@ static void makeline(BYTE *v, UINT16 rwchar) {
  * Semigraphics carries with the colour, as in X88000; the BNN manual does
  * not list it among the 3301 functions the TSP leaves out (8.2.1).
  *
- * Pair walk: X88000 1.5.3 (public domain), X88ScreenDrawer.cpp, transparent
- * attribute mode. Pairs are consumed in memory order, at most one per
- * character position. When the first pair's column is not zero, each
- * attribute takes effect from the previous pair's column and the first
- * attribute from column 0 (N-88 BASIC's function-key row relies on this).
+ * The VA ROM gives the split screen attribute mode 3 for the CRTC's colour
+ * attribute mode and mode 2 for the others (13h, 93h), and the TSP reads the
+ * bytes accordingly (M199, ATTRPRB2 on the PC-88VA and PC-88VA2).
+ *
+ * Pair walk (M199, same measurement): the pairs are taken in memory order,
+ * each when the display reaches exactly its column. A column already passed
+ * or never reached stops the walk for the rest of the row, and the cells
+ * before the first column keep the previous row's state. N-88 BASIC's lists,
+ * which end with 80h, need the X88000 1.5.3 (public domain,
+ * X88ScreenDrawer.cpp) reading instead: when the first column is not zero,
+ * each attribute takes effect from the previous pair's column and the first
+ * from column 0. What makes the TSP choose is not known; vaeg goes by the
+ * last pair's bit 7.
+ *
  * Colour, secret, blink and reverse carry to the next row and frame; upper
  * and under lines start each row clear.
  */
@@ -400,17 +409,21 @@ enum {
 	EMU3301_REVERSE = 0x04,
 	EMU3301_UPPER = 0x10,
 	EMU3301_UNDER = 0x20,
+	EMU3301_RIGHT = 0x40,        /* the cell's right half at double width (TSP DWID, DWIDC) */
+	EMU3301_RASTER_COLOR = 0x80, /* the colour is the glyph row number modulo 8 */
+	EMU3301_DECO = 0x37,
 	EMU3301_CARRY = EMU3301_SECRET | EMU3301_BLINK | EMU3301_REVERSE,
 	EMU3301_GRAPHIC = 0x08, /* in color[]: semigraphics, beside colour bits 2-0 */
+	EMU3301_BGSHIFT = 4,    /* in color[]: background colour, bits 6-4 */
 	EMU3301_MAXCHARS = 128,
 	EMU3301_MAXPAIRS = 32
 };
 
 /* The independent uPD3301 route: geometry, attributes and cursor come from
  * the device and its text-DMA view, not from the TSP EMUL state. The
- * attribute carry restarts each frame at the source model's E0h, except
- * with port 30h bit 1 set (monochrome), where it continues. */
-static UINT8 independent_carry = 0xe0;
+ * attribute state continues from the end of the previous frame, kept in the
+ * device (M203, M199). */
+static UINT8 independent_carry;
 static PC88_TEXT_ROW independent_row;
 static UINT8 independent_color[80];
 static UINT8 independent_deco[80];
@@ -418,6 +431,7 @@ static BYTE independent_code[80];
 
 static void makeline_3301_raster(const BYTE *row, UINT chars, const UINT8 *color, const UINT8 *deco,
                                  UINT16 rwchar, BOOL independent);
+static const BYTE *maketextva_3301_row(UINT32 offset);
 
 static BOOL independent_text_active(void) {
 	return n80_crtc_active() && upd3301_display_active(&n80_crtc) != 0;
@@ -436,13 +450,13 @@ static BOOL pc8001_va_route_24k(void) {
 }
 
 /* The attribute state after every displayed row, decoded from start. */
-static UINT8 independent_frame_carry(UINT8 start) {
+static UINT8 independent_frame_carry(UINT8 start, BOOL mono) {
 	const unsigned rows = upd3301_rows(&n80_crtc);
 	PC88_TEXT_ROW row;
 	unsigned y;
 
 	for (y = 0; y < rows; y++) {
-		if (pc88_text_decode_row_mono(&n80_crtc, &n80_crtc_dma, n80_crtc_memory(), y, start, 1,
+		if (pc88_text_decode_row_mono(&n80_crtc, &n80_crtc_dma, n80_crtc_memory(), y, start, mono,
 		                              &row) != PC88_TEXT_OK) {
 			return start;
 		}
@@ -488,7 +502,8 @@ static void makeline_independent(void) {
 			independent_deco[2 * i] = independent_deco[2 * i + 1] =
 			    (UINT8)(((flags & PC88_TEXT_REVERSE) ? EMU3301_REVERSE : 0) |
 			            ((flags & PC88_TEXT_OVERLINE) ? EMU3301_UPPER : 0) |
-			            ((flags & PC88_TEXT_UNDERLINE) ? EMU3301_UNDER : 0));
+			            ((flags & PC88_TEXT_UNDERLINE) ? EMU3301_UNDER : 0) |
+			            ((flags & PC88_TEXT_RASTER_COLOR) ? EMU3301_RASTER_COLOR : 0));
 		}
 		chars *= 2;
 	} else {
@@ -497,9 +512,11 @@ static void makeline_independent(void) {
 			independent_code[i] = independent_row.cells[i].character;
 			independent_color[i] = (UINT8)((independent_row.cells[i].color & 7) |
 			                               ((flags & PC88_TEXT_GRAPHIC) ? EMU3301_GRAPHIC : 0));
-			independent_deco[i] = (UINT8)(((flags & PC88_TEXT_REVERSE) ? EMU3301_REVERSE : 0) |
-			                              ((flags & PC88_TEXT_OVERLINE) ? EMU3301_UPPER : 0) |
-			                              ((flags & PC88_TEXT_UNDERLINE) ? EMU3301_UNDER : 0));
+			independent_deco[i] =
+			    (UINT8)(((flags & PC88_TEXT_REVERSE) ? EMU3301_REVERSE : 0) |
+			            ((flags & PC88_TEXT_OVERLINE) ? EMU3301_UPPER : 0) |
+			            ((flags & PC88_TEXT_UNDERLINE) ? EMU3301_UNDER : 0) |
+			            ((flags & PC88_TEXT_RASTER_COLOR) ? EMU3301_RASTER_COLOR : 0));
 		}
 	}
 	/* The VA byte-mode route shows two hidden lead cells; keep the same
@@ -508,104 +525,131 @@ static void makeline_independent(void) {
 	                     (UINT16)(chars + 2), TRUE);
 }
 
+/* The state after one attribute byte. `mode` is the split screen's attribute
+ * mode; port 30h bit 1 selects the layout the bytes are read with. */
+static void apply_3301_attribute(UINT8 attr, UINT mode, UINT8 *color, UINT8 *deco) {
+	const BOOL mono = (videova.txtmode8 & 0x02) != 0;
+
+	if (mode == 2) {
+		/* M199: monochrome, mode 2's decorations. With port 30h bit 1 clear
+		 * a byte with bit 3 set is still taken apart as a colour one, and
+		 * the colour bits land on decorations: green (bit 7) the right half
+		 * at double width, red (bit 6) the under line, blue (bit 5) the
+		 * upper line; bit 4 is semigraphics. */
+		*color = 7;
+		if (!mono && (attr & 0x08)) {
+			*color |= (attr & 0x10) ? EMU3301_GRAPHIC : 0;
+			*deco =
+			    (UINT8)(((attr & 0x80) ? EMU3301_RIGHT : 0) | ((attr & 0x40) ? EMU3301_UNDER : 0) |
+			            ((attr & 0x20) ? EMU3301_UPPER : 0));
+		} else {
+			*color |= (mono && (attr & 0x80)) ? EMU3301_GRAPHIC : 0;
+			*deco = (UINT8)(attr & EMU3301_DECO);
+		}
+	} else if (mono) {
+		/* M203, issue #95: with port 30h bit 1 set bit 7 is semigraphics in
+		 * every attribute. Bit 3 set: a colour, red from bit 5 and blue from
+		 * bit 4, no green (E8h is red, F8h and B8h magenta, 98h blue, 88h,
+		 * 48h and C8h black); M199: bits 2-0 are the background, as in
+		 * attribute mode 3 (0Ch is black on green; bits 1 and 0 follow the
+		 * Technical Manual and are not measured). Bit 3 clear: bits 5-0 the
+		 * decorations, the colours stay. */
+		if (attr & 0x08) {
+			*color =
+			    (UINT8)(((attr & 0x20) ? 2 : 0) | ((attr & 0x10) ? 1 : 0) |
+			            ((attr & 0x80) ? EMU3301_GRAPHIC : 0) | ((attr & 0x07) << EMU3301_BGSHIFT));
+		} else {
+			*color = (UINT8)((*color & ~EMU3301_GRAPHIC) | ((attr & 0x80) ? EMU3301_GRAPHIC : 0));
+			*deco = (UINT8)(attr & EMU3301_DECO);
+		}
+	} else if (attr & 0x08) {
+		*color = (UINT8)((attr >> 5) | ((attr & 0x10) ? EMU3301_GRAPHIC : 0));
+	} else {
+		*deco = (UINT8)(attr & EMU3301_DECO);
+	}
+}
+
+/* Colour and decoration of every cell of a row; `curcolor` and `curdeco` are
+ * the state carried between rows. */
+static void decode_3301(const BYTE *row, UINT mode, UINT chars, UINT8 *color, UINT8 *deco,
+                        UINT8 *curcolor, UINT8 *curdeco) {
+	const BYTE *pairs = row + tsp.emul_chars;
+	const UINT npairs = (tsp.emul_attrs > EMU3301_MAXPAIRS) ? EMU3301_MAXPAIRS : tsp.emul_attrs;
+	const BOOL shifted = (npairs > 0) && (pairs[0] != 0) && (pairs[(npairs - 1) * 2] & 0x80);
+	UINT next = 0;
+	UINT col;
+
+	*curdeco &= EMU3301_CARRY;
+	for (col = 0; col < chars; col++) {
+		if (next < npairs) {
+			const BOOL due = shifted ? ((next == 0) || (col >= pairs[(next - 1) * 2]))
+			                         : (col == pairs[next * 2]);
+			if (due) {
+				apply_3301_attribute(pairs[next * 2 + 1], mode, curcolor, curdeco);
+				next++;
+			}
+		}
+		color[col] = *curcolor;
+		deco[col] = *curdeco;
+	}
+}
+
+static UINT emul_3301_chars(void) {
+	return (tsp.emul_chars > EMU3301_MAXCHARS) ? EMU3301_MAXCHARS : tsp.emul_chars;
+}
+
 static void makeline_3301(const BYTE *v, UINT16 rwchar) {
 	UINT8 color[EMU3301_MAXCHARS];
 	UINT8 deco[EMU3301_MAXCHARS];
-	const BYTE *row;
-	const BYTE *pairs;
-	UINT chars;
-	int npairs;
-	int n;
-	int idx;
-	int ofs;
-	BOOL shifted;
-	UINT i;
-	UINT col;
-	UINT run;
-	UINT8 curcolor;
-	UINT8 curdeco;
-	BYTE *b;
+	const UINT chars = emul_3301_chars();
 
-	chars = tsp.emul_chars;
-	if (chars > EMU3301_MAXCHARS) {
-		chars = EMU3301_MAXCHARS;
-	}
-	npairs = tsp.emul_attrs;
-	if (npairs > EMU3301_MAXPAIRS) {
-		npairs = EMU3301_MAXPAIRS;
-	}
-	row = v + 2;
-	pairs = row + tsp.emul_chars;
-	shifted = (npairs > 0) && (pairs[0] != 0);
-	if (shifted) {
-		n = -1;
-		idx = -1;
-		ofs = -1;
-	} else {
-		n = 0;
-		idx = 0;
-		ofs = (npairs > 0) ? pairs[0] : 0x100;
-	}
+	decode_3301(v + 2, work.frame->mode & 0x07, chars, color, deco, &work.emu_color,
+	            &work.emu_deco);
+	makeline_3301_raster(v + 2, chars, color, deco, rwchar, FALSE);
+}
+
+/* M199: byte mode without EMUL. For a CRTC mode without attributes the VA
+ * ROM leaves the emulation stopped (EXIT) with rows of characters only, 80
+ * bytes apart (nontransparent B3h, ATTRPRB2 on the PC-88VA and PC-88VA2).
+ * The characters show in the frame's colour. */
+static BOOL plain_3301_row(UINT32 local) {
+	return memoryva_88_mode && !n80_crtc_active() && !tsp.emul && (work.frameno == 0) &&
+	       maketextva_bytelocal_usable(local);
+}
+
+static void makeline_3301_plain(const BYTE *v, UINT16 rwchar) {
+	UINT8 color[EMU3301_MAXCHARS];
+	UINT8 deco[EMU3301_MAXCHARS];
+
+	FillMemory(color, sizeof(color), 7);
+	ZeroMemory(deco, sizeof(deco));
+	makeline_3301_raster(v + 2, (rwchar > 82) ? 80 : ((rwchar > 2) ? rwchar - 2U : 0), color, deco,
+	                     rwchar, FALSE);
+}
+
+/* M199: the state at the end of the previous frame, as for the independent
+ * route: a frame is not composed for every guest frame, so this frame's rows
+ * stand for the previous one's. */
+static void begin_3301(void) {
+	const TEXTVAFRAME f = &work._frame[tsp.emul_frame];
+	const UINT chars = emul_3301_chars();
+	UINT8 color[EMU3301_MAXCHARS];
+	UINT8 deco[EMU3301_MAXCHARS];
+	UINT y;
+
 	if (!work.emu_active) {
 		/* White, no decoration (X88000 starts from attribute E0h). */
 		work.emu_color = 7;
 		work.emu_deco = 0;
 		work.emu_active = 1;
 	}
-	curcolor = work.emu_color;
-	curdeco = work.emu_deco & EMU3301_CARRY;
-	run = 0;
-	for (col = 0; col < chars; col++) {
-		int attr = -1;
-		if (shifted) {
-			if ((n < npairs - 1) && ((int)col >= ofs)) {
-				idx++;
-				n++;
-				attr = pairs[idx * 2 + 1];
-				ofs = pairs[idx * 2];
-			}
-		} else if ((n < npairs) && ((int)col >= ofs)) {
-			attr = pairs[idx * 2 + 1];
-			idx++;
-			n++;
-			ofs = (idx < npairs) ? pairs[idx * 2] : 0x100;
-		}
-		if (attr >= 0) {
-			for (; run < col; run++) { /* fill the run before this change */
-				color[run] = curcolor;
-				deco[run] = curdeco;
-			}
-			if (videova.txtmode8 & 0x02) {
-				/* M203, issue #95: with port 30h bit 1 set the PC-88VA and
-				 * PC-88VA2 read the attributes differently, whatever the
-				 * CRTC's attribute mode (ATTRPRB, 22 attributes, both
-				 * machines alike). Bit 7 is semigraphics in every
-				 * attribute. Bit 3 set: a colour, red from bit 5 and blue
-				 * from bit 4, no green (E8h is red, F8h and B8h magenta,
-				 * 98h blue, 88h, 48h and C8h black). Bit 3 clear: bits 5-0
-				 * the decorations, the colour stays. */
-				if (attr & 0x08) {
-					curcolor = (UINT8)(((attr & 0x20) ? 2 : 0) | ((attr & 0x10) ? 1 : 0) |
-					                   ((attr & 0x80) ? EMU3301_GRAPHIC : 0));
-				} else {
-					curcolor = (UINT8)((curcolor & 0x07) | ((attr & 0x80) ? EMU3301_GRAPHIC : 0));
-					curdeco = (UINT8)(attr & 0x37);
-				}
-			} else if (attr & 0x08) {
-				curcolor = (UINT8)((attr >> 5) | ((attr & 0x10) ? EMU3301_GRAPHIC : 0));
-			} else {
-				curdeco = (UINT8)attr;
-			}
+	for (y = 0; y < tsp.emul_rows; y++) {
+		const UINT32 local = (f->rsa >> 1) + (f->vw >> 1) * y;
+		if (maketextva_bytelocal_usable(local)) {
+			decode_3301(maketextva_3301_row(maketextva_bytelocal(local)) + 2, f->mode & 0x07, chars,
+			            color, deco, &work.emu_color, &work.emu_deco);
 		}
 	}
-	for (; run < chars; run++) {
-		color[run] = curcolor;
-		deco[run] = curdeco;
-	}
-	work.emu_color = curcolor;
-	work.emu_deco = curdeco;
-
-	makeline_3301_raster(row, chars, color, deco, rwchar, FALSE);
 }
 
 /*
@@ -645,6 +689,9 @@ static void makeline_3301_raster(const BYTE *row, UINT chars, const UINT8 *color
 		/* The 8801-family text background is black; only the VA TSP route
 		 * has a per-frame background colour. */
 		bg = independent ? 0 : work.frame->bg;
+		if (color[c] >> EMU3301_BGSHIFT) {
+			bg = (UINT8)(8 + (color[c] >> EMU3301_BGSHIFT));
+		}
 		if (independent ? ((d & EMU3301_REVERSE) != 0)
 		                : (((d & EMU3301_REVERSE) ? TRUE : FALSE) != textva_global_reverse())) {
 			const UINT8 t = fg;
@@ -709,8 +756,19 @@ static void makeline_3301_raster(const BYTE *row, UINT chars, const UINT8 *color
 					                                (((code >> (block + 4)) & 1) ? 0x0f : 0))
 					                       : 0;
 				}
+				if (d & EMU3301_RIGHT) {
+					BYTE half = (BYTE)(fontdata << 4);
+					fontdata = 0;
+					for (x = 0; x < 4; x++) {
+						fontdata = (BYTE)((fontdata << 2) | ((half & 0x80) ? 3 : 0));
+						half <<= 1;
+					}
+				}
 				for (x = 0; x < TEXTVA_CHARWIDTH; x++) {
 					p[x] = line ? linecolor : ((fontdata & 0x80) ? glyphfg : bg);
+					if ((d & EMU3301_RASTER_COLOR) && p[x]) {
+						p[x] = (BYTE)(8 + (fontrow & 7));
+					}
 					fontdata <<= 1;
 				}
 			}
@@ -852,6 +910,13 @@ static void selectframe(int no) {
 	work.m3_shape = 0;
 }
 
+/* M199: a VA or VA2 whose attributes are all 00h shows white text after a
+ * restart. Frames are not composed for every guest frame, so the restart is
+ * not left to maketextva_begin's check of tsp.emul alone. */
+void maketextva_emul_start(void) {
+	work.emu_active = 0;
+}
+
 void maketextva_begin(BOOL *scrn200) {
 	int i;
 	BYTE *fbinfo;
@@ -889,16 +954,14 @@ void maketextva_begin(BOOL *scrn200) {
 		 * sub-16-raster rows present every raster twice (the doubled
 		 * 16-of-20 text look), so their compose height doubles too;
 		 * drawscreenva composes exactly this raster count. */
-		/* M203: with port 30h bit 1 set the attribute state carries over
-		 * from the previous frame (PC-8801MA, ATTRPRB: the first row's
-		 * ignored E8h continues the last row's semigraphics). Frames are
-		 * not composed every guest frame, so the state at the end of this
-		 * frame's rows, from the last start, stands for the previous one. */
-		if (videova.txtmode8 & 0x02) {
-			independent_carry = independent_frame_carry(independent_carry);
-		} else {
-			independent_carry = 0xe0;
-		}
+		/* M203, M199: the attribute state carries over from the previous
+		 * frame (PC-8801MA, ATTRPRB and ATTRPRB2: a colour set in row 13
+		 * only also colours the rows above it). Frames are not composed
+		 * every guest frame, so the state at the end of this frame's rows,
+		 * from the last start, stands for the previous one. */
+		n80_crtc.last_attribute =
+		    independent_frame_carry(n80_crtc.last_attribute, (videova.txtmode8 & 0x02) != 0);
+		independent_carry = n80_crtc.last_attribute;
 		work.lineheight = (int)upd3301_scanlines(&n80_crtc);
 		if (videova_hsyncmode() == VIDEOVA_24_8KHZ && upd3301_scanlines(&n80_crtc) < 16) {
 			work.lineheight *= 2;
@@ -934,6 +997,9 @@ void maketextva_begin(BOOL *scrn200) {
 	}
 
 	selectframe(0);
+	if (tsp.emul) {
+		begin_3301();
+	}
 
 	//*scrn200 = tsp.hsync15khz && ((tsp.syncparam[0] & 0xc0) != 0x40);
 	*scrn200 = (videova_hsyncmode() != VIDEOVA_24_8KHZ) && ((tsp.syncparam[0] & 0xc0) != 0x40);
@@ -1105,6 +1171,13 @@ void maketextva_raster(void) {
 					ZeroMemory(linebitmap, sizeof(linebitmap));
 					ZeroMemory(linecolor, sizeof(linecolor));
 					ZeroMemory(linebasecolor, sizeof(linebasecolor));
+				}
+			} else if (plain_3301_row((f->rsa >> 1) + (f->vw >> 1) * work.texty)) {
+				const UINT32 local = (f->rsa >> 1) + (f->vw >> 1) * work.texty;
+
+				makeline_3301_plain(maketextva_3301_row(maketextva_bytelocal(local)), f->rwchar);
+				if (!(videova.txtmode8 & 0x01)) {
+					widen40_3301(f->rwchar);
 				}
 			} else {
 				v = textmem + f->rsa + f->vw * work.texty;

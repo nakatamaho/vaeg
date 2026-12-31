@@ -73,7 +73,7 @@ int main(void) {
 			break;
 		case 1:
 			CHECK(a.display_started && a.reverse == value % 2 && !a.frames &&
-			          !a.interrupt_request && a.last_attribute == 0xe0,
+			          !a.interrupt_request && a.last_attribute == 0,
 			      "UPD3301_START");
 			break;
 		case 2:
