@@ -103,6 +103,8 @@ vaeg with `--hostdrv-dir <folder> --hostdrv-minix`, then run
 1 to 14 UTF-8 bytes per component. Longer names are hidden without aliases.
 Host filesystem restrictions still apply. Omit --hostdrv-minix for DOS.
 For write access, add --hostdrv-write and omit -r from the guest command.
+The guest can then create and change files; removing or renaming them and
+making directories is refused in this mode.
 The independent --hostdrv-remount option keeps the selected folder and
 access mode available after a clean guest unmount for another mount
 during the same session. Leave it off for one-time access.

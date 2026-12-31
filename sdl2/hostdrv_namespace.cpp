@@ -227,7 +227,8 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     std::set<DosName> added;
     // Reserve all native names in raw byte order before allocating aliases.
     for (auto &next : staged) {
-        if (next.issued.empty() && next.name.native && !dir.entries.count(*next.name.native) &&
+        if (next.issued.empty() && next.name.native &&
+            (minix_names_ || !dir.entries.count(*next.name.native)) &&
             !automatically_reserved(*next.name.native) && !pending.count(*next.name.native) &&
             added.insert(*next.name.native).second) {
             next.issued = *next.name.native;
@@ -250,7 +251,10 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
             }
         } while (next.issued.empty());
     }
-    if (added.size() > max_issued - issued_) {
+    // MINIX names are plain pathnames: a name always means the file that has it
+    // now (a host editor may save by rename), and unused names are not kept.
+    const auto kept = minix_names_ ? issued_ - dir.entries.size() : issued_;
+    if ((minix_names_ ? staged.size() : added.size()) > max_issued - kept) {
         return io;
     }
 
@@ -258,12 +262,14 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     // Keep tombstones even when an old native name is available again.
     std::map<DosName, std::optional<Entry>> replacement;
     for (auto &next : staged) {
-        if (next.issued.empty()) continue; // Never alias an unavailable MINIX key.
+        if (next.issued.empty()) continue; // Never alias a delete-pending MINIX key.
         next.entry.folded = std::move(next.name.folded);
         replacement.emplace(std::move(next.issued), std::move(next.entry));
     }
-    for (const auto &old : dir.entries) {
-        replacement.try_emplace(old.first, std::nullopt);
+    if (!minix_names_) {
+        for (const auto &old : dir.entries) {
+            replacement.try_emplace(old.first, std::nullopt);
+        }
     }
     dir.entries.swap(replacement);
     if (keys) {
@@ -275,7 +281,7 @@ Namespace::Error Namespace::refresh(Directory &dir, std::string_view raw, RawKey
     if (pending_keys) {
         pending_keys->swap(pending);
     }
-    issued_ += added.size();
+    issued_ = kept + (minix_names_ ? dir.entries.size() : added.size());
     return ok;
 }
 

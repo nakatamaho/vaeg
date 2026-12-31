@@ -187,6 +187,24 @@ int main() {
             seen.emplace(entry.substr(0, entry.find('\0')));
         } while (!m.call(HD_FIND_NEXT, {}, 0, token, ++index));
         check(seen == expected && index == expected.size(), "MINIX_ENUMERATION");
+        // A host save by rename puts a new file under a known name.
+        const auto replace = [&](const std::string &text) {
+            std::ofstream(share / ".save") << text;
+            fs::rename(share / ".save", share / "Makefile");
+        };
+        replace("replaced");
+        check(m.call(HD_STAT, "Makefile") == 0 && m.dword(HD_SIZE) == 8, "MINIX_REPLACED");
+        fs::remove(share / "Makefile");
+        check(m.call(HD_STAT, "Makefile") == 2, "MINIX_REMOVED");
+        replace("again");
+        check(m.call(HD_STAT, "Makefile") == 0 && m.dword(HD_SIZE) == 5, "MINIX_RECREATED");
+        // Names that are gone do not use up the binding limit (8192).
+        for (unsigned round = 0; round < 3; ++round) {
+            const auto name = [&](unsigned i) { return share / ("n" + std::to_string(round * 3000 + i)); };
+            for (unsigned i = 0; i < 3000; ++i) std::ofstream(name(i)) << "x";
+            check(m.call(HD_STAT, "Makefile") == 0, "MINIX_CHURN");
+            for (unsigned i = 0; i < 3000; ++i) fs::remove(name(i));
+        }
         check(m.call(HD_FIND_RELEASE, {}, 0, token) == 0 && m.call(HD_DETACH) == 0 &&
               m.call(HD_UNREGISTER) == 0, "MINIX_DETACH");
     }
