@@ -167,4 +167,4 @@ kanji ROMs in port order, the 8x8 characters from `kanji1.rom`, a missing
 dictionary, 自動 started as V1/V2, and an incomplete directory leaving the
 VA ROMs; the model profiles. With a ROM set matching MAME's `pc8801ma`, V2
 BASIC reaches `Ok` with the MA's banner, a V2 disk boots, and N mode
-starts its N-BASIC.
+starts its N-BASIC. (Statement approved by the maintainer, 2027-01-01.)

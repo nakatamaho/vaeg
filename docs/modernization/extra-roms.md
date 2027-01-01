@@ -160,7 +160,8 @@ machine is preferred.
 A match is not marked; it names the ROM and is a reference only, not proof
 of a good dump: MAME's declared values for the original PC-88VA's
 `vafont.rom` and `varom00.rom` differ from confirmed readbacks
-([VA ROM dump notes](va-rom-dump-notes.md)). A ROM MAME does not list is
+([VA ROM dump notes](va-rom-dump-notes.md)). (Statement approved by the
+maintainer, 2027-01-01.) A ROM MAME does not list is
 accepted and marked "MAME と不一致"; one MAME marks BAD_DUMP is marked so.
 
 ## Combined PC88.ROM
