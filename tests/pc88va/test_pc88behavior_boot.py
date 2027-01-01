@@ -111,38 +111,61 @@ class Boot(unittest.TestCase):
         self.assertEqual(done.returncode, 0, log)
         return out, log
 
+    def check_picture(self, path):
+        """What the program draws: a red box, three red lines at multiples of
+        6*7 and a green circle."""
+        rows = read_png(path)
+        # 640 x 400 below the menu bar; a 200-line dot is on the even raster.
+        red, green = set(), set()
+        for y, row in enumerate(rows[len(rows) - 400:]):
+            for x, (r, g, b) in enumerate(row):
+                if r > 200 and g < 40 and b < 40:
+                    red.add((x, y))
+                elif g > 200 and r < 40 and b < 40:
+                    green.add((x, y))
+        box = {(x, y) for y in (120, 300) for x in range(420, 601)}
+        box |= {(x, y) for x in (420, 600) for y in range(120, 301, 2)}
+        box |= {(x, y) for x in (42, 84, 126) for y in range(200, 241, 2)}
+        self.assertEqual(red, box)
+        self.assertEqual((min(x for x, y in green), max(x for x, y in green)), (460, 560))
+        self.assertTrue({(460, 210), (560, 210)} <= green)
+        self.assertFalse(any(490 < x < 530 and 190 < y < 230 for x, y in green))
+
     def test_basic_graphics_disk_state(self):
         out, log = self.run_vaeg("first", """wait-frame 600
-input-line 10 screen 0:line(300,60)-(600,150),2,b
-input-line 20 print 6*7
+input-line 10 screen 0:line(420,60)-(600,150),2,b
+input-line 20 for i=1 to 3:line(i*6*7,100)-(i*6*7,120),2:next
+input-line 30 circle(510,105),50,4
 input-line save"2:test",a
-wait-frame 1700
+wait-frame 2400
 save-state mid
-wait-frame 1710
+wait-frame 2410
 exit
 """)
         self.assertIn("starting the bundled 88Behavior", log)
-        self.assertIn(b"20 PRINT 6*7", self.disk.read_bytes())
 
-        # The program is in the restored memory only; running it draws the box.
-        picture = self.dir / "run.png"
+        # The program is in the restored memory only.
+        picture = self.dir / "state.png"
         self.run_vaeg("second", f"""resource mid {out / 'mid.state'}
 wait-frame 30
 load-state mid
 wait-frame 60
 input-line run
-wait-frame 620
+wait-frame 1020
 exit
-""", "--screenshot", f"600:{picture}")
-        rows = read_png(picture)
-        # 640 x 400 below the menu bar; a 200-line dot is on the even raster.
-        screen = rows[len(rows) - 400:]
-        red = {(x, y) for y, row in enumerate(screen) for x, dot in enumerate(row)
-               if dot[0] > 200 and dot[1] < 40 and dot[2] < 40}
-        box = {(x, y) for y in (120, 300) for x in range(300, 601)}
-        box |= {(x, y) for x in (300, 600) for y in range(120, 301, 2)}
-        self.assertEqual(red, box)
+""", "--screenshot", f"1000:{picture}")
+        self.check_picture(picture)
 
+        # A new machine has it from the disk only.
+        picture = self.dir / "load.png"
+        self.run_vaeg("third", """wait-frame 600
+input-line load"2:test",a
+wait-frame 1200
+input-line run
+wait-frame 2020
+exit
+""", "--screenshot", f"2000:{picture}")
+        self.check_picture(picture)
 
 if __name__ == "__main__":
     unittest.main()
