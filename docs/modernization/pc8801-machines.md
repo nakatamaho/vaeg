@@ -97,8 +97,9 @@ for emulators. It has no BASIC: it starts a part of the software that does not
 use BASIC. Its text says that it is free software but gives no terms for
 passing it on, so vaeg does not include it.
 
-Put its `n88.rom` and `disk.rom` in `extra/pbios/`. `pbios` then appears under
-`88Behavior` in both menus; the option is `--extra-machine pbios`. It starts as
+Put its `n88.rom` and `disk.rom` in `extra/pbios/`. `pbios` is listed under
+`88Behavior`, at the bottom of both menus, and without the files says where they
+go; the option is `--extra-machine pbios`. It starts as
 88Behavior does, without the VA firmware. The characters and the kanji it lacks
 come from the bundled 88Behavior set unless `extra/pbios/` has its own
 `kanji1.rom`, `kanji2.rom` or `font.rom`.
@@ -109,6 +110,29 @@ come from the bundled 88Behavior set unless `extra/pbios/` has its own
 - pbios never starts the drive motors, which on vaeg also drive the FDC's
   interrupts, so `io/n88boot.c` starts them at reset.
 - State files load only between pbios sessions.
+
+### Extended bank RAM (M103e, M216)
+
+V1/V2 mode, and every PC-8801 model run in it, has the banked RAM of the
+PC-8801-02N: port E3h selects a 32 KiB bank, and port E2h maps it at
+0000h-7FFFh for reading (bit 0) and writing (bit 4). On the VA the hardware's 16
+banks (512 KB) are main RAM 20000h-9FFFFh.
+
+`模擬 -> 詳細設定 -> V1/V2 拡張バンク RAM` (English: `Emulate -> Advanced
+settings -> V1/V2 extended bank RAM`; `V1V2_Extended_RAM` in the configuration,
+in KB) sets the capacity from the next reset:
+
+- `なし` (`None`, 0): nothing is mapped, and E2h and E3h read FFh. The PC-8801-17
+  Video Art Board, when on, still answers as its own card.
+- 256 KB, the default (M216, maintainer), and 512 KB, as up to M215. Banks that
+  are not there, or that `メインメモリ容量` leaves out, read FFh and ignore writes.
+- 1, 2, 4 and 8 MB: an extension of vaeg; no real machine or board is modelled.
+  E3h's upper bits, unused on the hardware, select banks 16-31, up to 255 with
+  8 MB. Software uses them only if it looks for bank numbers above 15.
+
+Bits of E3h that no bank uses read 1. A state file records the capacity and the
+contents, and loading it restores both until the next reset; a file from before
+M216 has 512 KB. Versions before M216 do not restore the added banks.
 
 ### Base VA model and modes
 
