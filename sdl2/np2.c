@@ -1002,6 +1002,44 @@ BOOL np2_select_boot_model(const char *model) {
 	return (result);
 }
 
+/*
+ * M216: without a complete VA ROM set, a start that names no machine runs the
+ * bundled 88Behavior for this session; the configuration keeps its model.
+ */
+static BOOL start_without_va_roms(const VAEG_CLI_OPTIONS *options) {
+	char missing[MAX_PATH];
+	char biospath[MAX_PATH];
+	EXTRAROM_MACHINE *machines;
+	BOOL found = FALSE;
+	UINT count;
+	UINT i;
+
+	if (options->smoke || (options->model != VAEG_CLI_MODEL_UNSET) ||
+	    (options->extra_machine != NULL) || (options->n88_mode != VAEG_CLI_N88_MODE_UNSET) ||
+	    (options->n88_clock != 0) || (np2cfg.extra_machine[0] != '\0')) {
+		return (FALSE);
+	}
+	file_cpyname(biospath, np2cfg.biospath, sizeof(biospath));
+	if (resolve_model_rompath(missing, sizeof(missing)) != SUCCESS) {
+		machines =
+		    (EXTRAROM_MACHINE *)_MALLOC(sizeof(*machines) * EXTRAROM_MAX_MACHINES, "extrarom");
+		if (machines != NULL) {
+			count = extrarom_scan(machines, EXTRAROM_MAX_MACHINES);
+			for (i = 0; i < count; i++) {
+				if (!strcmp(machines[i].name, EXTRAROM_PC88BEHAVIOR)) {
+					found = extrarom_startable(&machines[i]);
+				}
+			}
+			_MFREE(machines);
+		}
+	}
+	file_cpyname(np2cfg.biospath, biospath, sizeof(np2cfg.biospath));
+	if (found) {
+		fprintf(stderr, "INFO: no complete PC-88VA ROM set; starting the bundled 88Behavior\n");
+	}
+	return (found);
+}
+
 static BOOL smoke_resolve_rompath(void) {
 	char missing[MAX_PATH];
 	BOOL result;
@@ -2453,6 +2491,11 @@ int main(int argc, char **argv) {
 			        hostfat_info.files, hostfat_info.directories,
 			        (unsigned long long)hostfat_info.source_bytes, hostfat_info.digest);
 		}
+	}
+	if (start_without_va_roms(&options)) {
+		options.extra_machine = EXTRAROM_PC88BEHAVIOR;
+		options.n88_mode = VAEG_CLI_N88_MODE_V2;
+		options.n88_clock = 8;
 	}
 	save_cli_config(&options, &saved_cli);
 	dropmedia_initialize();

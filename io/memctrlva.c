@@ -15,6 +15,7 @@
 #include "sound.h"
 #include "fmboard.h"
 #include "cmt.h"
+#include "n88boot.h"
 
 // ---- I/O
 
@@ -148,6 +149,10 @@ static void n80_mode_palette(void) {
 }
 
 static void IOOUTCALL memctrlva_o_n80video(UINT port, REG8 dat) {
+	if (n88boot_selected()) {
+		n88boot_video_out(port, dat);
+		return;
+	}
 	if (!memoryva_pc8001 || !memoryn80.model)
 		return;
 	if (port == 0x52 || port == 0x53)

@@ -52,6 +52,7 @@
 #include "videova.h"
 #include "subsystemmx.h"
 #include "va91.h"
+#include "n88boot.h"
 
 const OEMCHAR np2version[] = OEMTEXT(VAEGREL_DISPLAY);
 
@@ -715,6 +716,7 @@ void pccore_reset(void) {
 	CPU_CS = 0xf000;
 	CPU_IP = 0xfff0;
 	hostdrv_cold_boot = HD_BOOT_RESET_VECTOR;
+	n88boot_start(); /* M216: 88Behavior starts without the firmware */
 
 	CPU_CLEARPREFETCH();
 	sysmng_cpureset();

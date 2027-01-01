@@ -354,6 +354,7 @@ set(VAEG_CORE_SOURCES
     io/pcg88.c
     io/pr201.c
     io/n80_crtc.c
+    io/n88boot.c
     io/upd3301.c
     io/pc88_text_dma.c
     io/pc88_display_state.c
@@ -1954,6 +1955,11 @@ if(VAEG_ENABLE_TESTS)
     add_test(NAME vaeg_pc88behavior_roms
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_pc88behavior_roms.py")
+    add_test(NAME vaeg_pc88behavior_boot
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_pc88behavior_boot.py"
+            $<TARGET_FILE:vaeg_sdl2>)
+    set_tests_properties(vaeg_pc88behavior_boot PROPERTIES TIMEOUT 600)
     add_test(NAME vaeg_extract_vz_editor
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_extract_vz_editor.py")

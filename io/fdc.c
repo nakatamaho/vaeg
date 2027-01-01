@@ -16,6 +16,7 @@
 #include "iocoreva.h"
 #include "memoryva.h"
 #include "subsystem.h"
+#include "n88boot.h"
 
 enum {
 	FDC_DMACH2HD = 2,
@@ -495,6 +496,11 @@ static void fdc_timeoutset(void) {
 // passed twice. The drive turns at 360 rpm. The rotation phase follows the
 // guest clock from FDCMECH.rotref, so a run is reproducible.
 
+//
+// M216: 88Behavior's FDD unit program gives up after polling the FDC 1024
+// times (about 13 ms), less than a head load or a turn of the disk. With it
+// the head is loaded and the sector under it at once.
+
 #define FDCMECH (fdc.mech.v)
 
 enum {
@@ -531,6 +537,9 @@ static SINT32 mech_steptime(void) {
 }
 
 static SINT32 mech_headloadtime(void) {
+	if (n88boot_selected()) {
+		return 0;
+	}
 	return mech_fdcms(fdc.hlt ? (UINT)fdc.hlt * 2 : 256);
 }
 
@@ -561,6 +570,9 @@ static SINT32 mech_waitfor(SINT32 now, SINT32 pos, SINT32 total) {
 	SINT32 at = (SINT32)((SINT64)rev * pos / total);
 	SINT32 w = (at - mech_phase(now)) % rev;
 
+	if (n88boot_selected()) {
+		return 0;
+	}
 	if (w < 0) {
 		w += rev;
 	}
@@ -569,7 +581,7 @@ static SINT32 mech_waitfor(SINT32 now, SINT32 pos, SINT32 total) {
 
 /* The second index pulse from now ends a search for a missing sector. */
 static SINT32 mech_twoindex(SINT32 now) {
-	return mech_waitfor(now, 0, 1) + mech_rev();
+	return n88boot_selected() ? 0 : (mech_waitfor(now, 0, 1) + mech_rev());
 }
 
 static void mech_loadtrack(MECHTRACK *trk) {

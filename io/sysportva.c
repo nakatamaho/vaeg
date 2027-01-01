@@ -19,6 +19,9 @@
 #include "memoryva.h"
 #include "memctrlva.h"
 #include "bkupmemva.h"
+#include "diskdrv.h"
+#include "fddfile.h"
+#include "n88boot.h"
 
 _SYSPORTVACFG sysportvacfg = {0xcd};
 
@@ -126,7 +129,9 @@ static REG8 IOINPCALL sysp_i040(UINT port) {
 	// SW7 OFF (skip the V3 boot search, enter V1/V2): only for the vaeg N
 	// mode, which must start without a disk, and only until compatible code
 	// starts, so that N-BASIC still boots a disk in drive 1.
-	if (memctrlva_nmode_boot_search()) {
+	// 88Behavior otherwise waits for a disk in an empty drive 1 (M216).
+	if (memctrlva_nmode_boot_search() ||
+	    (n88boot_selected() && !fdd_diskready(0) && !diskdrv_delay[0])) {
 		ret |= 0x08;
 	}
 	// Bit 2: use active-low DCD only with a serial backend and no cassette.
