@@ -59,7 +59,8 @@ static REG8 IOINPCALL memctrlva_i035(UINT port) {
  * layout under E2h and WE/RE under E3h; PC-8801 software (X88000, and a
  * PC-8801MA2 loader traced here: E3h = 03h, then E2h = 11h) writes the bank
  * to E3h and RE/WE to E2h, so the port numbers follow the PC-8801. The read
- * of the RE/WE port is inverted, as both sources state.
+ * of the RE/WE port is inverted, as both sources state. With more RAM than
+ * the hardware takes (M216), E3h's further bits are bank bits too.
  */
 static void IOOUTCALL memctrlva_o0e2(UINT port, REG8 dat) {
 	memoryva_88_eram.mode = (UINT8)(dat & 0x11);
@@ -68,17 +69,23 @@ static void IOOUTCALL memctrlva_o0e2(UINT port, REG8 dat) {
 
 static REG8 IOINPCALL memctrlva_i0e2(UINT port) {
 	(void)port;
+	if (memoryva_88_eram_banks == 0 && !np2cfg.vab_enable) {
+		return 0xff; /* M216: no extended RAM */
+	}
 	return (REG8)(~memoryva_88_eram.mode);
 }
 
 static void IOOUTCALL memctrlva_o0e3(UINT port, REG8 dat) {
-	memoryva_88_eram.bank = (UINT8)(dat & 0x0f);
+	memoryva_88_eram.bank = (UINT8)(dat & memoryva_88_eram_bank_mask());
 	(void)port;
 }
 
 static REG8 IOINPCALL memctrlva_i0e3(UINT port) {
 	(void)port;
-	return (REG8)(0xf0 | memoryva_88_eram.bank);
+	if (memoryva_88_eram_banks == 0 && !np2cfg.vab_enable) {
+		return 0xff; /* M216: no extended RAM */
+	}
+	return (REG8)((~memoryva_88_eram_bank_mask() & 0xff) | memoryva_88_eram.bank);
 }
 
 /*
@@ -425,6 +432,7 @@ void memctrlva_reset(void) {
 	memoryva_88_plane = 3;
 	ZeroMemory(&memoryva_88_alu, sizeof(memoryva_88_alu));
 	ZeroMemory(&memoryva_88_eram, sizeof(memoryva_88_eram));
+	(void)memoryva_88_eram_install(np2cfg.v1v2_eram_kb);
 	memoryva_88_dic.bank = 0;
 	memoryva_88_dic.enable = 1;
 	memctrlva_o152(0, 0);

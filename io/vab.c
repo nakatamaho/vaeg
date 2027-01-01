@@ -38,7 +38,7 @@ static BOOL vab_present(void) {
 }
 
 BOOL vab_card_selected(UINT8 eram_bank) {
-	return vab_present() && (((eram_bank >> 2) & 0x03) == VAB_CARD);
+	return vab_present() && ((eram_bank >> 2) == VAB_CARD);
 }
 
 UINT32 vab_ram_offset(UINT8 eram_bank, UINT32 address) {

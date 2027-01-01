@@ -159,6 +159,7 @@ const Entry kEntries[] = {
     {"詳細設定", "Advanced settings"},
     {"メインメモリ容量", "Main memory size"},
     {"現在の実装容量: %u KB", "Currently installed: %u KB"},
+    {"V1/V2 拡張バンク RAM", "V1/V2 extended bank RAM"},
     {"バックアップメモリへ自動反映", "Write to backup memory automatically"},
     {"HDD から起動", "Boot from HDD"},
     {"2TD ドライブ数", "Number of 2TD drives"},

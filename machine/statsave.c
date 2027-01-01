@@ -97,6 +97,7 @@ enum {
 	STATFLAG_MAIN_CPU,
 	STATFLAG_PCG_PHASE,
 	STATFLAG_N80_DISP,
+	STATFLAG_ERAM,
 };
 
 typedef struct {
@@ -814,6 +815,51 @@ static int flagload_ext(STFLAGH sfh, const SFENTRY *tbl) {
 	}
 	(void)tbl;
 	return (ret);
+}
+
+// ---- V1/V2 extended RAM (M216): capacity in KB, then the banks above 512 KB
+
+static UINT32 eram_extra_size(UINT kb) {
+	return (kb > 512) ? (UINT32)(kb - 512) * 1024 : 0;
+}
+
+static int flagsave_eram(STFLAGH sfh) {
+	const UINT kb = memoryva_88_eram_banks * (MEMORYVA_88_ERAM_BANK / 1024);
+	BYTE data[2];
+	int ret;
+
+	STOREINTELWORD(data, kb);
+	ret = statflag_write(sfh, data, sizeof(data));
+	if (eram_extra_size(kb) != 0) {
+		ret |= statflag_write(sfh, memoryva_88_eram_extra, eram_extra_size(kb));
+	}
+	return ret;
+}
+
+static int flagread_eram_kb(STFLAGH sfh, const SFENTRY *tbl, UINT *kb) {
+	BYTE data[2];
+
+	if (sfh->hdr.ver == tbl->ver && sfh->hdr.size >= sizeof(data) &&
+	    statflag_read(sfh, data, sizeof(data)) == STATFLAG_SUCCESS) {
+		*kb = LOADINTELWORD(data);
+		if (memoryva_88_eram_kb_valid(*kb) &&
+		    sfh->hdr.size == sizeof(data) + eram_extra_size(*kb)) {
+			return STATFLAG_SUCCESS;
+		}
+	}
+	statflag_seterr(sfh, "M216_EXTENDED_RAM_STATE");
+	return STATFLAG_FAILURE;
+}
+
+static int flagload_eram(STFLAGH sfh, const SFENTRY *tbl) {
+	UINT kb;
+
+	if (flagread_eram_kb(sfh, tbl, &kb) != STATFLAG_SUCCESS || !memoryva_88_eram_install(kb)) {
+		return STATFLAG_FAILURE;
+	}
+	return (eram_extra_size(kb) != 0)
+	           ? statflag_read(sfh, memoryva_88_eram_extra, eram_extra_size(kb))
+	           : STATFLAG_SUCCESS;
 }
 
 // ---- FM
@@ -1829,6 +1875,10 @@ int statsave_save_checked(const char *filename, char *error, int error_size) {
 			ret |= flagsave_ext(&sffh->sfh, tbl);
 			break;
 
+		case STATFLAG_ERAM:
+			ret |= flagsave_eram(&sffh->sfh);
+			break;
+
 		case STATFLAG_FM:
 			ret |= flagsave_fm(&sffh->sfh, tbl);
 			break;
@@ -2043,6 +2093,11 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 				ret |= flagcheck_veronly(&sffh->sfh, tbl);
 				break;
 
+			case STATFLAG_ERAM: {
+				UINT kb;
+				ret |= flagread_eram_kb(&sffh->sfh, tbl, &kb);
+			} break;
+
 			case STATFLAG_FM:
 				ret |= flagcheck_fm(&sffh->sfh, tbl);
 				break;
@@ -2232,6 +2287,8 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 	memoryn80.port71 = 1;
 	/* States predating explicit startup selection always used automatic. */
 	memoryn80_boot = N80_BOOT_AUTO;
+	/* A state without MEM88ERAMC predates the setting: 512 KB (M216). */
+	(void)memoryva_88_eram_install(512);
 	/* A state without PIC8214 predates 8214 mode: those builds always
 	 * behaved as 8259 mode, so keep that unless the section says otherwise. */
 	pic8214.mode8259 = 1;
@@ -2311,6 +2368,10 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 
 			case STATFLAG_EXT:
 				ret |= flagload_ext(&sffh->sfh, tbl);
+				break;
+
+			case STATFLAG_ERAM:
+				ret |= flagload_eram(&sffh->sfh, tbl);
 				break;
 
 			case STATFLAG_FM:

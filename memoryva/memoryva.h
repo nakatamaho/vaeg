@@ -74,6 +74,24 @@ typedef struct {
 
 extern _MEMORYVA88ERAM memoryva_88_eram;
 
+/*
+ * M216: V1V2_Extended_RAM sets how many banks there are, none included. Banks
+ * 0-15 are main RAM; those beyond the capacity read FFh. Above the 512 KB of
+ * the hardware (a vaeg extension) E3h's upper bits select further banks, kept
+ * here.
+ */
+enum {
+	MEMORYVA_88_ERAM_BANK = 0x8000,
+	MEMORYVA_88_ERAM_STANDARD = 16,
+	MEMORYVA_88_ERAM_MAX = 256
+};
+extern UINT memoryva_88_eram_banks; /* 0, or a power of two from 8 to 256 */
+extern BYTE memoryva_88_eram_extra[(MEMORYVA_88_ERAM_MAX - MEMORYVA_88_ERAM_STANDARD) *
+                                   MEMORYVA_88_ERAM_BANK];
+UINT memoryva_88_eram_bank_mask(void); /* the bank bits E3h holds */
+BOOL memoryva_88_eram_kb_valid(UINT kb);
+BOOL memoryva_88_eram_install(UINT kb); /* at reset, or with a state file's capacity */
+
 /* Optional user-supplied N-BASIC ROM (vaeg extension, bios/romva.c). */
 extern BYTE memoryva_n80[0x8000];
 extern BOOL memoryva_n80_exist;

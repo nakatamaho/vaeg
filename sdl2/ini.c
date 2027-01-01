@@ -29,6 +29,7 @@
 #include "np2.h"
 #include "frontpanel.h"
 #include "dosio.h"
+#include "memoryva.h"
 #include "ini.h"
 #include "librashader/shader_config.h"
 #include "machine/pccore.h"
@@ -366,6 +367,7 @@ static const INITBL iniitem[] = {
     {"MEMswtch", INITYPE_BYTEARG, np2cfg.memsw, 8},
     {"Main_RAM", INITYPE_UINT16, &np2cfg.main_ram, 0},
     {"Main_RAM_Auto", INITYPE_BOOL, &np2cfg.main_ram_auto, 0},
+    {"V1V2_Extended_RAM", INITYPE_UINT16, &np2cfg.v1v2_eram_kb, 0},
     {"Boot_FixedDisk", INITYPE_BOOL, &np2cfg.boot_fixed_disk, 0},
     {"V1V2_Standard", INITYPE_BOOL, &np2cfg.v1v2_standard, 0},
     {"BootMode", INITYPE_UINT8, &np2cfg.boot_mode, 0},
@@ -575,6 +577,11 @@ void initload(void) {
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid Main_RAM=%u; using 640",
 		            np2cfg.main_ram);
 		np2cfg.main_ram = 640;
+	}
+	if (!memoryva_88_eram_kb_valid(np2cfg.v1v2_eram_kb)) {
+		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid V1V2_Extended_RAM=%u; using 256",
+		            np2cfg.v1v2_eram_kb);
+		np2cfg.v1v2_eram_kb = 256;
 	}
 	if (!i8087_clock_valid(np2cfg.i8087_clock_hz)) {
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid NDP8087Hz=%u; using %u",

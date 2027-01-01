@@ -5200,6 +5200,27 @@ static void draw_advanced_settings_menu(void) {
 		ImGui::TextDisabled(TR("現在の実装容量: %u KB"), pccore_mainram_limit() / 1024);
 		ImGui::EndMenu();
 	}
+	// M216: the PC-8801-02N-compatible banks of ports E2h/E3h.
+	if (ImGui::BeginMenu(TR("V1/V2 拡張バンク RAM"))) {
+		const UINT16 capacities[] = {0, 256, 512, 1024, 2048, 4096, 8192};
+		for (UINT16 capacity : capacities) {
+			char label[32];
+			if (capacity == 0) {
+				std::snprintf(label, sizeof(label), "%s", TR("なし"));
+			} else if (capacity < 1024) {
+				std::snprintf(label, sizeof(label), "%u KB", capacity);
+			} else {
+				std::snprintf(label, sizeof(label), "%u MB", capacity / 1024u);
+			}
+			if (ImGui::MenuItem(label, nullptr, np2cfg.v1v2_eram_kb == capacity)) {
+				np2cfg.v1v2_eram_kb = capacity;
+				sysmng_update(SYS_UPDATECFG);
+			}
+		}
+		ImGui::TextDisabled(TR("変更は次のリセットで反映"));
+		ImGui::TextDisabled(TR("現在の実装容量: %u KB"), memoryva_88_eram_banks * 32);
+		ImGui::EndMenu();
+	}
 	if (ImGui::MenuItem(TR("バックアップメモリへ自動反映"), nullptr, np2cfg.main_ram_auto != 0)) {
 		save_main_ram_settings(np2cfg.main_ram, np2cfg.main_ram_auto == 0);
 	}

@@ -69,6 +69,7 @@ typedef struct {
 	/* Installed conventional RAM ceiling; BIOS MEMswtch remains independent. */
 	UINT16 main_ram;
 	UINT8 main_ram_auto;
+	UINT16 v1v2_eram_kb; /* V1/V2 extended RAM (E2h/E3h): 0 (none), 256 to 8192 */
 	/* vaeg: keep the BIOS boot-disk setting on the fixed disk (M106). */
 	UINT8 boot_fixed_disk;
 	/* vaeg extension: report PC-8801 standard speed (S) in V1/V2 mode. */

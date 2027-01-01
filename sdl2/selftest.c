@@ -12953,6 +12953,55 @@ static int test_v1v2_rom_ports(void) {
 		iocore_out8(0x0e2, 0x00);
 	}
 
+	/* M216: every capacity has distinct banks, absent ones read FFh, and E3h
+	 * reads its unused bits as ones. Without the RAM the main memory stays. */
+	if (problem == NULL) {
+		static const UINT16 capacities[] = {0, 256, 512, 1024, 2048, 4096, 8192};
+		const UINT saved_kb = memoryva_88_eram_banks * 32;
+		const UINT8 saved_vab = np2cfg.vab_enable;
+		UINT n;
+
+		np2cfg.vab_enable = 0;
+		for (n = 0; n < NELEMENTS(capacities) && problem == NULL; n++) {
+			const UINT banks = capacities[n] / 32;
+			const UINT held = (banks > 16) ? banks : 16;
+			UINT bank;
+
+			if (!memoryva_88_eram_install(capacities[n]) || memoryva_88_eram_banks != banks) {
+				problem = "extended RAM capacity";
+				break;
+			}
+			iocore_out8(0x0e2, 0x00);
+			upd9002_memorywrite_va(0x17fff, 0x77);
+			iocore_out8(0x0e2, 0x10);
+			for (bank = 0; bank < held; bank++) {
+				iocore_out8(0x0e3, (REG8)bank);
+				upd9002_memorywrite_va(0x17fff, (REG8)(bank ^ 0x5a));
+			}
+			iocore_out8(0x0e2, 0x01);
+			for (bank = 0; bank < 256 && banks != 0; bank++) {
+				const UINT selected = bank % held;
+				iocore_out8(0x0e3, (REG8)bank);
+				if (upd9002_memoryread_va(0x17fff) !=
+				        (REG8)((selected < banks) ? (selected ^ 0x5a) : 0xff) ||
+				    iocore_inp8(0x0e3) != (REG8)((256 - held) | selected)) {
+					problem = "extended RAM banks of a capacity";
+				}
+			}
+			if (banks == 0 && (iocore_inp8(0x0e2) != 0xff || iocore_inp8(0x0e3) != 0xff ||
+			                   upd9002_mainram_read(0x17fff) != ((held - 1) ^ 0x5a))) {
+				problem = "no extended RAM";
+			}
+			iocore_out8(0x0e2, 0x00);
+		}
+		if (memoryva_88_eram_install(768)) {
+			problem = "extended RAM capacity check";
+		}
+		np2cfg.vab_enable = saved_vab;
+		(void)memoryva_88_eram_install(saved_kb);
+		iocore_out8(0x0e3, 0x00);
+	}
+
 	/* Dictionary ROM: F0h bank, F1h bit 0 clear maps it at C000h. */
 	if (problem == NULL) {
 		dicmem[3 * 0x4000 + 0x10] = 0x99;
