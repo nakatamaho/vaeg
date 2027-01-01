@@ -4586,6 +4586,22 @@ static void extra_rom_tooltip(const EXTRAROM_FILE &file) {
  * mkIISR to MR run V1H at 4 MHz). */
 static void draw_dipsw_menu(const char *machine);
 
+/* M216: what a compatible ROM set is, and its author (null: not one). */
+static const char *compatible_rom_text(const char *name) {
+	return milstr_cmp(name, EXTRAROM_PBIOS) == 0
+	           ? TR("BASIC を使わないディスクを起動する、互換の起動 ROM です")
+	           : TR("公式の BASIC ではない、自由な互換 ROM です");
+}
+
+static const char *compatible_rom_credit(const char *name) {
+	if (milstr_cmp(name, EXTRAROM_PBIOS) == 0) {
+		return "pbios (c) cisc 2001, 2002";
+	}
+	return milstr_cmp(name, EXTRAROM_PC88BEHAVIOR) == 0
+	           ? "PC88Behavior (c) 2026 Masakazu Yonehara, MIT License"
+	           : nullptr;
+}
+
 static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	EXTRAROM_PROFILE profile;
 
@@ -4676,8 +4692,8 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	}
 	if (profile.compatible_rom) {
 		ImGui::Separator();
-		ImGui::TextDisabled(TR("公式の BASIC ではない、自由な互換 ROM です"));
-		ImGui::TextDisabled("PC88Behavior (c) 2026 Masakazu Yonehara, MIT License");
+		ImGui::TextDisabled("%s", compatible_rom_text(machine.name));
+		ImGui::TextDisabled("%s", compatible_rom_credit(machine.name));
 	}
 	draw_dipsw_menu(machine.name); // M207
 }
@@ -4871,8 +4887,10 @@ static void draw_extra_rom_machine(const EXTRAROM_MACHINE &machine) {
 	ImGui::EndMenu();
 }
 
-static bool is_behavior_machine(const EXTRAROM_MACHINE &machine) {
-	return milstr_cmp(machine.name, EXTRAROM_PC88BEHAVIOR) == 0;
+static bool is_compatible_machine(const EXTRAROM_MACHINE &machine) {
+	EXTRAROM_PROFILE profile;
+
+	return extrarom_profile(machine.name, &profile) && profile.compatible_rom;
 }
 
 /* 起動 > PC-8801/8001: the models found under extra/, started in the VA's
@@ -4890,12 +4908,14 @@ static void draw_extra_rom_menu(void) {
 			ImGui::SetTooltip(TR("%s/<機種名>/<役割>.rom"), dir);
 		}
 	}
+	bool compatible = false;
 	for (const auto &machine : g_extra_machines) {
-		draw_extra_rom_machine(machine);
-		// M216: the bundled ROM set comes first, apart from the real models.
-		if (is_behavior_machine(machine) && g_extra_machines.size() > 1) {
+		// M216: the compatible ROM sets come first, apart from the real models.
+		if (compatible && !is_compatible_machine(machine)) {
 			ImGui::Separator();
 		}
+		compatible = is_compatible_machine(machine);
+		draw_extra_rom_machine(machine);
 	}
 	ImGui::EndMenu();
 }
@@ -4978,10 +4998,14 @@ static void draw_boot_menu(void) {
 		if (milstr_cmp(machine.model, str_VA1) == 0) {
 			draw_dipsw_menu("PC-88VA"); // M207: the VA2/VA3 have none
 		} else {
-			// M216: the bundled PC-8801 ROM set runs on the VA2's V1/V2 mode.
+			// M216: the compatible PC-8801 ROM sets run on the VA2's V1/V2 mode.
+			bool separated = false;
 			for (const auto &extra : g_extra_machines) {
-				if (is_behavior_machine(extra)) {
-					ImGui::Separator();
+				if (is_compatible_machine(extra)) {
+					if (!separated) {
+						ImGui::Separator();
+						separated = true;
+					}
 					draw_extra_rom_machine(extra);
 				}
 			}
@@ -7760,8 +7784,7 @@ static void draw_about_dialog(void) {
 			if (ImGui::Button("More >>", ImVec2(-1.0f, 0.0f))) {
 				machine_status_publish_info(); // M195: model and mode labels
 				np2info(g_gui.about_info, kAboutInfoTemplate, sizeof(g_gui.about_info), nullptr);
-				if (memoryva_n80_exist &&
-				    milstr_cmp(np2cfg.extra_machine, EXTRAROM_PC88BEHAVIOR) != 0) {
+				if (memoryva_n80_exist && compatible_rom_credit(np2cfg.extra_machine) == nullptr) {
 					const char *id = n80rom_label(memoryva_n80_file);
 					milstr_ncat(g_gui.about_info, " (", sizeof(g_gui.about_info));
 					milstr_ncat(g_gui.about_info, (id != nullptr) ? id : "unreadable",
@@ -7774,14 +7797,13 @@ static void draw_about_dialog(void) {
 					            (extrarom_last_error[0] != '\0') ? extrarom_last_error
 					                                             : np2cfg.extra_machine,
 					            sizeof(g_gui.about_info));
-					if (milstr_cmp(np2cfg.extra_machine, EXTRAROM_PC88BEHAVIOR) == 0) {
+					const char *credit = compatible_rom_credit(np2cfg.extra_machine);
+					if (credit != nullptr) {
 						milstr_ncat(g_gui.about_info, "\n", sizeof(g_gui.about_info));
-						milstr_ncat(g_gui.about_info,
-						            TR("公式の BASIC ではない、自由な互換 ROM です"),
+						milstr_ncat(g_gui.about_info, compatible_rom_text(np2cfg.extra_machine),
 						            sizeof(g_gui.about_info));
-						milstr_ncat(g_gui.about_info,
-						            "\nPC88Behavior (c) 2026 Masakazu Yonehara, MIT License",
-						            sizeof(g_gui.about_info));
+						milstr_ncat(g_gui.about_info, "\n", sizeof(g_gui.about_info));
+						milstr_ncat(g_gui.about_info, credit, sizeof(g_gui.about_info));
 					}
 				}
 				g_gui.about_more = true;

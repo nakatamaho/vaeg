@@ -125,6 +125,8 @@ const Entry kEntries[] = {
      "Turn it on or off with Emulate > Advanced settings > Use N mode (N-BASIC)."},
     {"起動はまだできません", "This model cannot be started yet"},
     {"BASIC の ROM がありません", "The BASIC ROM is missing"},
+    {"BASIC を使わないディスクを起動する、互換の起動 ROM です",
+     "A compatible boot ROM for disks that do not use BASIC"},
     {"公式の BASIC ではない、自由な互換 ROM です", "A free compatible ROM, not the official BASIC"},
     {"n88.rom がありません", "n88.rom is missing"},
     {"ROM がありません", "No ROMs found"},

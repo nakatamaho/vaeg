@@ -24,6 +24,7 @@
 Usage: test_pc88behavior_boot.py VAEG
 """
 import os
+import shutil
 from pathlib import Path
 import struct
 import subprocess
@@ -95,7 +96,7 @@ class Boot(unittest.TestCase):
         self.disk = self.dir / "data.d88"
         self.disk.write_bytes(blank_disk())
 
-    def run_vaeg(self, name, script, *options):
+    def run_vaeg(self, name, script, *options, fdd1="none"):
         out = self.dir / name
         out.mkdir()
         (out / "script").write_text("debug-script 1\nlimit-frame 4000\n" + script,
@@ -104,7 +105,7 @@ class Boot(unittest.TestCase):
         done = subprocess.run(
             [str(VAEG), "--roms", str(self.dir / "roms"), "--cfg", str(out / "vaeg.ini"),
              "--bkupmem", str(out / "bkupmem.bin"), "--nowait", "--mute", "--windowed",
-             "--fdd1", "none", "--fdd2", str(self.disk), "--debug-script", str(out / "script"),
+             "--fdd1", fdd1, "--fdd2", str(self.disk), "--debug-script", str(out / "script"),
              "--debug-output-dir", str(out), *options],
             env=env, cwd=out, capture_output=True, timeout=300, check=False)
         log = done.stderr.decode("utf-8", "replace")
@@ -166,6 +167,50 @@ wait-frame 2020
 exit
 """, "--screenshot", f"2000:{picture}")
         self.check_picture(picture)
+
+    def pbios_folder(self):
+        folder = self.dir / "roms" / "extra" / "pbios"
+        folder.mkdir(parents=True)
+        return folder
+
+    def test_pbios_borrows_characters(self):
+        """extra/pbios without characters gets those of the bundled set. The
+        bundled BASIC stands in for pbios, which is not distributed here."""
+        folder = self.pbios_folder()
+        bundled = VAEG.parent / "extra" / "PC88Behavior"
+        for name in ("n88", "n88_0", "n88_1", "n88_2", "n88_3", "n80", "disk"):
+            shutil.copy(bundled / f"{name}.rom", folder)
+        rows = []
+        for machine in ("PC88Behavior", "pbios"):
+            picture = self.dir / f"{machine}.png"
+            self.run_vaeg(machine, "wait-frame 620\nexit\n", "--extra-machine", machine,
+                          "--n88-mode", "v2", "--n88-clock", "8",
+                          "--screenshot", f"600:{picture}")
+            rows.append(read_png(picture)[-400:])
+        self.assertGreater(sum(min(p) > 200 for row in rows[0] for p in row), 1000)
+        self.assertEqual(rows[0], rows[1])
+
+    @unittest.skipUnless(os.environ.get("VAEG_PBIOS_DIR"), "VAEG_PBIOS_DIR is not set")
+    def test_pbios_boots_lsx(self):
+        """LSX-Dodgers, from the repository's free disk, prints its prompt."""
+        folder = self.pbios_folder()
+        for name in ("n88.rom", "disk.rom"):
+            shutil.copy(Path(os.environ["VAEG_PBIOS_DIR"]) / name, folder)
+        disk = self.dir / "lsx.d88"
+        shutil.copy(Path(__file__).resolve().parents[2] / "z80-measurement" / "images" /
+                    "waitprb-lsx.d88", disk)
+        for mode, clock in (("v2", "8"), ("v1s", "4")):
+            with self.subTest(mode=mode):
+                picture = self.dir / f"{mode}.png"
+                self.run_vaeg(mode, "wait-frame 2420\nexit\n", "--extra-machine", "pbios",
+                              "--n88-mode", mode, "--n88-clock", clock,
+                              "--screenshot", f"2400:{picture}", fdd1=str(disk))
+                rows = read_png(picture)[-400:]
+                white = [sum(min(p) > 200 for p in row) for row in rows]
+                # Title, menu, a blank line and the two lines of the prompt.
+                used = [any(white[y:y + 16]) for y in range(0, 96, 16)]
+                self.assertEqual(used, [True, True, False, True, True, False])
+
 
 if __name__ == "__main__":
     unittest.main()

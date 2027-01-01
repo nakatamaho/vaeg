@@ -32,8 +32,8 @@
 
 UINT8 n88boot_on = 0;
 
-void n88boot_select(BOOL selected) {
-	n88boot_on = selected ? 1 : 0;
+void n88boot_select(UINT8 kind) {
+	n88boot_on = kind;
 }
 
 BOOL n88boot_selected(void) {
@@ -218,6 +218,10 @@ void n88boot_start(void) {
 	/* The ROM set uses the main side's 8255 to the FDD unit without writing
 	 * its mode word: A and low C are inputs, B and high C outputs. */
 	iocore_out8(0xff, 0x91);
+
+	/* pbios leaves the drive motors alone, and the FDC's interrupts run only
+	 * while they turn; 88Behavior's FDD unit starts them itself (port F8h). */
+	fdcsubsys_o_mtrctl(0x03);
 
 	/* The uPD8214 reaches the CPU through IR7 of the master uPD8259, which
 	 * must end its interrupts itself: a PC-8801 program sends no EOI. */

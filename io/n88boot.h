@@ -31,10 +31,15 @@ extern "C" {
  * machine is put directly into the state a PC-8801 program expects (the VA
  * hardware in its 8801 configuration, the Z80 at 0000h), and the 8801
  * display ports the VA leaves to its firmware's I/O trap are answered here.
- * Only 88Behavior (extra/PC88Behavior) uses it.
+ * Only 88Behavior (extra/PC88Behavior) and pbios (extra/pbios) use it.
  */
-void n88boot_select(BOOL selected); /* at reset, when the ROMs are applied */
-extern UINT8 n88boot_on;            /* 0 or 1; recorded in state files */
+enum {
+	N88BOOT_NONE = 0,
+	N88BOOT_BEHAVIOR = 1,
+	N88BOOT_PBIOS = 2
+};
+void n88boot_select(UINT8 kind); /* at reset, when the ROMs are applied */
+extern UINT8 n88boot_on;         /* N88BOOT_*; recorded in state files */
 BOOL n88boot_selected(void);
 void n88boot_start(void);                    /* the last step of the reset */
 void n88boot_video_out(UINT port, REG8 dat); /* OUT 52h-5Bh */

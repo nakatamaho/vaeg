@@ -2098,7 +2098,7 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 		}
 	}
 	if (ret != STATFLAG_FAILURE && n88boot_state != n88boot_on) {
-		statflag_seterr(&sffh->sfh, "M216_88BEHAVIOR_STATE_MACHINE_MISMATCH");
+		statflag_seterr(&sffh->sfh, "M216_COMPATIBLE_ROM_STATE_MISMATCH");
 		ret = STATFLAG_FAILURE;
 	}
 	if (ret != STATFLAG_FAILURE && (!bms_seen || !disk_seen)) {

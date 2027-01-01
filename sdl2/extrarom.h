@@ -56,6 +56,8 @@ enum {
 
 /* M216: the bundled PC88Behavior ROM set, a free PC-8801 compatible ROM. */
 #define EXTRAROM_PC88BEHAVIOR "PC88Behavior"
+/* M216: cisc's pseudo BIOS for disks that do not use BASIC; not bundled. */
+#define EXTRAROM_PBIOS "pbios"
 
 enum {
 	EXTRAROM_MAX_MACHINES = 32,
@@ -108,7 +110,7 @@ typedef struct {
 	BOOL v2;                /* N88-BASIC V2 */
 	BOOL high;              /* 8 MHz (H) as well as 4 MHz (S) */
 	UINT n_role;            /* M114: PC-8001 family: its N-BASIC role; 0 otherwise */
-	BOOL compatible_rom;    /* M216: PC88Behavior; n80.rom is not an N-BASIC */
+	BOOL compatible_rom;    /* M216: PC88Behavior, pbios; no N mode, no VA firmware */
 } EXTRAROM_PROFILE;
 
 #ifdef __cplusplus

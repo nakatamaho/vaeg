@@ -95,6 +95,9 @@ static const struct {
      * FH or later model. Its n80.rom is a part of its N88-BASIC that is
      * called through the N-BASIC bank, so it has no N mode. */
     {EXTRAROM_PC88BEHAVIOR, PC8801_V2_ROLES " kanji2 font", 2, 1, 1, 0, 1},
+    /* M216: a user-supplied free boot ROM without BASIC and characters; the
+     * bundled set gives it the characters it lacks. */
+    {EXTRAROM_PBIOS, "n88 disk", 2, 1, 1, 0, 1},
     {"PC-8001", "n80 font", 2, 0, 0, EXTRAROM_ROLE_N80},
     {"PC-8001mkII", "n80_2 font", 2, 0, 0, EXTRAROM_ROLE_N80_2},
     {"PC-8001mkIISR", "n80_2sr n80_3 font font80sr|fonthira", 2, 0, 0, EXTRAROM_ROLE_N80_2SR},
@@ -887,8 +890,8 @@ const char *extrarom_display_name(const char *name) {
  * show it (docs/agents/tasks/M198_n88_memory_wait.md).
  */
 static const char *const memory_wait_machines[] = {
-    "PC-8801FH",  "PC-8801MH",  "PC-8801FA", "PC-8801MA", "PC-8801FE",
-    "PC-8801MA2", "PC-8801FE2", "PC-8801MC", "PC-98DO",   EXTRAROM_PC88BEHAVIOR,
+    "PC-8801FH",  "PC-8801MH", "PC-8801FA", "PC-8801MA",           "PC-8801FE",    "PC-8801MA2",
+    "PC-8801FE2", "PC-8801MC", "PC-98DO",   EXTRAROM_PC88BEHAVIOR, EXTRAROM_PBIOS,
 };
 
 BOOL extrarom_memory_wait_item(const char *name) {
@@ -937,6 +940,16 @@ static BOOL apply_role(const EXTRAROM_MACHINE *m, UINT role, BYTE *data, UINT si
 	const EXTRAROM_FILE *f = extrarom_choice(m, role);
 
 	return (f != NULL) && (f->size == size) && extrarom_read(m, f, data, size);
+}
+
+/* M216: the characters a compatible ROM lacks come from the bundled set. */
+static BOOL apply_bundled_role(UINT role, BYTE *data, UINT size) {
+	static EXTRAROM_MACHINE bundled;
+	char dir[MAX_PATH];
+
+	machine_dir(EXTRAROM_PC88BEHAVIOR, dir, sizeof(dir));
+	return extrarom_scan_machine(dir, EXTRAROM_PC88BEHAVIOR, &bundled) &&
+	       apply_role(&bundled, role, data, size);
 }
 
 /* font.rom: 2 KiB, or the first half of a 4 KiB image (M216). */
@@ -1039,6 +1052,7 @@ void extrarom_apply(void) {
 	EXTRAROM_PROFILE profile;
 	static BYTE kanji[2][0x20000];
 	static BYTE n80[0x8000];
+	BYTE font[0x1000];
 	char dir[MAX_PATH];
 	const EXTRAROM_FILE *f;
 	UINT i;
@@ -1087,14 +1101,21 @@ void extrarom_apply(void) {
 		subsystemmx_set_absent(TRUE);
 	}
 	for (i = 0; i < 2; i++) {
-		if (!apply_role(&machine, EXTRAROM_ROLE_KANJI1 + i, kanji[i], 0x20000)) {
+		if (!apply_role(&machine, EXTRAROM_ROLE_KANJI1 + i, kanji[i], 0x20000) &&
+		    !(profile.compatible_rom &&
+		      apply_bundled_role(EXTRAROM_ROLE_KANJI1 + i, kanji[i], 0x20000))) {
 			FillMemory(kanji[i], 0x20000, 0xff);
 		}
 		cgrom88_kanji[i] = kanji[i];
 	}
 	/* 8x8 characters: font.rom, else kanji1.rom 1000h-17FFh (MAME). */
-	if (!apply_font(&machine) && (extrarom_choice(&machine, EXTRAROM_ROLE_KANJI1) != NULL)) {
-		CopyMemory(fontmem + 0x41000, kanji[0] + 0x1000, 0x800);
+	if (!apply_font(&machine)) {
+		if (extrarom_choice(&machine, EXTRAROM_ROLE_KANJI1) != NULL) {
+			CopyMemory(fontmem + 0x41000, kanji[0] + 0x1000, 0x800);
+		} else if (profile.compatible_rom &&
+		           apply_bundled_role(EXTRAROM_ROLE_FONT, font, sizeof(font))) {
+			CopyMemory(fontmem + 0x41000, font, 0x800);
+		}
 	}
 	if (!apply_role(&machine, EXTRAROM_ROLE_JISYO, dicmem, 0x80000)) {
 		FillMemory(dicmem, 0x80000, 0xff);
@@ -1104,7 +1125,9 @@ void extrarom_apply(void) {
 	}
 	/* M129: the PC-88VA/VA2 sets are VA ROMs on the VA and keep its display. */
 	memoryva_pc8801 = !same_name(machine.name, "PC-88VA") && !same_name(machine.name, "PC-88VA2");
-	n88boot_select(extrarom_profile(machine.name, &profile) && profile.compatible_rom);
+	n88boot_select(!profile.compatible_rom                   ? N88BOOT_NONE
+	               : same_name(machine.name, EXTRAROM_PBIOS) ? N88BOOT_PBIOS
+	                                                         : N88BOOT_BEHAVIOR);
 	if (n88boot_selected() && (np2cfg.boot_mode == BOOTMODE_N)) {
 		np2cfg.boot_mode = BOOTMODE_V1V2; /* its n80.rom is no N-BASIC */
 	}

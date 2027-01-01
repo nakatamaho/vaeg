@@ -10002,7 +10002,8 @@ static int test_extra_machine(void) {
 	    profile.n_role || profile.compatible_rom ||
 	    !extrarom_profile(EXTRAROM_PC88BEHAVIOR, &profile) || !profile.startable || !profile.v2 ||
 	    !profile.high || profile.n_role || !profile.compatible_rom ||
-	    extrarom_profile("PC-9801", &profile)) {
+	    !extrarom_profile(EXTRAROM_PBIOS, &profile) || !profile.startable ||
+	    !profile.compatible_rom || extrarom_profile("PC-9801", &profile)) {
 		problem = "model profiles";
 	}
 	SPRINTF(root, "vaeg-selftest-%lu-machine", (unsigned long)getpid());
