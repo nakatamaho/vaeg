@@ -730,7 +730,8 @@ land.
   by programmed I/O just after the last data byte, followed by a next
   sector that is missing or does not match (for example 256-byte C0H0 R1
   read ahead of a 512-byte R2), ended with No Data (ST0 40h, ST1 04h)
-  instead of a normal end, depending on timing.
+  instead of a normal end, depending on timing. "Bad allocation table" on
+  `FILES` in N88-BASIC (VA) was this defect (issue #94).
 - **Root cause:** the FDC moved to the next sector one byte time after
   the last data byte, before the sector's two CRC bytes, so a TC arriving
   after that was ignored.

@@ -118,8 +118,6 @@ compression. ROMs are not included. The Web version is at
 - Fast tape loading can miss the end of a BASIC program. Use normal speed.
 - The setup screen that later PC-8801 models open with the PC key is not
   emulated.
-- N88-BASIC (VA) in V2H can report "Bad allocation table" for `FILES`; V2S
-  is not affected (issue #94).
 - On the VA2 model, the number of TVRAM writes in vertical blanking is still
   too large (issue #75).
 
