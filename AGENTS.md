@@ -394,6 +394,14 @@ Release notes may summarize the ledger but do not replace it.
   returned image is admitted there.
   The same M209 distribution conditions apply to the single pristine
   `tools/hardware/sound/m209-sound.d88.xz` in that directory's `ALLOWED`.
+- A maintainer-approved exception (M216, 2027-01-01) admits the free
+  PC88Behavior ROM set (MIT, clean-room, by its author's statement without any
+  bytes of the official ROMs) in `extra/PC88Behavior/` only. Every file is in that
+  directory's allow-list with its SHA-256, is rebuilt byte-for-byte from the
+  pinned upstream commit by the repository's script, and is accompanied by the
+  licences of PC88Behavior, GW-BASIC and the fonts used. Never edit these ROMs
+  by hand, and never place a ROM of any machine there. All other ROMs stay out
+  of Git.
 - Treat private integration asset identities as sensitive. Tracked files must
   use neutral stable test identifiers; do not record private filenames,
   absolute paths, or hashes unless the maintainer explicitly authorizes that
