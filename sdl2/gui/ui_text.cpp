@@ -127,6 +127,8 @@ const Entry kEntries[] = {
     {"BASIC の ROM がありません", "The BASIC ROM is missing"},
     {"BASIC を使わないディスクを起動する、互換の起動 ROM です",
      "A compatible boot ROM for disks that do not use BASIC"},
+    {"pbios00.lzh の n88.rom と disk.rom を extra/pbios/ に置いてください",
+     "Put n88.rom and disk.rom of pbios00.lzh in extra/pbios/"},
     {"公式の BASIC ではない、自由な互換 ROM です", "A free compatible ROM, not the official BASIC"},
     {"n88.rom がありません", "n88.rom is missing"},
     {"ROM がありません", "No ROMs found"},

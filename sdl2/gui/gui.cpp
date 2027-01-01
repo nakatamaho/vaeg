@@ -4893,6 +4893,27 @@ static bool is_compatible_machine(const EXTRAROM_MACHINE &machine) {
 	return extrarom_profile(machine.name, &profile) && profile.compatible_rom;
 }
 
+/* M216: 88Behavior and pbios, the same in both menus. pbios does not come
+ * with vaeg; without its files the entry says where they go. */
+static void draw_compatible_machines(void) {
+	bool pbios = false;
+	for (const auto &machine : g_extra_machines) {
+		if (is_compatible_machine(machine)) {
+			draw_extra_rom_machine(machine);
+			pbios = pbios || milstr_cmp(machine.name, EXTRAROM_PBIOS) == 0;
+		}
+	}
+	if (!pbios && ImGui::BeginMenu(EXTRAROM_PBIOS)) {
+		ImGui::TextDisabled("%s", compatible_rom_text(EXTRAROM_PBIOS));
+		ImGui::TextDisabled("%s", compatible_rom_credit(EXTRAROM_PBIOS));
+		ImGui::Separator();
+		ImGui::TextUnformatted(
+		    TR("pbios00.lzh の n88.rom と disk.rom を extra/pbios/ に置いてください"));
+		ImGui::TextUnformatted("http://retropc.net/cisc/m88/download.html");
+		ImGui::EndMenu();
+	}
+}
+
 /* 起動 > PC-8801/8001: the models found under extra/, started in the VA's
  * V1/V2 mode with their own ROMs. The directory is shown on hover only
  * when nothing was found, so that a long path does not widen the menu. */
@@ -4908,15 +4929,18 @@ static void draw_extra_rom_menu(void) {
 			ImGui::SetTooltip(TR("%s/<機種名>/<役割>.rom"), dir);
 		}
 	}
-	bool compatible = false;
+	bool real_model = false;
 	for (const auto &machine : g_extra_machines) {
-		// M216: the compatible ROM sets come first, apart from the real models.
-		if (compatible && !is_compatible_machine(machine)) {
-			ImGui::Separator();
+		if (!is_compatible_machine(machine)) {
+			draw_extra_rom_machine(machine);
+			real_model = true;
 		}
-		compatible = is_compatible_machine(machine);
-		draw_extra_rom_machine(machine);
 	}
+	// M216: the compatible ROM sets come last, as in the PC-88VA2/VA3 menu.
+	if (real_model) {
+		ImGui::Separator();
+	}
+	draw_compatible_machines();
 	ImGui::EndMenu();
 }
 
@@ -4999,16 +5023,8 @@ static void draw_boot_menu(void) {
 			draw_dipsw_menu("PC-88VA"); // M207: the VA2/VA3 have none
 		} else {
 			// M216: the compatible PC-8801 ROM sets run on the VA2's V1/V2 mode.
-			bool separated = false;
-			for (const auto &extra : g_extra_machines) {
-				if (is_compatible_machine(extra)) {
-					if (!separated) {
-						ImGui::Separator();
-						separated = true;
-					}
-					draw_extra_rom_machine(extra);
-				}
-			}
+			ImGui::Separator();
+			draw_compatible_machines();
 		}
 		ImGui::EndMenu();
 	}
