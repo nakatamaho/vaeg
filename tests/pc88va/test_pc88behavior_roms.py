@@ -59,6 +59,15 @@ class Roms(unittest.TestCase):
         self.flip("n88.rom")
         self.fails("PC88BEHAVIOR_HASH_MISMATCH", BUILD.verify, self.copy)
 
+    def test_changed_rom_and_list(self):
+        self.flip("n88.rom")
+        (self.copy / "SHA256SUMS").write_text(BUILD.sums_text(self.copy), "utf-8")
+        self.fails("PC88BEHAVIOR_NOT_PINNED", BUILD.verify, self.copy)
+
+    def test_empty_licence(self):
+        (self.copy / "license-gw-basic.txt").write_bytes(b"")
+        self.fails("PC88BEHAVIOR_HASH_MISMATCH", BUILD.verify, self.copy)
+
     def test_extra_rom(self):
         shutil.copyfile(self.copy / "n88.rom", self.copy / "jisyo.rom")
         self.fails("PC88BEHAVIOR_FILE_SET", BUILD.verify, self.copy)

@@ -61,6 +61,7 @@ jobs:
           IS_MAIN: ${{ steps.ref.outputs.is_main }}
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          python3 tools/pc88behavior/build.py verify
           track=()
           if [[ "$IS_MAIN" == true ]]; then track=(-DVAEG_BUILD_TRACK=main); fi
           emcmake cmake --preset wasm "${track[@]}" -DVAEG_ENABLE_LOCAL_MP4_ENCODERS=OFF

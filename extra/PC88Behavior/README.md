@@ -14,7 +14,7 @@ author's statement, holds no bytes of the official ROMs.
 
 The files are the unmodified output of the project's builders, renamed to the
 role names of vaeg. `n80.rom` is a part of this BASIC, not an N-BASIC.
-`SHA256SUMS` lists them. `python3 tools/pc88behavior/build.py check --work-dir
+`SHA256SUMS` lists them and the licences. `python3 tools/pc88behavior/build.py check --work-dir
 <directory>` in the vaeg repository rebuilds them from the commit above and
 compares them. Do not edit them, and do not add other ROMs here.
 

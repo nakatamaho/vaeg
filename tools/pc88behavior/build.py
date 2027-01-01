@@ -21,26 +21,32 @@
 # OF THE POSSIBILITY OF SUCH DAMAGE.
 """Build or check the PC88Behavior ROM set in extra/PC88Behavior/ (M216).
 
-  build.py verify                      the tracked files match SHA256SUMS
-  build.py build --work-dir DIR        fetch the pinned sources, build DIR/rom
+  build.py verify                      the tracked files are the pinned ones
+  build.py build --work-dir DIR        fetch the pinned sources and build the
+                                       ROMs in a new DIR/build-*/rom
   build.py check --work-dir DIR        build and compare with the tracked files
   build.py update --work-dir DIR       build and replace the tracked files
 
-The ROMs are never edited by hand: change PINNED_COMMIT and run update.
+The ROMs are never edited by hand: change PINNED_COMMIT, run update and
+set SUMS_SHA256 to the value it prints.
 """
 import argparse
 import hashlib
 import io
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 
 UPSTREAM = "https://github.com/uraraworks/PC88Behavior.git"
 PINNED_COMMIT = "003c764315544b61d87fab7a6dc4e180c4d169a1"
+# SHA-256 of SHA256SUMS, which lists the ROMs of this commit and the licences.
+SUMS_SHA256 = "8bd7f70e569bbfe576a0deea2c4d3d6aa6bb429659d7e67f37bc4410725e1f0f"
 # The start-up banner shows these; the upstream default is the local date.
 BUILD_DATE = "2026-12-02"
 FONTS = {
@@ -59,9 +65,9 @@ ROMS = {
     "DISK.ROM": "disk.rom", "FONT.ROM": "font.rom",
     "KANJI1.ROM": "kanji1.rom", "KANJI2.ROM": "kanji2.rom",
 }
-DOCUMENTS = {"README.md", "SHA256SUMS", "LICENSE.txt", "license-gw-basic.txt",
-             "license-misaki.txt", "license-shinonome.txt",
-             "license-unscii.txt"}
+LICENCES = {"LICENSE.txt", "license-gw-basic.txt", "license-misaki.txt",
+            "license-shinonome.txt", "license-unscii.txt"}
+DOCUMENTS = LICENCES | {"README.md", "SHA256SUMS"}
 TRACKED = Path(__file__).resolve().parents[2] / "extra" / "PC88Behavior"
 
 
@@ -77,7 +83,7 @@ def sha256(data):
 
 def sums_text(directory):
     return "".join(f"{sha256((directory / name).read_bytes())}  {name}\n"
-                   for name in sorted(ROMS.values()))
+                   for name in sorted(set(ROMS.values()) | LICENCES))
 
 
 def verify(directory):
@@ -90,6 +96,8 @@ def verify(directory):
                          f"missing {sorted(expected - names)}")
     if (directory / "SHA256SUMS").read_text("utf-8") != sums_text(directory):
         raise CheckError("PC88BEHAVIOR_HASH_MISMATCH", "SHA256SUMS")
+    if sha256((directory / "SHA256SUMS").read_bytes()) != SUMS_SHA256:
+        raise CheckError("PC88BEHAVIOR_NOT_PINNED", "SHA256SUMS")
     if PINNED_COMMIT not in (directory / "README.md").read_text("utf-8"):
         raise CheckError("PC88BEHAVIOR_COMMIT_MISMATCH", "README.md")
 
@@ -134,10 +142,10 @@ def build(work):
     work = work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     source = fetch(work)
-    upstream, rom = work / "upstream-out", work / "rom"
-    for directory in (upstream, rom):
-        shutil.rmtree(directory, ignore_errors=True)
-        directory.mkdir()
+    output = Path(tempfile.mkdtemp(prefix="build-", dir=work))
+    upstream, rom = output / "upstream-out", output / "rom"
+    upstream.mkdir()
+    rom.mkdir()
     env = dict(os.environ, PC88_BUILD_DATE=BUILD_DATE,
                PC88_BUILD_REV=PINNED_COMMIT[:7], PYTHONDONTWRITEBYTECODE="1")
     for command in (["src/build_main_rom.py", str(upstream)],
@@ -170,6 +178,13 @@ def main():
                     shutil.copyfile(rom / name, TRACKED / name)
                 (TRACKED / "SHA256SUMS").write_text(
                     sums_text(TRACKED), "utf-8", newline="\n")
+                readme = TRACKED / "README.md"
+                readme.write_text(
+                    re.sub(r"(?m)^- Commit: [0-9a-f]{40}$",
+                           f"- Commit: {PINNED_COMMIT}",
+                           readme.read_text("utf-8")), "utf-8", newline="\n")
+                print("SUMS_SHA256 =",
+                      sha256((TRACKED / "SHA256SUMS").read_bytes()))
             else:
                 print(rom)
     except CheckError as error:
