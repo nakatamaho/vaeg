@@ -51,6 +51,39 @@ compatibility mode and a PC-8801 remain. (M129 had modelled one, the uPD3301
 whole-screen reverse with monochrome graphics; M139 removed it, as a
 PC-8801mkIISR reverses as the VA does.)
 
+### 88Behavior (M216)
+
+The bundled [PC88Behavior](../../extra/PC88Behavior/README.md) set is the
+exception: it runs on the same V1/V2 hardware, but neither the VA firmware nor
+any VA ROM takes part, whether the VA ROMs are present or not.
+`io/n88boot.c` sets the machine up at reset and starts the ROM set in the
+uPD70008 mode:
+
+- the memory switches' defaults when there are none, the CPU's internal units,
+  the timers, and the mode and clock registers;
+- the TSP, one text screen, graphics screen 0 and both palette sets;
+- the uPD8259, so that the uPD8214's interrupts reach the CPU;
+- while it runs, ports 52h-5Bh (background, overlay, palette), which on the VA
+  the firmware handles.
+
+It is chosen with `起動 -> PC-88VA2/VA3 -> 88Behavior` or
+`起動 -> PC-8801/8001 -> 88Behavior` (English: `Boot`), or with
+`--extra-machine PC88Behavior`. When the VA ROM set is not complete, and neither
+the command line nor the configuration names a machine, vaeg starts it in V2 mode
+at 8 MHz for that session; the configuration is not changed.
+
+Limits that come from this ROM set:
+
+- It drives the 24.8 kHz, 400-line screen only, so the 15 kHz monitor setting
+  has no effect.
+- Its FDD unit program waits only about 13 ms for the FDC. The head load and
+  the rotation of the disk therefore take no time in this mode; seeks still do.
+- With a disk that does not boot in drive 1 at the start, BASIC does not
+  appear. Put a data disk in drive 2, or insert it after the start.
+- File names need the drive number, as in `save "2:name",a`; programs are saved
+  and loaded as text (`,a`).
+- Software for the real N88-BASIC is not guaranteed to run.
+
 ### Base VA model and modes
 
 | Model directory | Base | Modes offered |

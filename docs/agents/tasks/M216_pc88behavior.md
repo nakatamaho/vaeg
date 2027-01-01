@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M216 — 互換 ROM PC88Behavior の同梱と Behavior モード
 
-Status: **PLANNED; implementation NOT_STARTED; G216 human gate PENDING.**
+Status: **IMPLEMENTED (2027-01-01); G216 human gate PENDING.**
 Branch: `milestone/m216-pc88behavior`; commit prefix `M216:`.
 
 ## 依頼（保守者、2027-01-01）
@@ -103,6 +103,21 @@ UI からも選べるようにする。PC-88VA2/VA3 のメニューからも、P
 - 空のデータディスクで `SAVE ,A`、`FILES`、`LOAD` を確かめる。
 - VA の ROM があるときの既存の起動（V3、V1/V2、PC-8801、PC-8001）が変わらない。
 - `vaeg_ui_text`、`vaeg_ui_text_coverage`、ローカルの ctest。
+
+## 実装
+
+- 段階 1: `extra/PC88Behavior/`、`tools/pc88behavior/build.py`、各パッケージ。
+- 段階 2: 起動メニューの `PC-88VA2/VA3` と `PC-8801/8001` の両方に `88Behavior`。
+- 段階 3: `io/n88boot.c`。VA のファームウェアを使わず、リセットのときに自作の
+  初期化で始める。ほかの ROM の有無にかかわらず同じ経路である。仕組みと制限は
+  [PC-8801 machines](../../modernization/pc8801-machines.md#88behavior-m216)。
+
+| 確認 | 結果 |
+|---|---|
+| `tools/pc88behavior/build.py` の組み立て直しとの一致 | PASS |
+| `vaeg_pc88behavior_boot`（ROM なしの起動、`LINE`、`SAVE ,A`、ステートの保存と復元） | PASS |
+| ローカルの ctest 212 件（一部は入力がなく skip） | PASS。`vaeg_hostdrv_linux_write` と `vaeg_hostdrv_linux_retirement` は並列実行では時間切れ、単独では PASS |
+| 日本語と英語のメニューの表示 | PASS |
 
 ## G216
 

@@ -33,6 +33,7 @@ Disk images and guest WAV payloads are not included. The ROMs of the
 machines are not included and must be extracted from hardware you own.
 The free PC-8801 compatible ROM set PC88Behavior is included in
 extra/PC88Behavior with its licenses; keep that directory beside vaeg.
+Without the ROMs of a PC-88VA, vaeg starts it as 88Behavior.
 
 Files supplied by the release package
 -------------------------------------
