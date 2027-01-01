@@ -1116,7 +1116,11 @@ endif()
 if(UNIX)
     target_link_libraries(vaeg_sdl2 PRIVATE m)
 endif()
-# M216: the free PC-8801 compatible ROM set goes beside the program.
+# M216: the free PC-8801 compatible ROM set goes beside the program, again
+# when one of its files changes.
+file(GLOB VAEG_PC88BEHAVIOR_FILES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/extra/PC88Behavior/*")
+set_property(TARGET vaeg_sdl2 APPEND PROPERTY LINK_DEPENDS ${VAEG_PC88BEHAVIOR_FILES})
 if(EMSCRIPTEN)
     target_link_options(vaeg_sdl2 PRIVATE
         "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/extra/PC88Behavior@/extra/PC88Behavior\"")
