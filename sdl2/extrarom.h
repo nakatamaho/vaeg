@@ -54,6 +54,9 @@ enum {
 	EXTRAROM_ROLES
 };
 
+/* M216: the bundled PC88Behavior ROM set, a free PC-8801 compatible ROM. */
+#define EXTRAROM_PC88BEHAVIOR "PC88Behavior"
+
 enum {
 	EXTRAROM_MAX_MACHINES = 32,
 	EXTRAROM_MAX_FILES = 32,
@@ -105,6 +108,7 @@ typedef struct {
 	BOOL v2;                /* N88-BASIC V2 */
 	BOOL high;              /* 8 MHz (H) as well as 4 MHz (S) */
 	UINT n_role;            /* M114: PC-8001 family: its N-BASIC role; 0 otherwise */
+	BOOL compatible_rom;    /* M216: PC88Behavior; n80.rom is not an N-BASIC */
 } EXTRAROM_PROFILE;
 
 #ifdef __cplusplus
@@ -129,6 +133,7 @@ BOOL extrarom_read(const EXTRAROM_MACHINE *machine, const EXTRAROM_FILE *file, B
                    UINT size);
 int extrarom_list(void);
 const char *extrarom_machine_name(const char *name);
+const char *extrarom_display_name(const char *name);
 BOOL extrarom_profile(const char *name, EXTRAROM_PROFILE *out);
 /* M198: whether the model's setup has the メモリーウエイト item. */
 BOOL extrarom_memory_wait_item(const char *name);

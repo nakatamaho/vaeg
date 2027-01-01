@@ -43,6 +43,7 @@
 #include "subsystem.h"
 #include "subsystemmx.h"
 
+#include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,9 +56,9 @@ const char *const extrarom_role_names[EXTRAROM_ROLES] = {
 
 /* Accepted sizes of each role (0 ends the list). */
 static const UINT32 role_sizes[EXTRAROM_ROLES][2] = {
-    {0x8000, 0},  {0x2000, 0},  {0x2000, 0}, {0x2000, 0},     {0x2000, 0},  {0x6000, 0x8000},
-    {0x8000, 0},  {0x8000, 0},  {0xa000, 0}, {0x800, 0x2000}, {0x20000, 0}, {0x20000, 0},
-    {0x80000, 0}, {0x10000, 0}, {0x800, 0},  {0x1000, 0},     {0x800, 0},   {0x2000, 0}};
+    {0x8000, 0},  {0x2000, 0},  {0x2000, 0},     {0x2000, 0},     {0x2000, 0},  {0x6000, 0x8000},
+    {0x8000, 0},  {0x8000, 0},  {0xa000, 0},     {0x800, 0x2000}, {0x20000, 0}, {0x20000, 0},
+    {0x80000, 0}, {0x10000, 0}, {0x800, 0x1000}, {0x1000, 0},     {0x800, 0},   {0x2000, 0}};
 
 /*
  * Models and the roles each needs; "a|b" accepts either. Requirements
@@ -87,7 +88,12 @@ static const struct {
 	UINT8 v2;
 	UINT8 high;
 	UINT8 n_role;
+	UINT8 compatible_rom;
 } machine_table[] = {
+    /* M216: a free PC-8801 compatible ROM set bundled with vaeg, run as an
+     * FH or later model. Its n80.rom is a part of its N88-BASIC that is
+     * called through the N-BASIC bank, so it has no N mode. */
+    {EXTRAROM_PC88BEHAVIOR, PC8801_V2_ROLES " kanji2 font", 2, 1, 1, 0, 1},
     {"PC-8001", "n80 font", 2, 0, 0, EXTRAROM_ROLE_N80},
     {"PC-8001mkII", "n80_2 font", 2, 0, 0, EXTRAROM_ROLE_N80_2},
     {"PC-8001mkIISR", "n80_2sr n80_3 font font80sr|fonthira", 2, 0, 0, EXTRAROM_ROLE_N80_2SR},
@@ -555,6 +561,35 @@ void extrarom_dir(char *path, int size) {
 	getbiospath(path, "extra", size);
 }
 
+/* M216: the bundled set is below the ROM directory or, when the ROMs are
+ * elsewhere (--roms), beside the program. */
+static BOOL bundled_dir(char *path, int size) {
+	char *base = SDL_GetBasePath();
+
+	if (base == NULL) {
+		return FALSE;
+	}
+	file_cpyname(path, base, size);
+	SDL_free(base);
+	file_setseparator(path, size);
+	file_catname(path, "extra", size);
+	file_setseparator(path, size);
+	file_catname(path, EXTRAROM_PC88BEHAVIOR, size);
+	return (file_attr(path) != -1) && (file_attr(path) & FILEATTR_DIRECTORY);
+}
+
+static void machine_dir(const char *name, char *path, int size) {
+	char bundled[MAX_PATH];
+
+	extrarom_dir(path, size);
+	file_setseparator(path, size);
+	file_catname(path, name, size);
+	if (same_name(name, EXTRAROM_PC88BEHAVIOR) && (file_attr(path) == -1) &&
+	    bundled_dir(bundled, sizeof(bundled))) {
+		file_cpyname(path, bundled, size);
+	}
+}
+
 static int machine_order(const char *name) {
 	UINT i;
 
@@ -575,7 +610,8 @@ static int compare_machines(const void *a, const void *b) {
 	return (ox != oy) ? (ox - oy) : strcmp(x->name, y->name);
 }
 
-/* Every directory below extra/, known models first in model order. */
+/* Every directory below extra/ and the bundled set, known models first in
+ * model order. */
 UINT extrarom_scan(EXTRAROM_MACHINE *machines, UINT count) {
 	char base[MAX_PATH];
 	char dirs[EXTRAROM_MAX_MACHINES][64];
@@ -587,23 +623,22 @@ UINT extrarom_scan(EXTRAROM_MACHINE *machines, UINT count) {
 
 	extrarom_dir(base, sizeof(base));
 	fl = file_list1st(base, &fli);
-	if (fl == FLISTH_INVALID) {
-		return 0;
+	if (fl != FLISTH_INVALID) {
+		do {
+			char path[MAX_PATH];
+			if ((fli.path[0] == '.') || (ndirs >= NELEMENTS(dirs)) ||
+			    (strlen(fli.path) >= sizeof(dirs[0]))) {
+				continue;
+			}
+			file_cpyname(path, base, sizeof(path));
+			file_setseparator(path, sizeof(path));
+			file_catname(path, fli.path, sizeof(path));
+			if ((file_attr(path) != -1) && (file_attr(path) & FILEATTR_DIRECTORY)) {
+				milstr_ncpy(dirs[ndirs++], fli.path, sizeof(dirs[0]));
+			}
+		} while (file_listnext(fl, &fli) == SUCCESS);
+		file_listclose(fl);
 	}
-	do {
-		char path[MAX_PATH];
-		if ((fli.path[0] == '.') || (ndirs >= NELEMENTS(dirs)) ||
-		    (strlen(fli.path) >= sizeof(dirs[0]))) {
-			continue;
-		}
-		file_cpyname(path, base, sizeof(path));
-		file_setseparator(path, sizeof(path));
-		file_catname(path, fli.path, sizeof(path));
-		if ((file_attr(path) != -1) && (file_attr(path) & FILEATTR_DIRECTORY)) {
-			milstr_ncpy(dirs[ndirs++], fli.path, sizeof(dirs[0]));
-		}
-	} while (file_listnext(fl, &fli) == SUCCESS);
-	file_listclose(fl);
 
 	for (i = 0; (i < ndirs) && (found < count); i++) {
 		char path[MAX_PATH];
@@ -611,6 +646,15 @@ UINT extrarom_scan(EXTRAROM_MACHINE *machines, UINT count) {
 		file_setseparator(path, sizeof(path));
 		file_catname(path, dirs[i], sizeof(path));
 		if (extrarom_scan_machine(path, dirs[i], &machines[found])) {
+			found++;
+		}
+	}
+	for (i = 0; (i < found) && !same_name(machines[i].name, EXTRAROM_PC88BEHAVIOR); i++) {
+	}
+	if ((i == found) && (found < count)) {
+		char path[MAX_PATH];
+		if (bundled_dir(path, sizeof(path)) &&
+		    extrarom_scan_machine(path, EXTRAROM_PC88BEHAVIOR, &machines[found])) {
 			found++;
 		}
 	}
@@ -829,6 +873,11 @@ const char *extrarom_machine_name(const char *name) {
 	return NULL;
 }
 
+/* M216: the name shown on the screen. */
+const char *extrarom_display_name(const char *name) {
+	return same_name(name, EXTRAROM_PC88BEHAVIOR) ? "88Behavior" : name;
+}
+
 /*
  * M198: the models whose setup screen (初期設定) has the item メモリーウエイト
  * (ON/OFF): every model from the FH/MH on, the PC-98DO included
@@ -837,7 +886,7 @@ const char *extrarom_machine_name(const char *name) {
  */
 static const char *const memory_wait_machines[] = {
     "PC-8801FH",  "PC-8801MH",  "PC-8801FA", "PC-8801MA", "PC-8801FE",
-    "PC-8801MA2", "PC-8801FE2", "PC-8801MC", "PC-98DO",
+    "PC-8801MA2", "PC-8801FE2", "PC-8801MC", "PC-98DO",   EXTRAROM_PC88BEHAVIOR,
 };
 
 BOOL extrarom_memory_wait_item(const char *name) {
@@ -864,6 +913,7 @@ BOOL extrarom_profile(const char *name, EXTRAROM_PROFILE *out) {
 			out->v2 = machine_table[i].v2 ? TRUE : FALSE;
 			out->high = machine_table[i].high ? TRUE : FALSE;
 			out->n_role = machine_table[i].n_role;
+			out->compatible_rom = machine_table[i].compatible_rom ? TRUE : FALSE;
 			return TRUE;
 		}
 	}
@@ -885,6 +935,18 @@ static BOOL apply_role(const EXTRAROM_MACHINE *m, UINT role, BYTE *data, UINT si
 	const EXTRAROM_FILE *f = extrarom_choice(m, role);
 
 	return (f != NULL) && (f->size == size) && extrarom_read(m, f, data, size);
+}
+
+/* font.rom: 2 KiB, or the first half of a 4 KiB image (M216). */
+static BOOL apply_font(const EXTRAROM_MACHINE *m) {
+	BYTE font[0x1000];
+	const EXTRAROM_FILE *f = extrarom_choice(m, EXTRAROM_ROLE_FONT);
+
+	if ((f == NULL) || (f->size > sizeof(font)) || !extrarom_read(m, f, font, f->size)) {
+		return FALSE;
+	}
+	CopyMemory(fontmem + 0x41000, font, 0x800);
+	return TRUE;
 }
 
 /*
@@ -911,7 +973,7 @@ static void apply_pc8001(const EXTRAROM_MACHINE *machine, UINT n_role) {
 	} else {
 		subsystemmx_set_absent(TRUE);
 	}
-	(void)apply_role(machine, EXTRAROM_ROLE_FONT, fontmem + 0x41000, 0x800);
+	(void)apply_font(machine);
 	np2cfg.boot_mode = BOOTMODE_N;
 	memoryva_pc8001 = TRUE;
 	memoryn80.model = n_role == EXTRAROM_ROLE_N80_2SR ? 2 : n_role == EXTRAROM_ROLE_N80_2 ? 1 : 0;
@@ -975,7 +1037,6 @@ void extrarom_apply(void) {
 	EXTRAROM_PROFILE profile;
 	static BYTE kanji[2][0x20000];
 	static BYTE n80[0x8000];
-	char base[MAX_PATH];
 	char dir[MAX_PATH];
 	const EXTRAROM_FILE *f;
 	UINT i;
@@ -984,10 +1045,7 @@ void extrarom_apply(void) {
 	if (np2cfg.extra_machine[0] == '\0') {
 		return;
 	}
-	extrarom_dir(base, sizeof(base));
-	file_cpyname(dir, base, sizeof(dir));
-	file_setseparator(dir, sizeof(dir));
-	file_catname(dir, np2cfg.extra_machine, sizeof(dir));
+	machine_dir(np2cfg.extra_machine, dir, sizeof(dir));
 	if (!extrarom_scan_machine(dir, np2cfg.extra_machine, &machine) ||
 	    !extrarom_startable(&machine)) {
 		snprintf(extrarom_last_error, sizeof(extrarom_last_error), "%.60s: no BASIC ROM in extra/",
@@ -1033,8 +1091,7 @@ void extrarom_apply(void) {
 		cgrom88_kanji[i] = kanji[i];
 	}
 	/* 8x8 characters: font.rom, else kanji1.rom 1000h-17FFh (MAME). */
-	if (!apply_role(&machine, EXTRAROM_ROLE_FONT, fontmem + 0x41000, 0x800) &&
-	    (extrarom_choice(&machine, EXTRAROM_ROLE_KANJI1) != NULL)) {
+	if (!apply_font(&machine) && (extrarom_choice(&machine, EXTRAROM_ROLE_KANJI1) != NULL)) {
 		CopyMemory(fontmem + 0x41000, kanji[0] + 0x1000, 0x800);
 	}
 	if (!apply_role(&machine, EXTRAROM_ROLE_JISYO, dicmem, 0x80000)) {

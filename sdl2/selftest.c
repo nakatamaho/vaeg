@@ -9831,6 +9831,13 @@ static int test_extra_roms(void) {
 				msr = &machines[i];
 			}
 		}
+		/* M216: the set beside the program is listed first. */
+		if ((count != 0) && (strcmp(machines[0].name, EXTRAROM_PC88BEHAVIOR) == 0)) {
+			if (machines[0].missing[0] != '\0') {
+				problem = "roles of the bundled PC88Behavior set";
+			}
+			count--;
+		}
 		if ((count != 2) || (m88 == NULL) || (msr == NULL) || (m88 > msr)) {
 			problem = "machine directories and their order";
 		}
@@ -9992,7 +9999,10 @@ static int test_extra_machine(void) {
 	    !extrarom_profile("PC-8001", &profile) || !profile.startable ||
 	    (profile.n_role != EXTRAROM_ROLE_N80) || !extrarom_profile("PC-8001mkII", &profile) ||
 	    (profile.n_role != EXTRAROM_ROLE_N80_2) || !extrarom_profile("PC-8801MA", &profile) ||
-	    profile.n_role || extrarom_profile("PC-9801", &profile)) {
+	    profile.n_role || profile.compatible_rom ||
+	    !extrarom_profile(EXTRAROM_PC88BEHAVIOR, &profile) || !profile.startable || !profile.v2 ||
+	    !profile.high || profile.n_role || !profile.compatible_rom ||
+	    extrarom_profile("PC-9801", &profile)) {
 		problem = "model profiles";
 	}
 	SPRINTF(root, "vaeg-selftest-%lu-machine", (unsigned long)getpid());

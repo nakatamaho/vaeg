@@ -42,6 +42,13 @@
 BOOL machine_status_n_selected(void) {
 	/* This is the live N-ROM selector used by the VA memory mapping, not
 	 * BOOTMODE_N (an internal startup route, also used for N80-family ROMs). */
+	EXTRAROM_PROFILE profile;
+
+	/* M216: PC88Behavior's BASIC calls into this bank; it is not N mode. */
+	if (np2cfg.extra_machine[0] && extrarom_profile(np2cfg.extra_machine, &profile) &&
+	    profile.compatible_rom) {
+		return FALSE;
+	}
 	return memoryva_88_mode && memoryva_n80_exist && (memoryva_88_port31 & 0x04);
 }
 
@@ -96,7 +103,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 		if (extrarom_profile(np2cfg.extra_machine, &profile))
 			family = mode_label_family(profile.v2, profile.high);
 	}
-	snprintf(status->machine, sizeof(status->machine), "%s", name);
+	snprintf(status->machine, sizeof(status->machine), "%s", extrarom_display_name(name));
 	status->has_sgp = strcmp(name, "PC-88VA") == 0 || strcmp(name, "PC-88VA2/3") == 0;
 	status->compatible = memoryva_88_mode != 0;
 	status->mode_id = machine_status_mode();

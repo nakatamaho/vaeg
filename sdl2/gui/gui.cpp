@@ -4598,7 +4598,8 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	const bool standard = np2cfg.v1v2_standard != 0;
 	// M114: the PC-8001 family starts in N mode only, from its own N-BASIC.
 	const UINT n_role = profile.n_role ? profile.n_role : static_cast<UINT>(EXTRAROM_ROLE_N80);
-	const bool has_n80 = extrarom_choice(&machine, n_role) != nullptr;
+	const bool has_n80 =
+	    !profile.compatible_rom && extrarom_choice(&machine, n_role) != nullptr;
 	static const struct {
 		bool v1;
 		bool standard;
@@ -4671,6 +4672,11 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 	if (!ready) {
 		ImGui::TextDisabled(profile.n_role ? TR("BASIC の ROM がありません")
 		                                   : TR("n88.rom がありません"));
+	}
+	if (profile.compatible_rom) {
+		ImGui::Separator();
+		ImGui::TextDisabled(TR("公式の BASIC ではない、自由な互換 ROM です"));
+		ImGui::TextDisabled("PC88Behavior (c) 2026 Masakazu Yonehara, MIT License");
 	}
 	draw_dipsw_menu(machine.name); // M207
 }
@@ -4849,7 +4855,7 @@ static void draw_extra_rom_files(const EXTRAROM_MACHINE &machine) {
 }
 
 static void draw_extra_rom_machine(const EXTRAROM_MACHINE &machine) {
-	std::string title = machine.name;
+	std::string title = extrarom_display_name(machine.name);
 	if (!machine.known) {
 		title += TR(" (機種不明)");
 	} else if (machine.missing[0] != '\0') {
@@ -4862,6 +4868,10 @@ static void draw_extra_rom_machine(const EXTRAROM_MACHINE &machine) {
 	ImGui::Separator();
 	draw_extra_rom_files(machine);
 	ImGui::EndMenu();
+}
+
+static bool is_behavior_machine(const EXTRAROM_MACHINE &machine) {
+	return milstr_cmp(machine.name, EXTRAROM_PC88BEHAVIOR) == 0;
 }
 
 /* 起動 > PC-8801/8001: the models found under extra/, started in the VA's
@@ -4881,6 +4891,10 @@ static void draw_extra_rom_menu(void) {
 	}
 	for (const auto &machine : g_extra_machines) {
 		draw_extra_rom_machine(machine);
+		// M216: the bundled ROM set comes first, apart from the real models.
+		if (is_behavior_machine(machine) && g_extra_machines.size() > 1) {
+			ImGui::Separator();
+		}
 	}
 	ImGui::EndMenu();
 }
@@ -4962,6 +4976,14 @@ static void draw_boot_menu(void) {
 		}
 		if (milstr_cmp(machine.model, str_VA1) == 0) {
 			draw_dipsw_menu("PC-88VA"); // M207: the VA2/VA3 have none
+		} else {
+			// M216: the bundled PC-8801 ROM set runs on the VA2's V1/V2 mode.
+			for (const auto &extra : g_extra_machines) {
+				if (is_behavior_machine(extra)) {
+					ImGui::Separator();
+					draw_extra_rom_machine(extra);
+				}
+			}
 		}
 		ImGui::EndMenu();
 	}
@@ -7737,7 +7759,8 @@ static void draw_about_dialog(void) {
 			if (ImGui::Button("More >>", ImVec2(-1.0f, 0.0f))) {
 				machine_status_publish_info(); // M195: model and mode labels
 				np2info(g_gui.about_info, kAboutInfoTemplate, sizeof(g_gui.about_info), nullptr);
-				if (memoryva_n80_exist) {
+				if (memoryva_n80_exist &&
+				    milstr_cmp(np2cfg.extra_machine, EXTRAROM_PC88BEHAVIOR) != 0) {
 					const char *id = n80rom_label(memoryva_n80_file);
 					milstr_ncat(g_gui.about_info, " (", sizeof(g_gui.about_info));
 					milstr_ncat(g_gui.about_info, (id != nullptr) ? id : "unreadable",
