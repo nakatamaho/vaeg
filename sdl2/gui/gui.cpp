@@ -2136,6 +2136,7 @@ static void select_boot(const char *model, int boot_mode, bool v1, bool standard
                         UINT8 clock = PCCORE_88_CLOCK_FOLLOW_HS) {
 	const UINT16 old_sound = np2cfg.SOUND_SW;
 
+	np2_boot_selected();
 	np2_select_boot_model(model);
 	if (np2cfg.SOUND_SW != old_sound) {
 		soundrenewal = 1;
@@ -7773,6 +7774,15 @@ static void draw_about_dialog(void) {
 					            (extrarom_last_error[0] != '\0') ? extrarom_last_error
 					                                             : np2cfg.extra_machine,
 					            sizeof(g_gui.about_info));
+					if (milstr_cmp(np2cfg.extra_machine, EXTRAROM_PC88BEHAVIOR) == 0) {
+						milstr_ncat(g_gui.about_info, "\n", sizeof(g_gui.about_info));
+						milstr_ncat(g_gui.about_info,
+						            TR("公式の BASIC ではない、自由な互換 ROM です"),
+						            sizeof(g_gui.about_info));
+						milstr_ncat(g_gui.about_info,
+						            "\nPC88Behavior (c) 2026 Masakazu Yonehara, MIT License",
+						            sizeof(g_gui.about_info));
+					}
 				}
 				g_gui.about_more = true;
 			}
