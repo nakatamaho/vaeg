@@ -585,7 +585,8 @@ static void machine_dir(const char *name, char *path, int size) {
 	extrarom_dir(path, size);
 	file_setseparator(path, size);
 	file_catname(path, name, size);
-	if (same_name(name, EXTRAROM_PC88BEHAVIOR) && (file_attr(path) == -1) &&
+	if (same_name(name, EXTRAROM_PC88BEHAVIOR) &&
+	    ((file_attr(path) == -1) || !(file_attr(path) & FILEATTR_DIRECTORY)) &&
 	    bundled_dir(bundled, sizeof(bundled))) {
 		file_cpyname(path, bundled, size);
 	}
@@ -1104,6 +1105,9 @@ void extrarom_apply(void) {
 	/* M129: the PC-88VA/VA2 sets are VA ROMs on the VA and keep its display. */
 	memoryva_pc8801 = !same_name(machine.name, "PC-88VA") && !same_name(machine.name, "PC-88VA2");
 	n88boot_select(extrarom_profile(machine.name, &profile) && profile.compatible_rom);
+	if (n88boot_selected() && (np2cfg.boot_mode == BOOTMODE_N)) {
+		np2cfg.boot_mode = BOOTMODE_V1V2; /* its n80.rom is no N-BASIC */
+	}
 	pccore_set_88_memory_wait(extrarom_memory_wait_item(machine.name));
 	/* M203: the FH and later have a clock switch apart from H/S. */
 	pccore_set_88_clock(extrarom_profile(machine.name, &profile) && profile.high && profile.v2);

@@ -34,6 +34,7 @@ extern "C" {
  * Only 88Behavior (extra/PC88Behavior) uses it.
  */
 void n88boot_select(BOOL selected); /* at reset, when the ROMs are applied */
+extern UINT8 n88boot_on;            /* 0 or 1; recorded in state files */
 BOOL n88boot_selected(void);
 void n88boot_start(void);                    /* the last step of the reset */
 void n88boot_video_out(UINT port, REG8 dat); /* OUT 52h-5Bh */

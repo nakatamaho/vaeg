@@ -30,14 +30,14 @@
 #include "memoryva.h"
 #include "n88boot.h"
 
-static BOOL n88boot_on = FALSE;
+UINT8 n88boot_on = 0;
 
 void n88boot_select(BOOL selected) {
-	n88boot_on = selected;
+	n88boot_on = selected ? 1 : 0;
 }
 
 BOOL n88boot_selected(void) {
-	return n88boot_on;
+	return n88boot_on != 0;
 }
 
 static void tsp_command(REG8 command, const UINT8 *parameter, UINT count) {
@@ -63,10 +63,17 @@ static WORD color_digital(UINT color) {
 	              color_g((color & 4) ? 7 : 0));
 }
 
+/* High byte first: the hardware fills a level's low bits at each byte write,
+ * so the old high byte would leave its red in a new low byte. */
+static void out_color(UINT port, WORD value) {
+	iocore_out8(port + 1, (REG8)(value >> 8));
+	iocore_out8(port, (REG8)value);
+}
+
 /* A colour in both halves of its palette set. */
 static void set_palette(UINT color, WORD value) {
-	iocore_out16(0x300 + color * 2, value);
-	iocore_out16(0x310 + color * 2, value);
+	out_color(0x300 + color * 2, value);
+	out_color(0x310 + color * 2, value);
 }
 
 static void start_display(void) {
@@ -138,7 +145,7 @@ static void start_display(void) {
 void n88boot_video_out(UINT port, REG8 dat) {
 	if (port == 0x52) {
 		if (!(sysportva.port032 & 0x20)) {
-			iocore_out16(0x10e, color_digital((dat >> 4) & 7));
+			out_color(0x10e, color_digital((dat >> 4) & 7));
 		}
 	} else if (port == 0x53) {
 		iocore_out8(0x148, (REG8)(0x01 | ((dat & 1) ? 0x80 : 0)));
@@ -159,7 +166,7 @@ void n88boot_video_out(UINT port, REG8 dat) {
 			value = (WORD)((value & 0xfc00) | color_br(dat & 7, (dat >> 3) & 7));
 		}
 		if (background) {
-			iocore_out16(0x10e, value);
+			out_color(0x10e, value);
 		} else {
 			set_palette(color, value);
 		}
@@ -169,6 +176,7 @@ void n88boot_video_out(UINT port, REG8 dat) {
 void n88boot_start(void) {
 	const BOOL v1 = bkupmemva_get_88v1();
 	const SINT32 remclock = CPU_REMCLOCK;
+	const SINT32 baseclock = CPU_BASECLOCK;
 
 	if (!n88boot_on) {
 		return;
@@ -229,5 +237,7 @@ void n88boot_start(void) {
 	SS_BASE = 0;
 	CPU_SP = 0x7c00;
 	upd9002_core_brkem(0x90);
+	/* No guest time passes here; the uPD8259 writes also move the base. */
+	CPU_BASECLOCK = baseclock;
 	CPU_REMCLOCK = remclock;
 }

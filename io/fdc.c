@@ -1170,14 +1170,16 @@ static void FDC_ReadID(void) { // cmd: 0a
 			 * has loaded; none: the search ends at the second index. */
 			mech_loadtrack(&trk);
 			for (i = 0; i < trk.count; i++) {
+				/* M216: without the rotation the IDs follow in track order. */
+				const UINT at = n88boot_selected() ? (fdc.crcn + i) % trk.count : i;
 				SINT32 w;
-				if (!trk.sec[i].rpmok || ((fdc.mf ? 0 : 1) != trk.sec[i].fm)) {
+				if (!trk.sec[at].rpmok || ((fdc.mf ? 0 : 1) != trk.sec[at].fm)) {
 					continue;
 				}
-				w = mech_waitfor(ready, trk.idpos[i], trk.total);
+				w = mech_waitfor(ready, trk.idpos[at], trk.total);
 				if (!found || (w < best)) {
 					best = w;
-					next = i;
+					next = at;
 					found = TRUE;
 				}
 			}
