@@ -183,6 +183,7 @@ void romva_initialize(void) {
 
 	memoryva.rom0exist = 0;
 	memoryva.rom1exist = 0;
+	FillMemory(rom1mem, sizeof(rom1mem), 0xff); /* M216: no BASIC of the last machine */
 	memoryva.sysmromexist = 0;
 	subsystem.romexist = FALSE;
 
