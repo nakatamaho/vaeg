@@ -38,6 +38,11 @@ V1H and V1S at 8 and 4 MHz) and has no N mode: its `n80.rom` is a part of its
 BASIC. It needs no other ROM, and vaeg starts it by itself when the VA ROMs are
 missing; see [88Behavior](pc8801-machines.md#88behavior-m216).
 
+`extra/pbios/` takes the free boot ROM *pseudo bios* (pbios) by cisc, which is
+not part of vaeg: download `pbios00.lzh` from
+<http://retropc.net/cisc/m88/download.html> and put its `n88.rom` and `disk.rom`
+there. See [pbios](pc8801-machines.md#pbios-m216).
+
 ## Layout
 
 The ROM directory is the one holding the VA ROMs (beside the executable, or

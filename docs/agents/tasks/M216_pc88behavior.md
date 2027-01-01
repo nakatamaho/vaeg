@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M216 — 互換 ROM PC88Behavior の同梱と Behavior モード
 
-Status: **ON HOLD (maintainer, 2027-01-01); implemented on the branch, not merged; G216 NOT_PASSED.**
+Status: **IMPLEMENTED with pbios (2027-01-01); G216 human gate PENDING.**
 Branch: `milestone/m216-pc88behavior`; commit prefix `M216:`.
 
 ## 依頼（保守者、2027-01-01）
@@ -126,26 +126,37 @@ UI からも選べるようにする。PC-88VA2/VA3 のメニューからも、P
 直していないものは
 [bug-fixes.md の Open Defects](../../modernization/bug-fixes.md#open-defects) にある。
 
-## 保留（保守者、2027-01-01）
+## 保留と再開（保守者、2027-01-01）
 
 PC88Behavior は BASIC として使えるが、公式 ROM の内部ルーチンを直接呼ぶソフト
-（DISK BASIC など）は動かない。配布元の対応が進んでから再開する。main には
-入れない。
+（DISK BASIC など）は動かない。このため一度保留とし、同じ日に次の追加の依頼で
+再開した。
 
-再開するときに行うこと:
+### 追加の依頼: pbios
 
-1. 配布元の新しいコミットを確かめ、`PINNED_COMMIT` を進めて組み立て直す
-   （保留の時点の最新は `003c764`）。
-2. FDC の終了信号（TC）: 互換 ROM の FDD ユニットは、複数セクタの読み込み
-   （要求 02）の最後のバイトから TC までが長い。`io/fdc.c` は最後のバイトの
-   あと CRC 2 バイト分（約 64 µs）で `ST0=40h`、`ST1=80h` として終えるので、
-   ユニットは読み直しを繰り返す。受付時間を延ばす試験は未コミットで、V2 では
-   延ばしても止まる（原因は未調査）。
-3. ディスクから起動するソフトの対応範囲を、メニューと文書に書く。
-4. 候補を作り直し、G216 を行う。
+[cisc 氏の pseudo bios（pbios）](http://retropc.net/cisc/m88/) にも対応する。
+
+- `extra/pbios/` に使用者が置いた `n88.rom` と `disk.rom` を、88Behavior と同じ
+  VA の ROM なしの経路（`io/n88boot.c`）で起動する。両方のメニューで
+  `88Behavior` の下に `pbios` を出す。
+- 同梱しない。フリーソフトと書かれているが、再配布の条件が書かれていない。
+- pbios にない文字と漢字は、同梱の 88Behavior のものを使う。
+- pbios は FDD のモーターを始動しない。vaeg の FDC の割り込みはモーターの回転中
+  だけ進むので、リセットのときに始動する。
+- ステートは 88Behavior と pbios の間でも読み込まない。
+- BASIC を使うディスクは pbios でも動かない（付属文書のとおり）。
+- 試験は `tests/pc88va/test_pc88behavior_boot.py`。pbios の ROM が要る試験は
+  `VAEG_PBIOS_DIR` を指定したときだけ動く。
+
+### 残っている課題
+
+FDC の終了信号（TC）: PC88Behavior の FDD ユニットは、複数セクタの読み込み
+（要求 02）の最後のバイトから TC までが長い。`io/fdc.c` は最後のバイトのあと
+CRC 2 バイト分（約 64 µs）で `ST0=40h`、`ST1=80h` として終えるので、ユニットは
+読み直しを繰り返す。
 
 ## G216
 
 保守者が Windows 版で、(1) VA の ROM を置かないフォルダーから起動して BASIC が
 使えること、(2) 英語と日本語の表示、(3) 普段の ROM での標準の確認（V3 の起動、
-VA のデモ、OS の簡単な操作）を見る。
+VA のデモ、OS の簡単な操作）、(4) `extra/pbios/` に pbios を置いたときの起動を見る。

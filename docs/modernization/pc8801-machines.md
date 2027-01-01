@@ -76,6 +76,8 @@ to or from another machine.
 
 Limits that come from this ROM set:
 
+- Disks that load N88-DISK-BASIC, or call routines inside the official ROMs,
+  do not run: this ROM set does not have those routines.
 - It drives the 24.8 kHz, 400-line screen only, so the 15 kHz monitor setting
   has no effect.
 - Its FDD unit program waits only about 13 ms for the FDC. The head load and
@@ -87,6 +89,26 @@ Limits that come from this ROM set:
 - File names need the drive number, as in `save "2:name",a`; programs are saved
   and loaded as text (`,a`).
 - Software for the real N88-BASIC is not guaranteed to run.
+
+### pbios (M216)
+
+*pseudo bios* (pbios), by cisc, is a free replacement of the PC-8801's boot ROM
+for emulators. It has no BASIC: it starts a part of the software that does not
+use BASIC. Its text says that it is free software but gives no terms for
+passing it on, so vaeg does not include it.
+
+Put its `n88.rom` and `disk.rom` in `extra/pbios/`. `pbios` then appears under
+`88Behavior` in both menus; the option is `--extra-machine pbios`. It starts as
+88Behavior does, without the VA firmware. The characters and the kanji it lacks
+come from the bundled 88Behavior set unless `extra/pbios/` has its own
+`kanji1.rom`, `kanji2.rom` or `font.rom`.
+
+- Insert the disk in drive 1 before the start.
+- `HALT` or `STOP` in the corner of the screen is a message of pbios: the
+  program called a routine that it does not have, or the boot failed.
+- pbios never starts the drive motors, which on vaeg also drive the FDC's
+  interrupts, so `io/n88boot.c` starts them at reset.
+- State files load only between pbios sessions.
 
 ### Base VA model and modes
 
