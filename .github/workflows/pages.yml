@@ -66,7 +66,7 @@ jobs:
           emcmake cmake --preset wasm "${track[@]}" -DVAEG_ENABLE_LOCAL_MP4_ENCODERS=OFF
           cmake --build --preset wasm -j8
           mkdir build/pages
-          cp build/wasm/sdl2/{index.html,vaeg.js,vaeg.wasm,notices.html} build/pages/
+          cp build/wasm/sdl2/{index.html,vaeg.js,vaeg.wasm,vaeg.data,notices.html} build/pages/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/pages

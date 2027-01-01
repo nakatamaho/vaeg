@@ -121,6 +121,9 @@ jobs:
           cp build/linux-ci-gcc/generated/release-identity.json "dist-package/${package}/build-identity.json"
           bash tools/release/stage-recording-assets.sh build/recording-sdk "dist-package/${package}"
           cp -R build/pc88va-guest-drivers/. "dist-package/${package}/"
+          python3 tools/pc88behavior/build.py verify
+          mkdir -p "dist-package/${package}/extra"
+          cp -R extra/PC88Behavior "dist-package/${package}/extra/"
           (
             cd "dist-package/${package}"
             grep -Exq '[0-9a-f]{64}  HOSTDRV\.COM' SHA256SUMS || { echo 'HOSTDRV_MANIFEST_ENTRY_MISSING' >&2; exit 1; }
@@ -269,6 +272,9 @@ jobs:
           cp build/mingw-ci/generated/release-identity.json "dist-package/${package}/build-identity.json"
           bash tools/release/stage-recording-assets.sh build/recording-sdk "dist-package/${package}"
           cp -R build/pc88va-guest-drivers/. "dist-package/${package}/"
+          python3 tools/pc88behavior/build.py verify
+          mkdir -p "dist-package/${package}/extra"
+          cp -R extra/PC88Behavior "dist-package/${package}/extra/"
           (
             cd "dist-package/${package}"
             grep -Exq '[0-9a-f]{64}  HOSTDRV\.COM' SHA256SUMS || { echo 'HOSTDRV_MANIFEST_ENTRY_MISSING' >&2; exit 1; }
@@ -378,6 +384,9 @@ jobs:
           cp build/macos-ci/generated/release-identity.json "dist-package/${package}/build-identity.json"
           bash tools/release/stage-recording-assets.sh build/recording-sdk "dist-package/${package}"
           cp -R build/pc88va-guest-drivers/. "dist-package/${package}/"
+          python3 tools/pc88behavior/build.py verify
+          mkdir -p "dist-package/${package}/extra"
+          cp -R extra/PC88Behavior "dist-package/${package}/extra/"
           (
             cd "dist-package/${package}"
             grep -Exq '[0-9a-f]{64}  HOSTDRV\.COM' SHA256SUMS || { echo 'HOSTDRV_MANIFEST_ENTRY_MISSING' >&2; exit 1; }

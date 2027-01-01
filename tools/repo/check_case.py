@@ -38,7 +38,8 @@ ALLOW = {
     "z80-measurement/images/LISTING.md",
     "z80-measurement/images/SHA256SUMS",
 }
-ALLOW_PREFIXES = ("docs/", ".git", "external/", "LICENSES/")
+ALLOW_PREFIXES = ("docs/", ".git", "external/", "LICENSES/",
+                  "extra/PC88Behavior/")  # M216: the upstream project's name
 # Tool-mandated basenames that cannot be made lowercase.
 ALLOW_TOOL_BASENAMES = {"README.md", "README.txt", "BUILD.md",
                         "CMakeLists.txt",
