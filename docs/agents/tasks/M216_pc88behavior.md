@@ -115,9 +115,16 @@ UI からも選べるようにする。PC-88VA2/VA3 のメニューからも、P
 | 確認 | 結果 |
 |---|---|
 | `tools/pc88behavior/build.py` の組み立て直しとの一致 | PASS |
-| `vaeg_pc88behavior_boot`（ROM なしの起動、`LINE`、`SAVE ,A`、ステートの保存と復元） | PASS |
+| `vaeg_pc88behavior_boot`（ROM なしの起動、計算、`FOR`、`LINE`、`CIRCLE`、`SAVE ,A`、`LOAD`、ステートの保存と復元） | PASS |
 | ローカルの ctest 212 件（一部は入力がなく skip） | PASS。`vaeg_hostdrv_linux_write` と `vaeg_hostdrv_linux_retirement` は並列実行では時間切れ、単独では PASS |
 | 日本語と英語のメニューの表示 | PASS |
+
+独立レビュー（pi、2027-01-01）の指摘のうち、次を直した: リセット時の時計、
+パレットの赤の残り、`READ ID` の順序、N モードの設定が残った起動、別機種との
+ステートの取り違え、自動起動後にメニューで選んだ機種の保存、前の機種の ROM の
+残り、Web 版の FDD1、組み立てスクリプトの削除、ROM とライセンスの固定。
+直していないものは
+[bug-fixes.md の Open Defects](../../modernization/bug-fixes.md#open-defects) にある。
 
 ## G216
 

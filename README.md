@@ -558,8 +558,10 @@ ROMs of the PC-8801 and PC-8001 families go below the same directory, in
 lists what was found. The PC-8801 models start in the VA's V1/V2 mode with
 their own ROMs ([PC-8801 machines](docs/modernization/pc8801-machines.md));
 the VA ROM set is still needed.
-ROM files are intentionally absent from source and
-binary artifacts. At startup, size, CRC32, and SHA-1 are checked against the
+The exception is `88Behavior`, the free PC-8801 compatible ROM set
+[PC88Behavior](extra/PC88Behavior/README.md), which comes with vaeg and starts
+without any other ROM. ROM files of the machines are intentionally absent from
+source and binary artifacts. At startup, size, CRC32, and SHA-1 are checked against the
 recorded VAEG ROM identities, including MAME-derived identities for the
 ordinary ROMs and MAME's disabled `vasubsys.rom` declaration. VA1
 `varom00.rom` uses the selected local readback reference; if its full SHA-1

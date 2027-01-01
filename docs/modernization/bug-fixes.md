@@ -63,6 +63,18 @@ land.
   [M180 task](../agents/tasks/M180_8801_wait.md),
   [edf731f9](https://github.com/nakatamaho/vaeg/commit/edf731f9b609cfd868953fa4a3b5823e857aefcf).
 
+### M216 — The last machine's BASIC ROM stayed after a switch to the VA
+
+- **Symptom/scope:** after a PC-8801 model from `extra/`, a switch to a VA
+  whose `varom1` file is missing or short ran the VA's V1/V2 mode with the
+  other machine's N88-BASIC.
+- **Demonstrated cause:** `romva_initialize` cleared the ROM's "exists" flags
+  but not `rom1mem`, and the N88-BASIC reads do not look at the flags.
+- **Correction:** the space is filled with FFh before the ROM is loaded.
+- **Verification:** code inspection (independent review) and the local ctest.
+- **Milestone/task/commit:** [M216 task](../agents/tasks/M216_pc88behavior.md),
+  [2991980b](https://github.com/nakatamaho/vaeg/commit/2991980b4ea8119cf2db01bc95ac7fc81fcd2b5a).
+
 ### M215 — SR-generation machines ran at the wrong speed
 
 - **Symptom/scope:** against published times of one machine-code program, the
@@ -6954,6 +6966,16 @@ profile is not a defect. No predicate change was made. See the
 and [profile decision record](https://github.com/nakatamaho/vaeg/commit/b66bf8bcfca9abc6f1d857a5425ed7924ceff9b6).
 
 ## Open Defects
+
+### M216 — State files do not name the PC-8801 model or its H/S setting
+
+A state file records the main CPU and, since M216, whether it is from
+88Behavior, but not which PC-8801 model from `extra/` it is from. One saved on
+one model loads on another, which continues with its own ROMs. On the FH and
+later, the H/S mode latched at reset (`pccore_88_mode_standard`) is not
+recorded either: a V1S state loaded in V1H gets the high-speed text RAM at
+F000h-FFFFh. Load a state only on the machine and mode it was saved on. Found
+by code inspection; not corrected.
 
 ### M202 — Fast cassette loading can miss the end of a BASIC program
 

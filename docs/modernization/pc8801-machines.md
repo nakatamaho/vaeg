@@ -70,16 +70,20 @@ It is chosen with `起動 -> PC-88VA2/VA3 -> 88Behavior` or
 `起動 -> PC-8801/8001 -> 88Behavior` (English: `Boot`), or with
 `--extra-machine PC88Behavior`. When the VA ROM set is not complete, and neither
 the command line nor the configuration names a machine, vaeg starts it in V2 mode
-at 8 MHz for that session; the configuration is not changed.
+at 8 MHz for that session; the configuration is not changed unless a machine is
+then chosen in the menu. State files load only between 88Behavior sessions, not
+to or from another machine.
 
 Limits that come from this ROM set:
 
 - It drives the 24.8 kHz, 400-line screen only, so the 15 kHz monitor setting
   has no effect.
 - Its FDD unit program waits only about 13 ms for the FDC. The head load and
-  the rotation of the disk therefore take no time in this mode; seeks still do.
+  the rotation of the disk therefore take no time in this mode (READ ID goes
+  through the track in order); seeks still do.
 - With a disk that does not boot in drive 1 at the start, BASIC does not
-  appear. Put a data disk in drive 2, or insert it after the start.
+  appear. Put a data disk in drive 2, or insert it after the start. The web page
+  has a check box that leaves drive 1 empty.
 - File names need the drive number, as in `save "2:name",a`; programs are saved
   and loaded as text (`,a`).
 - Software for the real N88-BASIC is not guaranteed to run.
