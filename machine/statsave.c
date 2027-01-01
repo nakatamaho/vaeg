@@ -36,6 +36,7 @@
 #include "sysportva.h"
 #include "cmt.h"
 #include "memoryva.h"
+#include "n88boot.h"
 #include "gvramva.h"
 #include "videova.h"
 #include "tsp.h"
@@ -1909,6 +1910,7 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 	BOOL bms_seen = FALSE;
 	BOOL disk_seen = FALSE;
 	BOOL seen[sizeof(np2tbl) / sizeof(np2tbl[0])] = {0};
+	UINT8 n88boot_state = 0; /* files without the section are another machine's */
 	const SFENTRY *tbl;
 	const SFENTRY *tblterm;
 
@@ -1965,6 +1967,11 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 						statflag_seterr(&sffh->sfh, "M144A_N80_BOOT_STATE");
 						ret = STATFLAG_FAILURE;
 					}
+				}
+				if (ret == STATFLAG_SUCCESS && tbl->arg1 == &n88boot_on &&
+				    statflag_read(&sffh->sfh, &n88boot_state, sizeof(n88boot_state)) !=
+				        STATFLAG_SUCCESS) {
+					ret = STATFLAG_FAILURE;
 				}
 				if (ret == STATFLAG_SUCCESS && tbl->arg1 == &pcg88) {
 					_PCG88 candidate;
@@ -2089,6 +2096,10 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 				ret |= STATFLAG_WARNING;
 			}
 		}
+	}
+	if (ret != STATFLAG_FAILURE && n88boot_state != n88boot_on) {
+		statflag_seterr(&sffh->sfh, "M216_88BEHAVIOR_STATE_MACHINE_MISMATCH");
+		ret = STATFLAG_FAILURE;
 	}
 	if (ret != STATFLAG_FAILURE && (!bms_seen || !disk_seen)) {
 		statflag_seterr(&sffh->sfh, "M142_STATE_REQUIRED");

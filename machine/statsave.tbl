@@ -143,6 +143,8 @@ static const SFENTRY np2tbl[] = {
     {"N80DISP", 1, STATFLAG_N80_DISP, NULL, N80_DISP_STATE_SIZE},
     /* M213: after N80DISP, whose loading clears it; absent in older files. */
     {"N80DMA", 0, STATFLAG_BIN, &n80_crtc_dma.block, sizeof(n80_crtc_dma.block)},
+    /* M216: 1 for 88Behavior; loads only on the same kind of machine. */
+    {"N88BOOT", 0, STATFLAG_BIN, &n88boot_on, sizeof(n88boot_on)},
 
     {"SYSPORTVA", 0, STATFLAG_BIN, &sysportva, sizeof(sysportva)},
     {"VIDEOVA", 0, STATFLAG_BIN, &videova, sizeof(videova)},
