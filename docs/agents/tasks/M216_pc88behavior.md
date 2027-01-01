@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M216 — 互換 ROM PC88Behavior の同梱と Behavior モード
 
-Status: **IMPLEMENTED (2027-01-01); G216 human gate PENDING.**
+Status: **ON HOLD (maintainer, 2027-01-01); implemented on the branch, not merged; G216 NOT_PASSED.**
 Branch: `milestone/m216-pc88behavior`; commit prefix `M216:`.
 
 ## 依頼（保守者、2027-01-01）
@@ -125,6 +125,24 @@ UI からも選べるようにする。PC-88VA2/VA3 のメニューからも、P
 残り、Web 版の FDD1、組み立てスクリプトの削除、ROM とライセンスの固定。
 直していないものは
 [bug-fixes.md の Open Defects](../../modernization/bug-fixes.md#open-defects) にある。
+
+## 保留（保守者、2027-01-01）
+
+PC88Behavior は BASIC として使えるが、公式 ROM の内部ルーチンを直接呼ぶソフト
+（DISK BASIC など）は動かない。配布元の対応が進んでから再開する。main には
+入れない。
+
+再開するときに行うこと:
+
+1. 配布元の新しいコミットを確かめ、`PINNED_COMMIT` を進めて組み立て直す
+   （保留の時点の最新は `003c764`）。
+2. FDC の終了信号（TC）: 互換 ROM の FDD ユニットは、複数セクタの読み込み
+   （要求 02）の最後のバイトから TC までが長い。`io/fdc.c` は最後のバイトの
+   あと CRC 2 バイト分（約 64 µs）で `ST0=40h`、`ST1=80h` として終えるので、
+   ユニットは読み直しを繰り返す。受付時間を延ばす試験は未コミットで、V2 では
+   延ばしても止まる（原因は未調査）。
+3. ディスクから起動するソフトの対応範囲を、メニューと文書に書く。
+4. 候補を作り直し、G216 を行う。
 
 ## G216
 
