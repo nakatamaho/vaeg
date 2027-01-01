@@ -36,8 +36,9 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 <header>
 <p>Development build (GitHub Pages follows main), not a release.
 Choose your own ROMs and disks; they stay in your browser and are never uploaded.
+Without ROM files vaeg starts the bundled 88Behavior, a free PC-8801 compatible BASIC.
 <a href="notices.html">Third-party notices</a></p>
-<label>ROM files <input id="roms" type="file" multiple></label>
+<label>ROM files (optional) <input id="roms" type="file" multiple></label>
 <label>FDD images (optional) <input id="disks" type="file" multiple></label>
 <p>Extract compressed images first. The first two files mount in drive order;
 swap selected images later from /disks in vaeg's FDD menu. Writes are lost on reload.</p>
@@ -75,7 +76,6 @@ start.onclick = async () => {
   const images = Array.from(disks.files);
   const warning = archiveWarning(images);
   if (warning) { message.textContent = warning; return; }
-  if (!files.length) { message.textContent = 'Select ROM files first.'; return; }
   const hidden = images.find(file => file.name.startsWith('.'));
   if (hidden) {
     message.textContent = `Rename ${hidden.name}: vaeg's FDD menu hides names starting with a dot.`;
