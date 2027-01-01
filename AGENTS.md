@@ -784,6 +784,22 @@ the actual source commit's first **eight** hexadecimal characters, not six.
   naming policy to future builds/releases; do not rename or replace old assets
   or publish a new release without the maintainer's release authorization.
 
+## GUI text in both languages
+
+Every change that adds or alters GUI text includes its English version in the
+same milestone (maintainer, 2027-01-01): menus, dialogs, the status bar,
+messages and tooltips. Write `TR("日本語")` where the text is drawn and add or
+update the pair in `sdl2/gui/ui_text.cpp`, as `sdl2/gui/README.md` ("Display
+Language") describes. Run `vaeg_ui_text` and `vaeg_ui_text_coverage`, and check
+that the English text fits where it is drawn.
+
+## Posts for X
+
+Every draft of a post for X includes the tags `#88va` and `#vaeg`
+(maintainer, 2027-01-01) and, tags included, fits the 280-character limit,
+where a Japanese character counts as two and a URL as 23. Agents only draft;
+the maintainer posts.
+
 ## Commit messages
 
 UTF-8, LF, English subject, canonical `M<id>:` prefix. The ID is an integer
