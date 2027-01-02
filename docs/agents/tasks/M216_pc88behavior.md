@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M216 — 互換 ROM PC88Behavior の同梱と Behavior モード
 
-Status: **IMPLEMENTED; G216 PASSED（保守者、2027-01-02、Windows 版 177b601d）; not merged yet.**
+Status: **IMPLEMENTED; G216 PASSED（保守者、2027-01-02、Windows 版 177b601d）; merged to `main` with `--no-ff` at [fc013908](https://github.com/nakatamaho/vaeg/commit/fc0139083193f377a0c782f14568cfeb4e261e08).**
 Branch: `milestone/m216-pc88behavior`; commit prefix `M216:`.
 
 ## 依頼（保守者、2027-01-01）
