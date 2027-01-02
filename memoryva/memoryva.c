@@ -1016,8 +1016,8 @@ UINT memoryva_88_eram_bank_mask(void) {
 }
 
 BOOL memoryva_88_eram_kb_valid(UINT kb) {
-	return kb == 0 || kb == 256 || kb == 512 || kb == 1024 || kb == 2048 || kb == 4096 ||
-	       kb == 8192;
+	return kb == 0 || kb == 128 || kb == 256 || kb == 384 || kb == 512 || kb == 1024 ||
+	       kb == 2048 || kb == 4096 || kb == 8192;
 }
 
 BOOL memoryva_88_eram_install(UINT kb) {

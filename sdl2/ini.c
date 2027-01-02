@@ -579,9 +579,9 @@ void initload(void) {
 		np2cfg.main_ram = 640;
 	}
 	if (!memoryva_88_eram_kb_valid(np2cfg.v1v2_eram_kb)) {
-		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid V1V2_Extended_RAM=%u; using 256",
+		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid V1V2_Extended_RAM=%u; using 384",
 		            np2cfg.v1v2_eram_kb);
-		np2cfg.v1v2_eram_kb = 256;
+		np2cfg.v1v2_eram_kb = 384;
 	}
 	if (!i8087_clock_valid(np2cfg.i8087_clock_hz)) {
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Invalid NDP8087Hz=%u; using %u",

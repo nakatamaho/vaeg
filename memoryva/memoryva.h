@@ -85,7 +85,7 @@ enum {
 	MEMORYVA_88_ERAM_STANDARD = 16,
 	MEMORYVA_88_ERAM_MAX = 256
 };
-extern UINT memoryva_88_eram_banks; /* 0, or a power of two from 8 to 256 */
+extern UINT memoryva_88_eram_banks; /* 0, 4, 8, 12, or a power of two from 16 to 256 */
 extern BYTE memoryva_88_eram_extra[(MEMORYVA_88_ERAM_MAX - MEMORYVA_88_ERAM_STANDARD) *
                                    MEMORYVA_88_ERAM_BANK];
 UINT memoryva_88_eram_bank_mask(void); /* the bank bits E3h holds */

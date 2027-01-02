@@ -12956,7 +12956,7 @@ static int test_v1v2_rom_ports(void) {
 	/* M216: every capacity has distinct banks, absent ones read FFh, and E3h
 	 * reads its unused bits as ones. Without the RAM the main memory stays. */
 	if (problem == NULL) {
-		static const UINT16 capacities[] = {0, 256, 512, 1024, 2048, 4096, 8192};
+		static const UINT16 capacities[] = {0, 128, 256, 384, 512, 1024, 2048, 4096, 8192};
 		const UINT saved_kb = memoryva_88_eram_banks * 32;
 		const UINT8 saved_vab = np2cfg.vab_enable;
 		UINT n;

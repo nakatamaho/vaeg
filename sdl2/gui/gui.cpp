@@ -5209,7 +5209,7 @@ static void draw_advanced_settings_menu(void) {
 	}
 	// M216: the PC-8801-02N-compatible banks of ports E2h/E3h.
 	if (ImGui::BeginMenu(TR("V1/V2 拡張バンク RAM"))) {
-		const UINT16 capacities[] = {0, 256, 512, 1024, 2048, 4096, 8192};
+		const UINT16 capacities[] = {0, 128, 256, 384, 512, 1024, 2048, 4096, 8192};
 		for (UINT16 capacity : capacities) {
 			char label[32];
 			if (capacity == 0) {
