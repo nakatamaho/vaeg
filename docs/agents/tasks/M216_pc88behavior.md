@@ -23,7 +23,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # M216 — 互換 ROM PC88Behavior の同梱と Behavior モード
 
-Status: **IMPLEMENTED with pbios (2027-01-01); G216 human gate PENDING.**
+Status: **IMPLEMENTED; G216 PASSED（保守者、2027-01-02、Windows 版 177b601d）; not merged yet.**
 Branch: `milestone/m216-pc88behavior`; commit prefix `M216:`.
 
 ## 依頼（保守者、2027-01-01）
@@ -179,3 +179,13 @@ VA のデモ、OS の簡単な操作）、(4) `extra/pbios/` に pbios を置い
 
 マージ前の 2 つの検査（メディアとデモの全再ビルド、実画面の自動操作）は、保守者の
 判断で省く（2027-01-02）: NOT_RUN / maintainer opted out。
+
+### G216 の結果
+
+**合格（保守者、2027-01-02、Windows 版 177b601d、SHA-256
+`7674bfc5bb2618265ebd60cc17aa1c00e233f7f9fae3365ea9434193ae2597ff`）。**
+
+そのあとマージの前に、配布物の検査 `tests/z80_compat/check_zex_archive.py` が
+同梱の ROM を非公開メディアとして拒否していたのを直した。許すのは
+`extra/88Behavior/` の 11 個だけで、パスと SHA-256 の両方を確かめる。vaeg の
+プログラムは変えていない。
