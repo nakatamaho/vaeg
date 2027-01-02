@@ -96,7 +96,7 @@ class Boot(unittest.TestCase):
         self.disk = self.dir / "data.d88"
         self.disk.write_bytes(blank_disk())
 
-    def run_vaeg(self, name, script, *options, fdd1="none"):
+    def run_vaeg(self, name, script, *options, fdd1="none", code=0):
         out = self.dir / name
         out.mkdir()
         (out / "script").write_text("debug-script 1\nlimit-frame 4000\n" + script,
@@ -109,7 +109,7 @@ class Boot(unittest.TestCase):
              "--debug-output-dir", str(out), *options],
             env=env, cwd=out, capture_output=True, timeout=300, check=False)
         log = done.stderr.decode("utf-8", "replace")
-        self.assertEqual(done.returncode, 0, log)
+        self.assertEqual(done.returncode, code, log)
         return out, log
 
     def check_picture(self, path):
@@ -187,13 +187,36 @@ exit
         folder.mkdir(parents=True)
         return folder
 
+    def stand_in(self, folder):
+        bundled = VAEG.parent / "extra" / "88Behavior"
+        for name in ("n88", "n88_0", "n88_1", "n88_2", "n88_3", "n80", "disk"):
+            shutil.copy(bundled / f"{name}.rom", folder)
+
+    def test_state_while_motors_start(self):
+        """The drive motors start at reset; a state from then is complete, and
+        belongs to the VA model that saved it."""
+        self.stand_in(self.pbios_folder())
+        options = ("--extra-machine", "pbios", "--n88-mode", "v2", "--n88-clock", "8")
+        out, _ = self.run_vaeg("save", "wait-frame 5\nsave-state early\nwait-frame 10\nexit\n",
+                               "--model", "va2", *options)
+        load = (f"resource early {out / 'early.state'}\nwait-frame 60\nload-state early\n"
+                "wait-frame 90\nexit\n")
+        self.run_vaeg("same", load, "--model", "va2", *options)
+        _, log = self.run_vaeg("other", load, "--model", "va", *options, code=1)
+        self.assertIn("M216_COMPATIBLE_ROM_MODEL_MISMATCH", log)
+
+    def test_pbios_needs_disk_rom(self):
+        folder = self.pbios_folder()
+        self.stand_in(folder)
+        (folder / "disk.rom").unlink()
+        _, log = self.run_vaeg("nodisk", "wait-frame 10\nexit\n", "--extra-machine", "pbios")
+        self.assertIn("WARNING: pbios:", log)
+
     def test_pbios_borrows_characters(self):
         """extra/pbios without characters gets those of the bundled set. The
         bundled BASIC stands in for pbios, which is not distributed here."""
         folder = self.pbios_folder()
-        bundled = VAEG.parent / "extra" / "88Behavior"
-        for name in ("n88", "n88_0", "n88_1", "n88_2", "n88_3", "n80", "disk"):
-            shutil.copy(bundled / f"{name}.rom", folder)
+        self.stand_in(folder)
         rows = []
         for machine in ("88Behavior", "pbios"):
             picture = self.dir / f"{machine}.png"

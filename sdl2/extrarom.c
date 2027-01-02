@@ -922,13 +922,15 @@ BOOL extrarom_profile(const char *name, EXTRAROM_PROFILE *out) {
 
 /* A machine that can be started: a known, startable model with N88-BASIC.
  * Other missing roles do not prevent a start (maintainer, M113); they read
- * as FFh, or leave no FDD unit or no N mode. */
+ * as FFh, or leave no FDD unit or no N mode. M216: a compatible ROM set is
+ * there to run disks, so it needs its FDD unit as well. */
 BOOL extrarom_startable(const EXTRAROM_MACHINE *machine) {
 	EXTRAROM_PROFILE profile;
 
 	return machine->known && extrarom_profile(machine->name, &profile) && profile.startable &&
 	       (extrarom_choice(machine, profile.n_role ? profile.n_role : (UINT)EXTRAROM_ROLE_N88) !=
-	        NULL);
+	        NULL) &&
+	       (!profile.compatible_rom || extrarom_choice(machine, EXTRAROM_ROLE_DISK) != NULL);
 }
 
 static BOOL apply_role(const EXTRAROM_MACHINE *m, UINT role, BYTE *data, UINT size) {
