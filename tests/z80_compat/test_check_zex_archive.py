@@ -133,6 +133,42 @@ class RecordedPatchTest(unittest.TestCase):
                 self.assertEqual(codes(inspect(members, checker.MODE_RELEASE)), ["PATCH_UNAPPROVED"])
 
 
+class FreeRomTest(unittest.TestCase):
+    MODES = (checker.MODE_SOURCE, checker.MODE_RELEASE)
+
+    def setUp(self):
+        self.fixture = [PLAIN, *((name, (ROOT / name).read_bytes())
+                                 for name in checker.FREE_ROMS)]
+        for mode in self.MODES:
+            self.assertEqual(inspect(self.fixture, mode), [])
+
+    def test_prefixed_archive_passes(self):
+        members = [("vaeg-1/" + name, data) for name, data in self.fixture]
+        for mode in self.MODES:
+            self.assertEqual(inspect(members, mode), [])
+
+    def test_every_bundled_rom_is_listed(self):
+        bundled = {path.relative_to(ROOT).as_posix()
+                   for path in (ROOT / "extra/88Behavior").glob("*.rom")}
+        self.assertEqual(bundled, set(checker.FREE_ROMS))
+
+    def test_changed_rom(self):
+        name, data = self.fixture[1]
+        self.fixture[1] = (name, bytes([data[0] ^ 1]) + data[1:])
+        for mode in self.MODES:
+            self.assertEqual(codes(inspect(self.fixture, mode)), ["FREE_ROM_HASH"])
+
+    def test_same_rom_elsewhere(self):
+        members = self.fixture + [("extra/other/n88.rom", self.fixture[1][1])]
+        for mode in self.MODES:
+            self.assertEqual(codes(inspect(members, mode)), ["PRIVATE_MEDIA"])
+
+    def test_unlisted_rom_in_the_directory(self):
+        members = self.fixture + [("extra/88Behavior/other.rom", b"other")]
+        for mode in self.MODES:
+            self.assertEqual(codes(inspect(members, mode)), ["PRIVATE_MEDIA"])
+
+
 class ReleaseModeTest(unittest.TestCase):
     def test_plain_package_passes(self):
         self.assertEqual(inspect([PLAIN], checker.MODE_RELEASE), [])
