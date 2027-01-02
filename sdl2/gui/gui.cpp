@@ -2158,17 +2158,20 @@ static void select_boot(const char *model, int boot_mode, bool v1, bool standard
 }
 
 /* M113: start a PC-8801 model from extra/<name>/ in the VA's V1/V2 mode
- * (V2/V1 with H or S, or N), on the VA model its profile names. */
+ * (V2/V1 with H or S, or N), on the VA model its profile names. M216: a
+ * compatible ROM set needs no VA ROM and runs on either, as `model` says. */
 static void select_extra_machine(const char *name, int boot_mode, bool v1, bool standard,
                                  UINT8 n80_basic = N80_BOOT_AUTO,
-                                 UINT8 clock = PCCORE_88_CLOCK_FOLLOW_HS) {
+                                 UINT8 clock = PCCORE_88_CLOCK_FOLLOW_HS,
+                                 const char *model = nullptr) {
 	EXTRAROM_PROFILE profile;
 
 	if (!extrarom_profile(name, &profile) || !profile.startable) {
 		return;
 	}
 	np2cfg.n80_basic_mode = n80_basic;
-	select_boot(profile.base_model, boot_mode, v1, standard, nullptr, name, clock);
+	select_boot((profile.compatible_rom && model != nullptr) ? model : profile.base_model,
+	            boot_mode, v1, standard, nullptr, name, clock);
 }
 
 static void select_monitor(bool khz15) {
@@ -3428,8 +3431,12 @@ static std::string history_boot_label(const BootRecord &boot) {
 	if (boot.mode == BOOTMODE_AUTO) {
 		mode = TR("自動");
 	}
+	EXTRAROM_PROFILE compatible;
+	const bool compatible_on_va =
+	    !boot.extra.empty() && (milstr_cmp(boot.model.c_str(), str_VA1) == 0) &&
+	    extrarom_profile(boot.extra.c_str(), &compatible) && compatible.compatible_rom;
 	const std::string machine =
-	    !boot.extra.empty() ? boot.extra
+	    !boot.extra.empty() ? boot.extra + (compatible_on_va ? " / VA" : "")
 	                        : ((milstr_cmp(boot.model.c_str(), str_VA1) == 0) ? "VA" : "VA2/VA3");
 	std::string display;
 	if (boot.monitor_15khz >= 0) {
@@ -4602,7 +4609,7 @@ static const char *compatible_rom_credit(const char *name) {
 	           : nullptr;
 }
 
-static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
+static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine, const char *model) {
 	EXTRAROM_PROFILE profile;
 
 	if (!extrarom_profile(machine.name, &profile) || !profile.startable) {
@@ -4610,7 +4617,8 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 		return;
 	}
 	const bool ready = extrarom_startable(&machine);
-	const bool current = milstr_cmp(np2cfg.extra_machine, machine.name) == 0;
+	const bool current = milstr_cmp(np2cfg.extra_machine, machine.name) == 0 &&
+	                     (!profile.compatible_rom || milstr_cmp(np2cfg.model, model) == 0);
 	const bool v1 = bkupmemva_get_88v1() != FALSE;
 	const bool standard = np2cfg.v1v2_standard != 0;
 	// M114: the PC-8001 family starts in N mode only, from its own N-BASIC.
@@ -4642,7 +4650,7 @@ static void draw_extra_machine_start(const EXTRAROM_MACHINE &machine) {
 			                      (clock4 == mode_clock4);
 			if (ImGui::MenuItem(label, nullptr, selected, ready)) {
 				select_extra_machine(machine.name, BOOTMODE_V1V2, mode.v1, mode.standard,
-				                     N80_BOOT_AUTO, mode.clock);
+				                     N80_BOOT_AUTO, mode.clock, model);
 			}
 		}
 	}
@@ -4871,7 +4879,7 @@ static void draw_extra_rom_files(const EXTRAROM_MACHINE &machine) {
 	ImGui::EndMenu();
 }
 
-static void draw_extra_rom_machine(const EXTRAROM_MACHINE &machine) {
+static void draw_extra_rom_machine(const EXTRAROM_MACHINE &machine, const char *model = str_VA2) {
 	std::string title = machine.name;
 	if (!machine.known) {
 		title += TR(" (機種不明)");
@@ -4881,7 +4889,7 @@ static void draw_extra_rom_machine(const EXTRAROM_MACHINE &machine) {
 	if (!ImGui::BeginMenu(title.c_str())) {
 		return;
 	}
-	draw_extra_machine_start(machine);
+	draw_extra_machine_start(machine, model);
 	ImGui::Separator();
 	draw_extra_rom_files(machine);
 	ImGui::EndMenu();
@@ -4893,13 +4901,13 @@ static bool is_compatible_machine(const EXTRAROM_MACHINE &machine) {
 	return extrarom_profile(machine.name, &profile) && profile.compatible_rom;
 }
 
-/* M216: 88Behavior and pbios, the same in both menus. pbios does not come
+/* M216: 88Behavior and pbios, the same in every menu, on the VA model given. pbios does not come
  * with vaeg; without its files the entry says where they go. */
-static void draw_compatible_machines(void) {
+static void draw_compatible_machines(const char *model) {
 	bool pbios = false;
 	for (const auto &machine : g_extra_machines) {
 		if (is_compatible_machine(machine)) {
-			draw_extra_rom_machine(machine);
+			draw_extra_rom_machine(machine, model);
 			pbios = pbios || milstr_cmp(machine.name, EXTRAROM_PBIOS) == 0;
 		}
 	}
@@ -4936,11 +4944,11 @@ static void draw_extra_rom_menu(void) {
 			real_model = true;
 		}
 	}
-	// M216: the compatible ROM sets come last, as in the PC-88VA2/VA3 menu.
+	// M216: the compatible ROM sets come last, as in the PC-88VA menus.
 	if (real_model) {
 		ImGui::Separator();
 	}
-	draw_compatible_machines();
+	draw_compatible_machines(str_VA2);
 	ImGui::EndMenu();
 }
 
@@ -5021,11 +5029,10 @@ static void draw_boot_menu(void) {
 		}
 		if (milstr_cmp(machine.model, str_VA1) == 0) {
 			draw_dipsw_menu("PC-88VA"); // M207: the VA2/VA3 have none
-		} else {
-			// M216: the compatible PC-8801 ROM sets run on the VA2's V1/V2 mode.
-			ImGui::Separator();
-			draw_compatible_machines();
 		}
+		// M216: the compatible PC-8801 ROM sets run on this model's V1/V2 mode.
+		ImGui::Separator();
+		draw_compatible_machines(machine.model);
 		ImGui::EndMenu();
 	}
 	ImGui::Separator();
@@ -5131,7 +5138,7 @@ static void boot_from_history(const BootRecord &chosen) {
 	restore_boot_display(boot);
 	if (!boot.extra.empty()) {
 		select_extra_machine(boot.extra.c_str(), boot.mode, boot.v1, boot.standard, boot.n80_basic,
-		                     boot.clock);
+		                     boot.clock, boot.model.c_str());
 		return;
 	}
 	select_boot(boot.model.c_str(), boot.mode, boot.v1, boot.standard,

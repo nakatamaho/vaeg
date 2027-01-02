@@ -168,6 +168,20 @@ exit
 """, "--screenshot", f"2000:{picture}")
         self.check_picture(picture)
 
+    def test_basic_on_va_model(self):
+        """88Behavior on the PC-88VA model, without its ROMs."""
+        picture = self.dir / "va.png"
+        self.run_vaeg("va", """wait-frame 600
+input-line 10 screen 0:line(420,60)-(600,150),2,b
+input-line 20 for i=1 to 3:line(i*6*7,100)-(i*6*7,120),2:next
+input-line 30 circle(510,105),50,4
+input-line run
+wait-frame 2020
+exit
+""", "--model", "va", "--extra-machine", "88Behavior", "--n88-mode", "v2",
+                      "--n88-clock", "8", "--screenshot", f"2000:{picture}")
+        self.check_picture(picture)
+
     def pbios_folder(self):
         folder = self.dir / "roms" / "extra" / "pbios"
         folder.mkdir(parents=True)
@@ -199,10 +213,11 @@ exit
         disk = self.dir / "lsx.d88"
         shutil.copy(Path(__file__).resolve().parents[2] / "z80-measurement" / "images" /
                     "waitprb-lsx.d88", disk)
-        for mode, clock in (("v2", "8"), ("v1s", "4")):
-            with self.subTest(mode=mode):
-                picture = self.dir / f"{mode}.png"
-                self.run_vaeg(mode, "wait-frame 2420\nexit\n", "--extra-machine", "pbios",
+        for model, mode, clock in (("va2", "v2", "8"), ("va2", "v1s", "4"), ("va", "v2", "8")):
+            with self.subTest(model=model, mode=mode):
+                picture = self.dir / f"{model}-{mode}.png"
+                self.run_vaeg(f"{model}-{mode}", "wait-frame 2420\nexit\n",
+                              "--model", model, "--extra-machine", "pbios",
                               "--n88-mode", mode, "--n88-clock", clock,
                               "--screenshot", f"2400:{picture}", fdd1=str(disk))
                 rows = read_png(picture)[-400:]

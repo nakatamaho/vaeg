@@ -2529,7 +2529,9 @@ int main(int argc, char **argv) {
 			return (FAILURE);
 		}
 		/* M113: session only; V2 where the model has it, else V1. */
-		cli_model = profile.base_model;
+		if (!profile.compatible_rom || cli_model == NULL) {
+			cli_model = profile.base_model; /* M216: 88Behavior and pbios take --model */
+		}
 		milstr_ncpy(np2cfg.extra_machine, options.extra_machine, sizeof(np2cfg.extra_machine));
 		np2cfg.boot_mode = BOOTMODE_V1V2;
 		extra_machine_v1 = profile.v2 ? 0 : 1;
