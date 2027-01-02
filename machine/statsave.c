@@ -2009,6 +2009,16 @@ static int statsave_check_open(SFFILEH sffh, BOOL allow_hostfat_mismatch, HD_MAR
 						ret = STATFLAG_FAILURE;
 					}
 				}
+				if (ret == STATFLAG_SUCCESS && tbl->arg1 == &pccore && n88boot_on != N88BOOT_NONE) {
+					/* M216: no VA ROM tells the models apart here. */
+					PCCORE candidate;
+					if (statflag_read(&sffh->sfh, &candidate, sizeof(candidate)) !=
+					        STATFLAG_SUCCESS ||
+					    candidate.model_va != pccore.model_va) {
+						statflag_seterr(&sffh->sfh, "M216_COMPATIBLE_ROM_MODEL_MISMATCH");
+						ret = STATFLAG_FAILURE;
+					}
+				}
 				if (ret == STATFLAG_SUCCESS && tbl->arg1 == &memoryn80_boot) {
 					UINT8 candidate;
 					if (statflag_read(&sffh->sfh, &candidate, sizeof(candidate)) !=
@@ -2479,6 +2489,9 @@ static int statsave_load_internal(const char *filename, BOOL allow_hostfat_misma
 	 * pitch again from the restored timer, as a PIT write would. */
 	beep_eventreset();
 	pit_ontckschanged();
+
+	/* A damaged file may hold a bank that the restored capacity has no bit for. */
+	memoryva_88_eram.bank &= (UINT8)memoryva_88_eram_bank_mask();
 
 	/* A restored timeline must never be compared with pre-load wall time. */
 	scrnmng_reset_metrics();
