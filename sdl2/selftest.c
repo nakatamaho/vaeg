@@ -330,6 +330,7 @@ static int test_cli_options(void) {
 	char *missing_value[] = {"vaeg", "--fdd1"};
 	char *missing_config[] = {"vaeg", "--cfg"};
 	char *disabled_persistence[] = {"vaeg", "--no-cfg", "--no-bkupmem"};
+	char *disabled_bms[] = {"vaeg", "--model", "va2", "--no-bms"};
 	char *config_conflict[] = {"vaeg", "--cfg", "test.cfg", "--no-cfg"};
 	char *bkupmem_conflict[] = {"vaeg", "--bkupmem", "test.dat", "--no-bkupmem"};
 	char *hostfat_disabled[] = {"vaeg", "--smoke"};
@@ -348,6 +349,10 @@ static int test_cli_options(void) {
 	VAEG_CLI_OPTIONS options;
 	char error[256];
 
+	if (vaeg_cli_parse((int)NELEMENTS(disabled_bms), disabled_bms, &options, error, sizeof(error)) != SUCCESS ||
+	    !options.no_bms || options.model != VAEG_CLI_MODEL_VA2) {
+		return fail("CLI options", "--no-bms did not select the session override");
+	}
 	if (vaeg_cli_parse((int)NELEMENTS(valid), valid, &options, error, sizeof(error)) != SUCCESS) {
 		return (fail("CLI options", error));
 	}

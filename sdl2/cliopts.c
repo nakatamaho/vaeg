@@ -405,6 +405,8 @@ BOOL vaeg_cli_parse(int argc, char **argv, VAEG_CLI_OPTIONS *options, char *erro
 			options->nowait = TRUE;
 		} else if (!strcmp(argument, "--no-cfg")) {
 			options->no_config = TRUE;
+		} else if (!strcmp(argument, "--no-bms")) {
+			options->no_bms = TRUE;
 		} else if (!strcmp(argument, "--no-bkupmem")) {
 			options->no_bkupmem = TRUE;
 		} else if (!strcmp(argument, "--trace-cpu")) {

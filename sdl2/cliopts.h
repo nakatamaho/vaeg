@@ -163,6 +163,7 @@ typedef struct {
 	BOOL nowait;
 	BOOL no_config;
 	BOOL no_bkupmem;
+	BOOL no_bms;
 	UINT trace_cpu;
 	UINT scsitrace_limit;
 	UINT scsitrace_jitter_seed;

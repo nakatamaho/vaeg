@@ -52,6 +52,7 @@
 #include "machine/keystat.h"
 #include "bkupmemva.h"
 #include "emsio.h"
+#include "bmsio.h"
 #include "gui/gui.h"
 #include "extrarom.h"
 #include "dipsw.h"
@@ -353,6 +354,7 @@ static void usage(const char *progname) {
 	printf("Usage: %s [options]\n", progname);
 	printf("Machine and sound (session only):\n");
 	printf("\t--model va|va2\n");
+	printf("\t--no-bms (disable I/O bank memory for this session)\n");
 	printf("\t--fmbackend np2|ymfm\n");
 	printf("\t--fmsound opn|opna\n");
 	printf("\t--ymfm-fidelity minimum|medium|maximum\n");
@@ -1452,6 +1454,7 @@ static void apply_cli_config(const VAEG_CLI_OPTIONS *options, CLI_SAVED_CONFIG *
 		np2cfg.n88_memory_wait = (options->n88_memory_wait == VAEG_CLI_MEMORY_WAIT_ON) ? 1 : 0;
 		saved->applied_memory_wait = np2cfg.n88_memory_wait;
 	}
+	bmsio_disable_for_session(options->no_bms);
 }
 
 static void update_applied_display(CLI_SAVED_CONFIG *saved) {
@@ -1598,6 +1601,7 @@ static void restore_cli_config(const VAEG_CLI_OPTIONS *options, const CLI_SAVED_
 	if (saved->memory_wait && (np2cfg.n88_memory_wait == saved->applied_memory_wait)) {
 		np2cfg.n88_memory_wait = saved->saved_memory_wait;
 	}
+	bmsio_disable_for_session(FALSE);
 }
 
 BOOL np2_cli_override_selftest(void) {
@@ -1608,6 +1612,8 @@ BOOL np2_cli_override_selftest(void) {
 	VAEG_CLI_OPTIONS options;
 	CLI_SAVED_CONFIG saved;
 	UINT8 original_controller;
+	const BOOL original_bms_enabled = bmsiocfg.enabled;
+	const _BMSIOCFG original_bms_device = bmsio.cfg;
 	UINT8 baseline_controller;
 	UINT original_backend;
 	UINT original_fidelity;
@@ -1695,9 +1701,12 @@ BOOL np2_cli_override_selftest(void) {
 	options.printer_paper = VAEG_CLI_PRINTER_PAPER_C15;
 	options.n88_memory_wait = VAEG_CLI_MEMORY_WAIT_ON;
 	options.mkii_sw17 = VAEG_CLI_MEMORY_WAIT_ON;
+	options.no_bms = TRUE;
+	bmsiocfg.enabled = TRUE;
 	save_cli_config(&options, &saved);
 	file_cpyname(np2cfg.model, str_VA1, sizeof(np2cfg.model));
 	apply_cli_config(&options, &saved);
+	bmsio_set();
 	update_applied_display(&saved);
 	result =
 	    !strcmp(backup_memory_filename(str_VA1), "vabkupmem.dat") &&
@@ -1718,16 +1727,20 @@ BOOL np2_cli_override_selftest(void) {
 	    !strcmp(np2cfg.scsihdd[4], "saved4.hdd") && !strcmp(np2cfg.scsihdd[5], "saved5.hdd") &&
 	    !strcmp(np2cfg.scsihdd[6], "cli6.hdd") &&
 	    (np2oscfg.printer_paper == PRINTER_PDF_PAPER_C15) && (np2cfg.n88_memory_wait == 1) &&
-	    (dipsw_get(dipsw_model("PC-8801mkII")) & DIPSW_MKII_SW17);
+	    (dipsw_get(dipsw_model("PC-8801mkII")) & DIPSW_MKII_SW17) && bmsiocfg.enabled &&
+	    !bmsio.cfg.enabled;
 	restore_cli_config(&options, &saved);
+	bmsio_set();
 	result = result && !memcmp(&np2cfg, &baseline_cfg, sizeof(np2cfg)) &&
 	         !memcmp(&np2oscfg, &baseline_oscfg, sizeof(np2oscfg)) &&
-	         (mouseifvacfg.device == baseline_controller) &&
+	         (mouseifvacfg.device == baseline_controller) && bmsiocfg.enabled && bmsio.cfg.enabled &&
 	         (opngen_getbackend() == OPN_BACKEND_YMFM) &&
 	         (ymfm_opn_getfidelity() == YMFMBRIDGE_FIDELITY_MINIMUM);
 	np2cfg = original_cfg;
 	np2oscfg = original_oscfg;
 	mouseifvacfg.device = original_controller;
+	bmsiocfg.enabled = original_bms_enabled;
+	bmsio.cfg = original_bms_device;
 	opngen_setbackend(original_backend);
 	ymfm_opn_setfidelity(original_fidelity);
 	return (result);

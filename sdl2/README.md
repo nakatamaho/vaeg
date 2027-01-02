@@ -65,7 +65,7 @@ the pinned SDL2 release recorded in ADR-0006.
 
 | Area | Options |
 |------|---------|
-| Machine | `--model va|va2`, `--n88-memory-wait on|off` (PC-8801 FH/MH and later and PC-98DO: the setup item メモリーウエイト), `--mkii-sw1-7 on|off` (PC-8801mkII: main RAM data read wait). Both overrides are session-only and latched at reset. |
+| Machine | `--model va|va2`, `--no-bms` (disable I/O bank memory for this session), `--n88-memory-wait on|off` (PC-8801 FH/MH and later and PC-98DO: the setup item メモリーウエイト), `--mkii-sw1-7 on|off` (PC-8801mkII: main RAM data read wait). These three overrides are session-only and take effect at reset. |
 | Sound | `--fmbackend np2|ymfm`, `--fmsound opn|opna`, `--ymfm-fidelity minimum|medium|maximum`, `--samplerate 11025|22050|44100`, `--soundbuffer 40..1000`, `--mute` |
 | Media | `--fdd1 path|none`, `--fdd2 path|none`, `--fdd1-image N`, `--fdd2-image N` (disk N, from 1, of a D88 file holding several disks), `--sasi1 path|none`, `--sasi2 path|none`, `--scsi0 path|none` through `--scsi6 path|none`, `--hostfat-dir path`, `--roms path` |
 | Persistence | `--cfg path`, `--no-cfg`, `--bkupmem path`, `--no-bkupmem` |
@@ -408,6 +408,12 @@ the `88VA2` compatibility model and its `*_va2.rom` set. The effective model
 and FM hardware must be compatible, so `--model va2 --fmsound opn` is an
 explicit startup error. A changed model otherwise uses the same default-sound
 policy as the GUI.
+
+`--no-bms` starts the machine without an I/O bank memory board even when the
+selected configuration enables BMS. The override applies at startup and on
+subsequent resets. The stored BMS setting can still be edited and saved
+independently. Loading a saved state restores the device state from that
+state as usual.
 
 Named FDD options accept existing direct image files. SASI options go further
 than a file-existence check: the image is opened and accepted only when its
