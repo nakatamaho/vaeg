@@ -75,6 +75,19 @@ land.
 - **Milestone/task/commit:** [M216 task](../agents/tasks/M216_pc88behavior.md),
   [2991980b](https://github.com/nakatamaho/vaeg/commit/2991980b4ea8119cf2db01bc95ac7fc81fcd2b5a).
 
+### M216 — A state saved while the drive motors started did not load
+
+- **Symptom/scope:** `load-state` failed for a state saved within about 0.5 s
+  of the start of the FDD motors, and left the motors starting. On pbios, whose
+  motors start at reset, this was every state from the first half second.
+- **Demonstrated cause:** the event tables of the state file had no entry for
+  `NEVENT_FDDMOTOR` and its callback, so the load dropped the event.
+- **Correction:** both are in the tables. Files saved without them still fail.
+- **Verification:** `test_state_while_motors_start` of
+  `tests/pc88va/test_pc88behavior_boot.py` fails before and passes after.
+- **Milestone/task/commit:** [M216 task](../agents/tasks/M216_pc88behavior.md),
+  [fbb909f7](https://github.com/nakatamaho/vaeg/commit/fbb909f721c99b19cfc125a387e29ed72ddcdef7).
+
 ### M215 — SR-generation machines ran at the wrong speed
 
 - **Symptom/scope:** against published times of one machine-code program, the

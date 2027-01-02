@@ -110,7 +110,8 @@ come from the bundled 88Behavior set unless `extra/pbios/` has its own
   program called a routine that it does not have, or the boot failed.
 - pbios never starts the drive motors, which on vaeg also drive the FDC's
   interrupts, so `io/n88boot.c` starts them at reset.
-- State files load only between pbios sessions.
+- State files load only between pbios sessions on the same VA model.
+- Without `disk.rom` it does not start.
 
 ### Extended bank RAM (M103e, M216)
 
