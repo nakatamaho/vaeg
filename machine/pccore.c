@@ -640,6 +640,7 @@ void pccore_reset(void) {
 		sound_init();
 	}
 	ZeroMemory(mem, 0x110000);
+	ZeroMemory(memoryva_88_eram_extra, sizeof(memoryva_88_eram_extra));
 	hostdrv_reset(1);
 	ZeroMemory(mem + FONT_ADRS, 0x08000);
 
