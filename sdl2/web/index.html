@@ -36,9 +36,11 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 <header>
 <p>Development build (GitHub Pages follows main), not a release.
 Choose your own ROMs and disks; they stay in your browser and are never uploaded.
+Without ROM files vaeg starts the bundled 88Behavior, a free PC-8801 compatible BASIC.
 <a href="notices.html">Third-party notices</a></p>
-<label>ROM files <input id="roms" type="file" multiple></label>
+<label>ROM files (optional) <input id="roms" type="file" multiple></label>
 <label>FDD images (optional) <input id="disks" type="file" multiple></label>
+<label><input id="data" type="checkbox"> Leave FDD1 empty: start at FDD2 (data disks of 88Behavior, which waits at a disk in FDD1 that does not boot)</label>
 <p>Extract compressed images first. The first two files mount in drive order;
 swap selected images later from /disks in vaeg's FDD menu. Writes are lost on reload.</p>
 <output id="drives">FDD1: empty; FDD2: empty</output>
@@ -62,10 +64,12 @@ function archiveWarning(images) {
   const archive = images.find(file => /\.(zip|7z|lzh|xz|gz|bz2|zst|lzma|z)$/i.test(file.name));
   return archive ? `${archive.name}: extract the disk image from the archive first.` : '';
 }
-disks.onchange = () => {
+const data = document.querySelector('#data');
+const mounted = () => [...(data.checked ? [undefined] : []), ...disks.files].slice(0, 2);
+data.onchange = disks.onchange = () => {
   message.textContent = archiveWarning(Array.from(disks.files));
   document.querySelector('#drives').textContent = [0, 1].map(i =>
-    `FDD${i + 1}: ${disks.files[i]?.name ?? 'empty'}`).join('; ');
+    `FDD${i + 1}: ${mounted()[i]?.name ?? 'empty'}`).join('; ');
 };
 var Module = {canvas, noInitialRun: true,
   onAbort: reason => message.textContent = String(reason),
@@ -75,13 +79,12 @@ start.onclick = async () => {
   const images = Array.from(disks.files);
   const warning = archiveWarning(images);
   if (warning) { message.textContent = warning; return; }
-  if (!files.length) { message.textContent = 'Select ROM files first.'; return; }
   const hidden = images.find(file => file.name.startsWith('.'));
   if (hidden) {
     message.textContent = `Rename ${hidden.name}: vaeg's FDD menu hides names starting with a dot.`;
     return;
   }
-  start.disabled = roms.disabled = disks.disabled = true;
+  start.disabled = roms.disabled = disks.disabled = data.disabled = true;
   let launching = false;
   try {
     for (const [dir, selection] of [['/roms', files], ['/disks', images]]) {
@@ -98,11 +101,11 @@ start.onclick = async () => {
     message.textContent = '';
     canvas.focus();
     const args = ['--roms', '/roms'];
-    images.slice(0, 2).forEach((file, i) => args.push('--fdd' + (i + 1), '/disks/' + file.name));
+    mounted().forEach((file, i) => file && args.push('--fdd' + (i + 1), '/disks/' + file.name));
     launching = true;
     Module.callMain(args);
   } catch (error) {
-    if (!launching) roms.disabled = disks.disabled = false;
+    if (!launching) roms.disabled = disks.disabled = data.disabled = false;
     message.textContent = String(error) + ' (reload to retry)';
   }
 };

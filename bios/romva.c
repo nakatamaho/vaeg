@@ -16,6 +16,7 @@
 #include "subsystemmx.h"
 #include "pcg88.h"
 #include "cpu/upd9002_upd70008.h"
+#include "n88boot.h"
 
 #define VAFONTROM "vafont.rom"
 #define VADICROM "vadic.rom"
@@ -182,6 +183,7 @@ void romva_initialize(void) {
 
 	memoryva.rom0exist = 0;
 	memoryva.rom1exist = 0;
+	FillMemory(rom1mem, sizeof(rom1mem), 0xff); /* M216: no BASIC of the last machine */
 	memoryva.sysmromexist = 0;
 	subsystem.romexist = FALSE;
 
@@ -249,6 +251,7 @@ void romva_initialize(void) {
 	FillMemory(memoryn80_srrom, sizeof(memoryn80_srrom), 0xff);
 	FillMemory(memoryn80_fourth, sizeof(memoryn80_fourth), 0xff);
 	memoryva_pc8801 = FALSE;
+	n88boot_select(FALSE);
 	pccore_set_88_memory_wait(FALSE); /* M198: set again by the machine hook */
 	pccore_set_88_clock(FALSE);       /* M203: likewise the FH's clock switch */
 	pccore_set_88_dip_ports(FALSE, 0, 0, 0, 0); /* M207: and the PC-8801 DIP switches */

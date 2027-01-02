@@ -66,6 +66,30 @@ PRIVATE_ASSET_SUFFIXES = {
     ".d88", ".d77", ".fdi", ".xdf", ".hdm", ".hdi", ".thd",
     ".nhd", ".rom", ".sav",
 }
+# M216: the free PC88Behavior ROM set (MIT) in source and release archives.
+# Exactly these files at these paths; any other ROM stays private media.
+FREE_ROMS = {
+    "extra/88Behavior/disk.rom":
+        "2ca102ca53c94c6d68cc1d4ee636f5dafb6a406ebda0e96329c0a8319d14828f",
+    "extra/88Behavior/font.rom":
+        "53d8cc9418149528c43174b309f34ec08138bdf45c54947cd8159956af3f2b97",
+    "extra/88Behavior/kanji1.rom":
+        "34762d3312b84c6e6ab8c08aeedba1c18c60da55281827013c5121043ae36313",
+    "extra/88Behavior/kanji2.rom":
+        "1d338710a95e9a54442c499ed038efe8e698404bccca7adbf079ce6d57a5881e",
+    "extra/88Behavior/n80.rom":
+        "a55a601e1e4d2d9ac2993bc04952b3d68725599d9bd17dd122322015b2e4e460",
+    "extra/88Behavior/n88.rom":
+        "287d854ed2b6791fe488b1d3fe8a5d1d7e585bc430afa1eac940eb51bef25694",
+    "extra/88Behavior/n88_0.rom":
+        "309c8352574f030d0dd2d4f5d4185ec08be87b60a4db78d9b98ed333ae1cf33d",
+    "extra/88Behavior/n88_1.rom":
+        "3dac53f54af0b31921753c49dce312da6d81bfc04f90223295a66e6385852215",
+    "extra/88Behavior/n88_2.rom":
+        "7d011c5ab01062b8df256b5e8af388f103d48d50c75e1e96a6975dce7b2f3074",
+    "extra/88Behavior/n88_3.rom":
+        "b7cf87c5c59631d241b7d85bca0d7e69490ca75836119b6f662352b64456b1c8",
+}
 # neon3-1.5: NEON RELAY 3 ver1.5 sources of the NEON3 demo port (ADR-0017).
 APPROVED_EXTERNAL_ROOTS = {
     "imgui", "librashader", "neon3-1.5", "softfloat", "suzukiplan-z80", "ymfm",
@@ -145,6 +169,13 @@ def is_recorded_source_zex(normalized: str, digest: str) -> bool:
     return False
 
 
+def free_rom_digest(normalized: str):
+    for recorded_path, recorded_digest in FREE_ROMS.items():
+        if normalized == recorded_path or normalized.endswith("/" + recorded_path):
+            return recorded_digest
+    return None
+
+
 def inspect_member(
     name: str, data: bytes, violations: List[str], mode: str = MODE_RELEASE,
     *, diagnostic_media: bool = False,
@@ -168,6 +199,9 @@ def inspect_member(
             violations.append(f'DIAG_RELEASE diagnostic image in release archive: {name}')
         elif not diagnostic_media:
             violations.append(f'DIAG_PATH diagnostic image at another path: {name}')
+    elif free_rom_digest(normalized) is not None:
+        if digest != free_rom_digest(normalized):
+            violations.append(f"FREE_ROM_HASH changed bundled free ROM: {name}")
     elif not diagnostic_media and path.suffix.lower() in PRIVATE_ASSET_SUFFIXES:
         violations.append(f"PRIVATE_MEDIA private-media filename class: {name}")
     parts = path.parts

@@ -32,6 +32,7 @@ static const PROCTBL evtproc[] = {
 			{PROCID('e','s','v','i'), sysp4vsyncint},
 			{PROCID('e','f','s','t'), fdc_statewatch},
 			{PROCID('e','f','s','k'), fdc_seekend},
+			{PROCID('e','f','m','t'), fdc_fddmotor},
 			{PROCID('e','g','t','2'), pic8214_timer2},
 			{PROCID('e','c','m','t'), cmt_event},
 			{PROCID('e','2','t','i'), td2va_event_int},
@@ -61,6 +62,7 @@ static const ENUMTBL evtnum[] = {
 			{PROCID('2','t','d','i'), NEVENT_TD2INT},
 			{PROCID('2','t','d','e'), NEVENT_TD2EXT},
 			{PROCID('f','s','e','k'), NEVENT_FDCSEEK},
+			{PROCID('f','m','o','t'), NEVENT_FDDMOTOR},
 			{PROCID('f','l','m','2'), NEVENT_FLAMES2},
 };
 
@@ -136,6 +138,7 @@ static const SFENTRY np2tbl[] = {
     {"MEM88GFX", 0, STATFLAG_BIN, &memoryva_88_plane, sizeof(memoryva_88_plane)},
     {"MEM88ALU", 0, STATFLAG_BIN, &memoryva_88_alu, sizeof(memoryva_88_alu)},
     {"MEM88ERAM", 0, STATFLAG_BIN, &memoryva_88_eram, sizeof(memoryva_88_eram)},
+    {"MEM88ERAMC", 0, STATFLAG_ERAM, NULL, 0},
     {"MEM88DIC", 0, STATFLAG_BIN, &memoryva_88_dic, sizeof(memoryva_88_dic)},
     {"N80BANK", 1, STATFLAG_BIN, &memoryn80, sizeof(memoryn80)},
     {"N80BOOT", 0, STATFLAG_BIN, &memoryn80_boot, sizeof(memoryn80_boot)},
@@ -143,6 +146,8 @@ static const SFENTRY np2tbl[] = {
     {"N80DISP", 1, STATFLAG_N80_DISP, NULL, N80_DISP_STATE_SIZE},
     /* M213: after N80DISP, whose loading clears it; absent in older files. */
     {"N80DMA", 0, STATFLAG_BIN, &n80_crtc_dma.block, sizeof(n80_crtc_dma.block)},
+    /* M216: 1 for 88Behavior; loads only on the same kind of machine. */
+    {"N88BOOT", 0, STATFLAG_BIN, &n88boot_on, sizeof(n88boot_on)},
 
     {"SYSPORTVA", 0, STATFLAG_BIN, &sysportva, sizeof(sysportva)},
     {"VIDEOVA", 0, STATFLAG_BIN, &videova, sizeof(videova)},

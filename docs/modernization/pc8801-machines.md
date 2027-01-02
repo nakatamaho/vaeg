@@ -51,6 +51,94 @@ compatibility mode and a PC-8801 remain. (M129 had modelled one, the uPD3301
 whole-screen reverse with monochrome graphics; M139 removed it, as a
 PC-8801mkIISR reverses as the VA does.)
 
+### 88Behavior (M216)
+
+The bundled [PC88Behavior](../../extra/88Behavior/README.md) set is the
+exception: it runs on the same V1/V2 hardware, but neither the VA firmware nor
+any VA ROM takes part, whether the VA ROMs are present or not.
+`io/n88boot.c` sets the machine up at reset and starts the ROM set in the
+uPD70008 mode:
+
+- the memory switches' defaults when there are none, the CPU's internal units,
+  the timers, and the mode and clock registers;
+- the TSP, one text screen, graphics screen 0 and both palette sets;
+- the uPD8259, so that the uPD8214's interrupts reach the CPU;
+- while it runs, ports 52h-5Bh (background, overlay, palette), which on the VA
+  the firmware handles.
+
+It is chosen with `起動 -> PC-88VA2/VA3 -> 88Behavior`,
+`起動 -> PC-88VA -> 88Behavior` (on the PC-88VA model; `--model va`) or
+`起動 -> PC-8801/8001 -> 88Behavior` (English: `Boot`), or with
+`--extra-machine 88Behavior`. When the VA ROM set is not complete, and neither
+the command line nor the configuration names a machine, vaeg starts it in V2 mode
+at 8 MHz for that session; the configuration is not changed unless a machine is
+then chosen in the menu. State files load only between 88Behavior sessions, not
+to or from another machine.
+
+Limits that come from this ROM set:
+
+- Disks that load N88-DISK-BASIC, or call routines inside the official ROMs,
+  do not run: this ROM set does not have those routines.
+- It drives the 24.8 kHz, 400-line screen only, so the 15 kHz monitor setting
+  has no effect.
+- Its FDD unit program waits only about 13 ms for the FDC. The head load and
+  the rotation of the disk therefore take no time in this mode (READ ID goes
+  through the track in order); seeks still do.
+- With a disk that does not boot in drive 1 at the start, BASIC does not
+  appear. Put a data disk in drive 2, or insert it after the start. The web page
+  has a check box that leaves drive 1 empty.
+- File names need the drive number, as in `save "2:name",a`; programs are saved
+  and loaded as text (`,a`).
+- Software for the real N88-BASIC is not guaranteed to run.
+
+### pbios (M216)
+
+*pseudo bios* (pbios), by cisc, is a free replacement of the PC-8801's boot ROM
+for emulators. It has no BASIC: it starts a part of the software that does not
+use BASIC. Its text says that it is free software but gives no terms for
+passing it on, so vaeg does not include it.
+
+Put its `n88.rom` and `disk.rom` in `extra/pbios/`. `pbios` is listed under
+`88Behavior`, at the bottom of the same menus, and without the files says where they
+go; the option is `--extra-machine pbios`. It starts as
+88Behavior does, without the VA firmware. The characters and the kanji it lacks
+come from the bundled 88Behavior set unless `extra/pbios/` has its own
+`kanji1.rom`, `kanji2.rom` or `font.rom`.
+
+- Insert the disk in drive 1 before the start.
+- `HALT` or `STOP` in the corner of the screen is a message of pbios: the
+  program called a routine that it does not have, or the boot failed.
+- pbios never starts the drive motors, which on vaeg also drive the FDC's
+  interrupts, so `io/n88boot.c` starts them at reset.
+- State files load only between pbios sessions on the same VA model.
+- Without `disk.rom` it does not start.
+
+### Extended bank RAM (M103e, M216)
+
+V1/V2 mode, and every PC-8801 model run in it, has the banked RAM of the
+PC-8801-02N: port E3h selects a 32 KiB bank, and port E2h maps it at
+0000h-7FFFh for reading (bit 0) and writing (bit 4). On the VA the hardware's 16
+banks (512 KB) are main RAM 20000h-9FFFFh.
+
+`模擬 -> 詳細設定 -> V1/V2 拡張バンク RAM` (English: `Emulate -> Advanced
+settings -> V1/V2 extended bank RAM`; `V1V2_Extended_RAM` in the configuration,
+in KB) sets the capacity from the next reset:
+
+- `なし` (`None`, 0): nothing is mapped, and E2h and E3h read FFh. The PC-8801-17
+  Video Art Board, when on, still answers as its own card.
+- 384 KB is the default (M216, maintainer): NEC describes the PC-88VA's V1/V2 mode
+  as a PC-8801 system with 384 KB of RAM as standard (NEC Technical Journal,
+  Vol. 40 No. 3, 1987, "パーソナルコンピュータPC-88VA"). That is E3h banks 0-11.
+- 128 KB, 256 KB, and 512 KB, as up to M215. Banks that are not there, or that
+  `メインメモリ容量` leaves out, read FFh and ignore writes.
+- 1, 2, 4 and 8 MB: an extension of vaeg; no real machine or board is modelled.
+  E3h's upper bits, unused on the hardware, select banks 16-31, up to 255 with
+  8 MB. Software uses them only if it looks for bank numbers above 15.
+
+Bits of E3h that no bank uses read 1. A state file records the capacity and the
+contents, and loading it restores both until the next reset; a file from before
+M216 has 512 KB. Versions before M216 do not restore the added banks.
+
 ### Base VA model and modes
 
 | Model directory | Base | Modes offered |
@@ -130,4 +218,4 @@ kanji ROMs in port order, the 8x8 characters from `kanji1.rom`, a missing
 dictionary, 自動 started as V1/V2, and an incomplete directory leaving the
 VA ROMs; the model profiles. With a ROM set matching MAME's `pc8801ma`, V2
 BASIC reaches `Ok` with the MA's banner, a V2 disk boots, and N mode
-starts its N-BASIC.
+starts its N-BASIC. (Statement approved by the maintainer, 2027-01-01.)

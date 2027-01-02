@@ -1002,6 +1002,56 @@ BOOL np2_select_boot_model(const char *model) {
 	return (result);
 }
 
+/*
+ * M216: without a complete VA ROM set, a start that names no machine runs the
+ * bundled 88Behavior for this session; the configuration keeps its model.
+ */
+static BOOL automatic_start = FALSE;
+static BOOL automatic_start_replaced = FALSE;
+
+/* The user chose a machine in the menu: unlike the automatic start, that
+ * choice is kept in the configuration. */
+void np2_boot_selected(void) {
+	if (automatic_start) {
+		automatic_start_replaced = TRUE;
+		session_88v1_saved = -1;
+	}
+}
+
+static BOOL start_without_va_roms(const VAEG_CLI_OPTIONS *options) {
+	char missing[MAX_PATH];
+	char biospath[MAX_PATH];
+	EXTRAROM_MACHINE *machines;
+	BOOL found = FALSE;
+	UINT count;
+	UINT i;
+
+	if (options->smoke || (options->model != VAEG_CLI_MODEL_UNSET) ||
+	    (options->extra_machine != NULL) || (options->n88_mode != VAEG_CLI_N88_MODE_UNSET) ||
+	    (options->n88_clock != 0) || (np2cfg.extra_machine[0] != '\0')) {
+		return (FALSE);
+	}
+	file_cpyname(biospath, np2cfg.biospath, sizeof(biospath));
+	if (resolve_model_rompath(missing, sizeof(missing)) != SUCCESS) {
+		machines =
+		    (EXTRAROM_MACHINE *)_MALLOC(sizeof(*machines) * EXTRAROM_MAX_MACHINES, "extrarom");
+		if (machines != NULL) {
+			count = extrarom_scan(machines, EXTRAROM_MAX_MACHINES);
+			for (i = 0; i < count; i++) {
+				if (!milstr_cmp(machines[i].name, EXTRAROM_PC88BEHAVIOR)) {
+					found = extrarom_startable(&machines[i]);
+				}
+			}
+			_MFREE(machines);
+		}
+	}
+	file_cpyname(np2cfg.biospath, biospath, sizeof(np2cfg.biospath));
+	if (found) {
+		fprintf(stderr, "INFO: no complete PC-88VA ROM set; starting the bundled 88Behavior\n");
+	}
+	return (found);
+}
+
 static BOOL smoke_resolve_rompath(void) {
 	char missing[MAX_PATH];
 	BOOL result;
@@ -1468,10 +1518,10 @@ static void update_applied_display(CLI_SAVED_CONFIG *saved) {
 static void restore_cli_config(const VAEG_CLI_OPTIONS *options, const CLI_SAVED_CONFIG *saved) {
 	int drive;
 
-	if (saved->extra_machine) {
+	if (saved->extra_machine && !automatic_start_replaced) {
 		milstr_ncpy(np2cfg.extra_machine, saved->saved_extra_machine, sizeof(np2cfg.extra_machine));
 	}
-	if (saved->boot_session) {
+	if (saved->boot_session && !automatic_start_replaced) {
 		np2cfg.boot_mode = saved->saved_boot_mode;
 		if (np2cfg.v1v2_standard == saved->applied_standard) {
 			np2cfg.v1v2_standard = saved->saved_standard;
@@ -1481,8 +1531,8 @@ static void restore_cli_config(const VAEG_CLI_OPTIONS *options, const CLI_SAVED_
 		}
 	}
 
-	if (saved->model_sound && !strcmp(np2cfg.model, saved->applied_model) &&
-	    (np2cfg.SOUND_SW == saved->applied_sound)) {
+	if (saved->model_sound && !automatic_start_replaced &&
+	    !strcmp(np2cfg.model, saved->applied_model) && (np2cfg.SOUND_SW == saved->applied_sound)) {
 		file_cpyname(np2cfg.model, saved->model, sizeof(np2cfg.model));
 		np2cfg.SOUND_SW = saved->sound;
 	}
@@ -2454,6 +2504,12 @@ int main(int argc, char **argv) {
 			        (unsigned long long)hostfat_info.source_bytes, hostfat_info.digest);
 		}
 	}
+	if (start_without_va_roms(&options)) {
+		options.extra_machine = EXTRAROM_PC88BEHAVIOR;
+		options.n88_mode = VAEG_CLI_N88_MODE_V2;
+		options.n88_clock = 8;
+		automatic_start = TRUE;
+	}
 	save_cli_config(&options, &saved_cli);
 	dropmedia_initialize();
 	dropmedia_set_session_fdd_references(saved_cli.fdd[0] ? saved_cli.saved_fdd[0] : NULL,
@@ -2473,7 +2529,9 @@ int main(int argc, char **argv) {
 			return (FAILURE);
 		}
 		/* M113: session only; V2 where the model has it, else V1. */
-		cli_model = profile.base_model;
+		if (!profile.compatible_rom || cli_model == NULL) {
+			cli_model = profile.base_model; /* M216: 88Behavior and pbios take --model */
+		}
 		milstr_ncpy(np2cfg.extra_machine, options.extra_machine, sizeof(np2cfg.extra_machine));
 		np2cfg.boot_mode = BOOTMODE_V1V2;
 		extra_machine_v1 = profile.v2 ? 0 : 1;

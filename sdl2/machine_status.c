@@ -42,6 +42,13 @@
 BOOL machine_status_n_selected(void) {
 	/* This is the live N-ROM selector used by the VA memory mapping, not
 	 * BOOTMODE_N (an internal startup route, also used for N80-family ROMs). */
+	EXTRAROM_PROFILE profile;
+
+	/* M216: PC88Behavior's BASIC calls into this bank; it is not N mode. */
+	if (np2cfg.extra_machine[0] && extrarom_profile(np2cfg.extra_machine, &profile) &&
+	    profile.compatible_rom) {
+		return FALSE;
+	}
 	return memoryva_88_mode && memoryva_n80_exist && (memoryva_88_port31 & 0x04);
 }
 

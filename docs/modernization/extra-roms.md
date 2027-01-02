@@ -29,7 +29,19 @@ starts the PC-8801 models from them ([PC-8801 machines](pc8801-machines.md));
 the PC-8001 family follows in M114. Task:
 [`M112`](../agents/tasks/M112_extra_roms.md).
 
-No ROM is provided by this repository. Dump ROMs from hardware you own.
+No ROM of a real machine is provided by this repository. Dump ROMs from
+hardware you own. The one set that comes with vaeg is the free PC-8801
+compatible ROM set [PC88Behavior](../../extra/88Behavior/README.md) (M216),
+in `extra/88Behavior/` beside the program. It is listed as `88Behavior`,
+also when the ROM directory is elsewhere, runs as an FH or later model (V2,
+V1H and V1S at 8 and 4 MHz) and has no N mode: its `n80.rom` is a part of its
+BASIC. It needs no other ROM, and vaeg starts it by itself when the VA ROMs are
+missing; see [88Behavior](pc8801-machines.md#88behavior-m216).
+
+`extra/pbios/` takes the free boot ROM *pseudo bios* (pbios) by cisc, which is
+not part of vaeg: download `pbios00.lzh` from
+<http://retropc.net/cisc/m88/download.html> and put its `n88.rom` and `disk.rom`
+there. See [pbios](pc8801-machines.md#pbios-m216).
 
 ## Layout
 
@@ -75,7 +87,7 @@ extra/
 | `kanji1`, `kanji2` | 128 KiB each | JIS level 1 and level 2 kanji |
 | `jisyo` | 512 KiB | kana-kanji dictionary |
 | `cdbios` | 64 KiB | CD-ROM BIOS (PC-8801MC) |
-| `font`, `font80sr`, `fonthira` | 2, 4, 2 KiB | 8x8 character ROMs of the PC-8001 family and the PC-8801 |
+| `font`, `font80sr`, `fonthira` | 2 (or 4, of which the first 2 are used), 4, 2 KiB | 8x8 character ROMs of the PC-8001 family and the PC-8801 |
 
 M144a accepts optional `e8.rom` by explicit maintainer approval. The source
 reference is X88000 1.5.3's fourth-ROM loading and 6000h–7FFFh bank mapping,
@@ -153,7 +165,8 @@ machine is preferred.
 A match is not marked; it names the ROM and is a reference only, not proof
 of a good dump: MAME's declared values for the original PC-88VA's
 `vafont.rom` and `varom00.rom` differ from confirmed readbacks
-([VA ROM dump notes](va-rom-dump-notes.md)). A ROM MAME does not list is
+([VA ROM dump notes](va-rom-dump-notes.md)). (Statement approved by the
+maintainer, 2027-01-01.) A ROM MAME does not list is
 accepted and marked "MAME と不一致"; one MAME marks BAD_DUMP is marked so.
 
 ## Combined PC88.ROM

@@ -52,6 +52,7 @@
 #include "videova.h"
 #include "subsystemmx.h"
 #include "va91.h"
+#include "n88boot.h"
 
 const OEMCHAR np2version[] = OEMTEXT(VAEGREL_DISPLAY);
 
@@ -79,6 +80,7 @@ NP2CFG np2cfg = {
     .memsw = {0x48, 0x05, 0x04, 0x00, 0x01, 0x00, 0x00, 0x6e},
     .main_ram = 640,
     .main_ram_auto = 1,
+    .v1v2_eram_kb = 384,
     .boot_fixed_disk = 1,
     .v1v2_standard = 0,
     .boot_mode = BOOTMODE_AUTO,
@@ -638,6 +640,7 @@ void pccore_reset(void) {
 		sound_init();
 	}
 	ZeroMemory(mem, 0x110000);
+	ZeroMemory(memoryva_88_eram_extra, sizeof(memoryva_88_eram_extra));
 	hostdrv_reset(1);
 	ZeroMemory(mem + FONT_ADRS, 0x08000);
 
@@ -715,6 +718,7 @@ void pccore_reset(void) {
 	CPU_CS = 0xf000;
 	CPU_IP = 0xfff0;
 	hostdrv_cold_boot = HD_BOOT_RESET_VECTOR;
+	n88boot_start(); /* M216: 88Behavior starts without the firmware */
 
 	CPU_CLEARPREFETCH();
 	sysmng_cpureset();

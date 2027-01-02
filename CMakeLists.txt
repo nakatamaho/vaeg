@@ -354,6 +354,7 @@ set(VAEG_CORE_SOURCES
     io/pcg88.c
     io/pr201.c
     io/n80_crtc.c
+    io/n88boot.c
     io/upd3301.c
     io/pc88_text_dma.c
     io/pc88_display_state.c
@@ -1114,6 +1115,20 @@ if(MINGW)
 endif()
 if(UNIX)
     target_link_libraries(vaeg_sdl2 PRIVATE m)
+endif()
+# M216: the free PC-8801 compatible ROM set goes beside the program, again
+# when one of its files changes.
+file(GLOB VAEG_PC88BEHAVIOR_FILES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/extra/88Behavior/*")
+set_property(TARGET vaeg_sdl2 APPEND PROPERTY LINK_DEPENDS ${VAEG_PC88BEHAVIOR_FILES})
+if(EMSCRIPTEN)
+    target_link_options(vaeg_sdl2 PRIVATE
+        "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/extra/88Behavior@/extra/88Behavior\"")
+else()
+    add_custom_command(TARGET vaeg_sdl2 POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/extra/88Behavior"
+            "$<TARGET_FILE_DIR:vaeg_sdl2>/extra/88Behavior")
 endif()
 if(WIN32 AND VAEG_FETCH_SDL2 AND NOT VAEG_STATIC_SDL2)
     add_custom_command(TARGET vaeg_sdl2 POST_BUILD
@@ -1941,6 +1956,25 @@ if(VAEG_ENABLE_TESTS)
     add_test(NAME vaeg_pcengine_disk_capacity
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_pcengine_disk_capacity.py")
+    add_test(NAME vaeg_pc88behavior_roms
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_pc88behavior_roms.py")
+    # One CTest entry per test method: each has its own time limit, and
+    # ctest --parallel runs them side by side.
+    # The limit allows for a sanitizer build, several times slower.
+    set(vaeg_pc88behavior_boot_script
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_pc88behavior_boot.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${vaeg_pc88behavior_boot_script}")
+    file(STRINGS "${vaeg_pc88behavior_boot_script}" vaeg_pc88behavior_boot_tests
+        REGEX "^    def test_[a-z0-9_]+\\(")
+    foreach(line IN LISTS vaeg_pc88behavior_boot_tests)
+        string(REGEX REPLACE "^    def test_([a-z0-9_]+).*" "\\1" method "${line}")
+        add_test(NAME vaeg_pc88behavior_boot_${method}
+            COMMAND "${Python3_EXECUTABLE}" "${vaeg_pc88behavior_boot_script}"
+                $<TARGET_FILE:vaeg_sdl2> Boot.test_${method})
+        set_tests_properties(vaeg_pc88behavior_boot_${method} PROPERTIES TIMEOUT 1800)
+    endforeach()
     add_test(NAME vaeg_extract_vz_editor
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_extract_vz_editor.py")

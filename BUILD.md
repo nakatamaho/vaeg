@@ -75,7 +75,8 @@ and manual dispatch. Only `refs/heads/main` can deploy, to
 `github-pages` artifact for inspection without publishing: unpack its
 `artifact.tar` in an empty directory and serve that directory with the
 local HTTP server above. The site contains only `index.html`, `vaeg.js`,
-`vaeg.wasm` and `notices.html`; it follows development, not release tags.
+`vaeg.wasm`, `vaeg.data` (the bundled PC88Behavior ROM set) and
+`notices.html`; it follows development, not release tags.
 The wasm build generates the same UTF-8 HTML notices for local serving and
 Pages, including the SDL2 port notices. The text intermediate is not published.
 
@@ -153,7 +154,8 @@ cmake --build --preset mingw-cross
 
 The MinGW presets download the pinned SDL2 release recorded in ADR-0006
 and build static third-party libraries. Windows release artifacts therefore
-require only `vaeg.exe` at runtime. The import audit is:
+require only `vaeg.exe` at runtime, and `extra/88Behavior/` beside it for
+88Behavior. The import audit is:
 
 ```sh
 python3 tools/release/check-static-windows-imports.py \

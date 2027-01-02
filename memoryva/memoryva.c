@@ -73,6 +73,9 @@ UINT8 memoryva_88_window = 0x00;
 UINT8 memoryva_88_plane = 3;
 _MEMORYVA88ALU memoryva_88_alu;
 _MEMORYVA88ERAM memoryva_88_eram;
+UINT memoryva_88_eram_banks = MEMORYVA_88_ERAM_STANDARD;
+BYTE memoryva_88_eram_extra[(MEMORYVA_88_ERAM_MAX - MEMORYVA_88_ERAM_STANDARD) *
+                            MEMORYVA_88_ERAM_BANK];
 BYTE memoryva_n80[0x8000];
 BOOL memoryva_pc8001;
 _MEMORYN80 memoryn80;
@@ -987,11 +990,42 @@ static REG8 n88_dic_read(UINT32 address) {
 
 static BOOL n88_eram_selected(UINT32 address, UINT8 enable) {
 	return memoryva_88_mode && (memoryva_88_eram.mode & enable) && address >= 0x10000 &&
-	       address < 0x18000;
+	       address < 0x18000 &&
+	       (memoryva_88_eram_banks != 0 || vab_card_selected(memoryva_88_eram.bank));
 }
 
 static UINT32 n88_eram_address(UINT32 address) {
 	return 0x20000 + ((UINT32)(memoryva_88_eram.bank & 0x0f) << 15) + (address & 0x7fff);
+}
+
+/* The byte of a bank above the hardware's 16, or NULL. */
+static BYTE *n88_eram_extra_byte(UINT32 address) {
+	const UINT bank = memoryva_88_eram.bank;
+
+	if (bank < MEMORYVA_88_ERAM_STANDARD || bank >= memoryva_88_eram_banks) {
+		return NULL;
+	}
+	return memoryva_88_eram_extra +
+	       (bank - MEMORYVA_88_ERAM_STANDARD) * (UINT32)MEMORYVA_88_ERAM_BANK + (address & 0x7fff);
+}
+
+UINT memoryva_88_eram_bank_mask(void) {
+	return ((memoryva_88_eram_banks > MEMORYVA_88_ERAM_STANDARD) ? memoryva_88_eram_banks
+	                                                             : MEMORYVA_88_ERAM_STANDARD) -
+	       1;
+}
+
+BOOL memoryva_88_eram_kb_valid(UINT kb) {
+	return kb == 0 || kb == 128 || kb == 256 || kb == 384 || kb == 512 || kb == 1024 ||
+	       kb == 2048 || kb == 4096 || kb == 8192;
+}
+
+BOOL memoryva_88_eram_install(UINT kb) {
+	if (!memoryva_88_eram_kb_valid(kb)) {
+		return FALSE;
+	}
+	memoryva_88_eram_banks = kb / (MEMORYVA_88_ERAM_BANK / 1024);
+	return TRUE;
 }
 
 static UINT32 n88_ram_window_address(UINT32 address) {
@@ -1020,6 +1054,16 @@ void MEMCALL upd9002_memorywrite_va(UINT32 address, REG8 value) {
 	if (n88_eram_selected(address, 0x10)) {
 		if (vab_card_selected(memoryva_88_eram.bank)) {
 			vab_ram[vab_ram_offset(memoryva_88_eram.bank, address)] = (UINT8)value;
+			return;
+		}
+		{
+			BYTE *extra = n88_eram_extra_byte(address);
+			if (extra != NULL) {
+				*extra = (BYTE)value;
+				return;
+			}
+		}
+		if (memoryva_88_eram.bank >= memoryva_88_eram_banks) {
 			return;
 		}
 		upd9002_mainram_write(n88_eram_address(address), value);
@@ -1111,6 +1155,15 @@ REG8 MEMCALL upd9002_memoryread_va(UINT32 address) {
 	if (n88_eram_selected(address, 0x01)) {
 		if (vab_card_selected(memoryva_88_eram.bank)) {
 			return vab_ram[vab_ram_offset(memoryva_88_eram.bank, address)];
+		}
+		{
+			const BYTE *extra = n88_eram_extra_byte(address);
+			if (extra != NULL) {
+				return *extra;
+			}
+		}
+		if (memoryva_88_eram.bank >= memoryva_88_eram_banks) {
+			return 0xff;
 		}
 		return upd9002_mainram_read(n88_eram_address(address));
 	}
