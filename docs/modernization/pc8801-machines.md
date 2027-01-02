@@ -66,7 +66,8 @@ uPD70008 mode:
 - while it runs, ports 52h-5Bh (background, overlay, palette), which on the VA
   the firmware handles.
 
-It is chosen with `起動 -> PC-88VA2/VA3 -> 88Behavior` or
+It is chosen with `起動 -> PC-88VA2/VA3 -> 88Behavior`,
+`起動 -> PC-88VA -> 88Behavior` (on the PC-88VA model; `--model va`) or
 `起動 -> PC-8801/8001 -> 88Behavior` (English: `Boot`), or with
 `--extra-machine 88Behavior`. When the VA ROM set is not complete, and neither
 the command line nor the configuration names a machine, vaeg starts it in V2 mode
@@ -98,7 +99,7 @@ use BASIC. Its text says that it is free software but gives no terms for
 passing it on, so vaeg does not include it.
 
 Put its `n88.rom` and `disk.rom` in `extra/pbios/`. `pbios` is listed under
-`88Behavior`, at the bottom of both menus, and without the files says where they
+`88Behavior`, at the bottom of the same menus, and without the files says where they
 go; the option is `--extra-machine pbios`. It starts as
 88Behavior does, without the VA firmware. The characters and the kanji it lacks
 come from the bundled 88Behavior set unless `extra/pbios/` has its own
@@ -124,8 +125,11 @@ in KB) sets the capacity from the next reset:
 
 - `なし` (`None`, 0): nothing is mapped, and E2h and E3h read FFh. The PC-8801-17
   Video Art Board, when on, still answers as its own card.
-- 256 KB, the default (M216, maintainer), and 512 KB, as up to M215. Banks that
-  are not there, or that `メインメモリ容量` leaves out, read FFh and ignore writes.
+- 384 KB is the default (M216, maintainer): NEC describes the PC-88VA's V1/V2 mode
+  as a PC-8801 system with 384 KB of RAM as standard (NEC Technical Journal,
+  Vol. 40 No. 3, 1987, "パーソナルコンピュータPC-88VA"). That is E3h banks 0-11.
+- 128 KB, 256 KB, and 512 KB, as up to M215. Banks that are not there, or that
+  `メインメモリ容量` leaves out, read FFh and ignore writes.
 - 1, 2, 4 and 8 MB: an extension of vaeg; no real machine or board is modelled.
   E3h's upper bits, unused on the hardware, select banks 16-31, up to 255 with
   8 MB. Software uses them only if it looks for bank numbers above 15.
