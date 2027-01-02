@@ -43,6 +43,8 @@ extern _BMSIOCFG bmsiocfg;
 extern _BMSIO bmsio;
 extern _BMSIOWORK bmsiowork;
 
+/* Session policy. Applied when the next reset selects its device configuration. */
+void bmsio_disable_for_session(BOOL disabled);
 void bmsio_set(void);
 void bmsio_reset(void);
 void bmsio_bind(void);

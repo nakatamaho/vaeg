@@ -15,6 +15,8 @@ _BMSIOCFG bmsiocfg = {BMSIO_DEFAULT_ENABLED, BMSIO_PORT_DEFAULT, BMSIO_PORT_MASK
 _BMSIO bmsio;
 _BMSIOWORK bmsiowork;
 
+static BOOL bmsio_session_disabled;
+
 // ---- internal
 
 void bmsio_setnumbanks(UINT8 num) {
@@ -61,6 +63,10 @@ static REG8 IOINPCALL bmsio_i00ec(UINT port) {
 
 // ---- I/F
 
+void bmsio_disable_for_session(BOOL disabled) {
+	bmsio_session_disabled = disabled;
+}
+
 /*
  * Copy the configured I/O Bank Memory settings into the active device.
  * Machine reset calls this function; state loading restores the saved device
@@ -68,6 +74,9 @@ static REG8 IOINPCALL bmsio_i00ec(UINT port) {
  */
 void bmsio_set(void) {
 	bmsio.cfg = bmsiocfg;
+	if (bmsio_session_disabled) {
+		bmsio.cfg.enabled = FALSE;
+	}
 }
 
 void bmsio_reset(void) {
