@@ -53,7 +53,7 @@ PC-8801mkIISR reverses as the VA does.)
 
 ### 88Behavior (M216)
 
-The bundled [PC88Behavior](../../extra/PC88Behavior/README.md) set is the
+The bundled [PC88Behavior](../../extra/88Behavior/README.md) set is the
 exception: it runs on the same V1/V2 hardware, but neither the VA firmware nor
 any VA ROM takes part, whether the VA ROMs are present or not.
 `io/n88boot.c` sets the machine up at reset and starts the ROM set in the
@@ -68,7 +68,7 @@ uPD70008 mode:
 
 It is chosen with `起動 -> PC-88VA2/VA3 -> 88Behavior` or
 `起動 -> PC-8801/8001 -> 88Behavior` (English: `Boot`), or with
-`--extra-machine PC88Behavior`. When the VA ROM set is not complete, and neither
+`--extra-machine 88Behavior`. When the VA ROM set is not complete, and neither
 the command line nor the configuration names a machine, vaeg starts it in V2 mode
 at 8 MHz for that session; the configuration is not changed unless a machine is
 then chosen in the menu. State files load only between 88Behavior sessions, not

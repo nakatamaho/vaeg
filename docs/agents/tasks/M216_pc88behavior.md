@@ -59,7 +59,7 @@ UI からも選べるようにする。PC-88VA2/VA3 のメニューからも、P
 
 ### 段階 1: 同梱
 
-1. 組み立てた ROM を `extra/PC88Behavior/` としてリポジトリに置く。元のコミット、
+1. 組み立てた ROM を `extra/88Behavior/` としてリポジトリに置く。元のコミット、
    各ファイルの SHA-256、ライセンス全文（PC88Behavior、GW-BASIC、各フォント）を
    添える。
 2. 固定したコミットから組み立て直して一致を確かめるスクリプトを `tools/` に置く。
@@ -74,7 +74,7 @@ UI からも選べるようにする。PC-88VA2/VA3 のメニューからも、P
    - `起動 -> PC-88VA2/VA3`: 下のほうに同じ `88Behavior`。
    - 中の項目は FH 以降の機種と同じ `V2 (8MHz)`、`V2 (4MHz)`、`V1H (8MHz)`、
      `V1H (4MHz)`、`V1S (8MHz)`、`V1S (4MHz)`。N は出さない。
-   コマンドラインは `--extra-machine PC88Behavior`。
+   コマンドラインは `--extra-machine 88Behavior`。
 2. 画面の文字は日本語と英語の両方を入れる。
 3. 情報に、公式の BASIC ではないことと、作者、ライセンスを示す。
 4. 使用者の `extra/<機種>/` の ROM は、今までどおり優先して使い、混ぜない。
@@ -107,7 +107,7 @@ UI からも選べるようにする。PC-88VA2/VA3 のメニューからも、P
 
 ## 実装
 
-- 段階 1: `extra/PC88Behavior/`、`tools/pc88behavior/build.py`、各パッケージ。
+- 段階 1: `extra/88Behavior/`、`tools/pc88behavior/build.py`、各パッケージ。
 - 段階 2: 起動メニューの `PC-88VA2/VA3` と `PC-8801/8001` の両方に `88Behavior`。
 - 段階 3: `io/n88boot.c`。VA のファームウェアを使わず、リセットのときに自作の
   初期化で始める。ほかの ROM の有無にかかわらず同じ経路である。仕組みと制限は

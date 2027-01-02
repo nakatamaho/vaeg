@@ -31,8 +31,8 @@ the PC-8001 family follows in M114. Task:
 
 No ROM of a real machine is provided by this repository. Dump ROMs from
 hardware you own. The one set that comes with vaeg is the free PC-8801
-compatible ROM set [PC88Behavior](../../extra/PC88Behavior/README.md) (M216),
-in `extra/PC88Behavior/` beside the program. It is listed as `88Behavior`,
+compatible ROM set [PC88Behavior](../../extra/88Behavior/README.md) (M216),
+in `extra/88Behavior/` beside the program. It is listed as `88Behavior`,
 also when the ROM directory is elsewhere, runs as an FH or later model (V2,
 V1H and V1S at 8 and 4 MHz) and has no N mode: its `n80.rom` is a part of its
 BASIC. It needs no other ROM, and vaeg starts it by itself when the VA ROMs are

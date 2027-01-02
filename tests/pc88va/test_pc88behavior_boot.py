@@ -177,11 +177,11 @@ exit
         """extra/pbios without characters gets those of the bundled set. The
         bundled BASIC stands in for pbios, which is not distributed here."""
         folder = self.pbios_folder()
-        bundled = VAEG.parent / "extra" / "PC88Behavior"
+        bundled = VAEG.parent / "extra" / "88Behavior"
         for name in ("n88", "n88_0", "n88_1", "n88_2", "n88_3", "n80", "disk"):
             shutil.copy(bundled / f"{name}.rom", folder)
         rows = []
-        for machine in ("PC88Behavior", "pbios"):
+        for machine in ("88Behavior", "pbios"):
             picture = self.dir / f"{machine}.png"
             self.run_vaeg(machine, "wait-frame 620\nexit\n", "--extra-machine", machine,
                           "--n88-mode", "v2", "--n88-clock", "8",

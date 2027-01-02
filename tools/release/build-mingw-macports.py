@@ -302,8 +302,8 @@ def main():
             'VAEG_BUILD_DATE "unknown"' not in info.read_text(),
             "MACPORTS_BUILD_IDENTITY", "source identity must be embedded")
     shutil.copy2(binary, out / "vaeg.exe")
-    if (source / "extra/PC88Behavior").is_dir():
-        shutil.copytree(source / "extra/PC88Behavior", out / "extra/PC88Behavior")
+    if (source / "extra/88Behavior").is_dir():
+        shutil.copytree(source / "extra/88Behavior", out / "extra/88Behavior")
     shutil.copy2(info, out / info.name)
     identity_file = source / "build/mingw-macports/generated/release-identity.json"
     if (source / "cmake/release_identity.cmake").is_file():

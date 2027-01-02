@@ -1119,16 +1119,16 @@ endif()
 # M216: the free PC-8801 compatible ROM set goes beside the program, again
 # when one of its files changes.
 file(GLOB VAEG_PC88BEHAVIOR_FILES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/extra/PC88Behavior/*")
+    "${CMAKE_CURRENT_SOURCE_DIR}/extra/88Behavior/*")
 set_property(TARGET vaeg_sdl2 APPEND PROPERTY LINK_DEPENDS ${VAEG_PC88BEHAVIOR_FILES})
 if(EMSCRIPTEN)
     target_link_options(vaeg_sdl2 PRIVATE
-        "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/extra/PC88Behavior@/extra/PC88Behavior\"")
+        "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/extra/88Behavior@/extra/88Behavior\"")
 else()
     add_custom_command(TARGET vaeg_sdl2 POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/extra/PC88Behavior"
-            "$<TARGET_FILE_DIR:vaeg_sdl2>/extra/PC88Behavior")
+            "${CMAKE_CURRENT_SOURCE_DIR}/extra/88Behavior"
+            "$<TARGET_FILE_DIR:vaeg_sdl2>/extra/88Behavior")
 endif()
 if(WIN32 AND VAEG_FETCH_SDL2 AND NOT VAEG_STATIC_SDL2)
     add_custom_command(TARGET vaeg_sdl2 POST_BUILD

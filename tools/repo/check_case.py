@@ -39,7 +39,7 @@ ALLOW = {
     "z80-measurement/images/SHA256SUMS",
 }
 ALLOW_PREFIXES = ("docs/", ".git", "external/", "LICENSES/",
-                  "extra/PC88Behavior/")  # M216: the upstream project's name
+                  "extra/88Behavior/")  # M216: the mode's name in vaeg
 # Tool-mandated basenames that cannot be made lowercase.
 ALLOW_TOOL_BASENAMES = {"README.md", "README.txt", "BUILD.md",
                         "CMakeLists.txt",

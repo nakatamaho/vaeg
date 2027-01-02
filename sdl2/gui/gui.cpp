@@ -4872,7 +4872,7 @@ static void draw_extra_rom_files(const EXTRAROM_MACHINE &machine) {
 }
 
 static void draw_extra_rom_machine(const EXTRAROM_MACHINE &machine) {
-	std::string title = extrarom_display_name(machine.name);
+	std::string title = machine.name;
 	if (!machine.known) {
 		title += TR(" (機種不明)");
 	} else if (machine.missing[0] != '\0') {

@@ -878,11 +878,6 @@ const char *extrarom_machine_name(const char *name) {
 	return NULL;
 }
 
-/* M216: the name shown on the screen. */
-const char *extrarom_display_name(const char *name) {
-	return same_name(name, EXTRAROM_PC88BEHAVIOR) ? "88Behavior" : name;
-}
-
 /*
  * M198: the models whose setup screen (初期設定) has the item メモリーウエイト
  * (ON/OFF): every model from the FH/MH on, the PC-98DO included

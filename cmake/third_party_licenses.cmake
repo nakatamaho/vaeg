@@ -103,10 +103,10 @@ endif()
 vaeg_license("PC-8801/PCG references - X88000 (public domain), QUASI88"
     "${CMAKE_CURRENT_SOURCE_DIR}/docs/licenses/pc8801-references.txt")
 vaeg_license("PC88Behavior (bundled PC-8801 compatible ROM) - MIT"
-    "${CMAKE_CURRENT_SOURCE_DIR}/extra/PC88Behavior/LICENSE.txt")
+    "${CMAKE_CURRENT_SOURCE_DIR}/extra/88Behavior/LICENSE.txt")
 foreach(component gw-basic misaki shinonome unscii)
     vaeg_license("PC88Behavior / ${component}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/extra/PC88Behavior/license-${component}.txt")
+        "${CMAKE_CURRENT_SOURCE_DIR}/extra/88Behavior/license-${component}.txt")
 endforeach()
 vaeg_license("Dear ImGui - MIT"
     "${CMAKE_CURRENT_SOURCE_DIR}/external/imgui/LICENSE.txt")

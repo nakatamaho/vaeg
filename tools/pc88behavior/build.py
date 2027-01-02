@@ -19,7 +19,7 @@
 # WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
 # OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
 # OF THE POSSIBILITY OF SUCH DAMAGE.
-"""Build or check the PC88Behavior ROM set in extra/PC88Behavior/ (M216).
+"""Build or check the PC88Behavior ROM set in extra/88Behavior/ (M216).
 
   build.py verify                      the tracked files are the pinned ones
   build.py build --work-dir DIR        fetch the pinned sources and build the
@@ -68,7 +68,7 @@ ROMS = {
 LICENCES = {"LICENSE.txt", "license-gw-basic.txt", "license-misaki.txt",
             "license-shinonome.txt", "license-unscii.txt"}
 DOCUMENTS = LICENCES | {"README.md", "SHA256SUMS"}
-TRACKED = Path(__file__).resolve().parents[2] / "extra" / "PC88Behavior"
+TRACKED = Path(__file__).resolve().parents[2] / "extra" / "88Behavior"
 
 
 class CheckError(Exception):

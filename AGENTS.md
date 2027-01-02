@@ -396,7 +396,7 @@ Release notes may summarize the ledger but do not replace it.
   `tools/hardware/sound/m209-sound.d88.xz` in that directory's `ALLOWED`.
 - A maintainer-approved exception (M216, 2027-01-01) admits the free
   PC88Behavior ROM set (MIT, clean-room, by its author's statement without any
-  bytes of the official ROMs) in `extra/PC88Behavior/` only. Every file is in that
+  bytes of the official ROMs) in `extra/88Behavior/` only. Every file is in that
   directory's allow-list with its SHA-256, is rebuilt byte-for-byte from the
   pinned upstream commit by the repository's script, and is accompanied by the
   licences of PC88Behavior, GW-BASIC and the fonts used. Never edit these ROMs

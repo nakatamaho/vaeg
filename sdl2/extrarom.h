@@ -55,7 +55,7 @@ enum {
 };
 
 /* M216: the bundled PC88Behavior ROM set, a free PC-8801 compatible ROM. */
-#define EXTRAROM_PC88BEHAVIOR "PC88Behavior"
+#define EXTRAROM_PC88BEHAVIOR "88Behavior"
 /* M216: cisc's pseudo BIOS for disks that do not use BASIC; not bundled. */
 #define EXTRAROM_PBIOS "pbios"
 
@@ -135,7 +135,6 @@ BOOL extrarom_read(const EXTRAROM_MACHINE *machine, const EXTRAROM_FILE *file, B
                    UINT size);
 int extrarom_list(void);
 const char *extrarom_machine_name(const char *name);
-const char *extrarom_display_name(const char *name);
 BOOL extrarom_profile(const char *name, EXTRAROM_PROFILE *out);
 /* M198: whether the model's setup has the メモリーウエイト item. */
 BOOL extrarom_memory_wait_item(const char *name);

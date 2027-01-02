@@ -154,7 +154,7 @@ cmake --build --preset mingw-cross
 
 The MinGW presets download the pinned SDL2 release recorded in ADR-0006
 and build static third-party libraries. Windows release artifacts therefore
-require only `vaeg.exe` at runtime, and `extra/PC88Behavior/` beside it for
+require only `vaeg.exe` at runtime, and `extra/88Behavior/` beside it for
 88Behavior. The import audit is:
 
 ```sh

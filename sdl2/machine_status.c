@@ -103,7 +103,7 @@ void machine_status_get(VAEG_MACHINE_STATUS *status) {
 		if (extrarom_profile(np2cfg.extra_machine, &profile))
 			family = mode_label_family(profile.v2, profile.high);
 	}
-	snprintf(status->machine, sizeof(status->machine), "%s", extrarom_display_name(name));
+	snprintf(status->machine, sizeof(status->machine), "%s", name);
 	status->has_sgp = strcmp(name, "PC-88VA") == 0 || strcmp(name, "PC-88VA2/3") == 0;
 	status->compatible = memoryva_88_mode != 0;
 	status->mode_id = machine_status_mode();

@@ -31,7 +31,7 @@ extern "C" {
  * machine is put directly into the state a PC-8801 program expects (the VA
  * hardware in its 8801 configuration, the Z80 at 0000h), and the 8801
  * display ports the VA leaves to its firmware's I/O trap are answered here.
- * Only 88Behavior (extra/PC88Behavior) and pbios (extra/pbios) use it.
+ * Only 88Behavior (extra/88Behavior) and pbios (extra/pbios) use it.
  */
 enum {
 	N88BOOT_NONE = 0,

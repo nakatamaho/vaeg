@@ -159,9 +159,9 @@ else
 		build/mingw-cross/generated/vaeg_build_info.h > /work/output/release-display.txt
 fi
 cp build/mingw-cross/sdl2/vaeg.exe /work/output/vaeg.exe
-if [[ -d extra/PC88Behavior ]]; then
+if [[ -d extra/88Behavior ]]; then
 	mkdir -p /work/output/extra
-	cp -R extra/PC88Behavior /work/output/extra/
+	cp -R extra/88Behavior /work/output/extra/
 fi
 cp "${shader_audit}/third-party-notices.txt" /work/output/
 {
