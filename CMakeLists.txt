@@ -1959,11 +1959,22 @@ if(VAEG_ENABLE_TESTS)
     add_test(NAME vaeg_pc88behavior_roms
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_pc88behavior_roms.py")
-    add_test(NAME vaeg_pc88behavior_boot
-        COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_pc88behavior_boot.py"
-            $<TARGET_FILE:vaeg_sdl2>)
-    set_tests_properties(vaeg_pc88behavior_boot PROPERTIES TIMEOUT 600)
+    # One CTest entry per test method: each has its own time limit, and
+    # ctest --parallel runs them side by side.
+    # The limit allows for a sanitizer build, several times slower.
+    set(vaeg_pc88behavior_boot_script
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_pc88behavior_boot.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${vaeg_pc88behavior_boot_script}")
+    file(STRINGS "${vaeg_pc88behavior_boot_script}" vaeg_pc88behavior_boot_tests
+        REGEX "^    def test_[a-z0-9_]+\\(")
+    foreach(line IN LISTS vaeg_pc88behavior_boot_tests)
+        string(REGEX REPLACE "^    def test_([a-z0-9_]+).*" "\\1" method "${line}")
+        add_test(NAME vaeg_pc88behavior_boot_${method}
+            COMMAND "${Python3_EXECUTABLE}" "${vaeg_pc88behavior_boot_script}"
+                $<TARGET_FILE:vaeg_sdl2> Boot.test_${method})
+        set_tests_properties(vaeg_pc88behavior_boot_${method} PROPERTIES TIMEOUT 1800)
+    endforeach()
     add_test(NAME vaeg_extract_vz_editor
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/pc88va/test_extract_vz_editor.py")

@@ -107,7 +107,7 @@ class Boot(unittest.TestCase):
              "--bkupmem", str(out / "bkupmem.bin"), "--nowait", "--mute", "--windowed",
              "--fdd1", fdd1, "--fdd2", str(self.disk), "--debug-script", str(out / "script"),
              "--debug-output-dir", str(out), *options],
-            env=env, cwd=out, capture_output=True, timeout=300, check=False)
+            env=env, cwd=out, capture_output=True, timeout=900, check=False)
         log = done.stderr.decode("utf-8", "replace")
         self.assertEqual(done.returncode, code, log)
         return out, log

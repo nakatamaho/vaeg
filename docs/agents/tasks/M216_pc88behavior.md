@@ -117,7 +117,7 @@ UI からも選べるようにする。PC-88VA2/VA3 のメニューからも、P
 | 確認 | 結果 |
 |---|---|
 | `tools/pc88behavior/build.py` の組み立て直しとの一致 | PASS |
-| `vaeg_pc88behavior_boot`（ROM なしの起動、計算、`FOR`、`LINE`、`CIRCLE`、`SAVE ,A`、`LOAD`、ステートの保存と復元） | PASS |
+| `vaeg_pc88behavior_boot_*`（ROM なしの起動、計算、`FOR`、`LINE`、`CIRCLE`、`SAVE ,A`、`LOAD`、ステートの保存と復元） | PASS |
 | ローカルの ctest 212 件（一部は入力がなく skip） | PASS。`vaeg_hostdrv_linux_write` と `vaeg_hostdrv_linux_retirement` は並列実行では時間切れ、単独では PASS |
 | 日本語と英語のメニューの表示 | PASS |
 
@@ -189,3 +189,7 @@ VA のデモ、OS の簡単な操作）、(4) `extra/pbios/` に pbios を置い
 同梱の ROM を非公開メディアとして拒否していたのを直した。許すのは
 `extra/88Behavior/` の 11 個だけで、パスと SHA-256 の両方を確かめる。vaeg の
 プログラムは変えていない。
+
+起動の試験 `vaeg_pc88behavior_boot` は、ASan のビルドでは遅くて制限時間を
+超えたので、項目ごとの `vaeg_pc88behavior_boot_*` に分け、制限時間を延ばした。
+試験の内容は変えていない。
